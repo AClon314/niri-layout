@@ -950,7 +950,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       placePaneZoneIndicator(indicator, visualParentBox, targetPaneBox, target);
       showHint(target, docNow);
       if (drag.hint) {
-        drag.hint.style.transform = `translate3d(${pointerX + 18}px, ${pointerY + 18}px, 0)`;
+        // Keep the hint in the lower-left quadrant of the pointer focus.
+        drag.hint.style.transform = `translate3d(${pointerX - 18}px, ${pointerY + 18}px, 0) translateX(-100%)`;
       }
       autoScrollInto([
         host.getScrollElement(visualParentId),

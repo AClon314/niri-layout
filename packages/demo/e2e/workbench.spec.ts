@@ -377,10 +377,12 @@ test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe"
 
   const header = (await page.locator(`.nl-pane[data-pane-id="${pane2Id}"] .nl-pane-header`).boundingBox())!;
   const target = (await page.locator(`.nl-pane[data-pane-id="${pane1Id}"]`).boundingBox())!;
+  const dropX = target.x + target.width / 2;
+  const dropY = target.y + target.height * 0.78;
   await page.mouse.move(header.x + 50, header.y + header.height / 2);
   await page.mouse.down();
   await page.mouse.move(header.x + 66, header.y + header.height / 2 + 8, { steps: 3 });
-  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, { steps: 12 });
+  await page.mouse.move(dropX, dropY, { steps: 12 });
   // X-shaped drop zone highlights the bottom wedge and names the operation.
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
@@ -388,6 +390,10 @@ test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe"
   await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
   await expect(indicator.locator(".nl-pane-drop-zone")).toHaveCount(4);
   await expect(indicator.locator(".nl-pane-drop-diamond")).toHaveCount(1);
+  // Hint lives in the pointer's lower-left quadrant, not under the cursor.
+  const hintBox = (await page.locator(".nl-drop-hint").boundingBox())!;
+  expect(hintBox.x + hintBox.width).toBeLessThan(dropX - 8);
+  expect(hintBox.y).toBeGreaterThan(dropY + 8);
   await page.mouse.up();
 
   await expect.poll(() => page.evaluate(() => {
@@ -464,7 +470,7 @@ test("X inner diamond creates a nested vertical pipe on drop at center", async (
   });
 });
 
-test("X inner diamond highlights only its hovered segment; mismatched outer wedge unions into group", async ({ page }) => {
+test("X group highlights the full directional wedge for both inner diamond and mismatched outer zone", async ({ page }) => {
   await open(page);
   await clearLayout(page);
   await page.waitForTimeout(120);
@@ -482,6 +488,38 @@ test("X inner diamond highlights only its hovered segment; mismatched outer wedg
   await page.mouse.down();
   await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
 
+  const readZone = () =>
+    page.evaluate(() => {
+      const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
+      const zones = Object.fromEntries(
+        Array.from(root.querySelectorAll<HTMLElement>(".nl-pane-drop-zone")).map((el) => [
+          el.dataset.zone,
+          {
+            display: getComputedStyle(el).display,
+            opacity: Number.parseFloat(getComputedStyle(el).opacity),
+            width: el.getBoundingClientRect().width,
+            clipPath: getComputedStyle(el).clipPath,
+          },
+        ]),
+      );
+      const diamonds = Object.fromEntries(
+        Array.from(root.querySelectorAll<HTMLElement>(".nl-pane-drop-diamond-part")).map((el) => [
+          el.dataset.part,
+          Number.parseFloat(getComputedStyle(el).opacity),
+        ]),
+      );
+      const diagonal = root.querySelector(".nl-pane-drop-x.is-a") as HTMLElement;
+      const style = getComputedStyle(root);
+      return {
+        rootWidth: root.getBoundingClientRect().width,
+        zones,
+        diamonds,
+        diagonalDisplay: getComputedStyle(diagonal).display,
+        dropNewVar: style.getPropertyValue("--layout-drop-new-color").trim(),
+        dropHoistVar: style.getPropertyValue("--layout-drop-hoist-color").trim(),
+      };
+    });
+
   // Inner diamond top segment (inside |nx|+|ny| <= 0.75).
   await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.35, { steps: 12 });
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
@@ -490,19 +528,19 @@ test("X inner diamond highlights only its hovered segment; mismatched outer wedg
   await expect(indicator).toHaveAttribute("data-kind", "group");
   await expect(indicator.locator(".nl-pane-drop-diamond-part")).toHaveCount(4);
   await page.waitForTimeout(140);
-  const parts = await page.evaluate(() => {
-    const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
-    return Object.fromEntries(
-      Array.from(root.querySelectorAll<HTMLElement>(".nl-pane-drop-diamond-part")).map((el) => [
-        el.dataset.part,
-        Number.parseFloat(getComputedStyle(el).opacity),
-      ]),
-    );
-  });
-  expect(parts.top).toBeGreaterThan(0.9);
-  expect(parts.right).toBeLessThan(0.5);
-  expect(parts.bottom).toBeLessThan(0.5);
-  expect(parts.left).toBeLessThan(0.5);
+  const inner = await readZone();
+  expect(inner.zones.top!.display).toBe("block");
+  expect(inner.zones.top!.opacity).toBe(1);
+  expect(inner.zones.top!.width).toBeGreaterThan(inner.rootWidth - 1);
+  expect(inner.zones.top!.clipPath).toContain("polygon");
+  expect(inner.zones.right!.display).toBe("none");
+  expect(inner.zones.bottom!.display).toBe("none");
+  expect(inner.zones.left!.display).toBe("none");
+  // Inner diamond stays as a uniform faint guide, not a small directional highlight.
+  expect(inner.diamonds.top).toBeLessThan(0.5);
+  expect(inner.diamonds.top).toBeCloseTo(inner.diamonds.right!, 5);
+  expect(inner.diamonds.top).toBeCloseTo(inner.diamonds.bottom!, 5);
+  expect(inner.diamonds.top).toBeCloseTo(inner.diamonds.left!, 5);
 
   // Outer top wedge on an x-flow root: top/bottom reorder is invalid, so it
   // unions with the inner diamond and resolves as a new nested vertical pipe.
@@ -512,26 +550,14 @@ test("X inner diamond highlights only its hovered segment; mismatched outer wedg
   await expect(indicator).toHaveAttribute("data-kind", "group");
   await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
   await page.waitForTimeout(140);
-  const union = await page.evaluate(() => {
-    const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
-    const diamond = root.querySelector(".nl-pane-drop-diamond-part.is-top") as HTMLElement;
-    const wedge = root.querySelector(".nl-pane-drop-zone.is-top") as HTMLElement;
-    const diagonal = root.querySelector(".nl-pane-drop-x.is-a") as HTMLElement;
-    const style = getComputedStyle(root);
-    return {
-      diamondOpacity: Number.parseFloat(getComputedStyle(diamond).opacity),
-      wedgeDisplay: getComputedStyle(wedge).display,
-      wedgeOpacity: Number.parseFloat(getComputedStyle(wedge).opacity),
-      diagonalDisplay: getComputedStyle(diagonal).display,
-      dropNewVar: style.getPropertyValue("--layout-drop-new-color").trim(),
-      dropHoistVar: style.getPropertyValue("--layout-drop-hoist-color").trim(),
-    };
-  });
-  // Only the inner diamond is visible; outer X wedges and X divider lines are hidden,
-  // and the diamond uses the primary accent token rather than a green drop token.
-  expect(union.diamondOpacity).toBeGreaterThan(0.9);
-  expect(union.wedgeDisplay).toBe("none");
-  expect(union.wedgeOpacity).toBe(0);
+  const union = await readZone();
+  // Same "new pipe" action => full X top wedge highlights, not only the small diamond kite.
+  expect(union.zones.top!.display).toBe("block");
+  expect(union.zones.top!.opacity).toBe(1);
+  expect(union.zones.top!.width).toBeGreaterThan(union.rootWidth - 1);
+  expect(union.zones.right!.display).toBe("none");
+  expect(union.zones.bottom!.display).toBe("none");
+  expect(union.zones.left!.display).toBe("none");
   expect(union.diagonalDisplay).toBe("none");
   expect(union.dropNewVar).toBe("");
   expect(union.dropHoistVar).toBe("");

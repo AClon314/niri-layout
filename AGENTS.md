@@ -22,6 +22,7 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   显式=覆盖，`null`=重置回默认（`scroll` / `extend` / 根布局 gap / `bottom`）。`stripPosition` 取
   `"bottom" | "top" | "left" | "right"`，与 `flowAxis` 正交。净室开发：无旧 schema 迁移/兼容别名，当前 `LAYOUT_VERSION=3`。`label` 在 DOM 里是 `.nl-pipe-strip-label.is-manager-tab`（固定管理 tab，
   不可关闭），点击打开 `.nl-pipe-manager` 并额外回调 `onPipeLabelClick`；面板 Rename 走 `onPipeRenameRequest`。
+  `pipeName` 与 pane 标题都保留原始大小写（不要在 CSS 强制 uppercase；`.nl-pane-header` 只可保留 tail 等辅助文字大写）。
 - Strip：`pipeHasStrip(pipe, isRoot)`：非 root 在 `children.length > 1` 时为 true；**横向 root
   （`isRoot && flowAxis === "x"`）永远为 true**（0/1 个子节点也显示，manager tab/`+` 是启动入口）；
   竖向 root 不显示。单成员普通 pipe（即使带 label/color）不显示 strip——只是普通列/pane。
@@ -318,22 +319,24 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     的坐标记录，不能搬原 DOM（pointer capture 会丢）。
 37. **pane 脱离默认套 pipe / X 二层组合**：`wrap-pane` 是 pane 脱离的唯一形态；chip 拖出和 pane 头栏拖出共用
     `detachPaneIntoNewPipe`。悬停任意 pane 只分两层（`|nx|+|ny| <= 0.75` 为内层菱形）：
-    - 外层 X（命中区；**视觉隐藏**，wedge/diagonal 用 `display:none`）：方向轴 == 目标直接父 pipe.flowAxis 时
+    - 外层 X（命中区；未激活时楔形/对角线隐藏）：方向轴 == 目标直接父 pipe.flowAxis 时
       在当前父 pipe `move-pane` 插到目标前/后（上/左 before，下/右 after）；方向轴 != flowAxis 时**与内层菱形 union**，
       按 `group-panes` 新建嵌套子 pipe（消除横向 root 上下 reorder 无效方向）。move/hoist（reorder/join）**不显示
       `.nl-drop-hint` 或 pane-zone overlay**，改用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]`（`placePipeIndicator`
-      按目标 `parentId/index` 画）；只有 group 才显示菱形 + `.nl-drop-hint`。
-    - 内层菱形（75% 宽高 ≈28% 面积，唯一可见视觉）分上/右/下/左 4 个 kite 小段（只高亮当前段）：**总是 `group-panes`
+      按目标 `parentId/index` 画）；只有 group 才显示 X 楔形高亮 + `.nl-drop-hint`。
+    - 内层菱形（75% 宽高 ≈28% 面积）分上/右/下/左 4 个方向（淡色参考，不再单独高亮小 kite 段）：**总是 `group-panes`
       新建嵌套子 pipe**（同轴也允许，如 x>x>x 多层 strip），`flowAxis` 由指针主导轴决定（上/下 y，左/右 x），
       `anchorPaneId = targetPaneId` 让新 pipe 继承目标 pane 槽位宽度；包住 `[dragged,target]`（上/左）或
       `[target,dragged]`（下/右）；目标父 pipe 变空且非 root 时替换父槽位。
     - `Shift`（`drag.hoist`）+ 菱形：沿父链找最近同轴祖先，把 dragged 插到包含目标的子分支前/后（`move-pane`，
       hoist 也是 move/reorder：用祖先管道的 edge 插入线，不显示额外 hint）；无匹配祖先退回新建。
     - DOM：`.nl-drop-indicator.is-pane-zone` 仍生成 4 `.nl-pane-drop-zone` + `.nl-pane-drop-diamond`（4 段）+
-      2 `.nl-pane-drop-x`；`data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"` 驱动 CSS，
-      但外层楔形与 X 分界线隐藏，只有菱形可见且 4 段统一用 `--layout-accent`（**不要再引入 green/purple drop tokens**；
-      删除 `--layout-drop-new-color` / `--layout-drop-hoist-color`）。视觉 parent 是目标直接父 track；move 用目标
-      `parentId` 的 track。Pane/Pipe 不合并。
+      2 `.nl-pane-drop-x`；`data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"` 驱动 CSS。
+      **group（inner 与 outer 不匹配轴相同）高亮对应方向的整块 X 楔形**（如右侧 `<|` 三角覆盖 pane 整个右三角区，
+      不再只高亮内菱形局部）；对角线与其它楔形隐藏，内菱形只留低透明度参考；全部用 `--layout-accent`
+      （**不要再引入 green/purple drop tokens**；删除 `--layout-drop-new-color` / `--layout-drop-hoist-color`）。
+      `.nl-drop-hint` 挂在 body、定位在指针**左下方**（`translate3d(x - 18, y + 18)` + `translateX(-100%)`），
+      不遮挡鼠标。视觉 parent 是目标直接父 track；move 用目标 `parentId` 的 track。Pane/Pipe 不合并。
     - **尺寸记忆**：`size` 永远沿当前父 pipe.flowAxis；跨轴移动清旧 token（`move-pane/move-pipe`）；`group-panes`
       新 pipe 继承 anchor/父槽位 size；`wrap-pane` 同轴继承 pane size、拆列继承源 pipe 槽位 size；`dissolve-pipe`
       跨轴把 pipe 槽位 size 传给每个子节点。**同向新建 pipe 保留原 pane flowAxis 长度**：pointer 在 `group-panes`
@@ -411,7 +414,7 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
   `workbench.spec.ts` 覆盖顶栏清理、两套 dragPreview、快捷键重绑/持久化/Reset、历史 pane、JS shell
   （browser 执行/typing guard/无 bridge 报错；CodeMirror 高亮/niri 补全/懒加载 async chunk）、pane/pipe parts 与 pane 头栏按钮、pane 拖出自动 wrap + 两个
   单成员 pipe 重组、默认新增 = JS shell + `niri.addPane()` 启动其它 pane、X 菱形方向生成竖向/横向子 pipe、
-  X 菱形 4 段高亮与不匹配外楔 union（外层 X/对角线隐藏、菱形 accent）、reorder 用管道 edge 插入线无 hint、
+  group 整块 X 楔形高亮（inner/outer 一致、对角线及其他楔形隐藏、菱形淡色参考）、reorder 用管道 edge 插入线无 hint、
   同轴内嵌多层 strip + 匹配轴外层重排、同向新建 pipe 保留原 pane 宽度、Shift+菱形 hoist 到最近同轴祖先、
   两 pane 组拖出一个 pane 自动 ungroup、root drop-target 只涂 body、组合/解体宽度记忆；
   `strip-positions.spec.ts` 覆盖 root 条带四边循环几何、纵向条带 chip 拖拽重排/splitter 不盖条带、嵌套顶条带；

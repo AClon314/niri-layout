@@ -653,7 +653,7 @@ export const LAYOUT_STYLES = `
   user-select: none;
   touch-action: none;
 }
-.nl-root .nl-pane-title { order: 1; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-root .nl-pane-title { order: 1; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
 .nl-root .nl-pane.is-active .nl-pane-title { color: var(--layout-accent); }
 /* Keep the size tail left of the action slot so a host-supplied close
    button (renderPaneActions) sits at the bottom-right corner. */
@@ -944,11 +944,12 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator[data-axis="x"] { width: 3px; }
 .nl-root .nl-drop-indicator[data-axis="y"] { height: 3px; }
 
-/* Pane drag zone: visually only the inner diamond is shown. The outer X is
-   hit-tested for reorder/join and mismatched-axis grouping, but its wedges and
-   diagonal divider lines are hidden; reorder uses the pipe edge insertion line
-   instead. The diamond tint uses the primary accent token (no separate green /
-   purple drop tokens). */
+/* Pane drag zone: both inner diamond and mismatched outer X resolve to the
+   same "new nested pipe" action, so the whole corresponding X wedge highlights
+   (<| triangle for right, etc.). The inner diamond stays as a faint hit-zone
+   guide; X diagonal dividers and inactive wedges stay hidden. Reorder/join
+   never renders this overlay (it uses the pipe edge insertion line instead).
+   All highlights use the primary accent token (no green/purple drop tokens). */
 .nl-root .nl-drop-indicator.is-pane-zone {
   background: transparent;
   box-shadow: none;
@@ -957,13 +958,40 @@ export const LAYOUT_STYLES = `
   pointer-events: none;
   transition: none;
 }
-.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone,
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone {
+  position: absolute;
+  inset: 0;
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-top {
+  clip-path: polygon(0 0, 100% 0, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-right {
+  clip-path: polygon(100% 0, 100% 100%, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-bottom {
+  clip-path: polygon(100% 100%, 0 100%, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-left {
+  clip-path: polygon(0 100%, 0 0, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone[data-kind="group"][data-direction="top"] .nl-pane-drop-zone.is-top,
+.nl-root .nl-drop-indicator.is-pane-zone[data-kind="group"][data-direction="right"] .nl-pane-drop-zone.is-right,
+.nl-root .nl-drop-indicator.is-pane-zone[data-kind="group"][data-direction="bottom"] .nl-pane-drop-zone.is-bottom,
+.nl-root .nl-drop-indicator.is-pane-zone[data-kind="group"][data-direction="left"] .nl-pane-drop-zone.is-left {
+  display: block;
+  opacity: 1;
+}
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-x {
   display: none;
   opacity: 0;
 }
-/* Inner diamond (~75% width/height, ~28% area), split into four directional
-   segments; only the hovered segment highlights. */
+/* Inner diamond (~75% width/height, ~28% area) as a subtle hit-zone guide;
+   all four kites share one low-opacity accent tint (the active direction is
+   expressed by the full X wedge above, not by a small kite segment). */
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond {
   position: absolute;
   inset: 12.5%;
@@ -975,7 +1003,6 @@ export const LAYOUT_STYLES = `
   inset: 0;
   background: color-mix(in srgb, var(--layout-accent) 14%, transparent);
   opacity: .25;
-  transition: opacity 70ms ease-out, background 70ms ease-out;
 }
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part.is-top {
   clip-path: polygon(50% 50%, 75% 25%, 50% 0, 25% 25%);
@@ -988,13 +1015,6 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part.is-left {
   clip-path: polygon(50% 50%, 25% 25%, 0 50%, 25% 75%);
-}
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="top"] .nl-pane-drop-diamond-part.is-top,
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="right"] .nl-pane-drop-diamond-part.is-right,
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="bottom"] .nl-pane-drop-diamond-part.is-bottom,
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="left"] .nl-pane-drop-diamond-part.is-left {
-  opacity: 1;
-  background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
 }
 
 /* Operation badge attached to the dragged ghost (body-level, like ghost). */

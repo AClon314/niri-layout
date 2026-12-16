@@ -95,8 +95,11 @@ test("NO PANES: clicking empty layout space adds a pane and active border is not
   expect(clearance.bottom).toBeGreaterThanOrEqual(clearance.activeWidth);
 });
 
-test("pipe names preserve their case and JS shell close_all clears the root", async ({ page }) => {
+test("pipe names and pane titles preserve their case and JS shell close_all clears the root", async ({ page }) => {
   await open(page);
+  const paneTitle = page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-title');
+  await expect(paneTitle).toHaveText("graph · call graph");
+  expect(await paneTitle.evaluate((node) => getComputedStyle(node).textTransform)).toBe("none");
   const label = page.locator(
     '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
   );
