@@ -470,7 +470,7 @@ test("X inner diamond creates a nested vertical pipe on drop at center", async (
   });
 });
 
-test("X group highlights the full directional wedge for both inner diamond and mismatched outer zone", async ({ page }) => {
+test("X inner and mismatched outer group both highlight only the inner diamond kite", async ({ page }) => {
   await open(page);
   await clearLayout(page);
   await page.waitForTimeout(120);
@@ -529,18 +529,15 @@ test("X group highlights the full directional wedge for both inner diamond and m
   await expect(indicator.locator(".nl-pane-drop-diamond-part")).toHaveCount(4);
   await page.waitForTimeout(140);
   const inner = await readZone();
-  expect(inner.zones.top!.display).toBe("block");
-  expect(inner.zones.top!.opacity).toBe(1);
-  expect(inner.zones.top!.width).toBeGreaterThan(inner.rootWidth - 1);
-  expect(inner.zones.top!.clipPath).toContain("polygon");
+  // Inner diamond: only its hovered kite segment highlights; full X wedges stay hidden.
+  expect(inner.zones.top!.display).toBe("none");
   expect(inner.zones.right!.display).toBe("none");
   expect(inner.zones.bottom!.display).toBe("none");
   expect(inner.zones.left!.display).toBe("none");
-  // Inner diamond stays as a uniform faint guide, not a small directional highlight.
-  expect(inner.diamonds.top).toBeLessThan(0.5);
-  expect(inner.diamonds.top).toBeCloseTo(inner.diamonds.right!, 5);
-  expect(inner.diamonds.top).toBeCloseTo(inner.diamonds.bottom!, 5);
-  expect(inner.diamonds.top).toBeCloseTo(inner.diamonds.left!, 5);
+  expect(inner.diamonds.top).toBeGreaterThan(0.9);
+  expect(inner.diamonds.right).toBeLessThan(0.5);
+  expect(inner.diamonds.bottom).toBeLessThan(0.5);
+  expect(inner.diamonds.left).toBeLessThan(0.5);
 
   // Outer top wedge on an x-flow root: top/bottom reorder is invalid, so it
   // unions with the inner diamond and resolves as a new nested vertical pipe.
@@ -551,13 +548,17 @@ test("X group highlights the full directional wedge for both inner diamond and m
   await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
   await page.waitForTimeout(140);
   const union = await readZone();
-  // Same "new pipe" action => full X top wedge highlights, not only the small diamond kite.
-  expect(union.zones.top!.display).toBe("block");
-  expect(union.zones.top!.opacity).toBe(1);
-  expect(union.zones.top!.width).toBeGreaterThan(union.rootWidth - 1);
+  // Mismatched outer X group shows no separate full X wedge; it uses the same
+  // inner diamond kite highlight as Figure 2 (only the top kite lights up).
+  expect(union.zones.top!.display).toBe("none");
+  expect(union.zones.top!.opacity).toBe(0);
   expect(union.zones.right!.display).toBe("none");
   expect(union.zones.bottom!.display).toBe("none");
   expect(union.zones.left!.display).toBe("none");
+  expect(union.diamonds.top).toBeGreaterThan(0.9);
+  expect(union.diamonds.right).toBeLessThan(0.5);
+  expect(union.diamonds.bottom).toBeLessThan(0.5);
+  expect(union.diamonds.left).toBeLessThan(0.5);
   expect(union.diagonalDisplay).toBe("none");
   expect(union.dropNewVar).toBe("");
   expect(union.dropHoistVar).toBe("");
