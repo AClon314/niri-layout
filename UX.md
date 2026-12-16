@@ -13,13 +13,13 @@
 | extend resize | 激活 pane 在调整节点内 → 直接复用 active 粗 border / pipe 实线 bbox；否则调整节点画朝向 active 侧的**虚线渐变**（0–50% 透明，50–100% 渐显到 33%，近 active 侧边 33% 虚线） | `.nl-resize-fade[data-dir="left|right|up|down"]` | 方向随 active 相对位置翻转；只调整前一个节点 |
 | resize pair（两 pane / 两 pipe） | 配对 peer 节点 = **虚线圆角 bbox**；含 active pane 的一侧 = **实线**（pane 用 active 粗 border，pipe 用实线 bbox） | `.nl-resize-bbox.is-peer/.is-active[data-kind][data-role]` | 虚线=临时与 active 配对，实线=active 语义；整节点/整 pipe 包裹 |
 | edge 已激活（armed） | splitter 条出现（`.is-edge-armed`），高亮保持到点击别处/Esc/失焦 | `.nl-splitter.is-edge-armed` | 第一次点击仅 arm；第二次点击才切 `extend↔resize` |
-| pane 外层 X（outer） | 命中区但**视觉始终隐藏**（楔形/对角线隐藏）；匹配父轴 direction 时用管道 edge 插入线重排/加入；不匹配方向与菱形 union 新建嵌套 pipe，视觉上仍只高亮内菱形对应 kite 段 | `.nl-pane-drop-zone`（display:none）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；outer 不匹配轴 group 不单独高亮整块 X 楔形，避免与 inner 出现两套视觉 |
-| pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段，**只高亮悬浮的小 kite 段**（其余淡色参考） | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-zone="inner"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
+| pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
+| pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |
 | 展开模式 Expand | 虚线 accent 外框 | `.nl-pipe.is-expanded` | 临时、非 undo 状态有可见反馈 |
 | 条带位置 | `bottom | top | left | right`，独立于 `flowAxis` | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；manager 的 `Strip: …` 按钮循环切换 |
 
-拖拽视觉统一用主体色 accent；reorder/join/hoist 用管道 edge 插入线且不显示增强提示。group 显示 `.nl-drop-hint`（位于指针左下方，避免遮挡鼠标），无论 inner 还是 outer 不匹配轴都只亮内菱形对应方向的 kite 小段。
+拖拽视觉统一用主体色 accent；reorder/join/hoist 用管道 edge 插入线且不显示增强提示。group 显示 `.nl-drop-hint`（位于指针左下方，避免遮挡鼠标）；同向内/外 action 相同 → 整块 X 楔形高亮，否则只亮内菱形 kite 小段（外 X 走 edge 插入线）。
 
 ## Pane X 区几何与参考
 
@@ -31,11 +31,15 @@
   面积约 28%）；菱形外为**外层 X 四楔形**（按两条对角线分上/右/下/左）。
 - 内层菱形分上/右/下/左 4 个 kite 小段；方向决定 `flowAxis`（上/下 y，左/右 x）并新建嵌套子 pipe；
   只高亮鼠标所在的小 kite 段（其余淡色参考）。
-- 外层 X（视觉不可见）：落点方向轴 == 目标父 pipe.flowAxis 时在当前父 pipe 内 `move-pane` 插到目标前/后
+- 外层 X：落点方向轴 == 目标父 pipe.flowAxis 时在当前父 pipe 内 `move-pane` 插到目标前/后
   （上/左在前、下/右在后），不显示额外 hint/overlay，改用管道已有 edge 插入线指示目标槽位；
-  方向轴 != 父 pipe.flowAxis 时（如横向 root 的上/下）与内层菱形 union，按 group 新建嵌套 pipe。
-- **统一高亮**：不论 inner 还是 outer 不匹配轴（都是 group new pipe），都只高亮内菱形对应方向的小 kite 段；
-  外层 X 楔形与对角线始终隐藏，不单独高亮。hint 固定在指针左下方（translateX(-100%) + y 下方）。
+  方向轴 != 父 pipe.flowAxis 时（如 x 父 pipe 的上/下、y 父 pipe 的左/右）与内层菱形 union，按 group 新建嵌套 pipe。
+- **按同向 action 是否相同高亮（`data-highlight`）**：
+  - `wedge`：内菱形与同向外部 X 都 resolve 为同一 action（通常是两者都 new pipe，方向轴 ≠ 父 pipe 轴）→ 高亮
+    对应方向的**整块 X 楔形**（左/右/上/下整个三角），无论指针在 inner 还是 outer；菱形四段只留淡色参考。
+  - `kite`：二者 action 不同（方向轴 = 父 pipe 轴：内 new pipe、外 reorder/join）→ 只高亮内菱形当前 kite 小段；
+    外 X 楔形不显示，外 X 落点靠管道 edge 插入线指示。
+  - X 对角线与未选中的楔形始终隐藏；hint 固定在指针左下方（translateX(-100%) + y 下方）。
 - 面积理由：早期中心菱形仅 44% 宽高（面积 ~10%）难命中，ring+inner+center 三层又增加理解成本；75% 宽高/28% 面积
   的内菱形较易瞄准，同时外层仍保留约 72% 面积给重排/加入。
 
@@ -73,7 +77,7 @@
 | --- | --- | --- |
 | 高 | 激活 pane 与 resize bbox 难以区分 | 已按 niri 核心回归：激活=accent 粗外 border；resize peer=虚线 bbox，active 侧保持实线；extend 对非 active 调整节点用朝向 active 的虚线渐变 |
 | 高 | 拖拽目标 pipe 背景涂在外层盒，含 strip 且超出滚动区 | 已修：`is-drop-target` 只作用 `.nl-pipe-body`（滚动视口）；demo 重复规则同样收窄 |
-| 高 | X 三层语义过于复杂，同轴/异轴只能靠猜 | 已收敛为两层且视觉简化：outer X 始终仅作命中区（隐藏楔形/对角线），匹配父轴时用 edge 插入线重排/join（无额外 hint/overlay），不匹配时与 inner 菱形 union 新建嵌套 group pipe；所有 group 都只高亮内菱形 kite 小段（统一 accent 色，删除 green/purple drop tokens） |
+| 高 | X 三层语义过于复杂，同轴/异轴只能靠猜 | 已收敛为两层：outer X 匹配父轴时用 edge 插入线重排/join（无额外 hint/overlay），不匹配时与 inner 菱形 union 新建嵌套 group pipe；高亮按同向 action 是否相同——相同（都 new pipe）亮整块 X 楔形，不同（内 new pipe/外 reorder）只亮内菱形 kite 小段（统一 accent 色，删除 green/purple drop tokens） |
 | 中 | 组合/解体重算宽度不记忆，横竖轴 token 互相误读 | 已统一：anchor 槽位 size 传播 + cross-axis clear + Ungroup 传播 pipe size |
 | 中 | 条带只能在底部，不能纵向靠左/右或横向靠顶 | 已加 `stripPosition`（继承/null 重置）+ inner rect 几何 + 管理器 `Strip:` 循环切换；splitter/indicator/drop 均用 `inner` |
 | 中 | Expand 无视觉状态 | 已加 `.nl-pipe.is-expanded` 虚线框（仍为 runtime/可 Esc） |
@@ -130,7 +134,7 @@ flowchart TD
   SHIFT -- no --> GROUP["group-panes 在目标槽位新建 flowAxis=axis 子 pipe（同轴也嵌套；保留原 pane 长度；空非 root 父 pipe 折叠）"]
   OUTER --> EDGE["已有 .nl-drop-indicator[data-axis] 管道 edge 插入线"]
   HOIST --> EDGE
-  GROUP --> HINT["仅内菱形 kite 小段高亮（inner/outer 一致；X 楔形/对角线隐藏）+ .nl-drop-hint（指针左下方）"]
+  GROUP --> HINT["同向 action 相同→整块 X 楔形高亮；不同→仅内菱形 kite 小段（外 X 用 edge 线）+ .nl-drop-hint（指针左下方）"]
   DRAG --> CHIP["chip 拖拽"]
   CHIP --> S1{"落点"}
   S1 -- strip --> S2["chipIndexFromStrip（横向/纵向按条带方向）→ .nl-drop-line"]

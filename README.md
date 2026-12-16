@@ -462,7 +462,7 @@ validate / assertValid / repair / clone / serialize / deserialize
 | 操作 | 指针 / 触屏 | 键盘 |
 | --- | --- | --- |
 | 聚焦 / 激活 tab | 点击 pane 或 chip | `←→↑↓` / `hjkl` |
-| 移动 pane / X 二层拖拽 | 拖 pane 头栏（≥4px，边缘自动滚动）；触屏直接拖。悬停到另一个 pane 时只有**两层**：**外层 X**（命中区，未激活时视觉隐藏，无 X 分界线）匹配父轴时在当前父 pipe 内重排/加入，不匹配轴向与内层菱形 union 新建嵌套 pipe；**内层菱形**（淡色参考，指向方向决定 `flowAxis`）创建新的嵌套子 pipe（同轴也嵌套，上/下=`y`，左/右=`x`；`Shift + 菱形` 尝试 hoist 到最近同轴祖先分支）。不论落点在内菱形还是外层 X 不匹配轴（两者都新建 pipe），高亮**始终只落在内菱形对应方向的 kite 小段**；外层 X 楔形与 X 分界线始终隐藏，不单独高亮。reorder/join/hoist 不显示额外 hint/overlay，而是复用管道 edge 插入线 `.nl-drop-indicator[data-axis]`；group new pipe 显示 `New vertical/horizontal pipe · …` hint（在指针**左下方**，不遮挡鼠标）；拖到普通 pipe body 仍是沿 pipe 轴的插入条 | `Ctrl` + 方向 / `hjkl` |
+| 移动 pane / X 二层拖拽 | 拖 pane 头栏（≥4px，边缘自动滚动）；触屏直接拖。悬停到另一个 pane 时只有**两层**：**外层 X**（命中区，未激活时视觉隐藏，无 X 分界线）匹配父轴时在当前父 pipe 内重排/加入，不匹配轴向与内层菱形 union 新建嵌套 pipe；**内层菱形**（淡色参考，指向方向决定 `flowAxis`）创建新的嵌套子 pipe（同轴也嵌套，上/下=`y`，左/右=`x`；`Shift + 菱形` 尝试 hoist 到最近同轴祖先分支）。高亮按**同方向内菱形与外 X 的 action 是否相同**决定：两者相同（一般两者都是 new pipe，例如方向轴 ≠ 父 pipe 轴）→ 高亮对应方向的**整块 X 楔形**（如左侧整个左三角）；两者不同（一般内=new pipe / 外=reorder，即方向轴 = 父 pipe 轴）→ 只有内菱形对应方向的小 kite 小段高亮，外 X 不显示 overlay，改用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]` 指示。group new pipe 显示 `New vertical/horizontal pipe · …` hint（在指针**左下方**，不遮挡鼠标）；拖到普通 pipe body 仍是沿 pipe 轴的插入条 | `Ctrl` + 方向 / `hjkl` |
 | 移动整个 Pipe | 拖嵌套 pipe 的 chip 到别的 pipe（加入）/ 拖出布局（拆到 root） | `Ctrl+Shift` + 方向 / `hjkl` |
 | 调整尺寸 | 拖相邻节点之间的 edge（触屏直接拖）；单成员 pipe 拖其尾边；悬停/拖动时高亮包裹被调整区域的 bbox（extend=前一个边框；resize=两个相邻节点合围的圆角 bbox） | `Alt` + `←→`（`Shift` ×3） |
 | 组内切换成员 | 点 strip 的 chip（聚焦并让相机滚动到可见）；在 `pipeName` 管理 tab 上**滚轮**快速切换前后 tab（新激活 tab 若超出相机范围，相机会以 `nearest` 跟随滚动） | 方向键 / `hjkl` |
@@ -585,22 +585,27 @@ function renderPane(pane, slot) {
     在当前父 pipe 内 `move-pane` 插到目标前/后（上/左在前，下/右在后）；**不显示额外 hint / pane overlay**，
     直接复用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]` 指示前/后位置。
   - 当方向轴 != 父 pipe 的 `flowAxis`（如横向 root 上的上/下）：**与内层菱形 union**，按 group 语义创建新的嵌套子 pipe
-    （`group-panes`，`flowAxis` = 落点方向轴）；视觉上仍只高亮内菱形对应方向的小 kite 段（与 inner 一致，不额外高亮
-    外层 X 楔形）；即只有与父 pipe 轴一致的方向才 reorder，其余方向都是 group new pipe。
+    （`group-panes`，`flowAxis` = 落点方向轴）；因为内菱形与同向外部 X 都是 group new pipe，二者 action 相同，
+    所以无论指针在 inner 还是 outer 都高亮该方向**整块 X 楔形**（如左侧整个左三角 `<|` 的反向）；即只有与父 pipe
+    轴一致的方向才 reorder，其余方向都是 group new pipe。
 - **普通 pipe body / strip chip**：仍按 pipe 轴插入/重排，不新建 pipe；**拖出 root**：`wrap-pane` 包一层新 pipe。
 - **组合时的尺寸记忆**：`group-panes` 传 `anchorPaneId = targetPaneId`，新 pipe 的 `size` 继承目标 pane 原来的槽位宽度（例如把 pane2 拖到 pane1 下方，新的竖向 pipe 宽度 = pane1 宽度）；Ungroup 时跨轴把该宽度传回子 pane。**新增同向 pipe（`fresh.flowAxis === 旧父轴`）时**，若子 pane 的 `size` 是省略的默认值，拖拽端把当前几何长度通过 `paneSizes` 传下并物化为新 pipe `flowAxis` 上的数值（例如 root 内 pane1/pane2，把 pane2 拖到 pane1 右侧新建同向 x pipe，pane2 保持原宽度而不是缩成新 pipe 的一半）；显式 `fit`/`fill`/数字 token 保持语义。`wrap-pane` 同轴拆出也通过 `paneSize` 做同样的事。
 - **Ungroup 原语统一**：`dissolve-pipe` 与所有会减少成员的结构命令（`remove-pane` / `move-pane` / `wrap-pane` /
   `group-panes` / `remove-pipe` / `move-pipe`）共用同一个 promote/ungroup 原语：非 root pipe 变空按
   `keepEmptyPipes` 清理，变成只剩 1 个子节点时**自动把该子节点提升到父 pipe 原槽位（等同 Ungroup）**并传播槽位
   size——所以两 pane 组里拖出一个 pane 后直接得到同级 pane1 pane2，而不是残留一个 singleton `Group` 包裹。
-- **视觉**：外层 X 楔形与 X 对角线始终隐藏（DOM 保留兼容/命中），视觉上只有内层菱形可见；
-  **无论 `data-zone="inner"` 还是 outer 不匹配轴（两者都 group new pipe），都只高亮内菱形当前方向的小 kite 段**
-  （其余 3 段淡色参考）。group 的 `.nl-drop-hint` 显示动作与目标 pipe 名，位于**指针左下方**（不遮挡鼠标）；
-  move/hoist（reorder/join）改用管道 edge 插入线且不显示 hint。所有高亮统一用 **主体色 accent**
-  （`--layout-accent`，不再使用绿色/紫色 drop CSS token）。
-  `.nl-drop-indicator.is-pane-zone` 含 4 `.nl-pane-drop-zone`（`display:none`）+
-  `.nl-pane-drop-diamond`（4 `.nl-pane-drop-diamond-part`）+ 2 `.nl-pane-drop-x`（`display:none`），
-  带 `data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"`。
+- **视觉（按同向 action 是否相同，`data-highlight`）**：
+  - `data-highlight="wedge"`：同方向的内菱形与外 X action 相同（方向轴 ≠ 父 pipe `flowAxis`，两者都是 `group`
+    new pipe；通常为 outer 不匹配轴）→ 高亮对应方向的**整块 X 楔形**（如左侧整个左三角、右侧 `<|` 三角、顶部上三角），
+    无论鼠标在 inner 还是 outer 都如此；内菱形四段只作低透明度参考。
+  - `data-highlight="kite"`：同方向 action 不同（方向轴 = 父 pipe `flowAxis`：内 group new pipe、外 move reorder）
+    → 只高亮内菱形当前方向的 kite 小段，外 X 楔形与 X 分界线隐藏；鼠标在外 X 时没有 pane overlay，直接由已有管道
+    edge 插入线 `.nl-drop-indicator[data-axis]` 指示前/后。
+  - group 的 `.nl-drop-hint` 显示动作与目标 pipe 名，位于**指针左下方**（不遮挡鼠标）；move/hoist（reorder/join）
+    改用管道 edge 插入线且不显示 hint。所有高亮统一用 **主体色 accent**（`--layout-accent`，不再使用绿色/紫色 drop CSS token）。
+  - `.nl-drop-indicator.is-pane-zone` 含 4 `.nl-pane-drop-zone`（仅 wedge 模式当前方向 `display:block`）+
+    `.nl-pane-drop-diamond`（4 `.nl-pane-drop-diamond-part`）+ 2 `.nl-pane-drop-x`（始终 `display:none`），
+    带 `data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"`、`data-highlight="wedge|kite"`。
 - 尺寸依据/参考实现与设计原则见 [`UX.md`](./UX.md)（Dockview compass、VS Code drop target、Atlassian hitbox、GridStack nested、dnd-kit nested）。
 
 ### 弹出（pop-out surfaces）

@@ -1019,6 +1019,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     indicator.removeAttribute("data-direction");
     delete indicator.dataset.zone;
     delete indicator.dataset.kind;
+    delete indicator.dataset.highlight;
     indicator.style.removeProperty("--nl-zone-inset");
     if (indicator.childElementCount > 0) indicator.replaceChildren();
   }
@@ -1066,6 +1067,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     indicator.dataset.direction = target.direction;
     indicator.dataset.zone = target.zone;
     indicator.dataset.kind = target.hoist ? "hoist" : target.mode;
+    // If the inner diamond and the outer X wedge in this direction resolve to
+    // the same action (e.g. both group/new-pipe on a mismatched axis), the
+    // whole corresponding X wedge is the visual target. When they differ (inner
+    // new-pipe vs outer reorder on the parent axis), only the inner diamond kite
+    // highlights; outer X is left to the pipe edge insertion line.
+    const directionAxis = target.direction === "top" || target.direction === "bottom" ? "y" : "x";
+    const outerAction = directionAxis === parentBox.flowAxis ? "move" : "group";
+    indicator.dataset.highlight = outerAction === target.mode ? "wedge" : "kite";
     const width = Math.max(0, targetPaneBox.width);
     const height = Math.max(0, targetPaneBox.height);
     indicator.style.width = `${width}px`;

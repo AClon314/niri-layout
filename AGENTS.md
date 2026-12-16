@@ -321,21 +321,27 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     `detachPaneIntoNewPipe`。悬停任意 pane 只分两层（`|nx|+|ny| <= 0.75` 为内层菱形）：
     - 外层 X（命中区；未激活时楔形/对角线隐藏）：方向轴 == 目标直接父 pipe.flowAxis 时
       在当前父 pipe `move-pane` 插到目标前/后（上/左 before，下/右 after）；方向轴 != flowAxis 时**与内层菱形 union**，
-      按 `group-panes` 新建嵌套子 pipe（消除横向 root 上下 reorder 无效方向），视觉上仍只高亮内菱形 kite 小段。
-      move/hoist（reorder/join）**不显示 `.nl-drop-hint` 或 pane-zone overlay**，改用已有管道 edge 插入线
+      按 `group-panes` 新建嵌套子 pipe（消除横向 root 上下 reorder 无效方向）。此处 inner 与同向 outer 都是
+      group → action 相同 → 两者都高亮对应方向**整块 X 楔形**（如 y 父 pipe 的左/右整个三角）。move/hoist
+      （匹配父轴 reorder/join）**不显示 `.nl-drop-hint` 或 pane-zone overlay**，改用已有管道 edge 插入线
       `.nl-drop-indicator[data-axis]`（`placePipeIndicator` 按目标 `parentId/index` 画）。
-    - 内层菱形（75% 宽高 ≈28% 面积）分上/右/下/左 4 个 kite 小段，只高亮当前小段：**总是 `group-panes`
+    - 内层菱形（75% 宽高 ≈28% 面积）分上/右/下/左 4 个 kite 小段，**总是 `group-panes`
       新建嵌套子 pipe**（同轴也允许，如 x>x>x 多层 strip），`flowAxis` 由指针主导轴决定（上/下 y，左/右 x），
       `anchorPaneId = targetPaneId` 让新 pipe 继承目标 pane 槽位宽度；包住 `[dragged,target]`（上/左）或
-      `[target,dragged]`（下/右）；目标父 pipe 变空且非 root 时替换父槽位。
+      `[target,dragged]`（下/右）；目标父 pipe 变空且非 root 时替换父槽位。高亮规则：同向 outer 也是 group
+      （方向轴 ≠ 父 flowAxis）→ action 相同 → 高亮整块对应 X 楔形；同向 outer 是 move（方向轴 = 父 flowAxis）
+      → action 不同 → 只高亮内菱形当前 kite 小段，outer 交给 pipe edge 插入线。
     - `Shift`（`drag.hoist`）+ 菱形：沿父链找最近同轴祖先，把 dragged 插到包含目标的子分支前/后（`move-pane`，
       hoist 也是 move/reorder：用祖先管道的 edge 插入线，不显示额外 hint）；无匹配祖先退回新建。
     - DOM：`.nl-drop-indicator.is-pane-zone` 仍生成 4 `.nl-pane-drop-zone` + `.nl-pane-drop-diamond`（4 段）+
       2 `.nl-pane-drop-x`；`data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"` 驱动 CSS。
-      **高亮统一**：inner 与 outer 不匹配轴（都 group）都只高亮内菱形当前 kite 小段（`[data-direction]` 驱动
-      `.nl-pane-drop-diamond-part`；其余 3 段淡色参考）；4 个 `.nl-pane-drop-zone` 与 2 `.nl-pane-drop-x` 始终
-      `display:none`（不单独高亮整块 X 楔形，避免与 inner 两套视觉）；全部用 `--layout-accent`
-      （**不要再引入 green/purple drop tokens**；删除 `--layout-drop-new-color` / `--layout-drop-hoist-color`）。
+      **高亮按同向 action 是否相同**：`placePaneZoneIndicator` 算 `directionAxis === parentBox.flowAxis ? "move" : "group"`
+      作为同向 outer action，与 `target.mode` 比较写 `data-highlight="wedge|kite"`。`wedge`（action 相同，通常两者
+      都 new pipe）：`[data-highlight="wedge"][data-direction]` 显示对应 `.nl-pane-drop-zone` 整块 X 楔形，菱形四段
+      保持淡色参考；`kite`（action 不同，内 new pipe/外 reorder）：隐藏所有 `.nl-pane-drop-zone`，仅
+      `[data-highlight="kite"][data-direction]` 高亮对应 `.nl-pane-drop-diamond-part`。2 `.nl-pane-drop-x` 始终隐藏；
+      全部用 `--layout-accent`（**不要再引入 green/purple drop tokens**；删除 `--layout-drop-new-color` /
+      `--layout-drop-hoist-color`）。
       `.nl-drop-hint` 挂在 body、定位在指针**左下方**（`translate3d(x - 18, y + 18)` + `translateX(-100%)`），
       不遮挡鼠标。视觉 parent 是目标直接父 track；move 用目标 `parentId` 的 track。Pane/Pipe 不合并。
     - **尺寸记忆**：`size` 永远沿当前父 pipe.flowAxis；跨轴移动清旧 token（`move-pane/move-pipe`）；`group-panes`
@@ -415,7 +421,7 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
   `workbench.spec.ts` 覆盖顶栏清理、两套 dragPreview、快捷键重绑/持久化/Reset、历史 pane、JS shell
   （browser 执行/typing guard/无 bridge 报错；CodeMirror 高亮/niri 补全/懒加载 async chunk）、pane/pipe parts 与 pane 头栏按钮、pane 拖出自动 wrap + 两个
   单成员 pipe 重组、默认新增 = JS shell + `niri.addPane()` 启动其它 pane、X 菱形方向生成竖向/横向子 pipe、
-  group 统一只高亮内菱形 kite 小段（inner/outer 一致；X 楔形与对角线隐藏）、reorder 用管道 edge 插入线无 hint、
+  X 高亮按同向 action 是否相同（action 相同→整块 X 楔形；不同→仅内菱形 kite 小段、外 X 用 edge 线）、reorder 用管道 edge 插入线无 hint、
   同轴内嵌多层 strip + 匹配轴外层重排、同向新建 pipe 保留原 pane 宽度、Shift+菱形 hoist 到最近同轴祖先、
   两 pane 组拖出一个 pane 自动 ungroup、root drop-target 只涂 body、组合/解体宽度记忆；
   `strip-positions.spec.ts` 覆盖 root 条带四边循环几何、纵向条带 chip 拖拽重排/splitter 不盖条带、嵌套顶条带；

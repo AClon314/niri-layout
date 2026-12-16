@@ -944,12 +944,15 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator[data-axis="x"] { width: 3px; }
 .nl-root .nl-drop-indicator[data-axis="y"] { height: 3px; }
 
-/* Pane drag zone: only the inner diamond is visible. Its four kite segments
-   give directional feedback (only the hovered kite highlights) for every
-   "new nested pipe" gesture, whether the pointer is in the inner diamond or a
-   mismatched outer X wedge. Outer X wedges and diagonal dividers stay hidden;
-   reorder/join uses the pipe edge insertion line instead. The diamond uses the
-   primary accent token (no green/purple drop tokens). */
+/* Pane drag zone: highlight follows whether inner and outer actions match.
+   - data-highlight="wedge": inner diamond and outer X same direction both
+     resolve to the same action (usually new nested pipe on a mismatched axis),
+     so the whole corresponding X wedge highlights (<| triangle for right).
+   - data-highlight="kite": they differ (inner new pipe vs outer reorder/join on
+     the parent axis), so only the inner diamond's hovered kite highlights; the
+     outer X uses the existing pipe edge insertion line and stays hidden here.
+   X diagonal dividers and inactive wedges are always hidden. All highlights
+   use the primary accent token (no green/purple drop tokens). */
 .nl-root .nl-drop-indicator.is-pane-zone {
   background: transparent;
   box-shadow: none;
@@ -958,13 +961,40 @@ export const LAYOUT_STYLES = `
   pointer-events: none;
   transition: none;
 }
-.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone,
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone {
+  position: absolute;
+  inset: 0;
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-top {
+  clip-path: polygon(0 0, 100% 0, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-right {
+  clip-path: polygon(100% 0, 100% 100%, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-bottom {
+  clip-path: polygon(100% 100%, 0 100%, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-left {
+  clip-path: polygon(0 100%, 0 0, 50% 50%);
+}
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="top"] .nl-pane-drop-zone.is-top,
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="right"] .nl-pane-drop-zone.is-right,
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="bottom"] .nl-pane-drop-zone.is-bottom,
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="left"] .nl-pane-drop-zone.is-left {
+  display: block;
+  opacity: 1;
+}
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-x {
   display: none;
   opacity: 0;
 }
 /* Inner diamond (~75% width/height, ~28% area), split into four directional
-   kite segments; only the segment matching the drop direction highlights. */
+   kite segments. In kite mode only the hovered segment highlights; in wedge
+   mode all four stay as a faint guide under the full X wedge highlight. */
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond {
   position: absolute;
   inset: 12.5%;
@@ -990,10 +1020,10 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part.is-left {
   clip-path: polygon(50% 50%, 25% 25%, 0 50%, 25% 75%);
 }
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="top"] .nl-pane-drop-diamond-part.is-top,
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="right"] .nl-pane-drop-diamond-part.is-right,
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="bottom"] .nl-pane-drop-diamond-part.is-bottom,
-.nl-root .nl-drop-indicator.is-pane-zone[data-direction="left"] .nl-pane-drop-diamond-part.is-left {
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="top"] .nl-pane-drop-diamond-part.is-top,
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="right"] .nl-pane-drop-diamond-part.is-right,
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="bottom"] .nl-pane-drop-diamond-part.is-bottom,
+.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="left"] .nl-pane-drop-diamond-part.is-left {
   opacity: 1;
   background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
 }

@@ -470,7 +470,7 @@ test("X inner diamond creates a nested vertical pipe on drop at center", async (
   });
 });
 
-test("X inner and mismatched outer group both highlight only the inner diamond kite", async ({ page }) => {
+test("X highlights the full wedge when inner/outer actions match, inner kite when they differ", async ({ page }) => {
   await open(page);
   await clearLayout(page);
   await page.waitForTimeout(120);
@@ -511,6 +511,7 @@ test("X inner and mismatched outer group both highlight only the inner diamond k
       const diagonal = root.querySelector(".nl-pane-drop-x.is-a") as HTMLElement;
       const style = getComputedStyle(root);
       return {
+        highlight: root.dataset.highlight,
         rootWidth: root.getBoundingClientRect().width,
         zones,
         diamonds,
@@ -520,48 +521,68 @@ test("X inner and mismatched outer group both highlight only the inner diamond k
       };
     });
 
-  // Inner diamond top segment (inside |nx|+|ny| <= 0.75).
+  // 1) Inner top on an x-flow root: top/bottom outer mismatch => outer and inner
+  // both create a new vertical pipe, so the whole top X wedge highlights.
   await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.35, { steps: 12 });
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
   await expect(indicator).toHaveAttribute("data-direction", "top");
   await expect(indicator).toHaveAttribute("data-kind", "group");
+  await expect(indicator).toHaveAttribute("data-highlight", "wedge");
   await expect(indicator.locator(".nl-pane-drop-diamond-part")).toHaveCount(4);
   await page.waitForTimeout(140);
-  const inner = await readZone();
-  // Inner diamond: only its hovered kite segment highlights; full X wedges stay hidden.
-  expect(inner.zones.top!.display).toBe("none");
-  expect(inner.zones.right!.display).toBe("none");
-  expect(inner.zones.bottom!.display).toBe("none");
-  expect(inner.zones.left!.display).toBe("none");
-  expect(inner.diamonds.top).toBeGreaterThan(0.9);
-  expect(inner.diamonds.right).toBeLessThan(0.5);
-  expect(inner.diamonds.bottom).toBeLessThan(0.5);
-  expect(inner.diamonds.left).toBeLessThan(0.5);
+  const innerTop = await readZone();
+  expect(innerTop.zones.top!.display).toBe("block");
+  expect(innerTop.zones.top!.opacity).toBe(1);
+  expect(innerTop.zones.top!.width).toBeGreaterThan(innerTop.rootWidth - 1);
+  expect(innerTop.zones.top!.clipPath).toContain("polygon");
+  expect(innerTop.zones.right!.display).toBe("none");
+  expect(innerTop.zones.bottom!.display).toBe("none");
+  expect(innerTop.zones.left!.display).toBe("none");
+  expect(innerTop.diamonds.top).toBeLessThan(0.5);
+  expect(innerTop.diamonds.top).toBeCloseTo(innerTop.diamonds.left!, 5);
 
-  // Outer top wedge on an x-flow root: top/bottom reorder is invalid, so it
-  // unions with the inner diamond and resolves as a new nested vertical pipe.
+  // 2) Inner left on an x-flow root: left/right outer would reorder (parent axis)
+  // while inner creates a new pipe => actions differ, so only the inner diamond
+  // left kite highlights; outer X stays hidden (edge line handles outer hover).
+  await page.mouse.move(target.x + target.width * 0.24, target.y + target.height * 0.5, { steps: 12 });
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(indicator).toHaveAttribute("data-direction", "left");
+  await expect(indicator).toHaveAttribute("data-kind", "group");
+  await expect(indicator).toHaveAttribute("data-highlight", "kite");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await page.waitForTimeout(140);
+  const innerLeft = await readZone();
+  expect(innerLeft.zones.top!.display).toBe("none");
+  expect(innerLeft.zones.right!.display).toBe("none");
+  expect(innerLeft.zones.bottom!.display).toBe("none");
+  expect(innerLeft.zones.left!.display).toBe("none");
+  expect(innerLeft.diamonds.left).toBeGreaterThan(0.9);
+  expect(innerLeft.diamonds.top).toBeLessThan(0.5);
+  expect(innerLeft.diamonds.right).toBeLessThan(0.5);
+  expect(innerLeft.diamonds.bottom).toBeLessThan(0.5);
+
+  // 3) Outer top wedge on the same x-flow root: outer also resolves to a new
+  // vertical pipe (same action) => full top X wedge highlights again.
   await page.mouse.move(target.x + target.width / 2, target.y + 6, { steps: 12 });
   await expect(indicator).toHaveAttribute("data-zone", "outer");
   await expect(indicator).toHaveAttribute("data-direction", "top");
   await expect(indicator).toHaveAttribute("data-kind", "group");
+  await expect(indicator).toHaveAttribute("data-highlight", "wedge");
   await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
   await page.waitForTimeout(140);
-  const union = await readZone();
-  // Mismatched outer X group shows no separate full X wedge; it uses the same
-  // inner diamond kite highlight as Figure 2 (only the top kite lights up).
-  expect(union.zones.top!.display).toBe("none");
-  expect(union.zones.top!.opacity).toBe(0);
-  expect(union.zones.right!.display).toBe("none");
-  expect(union.zones.bottom!.display).toBe("none");
-  expect(union.zones.left!.display).toBe("none");
-  expect(union.diamonds.top).toBeGreaterThan(0.9);
-  expect(union.diamonds.right).toBeLessThan(0.5);
-  expect(union.diamonds.bottom).toBeLessThan(0.5);
-  expect(union.diamonds.left).toBeLessThan(0.5);
-  expect(union.diagonalDisplay).toBe("none");
-  expect(union.dropNewVar).toBe("");
-  expect(union.dropHoistVar).toBe("");
+  const outerTop = await readZone();
+  expect(outerTop.zones.top!.display).toBe("block");
+  expect(outerTop.zones.top!.opacity).toBe(1);
+  expect(outerTop.zones.top!.width).toBeGreaterThan(outerTop.rootWidth - 1);
+  expect(outerTop.zones.right!.display).toBe("none");
+  expect(outerTop.zones.bottom!.display).toBe("none");
+  expect(outerTop.zones.left!.display).toBe("none");
+  expect(outerTop.diamonds.top).toBeLessThan(0.5);
+  expect(outerTop.diamonds.top).toBeCloseTo(outerTop.diamonds.left!, 5);
+  expect(outerTop.diagonalDisplay).toBe("none");
+  expect(outerTop.dropNewVar).toBe("");
+  expect(outerTop.dropHoistVar).toBe("");
   await page.mouse.up();
   const grouped = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -668,7 +689,30 @@ test("X left wedge creates a horizontal pipe inside a vertical parent", async ({
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
   await expect(indicator).toHaveAttribute("data-direction", "left");
+  await expect(indicator).toHaveAttribute("data-kind", "group");
+  // Left/right is perpendicular to this vertical parent, so inner and outer
+  // both resolve to a new horizontal pipe => highlight the whole left X wedge.
+  await expect(indicator).toHaveAttribute("data-highlight", "wedge");
   await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await page.waitForTimeout(140);
+  const wedge = await page.evaluate(() => {
+    const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
+    const left = root.querySelector(".nl-pane-drop-zone.is-left") as HTMLElement;
+    const kite = root.querySelector(".nl-pane-drop-diamond-part.is-left") as HTMLElement;
+    return {
+      display: getComputedStyle(left).display,
+      opacity: Number.parseFloat(getComputedStyle(left).opacity),
+      width: left.getBoundingClientRect().width,
+      rootWidth: root.getBoundingClientRect().width,
+      clipPath: getComputedStyle(left).clipPath,
+      kiteOpacity: Number.parseFloat(getComputedStyle(kite).opacity),
+    };
+  });
+  expect(wedge.display).toBe("block");
+  expect(wedge.opacity).toBe(1);
+  expect(wedge.width).toBeGreaterThan(wedge.rootWidth - 1);
+  expect(wedge.clipPath).toContain("polygon");
+  expect(wedge.kiteOpacity).toBeLessThan(0.5);
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => {
     const doc = window.__niriDemo.doc();
