@@ -44,6 +44,7 @@ import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
 import { createAutoScroller, type AutoScroller } from "./scroll.ts";
 import { isInteractiveTarget, px, setTranslate, stripAxis } from "./dom.ts";
+import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
 
 export interface InteractionHost {
   readonly root: HTMLElement;
@@ -101,6 +102,8 @@ export interface InteractionConfig {
   drag?: boolean;
   resize?: boolean;
   keyboard?: boolean;
+  /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
+  i18n?: LayoutI18n;
 }
 
 export interface Interactions {
@@ -222,6 +225,7 @@ interface StripSwipeState {
 
 export function createInteractions(host: InteractionHost, config: InteractionConfig = {}): Interactions {
   const doc = host.root.ownerDocument;
+  const t = translatorFor(config.i18n ?? defaultLayoutI18n);
   const win = doc.defaultView ?? window;
   const threshold = Math.max(0, config.dragThreshold ?? 4);
   const dragSource = config.dragSource ?? "header";
@@ -1001,15 +1005,19 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const sameParent = sourcePos?.parentId === target.parentId;
     let text: string;
     if (target.hoist) {
-      text = `Hoist into ${pipeName}`;
+      text = t("dom.drop.hoist", { pipe: pipeName });
     } else if (target.mode === "group") {
       const vertical = target.direction === "top" || target.direction === "bottom";
-      text = `New ${vertical ? "vertical" : "horizontal"} pipe · ${pipeName}`;
+      text = t("dom.drop.newPipe", {
+        orientation: t(vertical ? "dom.drop.orientations.vertical" : "dom.drop.orientations.horizontal"),
+        pipe: pipeName,
+      });
     } else {
       const before = target.direction === "top" || target.direction === "left";
+      const position = t(before ? "dom.drop.positions.before" : "dom.drop.positions.after");
       text = sameParent
-        ? `Reorder ${before ? "before" : "after"} in ${pipeName}`
-        : `Join ${pipeName} ${before ? "before" : "after"}`;
+        ? t("dom.drop.reorder", { pipe: pipeName, position })
+        : t("dom.drop.join", { pipe: pipeName, position });
     }
     hint.textContent = text;
   }
@@ -1663,7 +1671,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (isDetach === detach) return;
     ghost.classList.toggle("is-detach", detach);
     if (ghost.classList.contains("is-element")) return;
-    const detachLabel = state.isPipe ? "out of pipe" : "new group";
+    const detachLabel = t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
     ghost.textContent = detach ? `${state.chipLabel} · ${detachLabel}` : state.chipLabel;
   }
 
@@ -1981,14 +1989,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     finishHighlight();
   }
 
-  function parentPipeOf(nodeId: NodeId): NodeId | null {
-    const geometry = host.getGeometry();
-    const box = geometry.byId.get(nodeId);
-    if (!box?.parentId) return null;
-    const parent = geometry.byId.get(box.parentId);
-    return parent?.kind === "pipe" ? parent.id : null;
-  }
-
   // --- pointer lifecycle --------------------------------------------------
 
   const onPointerUp = (event: PointerEvent): void => {
@@ -2133,52 +2133,54 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     if (!keyboardEnabled) return;
     if (isInteractiveTarget(event.target)) return;
+    if (!event.altKey || event.metaKey) return;
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const active = activeLayer(docNow)?.activePaneId ?? null;
     if (!active) return;
-    const direction = directionFromKey(event);
-    if (!direction) return;
     const box = geometry.byId.get(active);
+    const direction = directionFromKey(event);
 
-    if (event.ctrlKey || event.metaKey) {
-      if (event.shiftKey) {
-        const pipeId = box?.parentId ? parentPipeOf(box.parentId) : null;
-        const command = pipeId ? movePipeCommandFor(docNow, pipeId, direction) : null;
+    if (direction) {
+      // Alt ≈ niri Mod (Super on Wayland). Alt+hjkl/arrows focus, Alt+Shift
+      // moves the pane, Alt+Ctrl moves the owning pipe left/right.
+      if (event.ctrlKey) {
+        if (direction !== "left" && direction !== "right") return;
+        const owningPipeId = box?.parentId ?? null;
+        const command = owningPipeId ? movePipeCommandFor(docNow, owningPipeId, direction) : null;
         if (command) {
           host.emit(command);
           event.preventDefault();
         }
         return;
       }
-      const command = moveCommandFor(docNow, active, direction);
+      if (event.shiftKey) {
+        const command = moveCommandFor(docNow, active, direction);
+        if (command) {
+          host.emit(command);
+          event.preventDefault();
+        }
+        return;
+      }
+      const next = neighborPane(geometry, active, direction);
+      if (!next) return;
+      event.preventDefault();
+      host.activate(next, { by: "keyboard", camera: "nearest" });
+      return;
+    }
+
+    if (event.ctrlKey) return;
+    const key = event.key;
+    if (key === "-" || key === "_" || key === "=" || key === "+") {
+      const base = config.resizeStep ?? 40;
+      const step = event.shiftKey ? base * 3 : base;
+      const grow = key === "=" || key === "+";
+      const command = resizeCommandFor(docNow, active, grow ? step : -step, geometry);
       if (command) {
         host.emit(command);
         event.preventDefault();
       }
-      return;
     }
-
-    if (event.altKey) {
-      if (direction !== "left" && direction !== "right") return;
-      const step = event.shiftKey ? (config.resizeStep ?? 40) * 3 : (config.resizeStep ?? 40);
-      const command = resizeCommandFor(
-        docNow,
-        active,
-        direction === "right" ? step : -step,
-        geometry,
-      );
-      if (command) {
-        host.emit(command);
-        event.preventDefault();
-      }
-      return;
-    }
-
-    const next = neighborPane(geometry, active, direction);
-    if (!next) return;
-    event.preventDefault();
-    host.activate(next, { by: "keyboard", camera: "nearest" });
   };
 
   const onFocusIn = (event: FocusEvent): void => {

@@ -1,6 +1,12 @@
-import type { Pane } from "@niri-layout/core";
+import type { Pane, Size } from "@niri-layout/core";
+import type { MessageParams } from "@niri-layout/i18n";
 
 export type ShellRuntimeId = "browser" | "nodejs" | "bun";
+
+export interface ShellI18n {
+  readonly locale?: string;
+  t(key: string, params?: MessageParams): string;
+}
 
 export interface ShellBridgeRequest {
   runtime: "nodejs" | "bun";
@@ -26,7 +32,7 @@ declare global {
 export interface ShellPaneOptions {
   id?: string;
   title?: string;
-  size?: "fit" | "fill" | number;
+  size?: Size;
   pipeId?: string;
 }
 
@@ -57,7 +63,10 @@ export interface ShellStateStore {
 export interface ShellEditorOptions {
   value: string;
   ariaLabel?: string;
+  placeholder?: string;
   host: ShellHost;
+  /** Optional translator passed through to editor/completion UI. */
+  i18n?: ShellI18n;
   /** The element that will receive the editor DOM; useful for theme/measure hooks. */
   container: HTMLElement;
   onChange(code: string): void;
@@ -80,6 +89,8 @@ export interface MountShellPaneOptions {
   pane: Pane;
   host: ShellHost;
   store: ShellStateStore;
+  /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
+  i18n?: ShellI18n;
   /** Optional rich editor (for example CodeMirror). Textarea is the fallback. */
   loadEditor?: ShellEditorLoader;
 }

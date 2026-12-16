@@ -18,6 +18,8 @@ export interface HistoryPaneEnv {
   redo(): void;
   /** Undo until `entries.length === target`. */
   undoTo(target: number): void;
+  /** Optional translator; falls back to English literals. */
+  t?: (key: string, params?: Record<string, string | number>) => string;
 }
 
 function div(className: string, text?: string): HTMLDivElement {
@@ -40,6 +42,8 @@ function entryLabel(entry: HistoryEntry, describe: (command: LayoutCommand) => s
 }
 
 export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPaneEnv): (() => void) | void {
+  const tr = (key: string, fallback: string, params?: Record<string, string | number>): string =>
+    env.t ? env.t(key, params) : fallback;
   slot.replaceChildren();
   const root = div("demo demo-history");
   root.dataset.pane = pane.id;
@@ -51,8 +55,8 @@ export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPan
   head.append(tag, count);
 
   const bar = div("history-toolbar");
-  const undoBtn = button("btn history-btn", "↶ Undo");
-  const redoBtn = button("btn history-btn", "↷ Redo");
+  const undoBtn = button("btn history-btn", tr("demo.historyPane.undo", "↶ Undo"));
+  const redoBtn = button("btn history-btn", tr("demo.historyPane.redo", "↷ Redo"));
   bar.append(undoBtn, redoBtn);
 
   const list = div("history-list");
@@ -69,15 +73,25 @@ export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPan
     const history = env.history;
     const past = history.entries;
     const future = history.futureEntries;
-    count.textContent = `${past.length} undo · ${future.length} redo`;
+    count.textContent = tr("demo.historyPane.count", `${past.length} undo · ${future.length} redo`, {
+      past: past.length,
+      future: future.length,
+    });
     undoBtn.disabled = !history.canUndo;
     redoBtn.disabled = !history.canRedo;
     footLeft.textContent = history.canUndo
-      ? `last: ${entryLabel(past.at(-1)!, env.describe)}`
-      : "no layout edits yet";
+      ? tr("demo.historyPane.last", `last: ${entryLabel(past.at(-1)!, env.describe)}`, {
+          label: entryLabel(past.at(-1)!, env.describe),
+        })
+      : tr("demo.historyPane.noEdits", "no layout edits yet");
     list.replaceChildren();
     if (past.length === 0 && future.length === 0) {
-      list.appendChild(div("history-empty", "Make a layout edit (add/move/resize) to populate the operation list."));
+      list.appendChild(
+        div(
+          "history-empty",
+          tr("demo.historyPane.empty", "Make a layout edit (add/move/resize) to populate the operation list."),
+        ),
+      );
       return;
     }
     for (const [index, entry] of past.entries()) {
@@ -85,7 +99,7 @@ export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPan
       row.type = "button";
       row.className = "history-row";
       row.dataset.historyIndex = String(index);
-      row.title = "Undo back to before this operation";
+      row.title = tr("demo.historyPane.rowTitle", "Undo back to before this operation");
       const seq = document.createElement("span");
       seq.className = "history-seq";
       seq.textContent = String(index + 1);

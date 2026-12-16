@@ -1,7 +1,8 @@
 # @niri-layout/demo
 
 Vanilla TS + Vite acceptance fixture for the layout model (layers → pipes →
-panes): a mock **code-graph workbench**. No framework, no CDN, no CSS framework.
+panes): two scenarios — a mock **code-graph workbench** (default) and a mock
+**Blender workspace** — plus iframe panes and en_US/zh_CN i18n. No framework, no CDN, no CSS framework.
 
 > Internal fixture, not published. Usage docs for the library live in the repo
 > root [`README.md`](../../README.md); development workflow in
@@ -45,22 +46,25 @@ circular.
 
 | control | command(s) |
 | --- | --- |
-| `N` / `Shift+N` (shortcut) | `insert-pane` next to the active pane + `focus-pane` / `insert-pipe` (new y-flow pipe at the active branch); both default to a JS shell pane, other kinds (incl. empty `blank`) via `niri.addPane(kind, opts)` in the shell; default shell code is a runnable `niri.addPane("blank", …)` example; shell code uses the optional CodeMirror 6 adapter (JS highlighting + niri API completion, lazily loaded with textarea fallback) |
-| `X` / `Shift+X` (shortcut) | `remove-pane` / `remove-pipe` |
+| scenario selector | switches `code-graph` ↔ `blender` (mock viewport / outliner / properties / timeline / tool rail), closes pop-outs, resets history, persists scenario |
+| lang selector | switches `en_US` ↔ `zh_CN` from pure JSON catalogs in `@niri-layout/i18n`; refreshes demo chrome + injected DOM/shell labels |
+| `Alt+T` / `Alt+Shift+T` | `insert-pane` next to the active pane + `focus-pane` / `insert-pipe` (new y-flow pipe at the active branch); both default to a JS shell pane, other kinds (incl. `blank`, `viewport`, `iframe`) via `niri.addPane(kind, opts)` in the shell; default shell code is a runnable `niri.addPane("blank", …)` example; shell uses optional CodeMirror 6 (lazily loaded, textarea fallback) |
+| `Alt+Q` / `Alt+Shift+Q` | `remove-pane` / `remove-pipe` |
 | `↶` / `↷` | `createHistory({ recordFocus: false })` |
 | `Reset` | reseed the workbench |
 | `Flow: scroll|tabs` | `set-pipe-flow` on the pipe that owns the active pane |
 | `size: fit/fill/420/240` | `set-node-size` on the active pane |
 | `Layers` (root manager) | toggles the layer switcher panel (`focus-layer`, `set-layer-style`); panel lives at the top of `.nl-root` |
 | `+100 panes` | 100 `insert-pane` commands as one undo step (`applyBatch`) |
+| `+8 iframes` | 8 sandboxed iframe panes as one undo step (`srcdoc` local mock; gradual stress 8→16→undo) |
 | `Close all` (root manager) / `niri.close_all()` | clears the active root pipe (no demo toolbar Clear button) |
 | `Copy JSON` / `Import JSON` (root manager) | `serialize` / `deserialize` (+ repaired-issue warning) |
 | root manager host buttons | `Keys` (shortcut sheet), `Import JSON`, `Layers` |
 | `Theme` | cycles Auto → Day ink → Night OLED → Warm (persisted separately) |
 | `Density` | cycles Auto → Compact → Default → Touch (typography + spacing + control size; persisted separately) |
 | `Drag: title/whole DOM` | cycles drag preview style (`label` chip ↔ whole pane/pipe DOM clone; persisted separately) |
-| `Keys` (root manager) | opens the VSCode-style shortcut settings sheet (`Mod+/`; search, record, conflict, reset) |
-| empty layout click | NO PANES: clicking blank layout space inserts a pane (`N` also works) |
+| `Keys` (root manager) | opens the VSCode-style shortcut settings sheet (`Alt+/`; search, record, conflict, reset) |
+| empty layout click | NO PANES: clicking blank layout space inserts a pane (`Alt+T` also works) |
 | drag pane onto another pane | two hit layers, only the inner diamond is visible (accent color, four highlight segments): matching-axis outer zones reorder/join in the current parent pipe using the existing pipe edge insertion line (no hint/overlay); mismatched outer zones union with the diamond and emit `group-panes`; inner diamond (75% width/height, ~28% area) always creates a nested pipe even same-axis (Shift hoists via edge line). Same-direction new pipes preserve original implicit pane widths/heights (`paneSizes`/`paneSize`); combining inherits target width; Ungroup and dragging a pane out of a two-pane group flatten singletons into the parent |
 
 `window.__niriDemo = { handle, history, doc(), serialize() }` is exposed for the
@@ -68,18 +72,22 @@ e2e suite, which polls document state instead of pixels where possible.
 
 ## Keys & gestures
 
-- `←→↑↓` / `hjkl` focus the nearest pane; `Ctrl` + arrows/hjkl move the pane
-  (along its pipe, or into the neighbouring pipe / tab group).
-- `Ctrl+Shift` + arrows/hjkl move the whole pipe; `Alt+←→` resizes the owning
-  slot (`Shift` = 3× step); `Esc` cancels a gesture.
-- `N` add pane · `Shift+N` add pipe · `X` / `Shift+X` close pane/pipe · `Alt+E` history pane · `Alt+J` JS shell pane.
+Defaults follow niri with **Alt as Mod** (Super on Wayland):
+
+- `Alt+H/J/K/L` or `Alt+Arrows` focus the nearest pane; `Alt+Shift+H/J/K/L` / arrows move the pane
+  (along its pipe, or into the neighbouring sibling pipe / group); `Alt+Ctrl+H/L` moves the whole owning pipe.
+- `Alt+Minus` / `Alt+Equal` resize the owning slot; `Esc` cancels a gesture.
+- `Alt+T` add pane · `Alt+Shift+T` add pipe · `Alt+Q` / `Alt+Shift+Q` close pane/pipe · `Alt+E` history pane · `Alt+Shift+E` JS shell pane.
+- `Alt+R` cycle group meta · `Alt+S` cycle strip edge · `Alt+Shift+W` toggle flow · `Alt+U/I` next/previous layer · `Alt+O` overlay · `Alt+Shift+O` Layers.
+- `Alt+Y` theme · `Alt+D` density · `Alt+G` drag preview · `Alt+?` (or `?`) help · `Alt+Z` / `Alt+Shift+Z` undo/redo · `Alt+/` shortcut settings.
 - In the JS shell CodeMirror 6 editor: `Ctrl/Cmd+Enter` runs, `Ctrl/Cmd+Space` or typing `.` / `("` opens completion (niri API, pane kinds, host actions, options); the editor chunk is loaded on first shell mount and falls back to a textarea if loading fails.
-- `O` overlay layer · `S` layer stack panel · `T` theme cycle · `D` density cycle · `G` drag preview cycle · `?` help · `Mod+Z` / `Mod+Shift+Z` undo/redo · `Mod+/` shortcut settings.
+- TUI (`src/term.ts`) uses the same Alt vocabulary (parsed from ESC prefix / CSI modifiers) and has headless tests in `test/term.test.ts` (`bun test`).
 - Pointer: drag a pane header or tab (4px threshold, ghost, drop indicator, edge auto-scroll; dragging a pane outside the layout wraps it in a new pipe), click a splitter once to arm and again to toggle `extend`/`resize`, drag a splitter, click a tab, click the strip `+`, click the pane header `×` (bottom-right, right of the pane size tail) to close that pane. Manager `Strip:` cycles the tab strip bottom → top → left → right (core command `set-pipe-strip-position`); vertical strips scroll/drag along y.
 
 ## Persistence & perf
 
-`localStorage["niri-layout-demo/v3"]`, debounced 200 ms and flushed on
+`localStorage["niri-layout-demo/v3"]` (doc), `niri-layout-demo/scenario` (scenario),
+`niri-layout-demo/locale` (en_US / zh_CN), debounced 200 ms and flushed on
 `pagehide`, restored through `deserialize()` (unparseable payloads fall back to
 the seed; repaired ones are listed in the warning chip). The status bar shows
 doc counts, the active layer/pane, the last command, viewport + root-child

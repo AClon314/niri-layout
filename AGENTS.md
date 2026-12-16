@@ -121,20 +121,29 @@ packages/dom/src/
   styles.ts     LAYOUT_STYLES + ensureStyles
   dom.ts        小工具（el/translate/readVar/prefersReducedMotion…）
 packages/demo/             验收现场，不发布
-  index.html src/main.ts   浏览器 demo（workbench + overlay 两层）
+  index.html src/main.ts   浏览器 demo（code-graph / blender 双场景 + overlay）
   src/shortcuts.ts         全局快捷键注册/录制/冲突/localStorage（demo 原型，后续可抽包）
+  src/keymap.ts            Web/TUI 共享默认键位（Alt ≈ niri Super；demo 动作 + 布局键位）
+  src/i18n.ts              demo locale 存取 / 创建 @niri-layout/i18n 实例 / document lang 同步
+  src/scenarios.ts         scenario registry（code-graph / blender seed）
+  src/blenderScenario.ts   mock Blender 场景 seed + 面板 HTML（纯 core 类型 + SVG/CSS）
   src/extraPanes.ts        交互式 history list pane（JS shell 已抽到 @niri-layout/shell-web）
-  src/layoutDoc.ts         种子文档 + mock code-graph pane 内容
+  src/layoutDoc.ts         code-graph 种子 + mock pane 内容 + ALL_PANE_KINDS 单一注册表（含 iframe）
   popout.html src/popout.ts  弹出窗口入口页（mountPopoutPage）
-  src/term.ts              纯 core 终端适配器（ASCII / 交互 TUI）
+  src/term.ts              纯 core 终端适配器（ASCII / 交互 TUI；可 import 测试）
+  test/term.test.ts        TUI parser/keymap parity/session/几何/CLI 测试（bun test）
   perf.html src/perf.ts    性能基线页
-  e2e/*.spec.ts            Playwright
+  e2e/*.spec.ts            Playwright（含 scenarios.spec.ts：双场景 / iframe 压测 / i18n / 默认快捷键）
 packages/shell-web/src/     可选 Web JS shell 基础包（零外部运行时依赖）
   shell.ts / editor.ts / runner.ts / state.ts / styles.ts / types.ts
 packages/shell-web/test/    bun test（runner/format/state/bridge）
 packages/shell-codemirror/src/  可选 CodeMirror 6 适配层（唯一引用 @codemirror/* 的包）
   index.ts / completions.ts
 packages/shell-codemirror/test/  bun test（completion source）
+packages/i18n/              可选纯 JSON 国际化词典 + 零依赖 helper
+  locales/en_US.json / zh_CN.json   纯数据词典（dom / shell / completions / demo）
+  src/index.ts                       createI18n / interpolate / mergeCatalog / normalizeLocale
+  test/                              词典 key/placeholder parity + helper 单测
 ```
 
 ## 命令
@@ -142,7 +151,7 @@ packages/shell-codemirror/test/  bun test（completion source）
 ```bash
 bun install
 bun run typecheck   # 全仓 tsc strict（core/dom/demo/src + e2e + demo 根级 ts）
-bun run test        # core + shell-web + shell-codemirror（bun test）
+bun run test        # core + i18n + shell-web + shell-codemirror + demo/test（bun test）
 bun run demo        # Vite dev :5173
 bun run demo:build  # dist（index.html + perf.html）
 bun run e2e         # Playwright（自动起 preview :4173）
@@ -159,14 +168,15 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
 
 - `core`：零运行时依赖、零 DOM、无 `Date.now()/Math.random()` 参与状态（id 用 `nextId`）。
   必须能在 Node/Bun/Worker 跑；`bun test` 就是这条线。
-- `dom`：只依赖 core；只用原生能力（Pointer Events、`setPointerCapture`、`ResizeObserver`、rAF、
-  原生滚动、CSS transform / 自定义属性）；不导出组件、不引框架。
-- `shell-web`：可选 shell 基础包，**零外部运行时依赖**（peer 仅类型 `@niri-layout/core`）；DOM 原生、
-  内含 textarea fallback、`ShellEditorLoader` 注入点、`ShellHost`、`ShellStateStore`；不 import CodeMirror。
+- `dom`：只依赖 core + 内部零依赖 `@niri-layout/i18n`；只用原生能力（Pointer Events、`setPointerCapture`、`ResizeObserver`、rAF、
+  原生滚动、CSS transform / 自定义属性）；不导出组件、不引框架；可选 `i18n?: LayoutI18n` 注入（默认 en_US）。
+- `shell-web`：可选 shell 基础包，**零外部运行时依赖**（peer 仅类型 `@niri-layout/core` + 内部 workspace `@niri-layout/i18n`）；DOM 原生、
+  内含 textarea fallback、`ShellEditorLoader` 注入点、`ShellHost`、`ShellStateStore`；不 import CodeMirror；可选 `i18n` 注入用于 UI/status/completion。
 - `shell-codemirror`：可选叶子包，唯一允许引用 CodeMirror 6 的包；CodeMirror 模块必须放 **`peerDependencies`**
   （宿主共享唯一实例，避免重复 `@codemirror/state`/`view`/language facet 身份冲突），开发用 `devDependencies`
   仅用于本仓类型检查/测试；模块加载使用动态 `import()`，不要顶层实例化。
-- `demo`：验收用，不发布；`src/term.ts` **只能 import core**（无头证明）。
+- `i18n`：纯 JSON 数据（`en_US` / `zh_CN`）+ 零依赖 helper；任何框架可直接消费 JSON，也可注入 `{ t(key, params), locale?, revision? }`；不引入任何 i18n 框架；稳定 id/命令/CSS/API/mock pane title 不翻译。
+- `demo`：验收用，不发布；`src/term.ts` **只能 import core**（无头证明）；`keymap.ts` 是 Web/TUI 默认键位单一来源（TUI 内复制 `TERM_ACTION_KEYS` 并由 `demo/test/term.test.ts` 断言 parity）。
 
 ## 不变量（测试 & review 按这个查）
 
@@ -357,7 +367,7 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     - 共享 core 原语：`isRootPipe` / `layerOfRootPipe` / `isAncestor` / `layerOfNode` / `firstPaneInSubtree` /
       `describeCommand`；geometry 的 `pipeStripGeometry` 统一 strip-inner；DOM 的 `stripAxis` / `stripChips` /
       `activateAfterDrag`，不要复制本地 `containsNode` 或 strip 方向判断。
-38. **默认新增 pane = JS shell + launcher API**：demo 的 `newPane()` 统一使用 `makePane("shell")`，`N`/`Shift+N`/
+38. **默认新增 pane = JS shell + launcher API**：demo 的 `newPane()` 统一使用 `makePane("shell")`，`Alt+T`/`Alt+Shift+T`/
     strip `+`/manager `+ Pane` 都走它；`niri.addPane/addPipe/runAction/close_all` 通过 `ShellPaneEnv` 注入 AsyncFunction，
     使用 `launchedPane(kind, options)` 校验 kind/id 后复用 `addPaneWith`/`addPipeOfKind`；`+100 panes` 压测走
     `newCyclePane()` 保持 mock 类型循环。新增 pane 类型必须同时加入 `ALL_PANE_KINDS` 与 layoutDoc 的
@@ -366,8 +376,9 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
 39. **demo 快捷键系统**：修饰键单独的 keydown（Control/Alt/Shift/Meta）在 `comboFromEvent` 必须返回空串，
     否则录制绑定会先被 `Control` 键截胡；typing target（input/textarea/select/contenteditable）全局跳过；
     录制态用 window capture + `stopImmediatePropagation` 抢占，Esc 取消、Ctrl+Backspace 清除；
-    `Alt+H/J/K/L` 中 `Alt+H/L` 会撞 layout 的 alt+resize，所以默认历史/shell 用 `Alt+E`/`Alt+J` 并保持
-    快捷键只绑定非方向键字母/组合。
+    默认键位已统一改为 Alt ≈ niri Super（`Alt+H/J/K/L` 焦点、`Alt+Shift+...` 移动 pane、`Alt+Control+H/L` 移动 pipe、
+    `Alt+Minus/Equal` resize、`Alt+T/Q` 增删、`Alt+E`/`Alt+Shift+E` 历史/shell），不要再把 Alt+方向 分配给 resize；
+    demo 动作表与 TUI 复制的 `TERM_ACTION_KEYS` 必须保持 keymap parity（`packages/demo/test/term.test.ts`）。
 40. **history label/futureEntries**：`HistoryEntry.label` 与 `LayoutHistory.futureEntries` 是 core 的可选扩展
     （不破坏原接口）；demo 的 history pane 同时渲染 past 与 dimmed future 行，测试断言 past 要排除 `.is-future`。
 41. **tree shaking**：`core` 导出级 tree-shake 有效；`dom` 受 `mount.ts/pointer.ts/styles.ts` 的单一
@@ -400,10 +411,16 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     `.cm-content[contenteditable]` 必须被快捷键/pointer typing guard 视为输入区；补全 source 保留 JS 语言自身
     snippets/局部变量 + niri/console/print/kinds/actions/options keys。
 
+45. **默认快捷键 = Alt 作为 niri Mod/Super**：`packages/demo/src/keymap.ts` 定义 `Alt+H/J/K/L` 焦点、`Alt+Shift+...` 移动 pane、`Alt+Control+H/L` 移动 pipe、`Alt+Minus/Equal` resize、`Alt+T/Q` 增删、`Alt+Z/Shift+Z` undo/redo 等；DOM 内置键盘（`pointer.ts`）和 TUI 解析器消费同一语义。`pointer.ts` 不再用 Ctrl 移动或 Alt+Arrow resize；TUI 用 ESC 前缀解析 Alt、CSI modifier 解析 Alt+Shift+Arrows；`term.ts` 不 import keymap（保持只 import core），但 `demo/test/term.test.ts` 强制 keymap parity。不要恢复旧的裸 N/X/F/R/T/D/G 作为布局默认（`?` 和 `1-9`/`[`/`]` 保留为帮助/图层/pipe fallback）。
+46. **i18n 纯 JSON + 注入，不引框架**：`@niri-layout/i18n` 只提供 JSON 词典和零依赖 helper（nested lookup、`{var}`、`one/other`、locale normalize/fallback、prototype pollution 防护、`revision`）；DOM/shell/demo 只接受 `{ t, locale?, revision? }`。默认 en_US 保证原有测试/宿主不变；DOM 的 stripKey/managerKey 必须包含 `i18n.revision`，locale 切换时 demo 调 `i18n.setLocale` + `handle.invalidate()` 才能重建 manager/strip 文本；splitter title/容器 aria 在 render 时刷新。`LayoutDoc` 中的 pane title、command/action id、CSS class、localStorage key、mock data 不翻译；新增 UI 文案必须同时补 en_US/zh_CN 并保持 key/placeholder parity（`i18n` 测试会查）。
+47. **iframe pane 是 demo/host 层能力，不进 core schema**：标题 detail 为 http(s) 时作为真实 `src`，否则本地确定性 `srcdoc`；iframe 必须 `sandbox`（真实 URL 不给 allow-same-origin；mock srcdoc 只 allow-same-origin）、`loading="lazy"`、`referrerpolicy="no-referrer"`；非激活 iframe 由 CSS `pointer-events:none` 让第一次点击先激活 pane；嵌入内容不冒泡布局键盘/拖拽事件，这是嵌入边界限制。不要给 Pane 加通用 url 字段；压测使用 `+8 iframes`（单步 undo）和 `e2e/scenarios.spec.ts` 的 8→16→undo 渐进流程，不把几十个 iframe 放进常规 seed/perf。
+48. **双场景 demo**：`scenarios.ts` 是 scenario registry；`layoutDoc.ts` 保持 code-graph 默认 seed 与 pane kind 单一注册表 `ALL_PANE_KINDS`，`blenderScenario.ts` 是纯 core 类型 + 确定性 SVG/CSS mock（无外部资源/WebGL）；切换 scenario 必须 `closeAllSurfaces()` + `history.reset(scenarioSeed(id))` + 持久化 scenario key；code-graph 默认 seed id/结构不能改，否则旧 e2e 全崩。Blender 可复用新 pane kinds（viewport/outliner/properties/timeline/toolbar），这些也必须在 `ALL_PANE_KINDS`/`SLUGS`/`paneBodyHtml` 中注册。
+49. **core 树查询缓存/共享原语**：`doc.ts` 用 `WeakMap<LayoutDoc, TreeIndex>` 缓存 parent/position/layerOwner/layerNodes/layerPanes/firstPane/tin-tout（isAncestor O(1)、findNodePosition/parentOf/layerOfNode 不再全表扫）；不可变 doc 换引用自动失效，绝不在索引里缓存可变对象。reducer 用 `findNodePositionInNodes`/`collectSubtreeIds`/`collectSubtreePaneIds`/`firstPaneInNodes`/`parentPipeOf` 共享原语，不要复制遍历；`geometry` 的 pane 固定尺寸仍按旧语义用 `minPaneHeight` clamp（有测试固化），不要擅自改 `clampSize` 轴规则，resize 命令用 `nodeSizeLimits`。`boundsFromOptions(options, overrides)` 供 mount currentBounds 复用。
+
 ## 测试
 
-- **core 单测**：`packages/core/test` + `packages/shell-web/test` + `packages/shell-codemirror/test`，`bun test`
-  （`bun run test`）。新命令/字段必须同时补 `commands`、`validate`、
+- **单测**：`packages/core/test` + `packages/i18n/test` + `packages/shell-web/test` + `packages/shell-codemirror/test` + `packages/demo/test`，`bun test`
+  （`bun run test`；当前 342 pass）。core `tree-index.test.ts` 覆盖 WeakMap 索引、共享 mutable helpers、跨 doc 失效。新命令/字段必须同时补 `commands`、`validate`、
   `history`（影响 undo 时）与 `invariants.property.test.ts`（fast-check，固定 seed）。
   `resize-node`/`resize-pair` 的夹取按节点轴向上限：pipe 用 `minPipeSize/maxPipeSize`，pane 用
   `minWidth/minHeight` 或 `CommandBounds.minPaneWidth/minPaneHeight`（与 CSS 变量对齐）。
@@ -430,7 +447,9 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
   `helpers.ts` 提供 root manager Close all 清空与宿主按钮点击 helper；
   `themes.spec.ts` 覆盖 auto 日夜跟随 prefers-color-scheme、三套主题循环/持久化/键盘 T；
   `design.spec.ts` 覆盖 density 预设/独立变量覆盖/按钮 32px、统一 gap + 每 pipe gap 继承、flow 继承与显式覆盖、
-  相机动画默认/曲线/关闭、pipeName 滚轮激活时相机跟随、activate(target, options) 的 Pipe/Pane 解析与 camera 策略。
+  相机动画默认/曲线/关闭、pipeName 滚轮激活时相机跟随、activate(target, options) 的 Pipe/Pane 解析与 camera 策略；
+  `scenarios.spec.ts` 覆盖 code-graph↔blender 场景与 mock 面板、iframe srcdoc/沙箱/8→16 渐进压测/undo 清理、en_US↔zh_CN 纯 JSON i18n（chrome/manager/strip/splitter/shell/help/persist）、Alt 默认快捷键与 Keys sheet。
+  `demo/test/term.test.ts` 覆盖 TUI parser（ESC/CSI/多键）、Web/TUI keymap parity、focus/move/resize/flow/strip 四边/增删/图层/面板与 CLI scripted 烟测。
   core `traits.test.ts` 覆盖 resolvePipeTraits（含 stripPosition）、三态继承/缓存、gap 几何与序列化；
   `strip-and-size.test.ts` 覆盖 stripPosition 四边几何/inner/scroll/drop/expand 与 group/wrap/dissolve/move 尺寸记忆。
   core `expand-dissolve.test.ts` 覆盖 dissolve 命令、默认命名与 `planPipeExpand` 数学性质（fast-check

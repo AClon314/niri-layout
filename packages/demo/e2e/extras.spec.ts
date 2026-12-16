@@ -36,7 +36,7 @@ test("horizontal root pipe always shows a tab bar, even with one child", async (
   await expect(rootStrip.locator(".nl-pipe-strip-label")).toBeVisible();
   expect(await rootStrip.locator(".nl-pipe-strip-tab").count()).toBe(0);
 
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await page.waitForTimeout(220);
   const state = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();

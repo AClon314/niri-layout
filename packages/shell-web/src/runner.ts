@@ -1,9 +1,13 @@
+import { createI18n } from "@niri-layout/i18n";
 import type {
   ShellBridgeResult,
   ShellHost,
+  ShellI18n,
   ShellPaneOptions,
   ShellRuntimeId,
 } from "./types.ts";
+
+const defaultRunnerI18n = createI18n();
 
 export function formatShellValue(value: unknown): string {
   if (typeof value === "string") return value;
@@ -45,21 +49,22 @@ export interface NiriShellApi {
   closeAll(): void;
 }
 
-export function createNiriShellApi(host?: ShellHost): NiriShellApi {
+export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShellApi {
+  const active = i18n ?? defaultRunnerI18n;
   const requireHost = (): ShellHost => {
-    if (!host) throw new Error("This shell mount has no host actions attached.");
+    if (!host) throw new Error(active.t("shell.errors.noHost"));
     return host;
   };
   return {
     kinds: [...(host?.kinds ?? [])],
     addPane(kind = "list", options: ShellPaneOptions = {}): string {
       const id = requireHost().addPane(kind, options);
-      if (!id) throw new Error(`failed to add pane (${kind})`);
+      if (!id) throw new Error(active.t("shell.errors.addPaneFailed", { kind }));
       return id;
     },
     addPipe(kind = "list", options: Omit<ShellPaneOptions, "pipeId"> = {}): string {
       const id = requireHost().addPipe(kind, options);
-      if (!id) throw new Error(`failed to add pipe (${kind})`);
+      if (!id) throw new Error(active.t("shell.errors.addPipeFailed", { kind }));
       return id;
     },
     runAction(actionId: string): boolean {
@@ -101,14 +106,16 @@ export async function runShellCode(
   runtime: ShellRuntimeId,
   code: string,
   host: ShellHost,
+  i18n?: ShellI18n,
 ): Promise<string> {
+  const active = i18n ?? defaultRunnerI18n;
   if (runtime === "browser") {
-    return await runBrowserCode(code, createNiriShellApi(host));
+    return await runBrowserCode(code, createNiriShellApi(host, active));
   }
   const bridge = typeof window === "undefined" ? undefined : window.__niriShellBridge;
   if (!bridge) {
     return (
-      `No ${runtime} bridge in this document.\n` +
+      `${active.t("shell.bridge.missing", { runtime })}\n` +
       "Inject window.__niriShellBridge = { run: async ({ runtime, code }) => ({ output, error }) } " +
       "from your host (Node/Bun worker, native shell, or dev server) to execute this runtime."
     );

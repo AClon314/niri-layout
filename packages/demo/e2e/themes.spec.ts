@@ -126,12 +126,12 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
 test("keyboard T cycles theme", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page);
-  await page.keyboard.press("t");
+  await page.keyboard.press("Alt+y");
   await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Day ink");
-  await page.keyboard.press("t");
+  await page.keyboard.press("Alt+y");
   await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Night OLED");
-  await page.keyboard.press("t");
+  await page.keyboard.press("Alt+y");
   await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Warm");
-  await page.keyboard.press("t");
+  await page.keyboard.press("Alt+y");
   await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Auto · Day");
 });

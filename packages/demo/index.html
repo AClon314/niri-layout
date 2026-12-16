@@ -69,23 +69,25 @@
           <section>
             <h3>Keyboard</h3>
             <dl class="keys">
-              <dt><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> / <kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd></dt>
-              <dd>Focus the nearest pane (geometry based, crosses nested pipes / groups)</dd>
-              <dt><kbd>Ctrl</kbd> + arrows / hjkl</dt>
+              <dt><kbd>Alt</kbd> + <kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> / <kbd>Alt</kbd> + arrows</dt>
+              <dd>Focus the nearest pane (geometry based, crosses nested pipes / groups). niri uses Super as Mod; web/TUI use Alt</dd>
+              <dt><kbd>Alt</kbd><kbd>Shift</kbd> + <kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> / arrows</dt>
               <dd>Move the active pane along its pipe, or into the neighbouring sibling pipe (group)</dd>
-              <dt><kbd>Ctrl</kbd><kbd>Shift</kbd> + ← <kbd>→</kbd></dt>
+              <dt><kbd>Alt</kbd><kbd>Ctrl</kbd> + <kbd>H</kbd>/<kbd>L</kbd> / arrows</dt>
               <dd>Move the whole owning pipe one slot inside its parent pipe</dd>
-              <dt><kbd>Alt</kbd> + <kbd>←</kbd><kbd>→</kbd></dt>
-              <dd>Resize the slot that owns the active pane (add <kbd>Shift</kbd> for a 3× step)</dd>
+              <dt><kbd>Alt</kbd> + <kbd>-</kbd>/<kbd>=</kbd></dt>
+              <dd>Resize the slot that owns the active pane (Alt+Minus shrink, Alt+Equal grow)</dd>
               <dt><kbd>Esc</kbd></dt>
               <dd>Cancel a drag / resize, close a sheet</dd>
-              <dt><kbd>O</kbd> · <kbd>S</kbd> · <kbd>T</kbd> · <kbd>D</kbd> · <kbd>G</kbd> · <kbd>?</kbd></dt>
+              <dt><kbd>Alt</kbd>+<kbd>O</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>O</kbd> · <kbd>Alt</kbd>+<kbd>Y</kbd> · <kbd>Alt</kbd>+<kbd>D</kbd> · <kbd>Alt</kbd>+<kbd>G</kbd> · <kbd>Alt</kbd>+<kbd>?</kbd></dt>
               <dd>Toggle the overlay layer · the layer stack panel · cycle themes (Auto / Day ink / Night OLED / Warm) · cycle density (Auto / Compact / Default / Touch) · cycle drag preview (title chip / whole DOM) · this help</dd>
-              <dt><kbd>N</kbd> · <kbd>Shift</kbd>+<kbd>N</kbd> · <kbd>X</kbd> · <kbd>Shift</kbd>+<kbd>X</kbd></dt>
+              <dt><kbd>Alt</kbd>+<kbd>T</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>T</kbd> · <kbd>Alt</kbd>+<kbd>Q</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>Q</kbd></dt>
               <dd>Add pane · add pipe · close pane · close pipe (all configurable in <kbd>Keys</kbd>)</dd>
-              <dt><kbd>Alt</kbd>+<kbd>E</kbd> · <kbd>Alt</kbd>+<kbd>J</kbd></dt>
+              <dt><kbd>Alt</kbd>+<kbd>R</kbd> · <kbd>Alt</kbd>+<kbd>S</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>W</kbd> · <kbd>Alt</kbd>+<kbd>U</kbd>/<kbd>I</kbd></dt>
+              <dd>Cycle group meta · cycle strip edge · toggle pipe flow scroll/tabs · focus next/previous layer (niri workspace down/up)</dd>
+              <dt><kbd>Alt</kbd>+<kbd>E</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>E</kbd></dt>
               <dd>Insert a live operation-history pane · a JS eval shell pane (CodeMirror 6 JavaScript highlighting + niri API completion, lazily loaded; <kbd>Ctrl/Cmd+Enter</kbd> runs, <kbd>Ctrl/Cmd+Space</kbd> completes)</dd>
-              <dt><kbd>Mod</kbd>+<kbd>Z</kbd> / <kbd>Mod</kbd><kbd>Shift</kbd> + <kbd>Z</kbd> · <kbd>Mod</kbd>+<kbd>/</kbd></dt>
+              <dt><kbd>Alt</kbd>+<kbd>Z</kbd> / <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>Alt</kbd>+<kbd>/</kbd></dt>
               <dd>Undo / redo (focus changes are not undo steps) · open the shortcut settings sheet</dd>
             </dl>
           </section>
@@ -101,7 +103,7 @@
               <dt>Wheel over pipeName · drag pipeName</dt>
               <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
               <dt>Empty layout (NO PANES) · add pane / pipe</dt>
-              <dd>Click any empty layout space to insert a pane immediately, or press N. Default new panes are JS shells: N / Shift+N / strip + / manager + Pane create a shell whose default code is a runnable <code>niri.addPane("blank", …)</code> example (other kinds include graph/code/list/diag/log/palette/history/shell/blank; <code>niri.addPipe(kind, opts)</code> adds a column). A <code>blank</code> pane has an empty body for distraction-free screenshots. N creates a vertical group (~50% root width, niri column) when the active pane is on the root or there is none; Shift+N adds another ~50% column. Inside a vertical group, pane heights follow their content. Rebind in the Keys sheet (Mod+/)</dd>
+              <dd>Click any empty layout space to insert a pane immediately, or press Alt+T. Default new panes are JS shells: Alt+T / Alt+Shift+T / strip + / manager + Pane create a shell whose default code is a runnable <code>niri.addPane("blank", …)</code> example (other kinds include graph/code/list/diag/log/viewport/outliner/properties/timeline/toolbar/iframe/palette/history/shell/blank; <code>niri.addPipe(kind, opts)</code> adds a column). A <code>blank</code> pane has an empty body for distraction-free screenshots. Alt+T creates a vertical group (~50% root width, niri column) when the active pane is on the root or there is none; Alt+Shift+T adds another ~50% column. Inside a vertical group, pane heights follow their content. Rebind in the Keys sheet (Alt+/)</dd>
               <dt>Click the strip “+”</dt>
               <dd>Insert a new pane into that pipe (<code>onAddPane({ pipeId })</code>) — pinned on the right, its own background</dd>
               <dt>Drag a strip chip</dt>
@@ -160,7 +162,7 @@
             <h3>Pop-outs</h3>
             <p class="muted">
               The Layers panel lives inside the niri layout root at the top z layer and is opened from the root
-              manager tab (or <kbd>S</kbd>). The “pop out” toolbar group has four forms for the overlay layer: <strong>Layer</strong>
+              manager tab (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>). The “pop out” toolbar group has four forms for the overlay layer: <strong>Layer</strong>
               (focus it in-document), <strong>PiP</strong> (Document Picture-in-Picture, a second
               <code>mountLayout</code> in the same realm), and <strong>Window</strong> / <strong>Tab</strong>
               (a separate document that loads <code>popout.html</code>). <code>openSurface()</code> marks
@@ -184,6 +186,19 @@
               closed while a pop-out was open) is reattached on boot via
               <code>set-layer-detached: false</code>. The fps meter is the frame-budget evidence: rAF
               deltas, p50 / p95 of the last 60 frames.
+            </p>
+          </section>
+          <section>
+            <h3>Scenarios, iframe &amp; i18n</h3>
+            <p class="muted">
+              Use the <strong>scenario</strong> selector to switch between <strong>code-graph</strong> and a
+              mock <strong>Blender</strong> workspace (3D viewport, outliner, properties, timeline, tool rail).
+              The <strong>iframe</strong> pane kind embeds sandboxed local <code>srcdoc</code> content, or a
+              real http(s) URL when the pane title carries one; the <strong>+8 iframes</strong> toolbar action
+              adds batches as one undo step for gradual stress testing. The <strong>lang</strong> selector
+              switches <strong>en_US / zh_CN</strong> from pure JSON catalogs in <code>@niri-layout/i18n</code>;
+              any host i18n framework can inject the same catalog or a custom <code>{ t, locale, revision }</code>
+              translator into <code>mountLayout</code>, <code>mountShellPane</code> and pop-out mounts.
             </p>
           </section>
         </div>

@@ -57,9 +57,10 @@ chip 轨道可横向滚动。
     "@niri-layout/core": "workspace:*",   // 或 file:../niri-layout/packages/core
     "@niri-layout/dom": "workspace:*",
 
-    // 可选：Web JS shell（按需）
+    // 可选：Web JS shell / i18n（按需）
     "@niri-layout/shell-web": "workspace:*",       // 零外部运行时依赖 + textarea fallback
-    "@niri-layout/shell-codemirror": "workspace:*" // CodeMirror 6 适配层
+    "@niri-layout/shell-codemirror": "workspace:*", // CodeMirror 6 适配层
+    "@niri-layout/i18n": "workspace:*"             // 纯 JSON en_US / zh_CN 词典 + 零依赖小 helper
   }
 }
 ```
@@ -197,7 +198,7 @@ label?, color?, hidden? }`；pipe box 还带解析后的 `flowMode`、`resizeMod
 
 ### 尺寸与边界
 
-所有尺寸命令（`resize-node`、拖 splitter、`Alt+方向`）都经过 `CommandBounds` 夹取。
+所有尺寸命令（`resize-node`、拖 splitter、`Alt+Minus/Equal`）都经过 `CommandBounds` 夹取。
 **几何和 reducer 必须用同一套边界**，否则「预览的尺寸」和「落库的尺寸」会不一致：
 
 ```ts
@@ -461,16 +462,16 @@ validate / assertValid / repair / clone / serialize / deserialize
 
 | 操作 | 指针 / 触屏 | 键盘 |
 | --- | --- | --- |
-| 聚焦 / 激活 tab | 点击 pane 或 chip | `←→↑↓` / `hjkl` |
-| 移动 pane / X 二层拖拽 | 拖 pane 头栏（≥4px，边缘自动滚动）；触屏直接拖。悬停到另一个 pane 时只有**两层**：**外层 X**（命中区，未激活时视觉隐藏，无 X 分界线）匹配父轴时在当前父 pipe 内重排/加入，不匹配轴向与内层菱形 union 新建嵌套 pipe；**内层菱形**（淡色参考，指向方向决定 `flowAxis`）创建新的嵌套子 pipe（同轴也嵌套，上/下=`y`，左/右=`x`；`Shift + 菱形` 尝试 hoist 到最近同轴祖先分支）。高亮按**同方向内菱形与外 X 的 action 是否相同**决定：两者相同（一般两者都是 new pipe，例如方向轴 ≠ 父 pipe 轴）→ 高亮对应方向的**整块 X 楔形**（如左侧整个左三角）；两者不同（一般内=new pipe / 外=reorder，即方向轴 = 父 pipe 轴）→ 只有内菱形对应方向的小 kite 小段高亮，外 X 不显示 overlay，改用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]` 指示。group new pipe 显示 `New vertical/horizontal pipe · …` hint（在指针**左下方**，不遮挡鼠标）；拖到普通 pipe body 仍是沿 pipe 轴的插入条 | `Ctrl` + 方向 / `hjkl` |
-| 移动整个 Pipe | 拖嵌套 pipe 的 chip 到别的 pipe（加入）/ 拖出布局（拆到 root） | `Ctrl+Shift` + 方向 / `hjkl` |
-| 调整尺寸 | 拖相邻节点之间的 edge（触屏直接拖）；单成员 pipe 拖其尾边；悬停/拖动时高亮包裹被调整区域的 bbox（extend=前一个边框；resize=两个相邻节点合围的圆角 bbox） | `Alt` + `←→`（`Shift` ×3） |
-| 组内切换成员 | 点 strip 的 chip（聚焦并让相机滚动到可见）；在 `pipeName` 管理 tab 上**滚轮**快速切换前后 tab（新激活 tab 若超出相机范围，相机会以 `nearest` 跟随滚动） | 方向键 / `hjkl` |
+| 聚焦 / 激活 tab | 点击 pane 或 chip | `Alt` + `←→↑↓` / `hjkl`（niri 的 Mod 在 Web/TUI 用 `Alt` 代替 `Super`） |
+| 移动 pane / X 二层拖拽 | 拖 pane 头栏（≥4px，边缘自动滚动）；触屏直接拖。悬停到另一个 pane 时只有**两层**：**外层 X**（命中区，未激活时视觉隐藏，无 X 分界线）匹配父轴时在当前父 pipe 内重排/加入，不匹配轴向与内层菱形 union 新建嵌套 pipe；**内层菱形**（淡色参考，指向方向决定 `flowAxis`）创建新的嵌套子 pipe（同轴也嵌套，上/下=`y`，左/右=`x`；`Shift + 菱形` 尝试 hoist 到最近同轴祖先分支）。高亮按**同方向内菱形与外 X 的 action 是否相同**决定：两者相同（一般两者都是 new pipe，例如方向轴 ≠ 父 pipe 轴）→ 高亮对应方向的**整块 X 楔形**（如左侧整个左三角）；两者不同（一般内=new pipe / 外=reorder，即方向轴 = 父 pipe 轴）→ 只有内菱形对应方向的小 kite 小段高亮，外 X 不显示 overlay，改用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]` 指示。group new pipe 显示 `New vertical/horizontal pipe · …` hint（在指针**左下方**，不遮挡鼠标）；拖到普通 pipe body 仍是沿 pipe 轴的插入条 | `Alt+Shift` + 方向 / `HJKL` |
+| 移动整个 Pipe | 拖嵌套 pipe 的 chip 到别的 pipe（加入）/ 拖出布局（拆到 root） | `Alt+Ctrl` + `H`/`L`（或 `←→`） |
+| 调整尺寸 | 拖相邻节点之间的 edge（触屏直接拖）；单成员 pipe 拖其尾边；悬停/拖动时高亮包裹被调整区域的 bbox（extend=前一个边框；resize=两个相邻节点合围的圆角 bbox） | `Alt` + `-` / `=`（`Alt+Minus`/`Alt+Equal`） |
+| 组内切换成员 | 点 strip 的 chip（聚焦并让相机滚动到可见）；在 `pipeName` 管理 tab 上**滚轮**快速切换前后 tab（新激活 tab 若超出相机范围，相机会以 `nearest` 跟随滚动） | `Alt` + 方向 / `HJKL` |
 | 管理 tab | 点 `pipeName` tab 打开 `.nl-pipe-manager`（批量关闭/打开/改名/加 pane/Full niri/Web fill/Screen/Expand/Ungroup/Strip 循环切换）；`Esc` 关闭 | `Esc` |
-| 移动整个 Pipe | 除拖 chip 外，也可以直接**拖 `pipeName` 管理 tab**（拖到别的 pipe 成为嵌套组，拖出布局拆到 root） | `Ctrl+Shift` + 方向 / `hjkl` |
+| 移动整个 Pipe | 除拖 chip 外，也可以直接**拖 `pipeName` 管理 tab**（拖到别的 pipe 成为嵌套组，拖出布局拆到 root） | `Alt+Ctrl` + `H`/`L` |
 | 关闭 tab | **鼠标中键**点击任意子 tab chip（默认开启，`middleClickClose:false` 可关）；管理 tab 不可关闭 | — |
 | 双击标题全屏 | 双击 pane 标题栏或 pipe 标题/管理 tab：进入/退出 **Full niri**（目标 100% 占满 `.nl-root` 区域，而非整个浏览器视口；demo 的上下工具栏不会被盖住）；双击 root pipe 标题 → 原生 `requestFullscreen()`；Web fill / Screen / Expand 在管理面板 actions 行 | — |
-| **chip 重排** | 鼠标：拖 chip 沿 strip 移动（`.nl-drop-line` 指示插入点）；触屏：**长按 ~320ms** 后拖 | —（`Ctrl+方向` 重排 pane） |
+| **chip 重排** | 鼠标：拖 chip 沿 strip 移动（`.nl-drop-line` 指示插入点）；触屏：**长按 ~320ms** 后拖 | —（`Alt+Shift+方向` 重排 pane） |
 | **chip 加入 / 脱离** | 拖到另一个 pipe 的 strip 或 body → 加入；拖出 `.nl-root` 外 → pane **默认套一个新 pipe**（`wrap-pane`），嵌套 pipe 拆到 root。**拖 pane 头栏出界**同样默认 `wrap-pane`；两个单成员 pipe 的 pane 通过拖头栏并入同一 pipe（空 pipe 自动清理，合并后出现 strip/2 个 chip） | — |
 | **splitter 模式** | **首次点击** edge 仅激活（`.is-edge-armed`，不高亮切换模式）；**再次点击同一已激活 edge** 才在该 pipe 的 `extend`（只增长前一个兄弟，后面不变；高亮前一个节点）↔ `resize`（前后两个 `+/-`、`-/ +`，总和不变；用单个圆角 `.nl-resize-bbox` 包裹两个节点，两 pane 或两 pipe 都是外围 bbox）之间切换；未激活 edge 直接拖拽只按当前模式 resize，不会切模式；点击别处 / `Esc` 取消激活；单成员 pipe 只有尾边，`resize` 拖拽退化为调整该节点 | — |
 | **splitter 切换 flow** | **长按** edge（`splitterLongPressMs`，默认 500ms）**且期间不移动、松手后**才切换该 pipe 的 `flow: scroll ↔ tabs`（`set-pipe-flow`）；按下后等一会儿再拖动仍按 resize 处理，不触发切换 | — |
@@ -478,6 +479,23 @@ validate / assertValid / repair / clone / serialize / deserialize
 | strip 滚动 / 方向 | 横向条带（bottom/top）：垂直滚轮转横向，chip 横滑/拖空白轨道；纵向条带（left/right）：按纵向滚轮/竖滑滚动，chip 拖拽与插入线也沿纵向；条带边可用管理面板 `Strip:` 或 `set-pipe-strip-position` 任意切换 | — |
 | 命名/管理 tab | 点 strip 左端 `pipeName` 管理 tab 打开/关闭 `.nl-pipe-manager`（`onPipeLabelClick` 额外通知；Rename 走 `onPipeRenameRequest`） | `Esc` 关闭面板 |
 | 取消手势 | `Esc` / `pointercancel` / 失焦 | `Esc` |
+
+### 默认快捷键（niri 风格，Web/TUI 用 Alt 代替 Super）
+
+`packages/demo/src/keymap.ts` 是 Web/TUI 共享的默认键位定义；DOM 内置键盘与 TUI 解析器按同一套表匹配：
+
+| 动作 | 默认键 | 说明 |
+| --- | --- | --- |
+| 焦点移动 | `Alt+H/J/K/L`、`Alt+Arrows` | 几何最近 pane，跨嵌套 pipe（对应 niri `Mod+hjkl`） |
+| 移动 pane | `Alt+Shift+H/J/K/L`、`Alt+Shift+Arrows` | `move-pane`：沿 pipe 交换或加入相邻 sibling pipe |
+| 移动所属 pipe | `Alt+Ctrl+H/L`、`Alt+Ctrl+Arrows` | `move-pipe`；TUI 同时保留 `[`/`]` fallback |
+| 调整尺寸 | `Alt+Minus` / `Alt+Equal`（`+`） | `resize-node`；Web resizeStep、TUI ±2 格 |
+| 添加 / 关闭 | `Alt+T` pane · `Alt+Shift+T` pipe · `Alt+Q` pane · `Alt+Shift+Q` pipe | 默认新 pane = JS shell；`iframe-stress` 为 `+8 iframes`（未绑定，可在 Keys 里绑） |
+| 历史 / 撤销 | `Alt+E` 历史 pane · `Alt+Shift+E` JS shell pane · `Alt+Z` / `Alt+Shift+Z` undo/redo | 焦点变更不进 undo；`recordFocus:false` |
+| pipe / 组 / 条带 | `Alt+R` cycle meta · `Alt+Shift+W` scroll↔tabs · `Alt+S` strip edge 循环 | Web 也可通过 manager / edge 交互触发 |
+| 图层 / 视图 / 帮助 | `Alt+U`/`Alt+I` 图层上/下 · `Alt+O` overlay · `Alt+Shift+O` Layers · `Alt+Y` theme · `Alt+D` density · `Alt+G` drag preview · `Alt+?`/`?` help · `Alt+/` Keys sheet | 全部可在 Keys 面板改键、搜索、冲突提示、持久化 |
+
+所有快捷键在 input/textarea/select/contenteditable（含 CodeMirror `.cm-content`）内自动让键；overrides 存 `localStorage`。
 
 触屏细节：chip 上**横向滑动 = 滚动 strip**、**长按后拖动 = 重排/加入/脱离**、轻点 = 聚焦；
 pane 头栏、splitter、chip 都设了 `touch-action: none`（由 Pointer Events 接管），pane 内容区保持原生
@@ -500,13 +518,16 @@ interactive: {
 
 ### Demo：全局快捷键、历史面板与 JS Shell
 
-- **全局快捷键系统**（`packages/demo/src/shortcuts.ts`）：动作只声明一次（id/category/default keys），运行时按规范化组合键匹配（`Mod` = Ctrl/Cmd，`Mod+Shift+Z`、`Shift+N`、`?`…），输入框/`textarea`/`select`/`contenteditable` 内自动让键；覆盖写 `localStorage`。root manager 的 **Keys** 按钮或 `Mod+/` 打开仿 VSCode 的快捷键设置：搜索、点击录制新组合、冲突提示、单条清除（`Ctrl+Backspace`）、`Reset all`。默认：`N` 新 pane、`Shift+N` 新 pipe、`X` / `Shift+X` 关闭 pane/pipe、`Alt+E` 历史 pane、`Alt+J` JS shell pane、`G` 切换拖拽预览。**所有默认新增（`N`、`Shift+N`、strip `+`、manager `+ Pane`）现在默认创建 JS shell pane**，方便直接从 shell 启动其它类型 pane；`+100 panes` 压测仍循环 mock 类型。demo 顶栏不再放 Pane/Pipe +/-、Group、Clear、Keys、Import JSON、Layers 按钮（这些入口移至 root manager；Undo/Redo 用 `↶`/`↷`；清空等价于 root manager 的 **Close all** 或 JS shell `niri.close_all()`）。空布局显示 NO PANES，点击空白区域直接新增 pane。
+- **全局快捷键系统**（`packages/demo/src/shortcuts.ts` + `keymap.ts`）：动作只声明一次（id/default keys），默认键位按 niri 习惯重设计，Web/TUI 的布局修饰键用 `Alt` 代替 Super；详见上方「默认快捷键」。输入框/`textarea`/`select`/`contenteditable`（含 CodeMirror）内自动让键；覆盖写 `localStorage`。root manager 的 **Keys** 按钮或 `Alt+/` 打开仿 VSCode 的快捷键设置：搜索、点击录制新组合、冲突提示、单条清除（`Ctrl+Backspace`）、`Reset all`。**所有默认新增（`Alt+T`、`Alt+Shift+T`、strip `+`、manager `+ Pane`）默认创建 JS shell pane**；`+100 panes` 与 `+8 iframes` 压测各为单步 undo。demo 顶栏不再放 Pane/Pipe +/-、Group、Clear、Keys、Import JSON、Layers 按钮（入口移至 root manager；Undo/Redo 用 `↶`/`↷`；清空等价于 root manager **Close all** 或 JS shell `niri.close_all()`）。空布局显示 NO PANES，点击空白区域直接新增 pane。
+- **双场景 demo**：顶栏 **scenario** 选择器在 `code-graph`（默认：call graph / source / diagnostics / notes / overlay）与 `blender`（mock Blender 工作区：viewport、outliner、properties、timeline、tool rail；SVG/CSS 纯 mock，无外部资源）间切换并持久化；切换会关闭 pop-out 并重置 history。
+- **iframe pane**：新 demo pane kind `iframe`。标题 `iframe · https://…` 用真实 URL（`sandbox="allow-scripts allow-forms allow-popups"`、`loading=lazy`、`referrerpolicy=no-referrer`）；普通标题使用本地确定性 `srcdoc` mock。非激活 iframe 设 `pointer-events:none`，先点 header/body 激活再交互；嵌入内容无法触发布局快捷键/拖拽（嵌入边界限制）。工具栏 **+8 iframes** 渐进压测（8 → 16 → 清理 undo），不改变 core schema。
+- **国际化（纯 JSON 数据）**：`@niri-layout/i18n` 提供 `locales/en_US.json` / `zh_CN.json`（`dom` / `shell` / `completions` / `demo` 命名空间）和零依赖 `createI18n`（嵌套点路径、`{name}` 插值、`one/other` 复数、`zh-CN → zh_CN` 归一化、fallback en_US、危险 key 防护、`revision`）。任何 i18n 框架都可直接消费 JSON；本仓 `mountLayout` / `mountShellPane` / `mountPopoutPage` 接受 `{ i18n: { t, locale?, revision? } }`（默认 en_US），demo 的 **lang** 选择器实时切换 `en_US` / `zh_CN` 并持久化。稳定 action/command id、CSS class、API 符号、`LayoutDoc` 中的 pane 标题/mock 数据不翻译；DOM manager/strip/splitter/aria、drop hint、shell UI、completion info、demo chrome/help 走词典。
 - **历史操作记录 pane**：core `LayoutHistory` 的 `HistoryEntry` 增加可选 `label`，`apply/applyBatch` 可传 label，并暴露 `futureEntries`（redo 栈）。demo 的历史 pane 实时列出 past/future 操作（批处理显示 ×N），支持 Undo/Redo 按钮与**点击某条历史回退到该步**；每条记录随 `handle.onUpdate` 事件刷新。
 - **空白 pane（`blank`）**：`niri.addPane("blank")` / `niri.addPipe("blank")` 可创建无 mock 内容的空白 pane（body 为空、无额外信息干扰，适合截图/纯布局验证）；`paneKindOf` 识别 `blank` 前缀，默认标题如 `blank · canvas`。
 - **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root manager 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行；CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
 - demo 通过在 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）。
 
-### Web JS Shell 包（`@niri-layout/shell-web` + `@niri-layout/shell-codemirror`）
+### Web JS Shell 包（`@niri-layout/shell-web` + `@niri-layout/shell-codemirror` + `@niri-layout/i18n`）
 
 **包边界**
 
@@ -551,7 +572,7 @@ function renderPane(pane, slot) {
 - `ShellEditor` 仅暴露 `element / getValue / setValue / focus / destroy`，不泄漏 `EditorView`；`CodeMirrorEditorOptions` 接受 `extensions?: Extension[]` 与 `dark?`（默认从 `.nl-root[data-theme]` 推断，night 为 dark；编辑器/补全 tooltip 颜色走 CSS 变量，主题切换自动跟随）。
 - 自动补全保留 JavaScript 语言自身 snippets/局部变量补全，并通过 `languageData` 追加：
   `niri.kinds / addPane / addPipe / runAction / close_all / closeAll`、`niri.addPane|addPipe("...")` 内补全 `host.kinds`、`niri.runAction("...")` 内补全 `host.actions`、`addPane/addPipe({ ... })` 选项键 `id/title/size/pipeId`、`console.*` 与 `print` / `niri` / `console` 全局。
-- 键盘：`Mod+Enter`（Prec.highest）运行；`.cm-content[contenteditable]` 被现有快捷键/pointer typing guard 忽略（输入时不会触发 `N` 等全局动作）；补全 tooltip 使用 `tooltips({ parent: .nl-root })`，避免被 `.nl-pane` transform/`.nl-pipe-body` overflow 裁切，并继承布局主题变量。
+- 键盘：`Mod+Enter`（Prec.highest）运行；`.cm-content[contenteditable]` 被现有快捷键/pointer typing guard 忽略（输入时不会触发 `Alt+T` 等全局动作）；补全 tooltip 使用 `tooltips({ parent: .nl-root })`，避免被 `.nl-pane` transform/`.nl-pipe-body` overflow 裁切，并继承布局主题变量。
 
 **Shell CSS 变量**（`ensureShellStyles` / `.nl-shell`）
 
@@ -565,6 +586,7 @@ function renderPane(pane, slot) {
 **零运行时 / tree shaking 验证**
 
 - `packages/dom/package.json`、`packages/core/package.json`、`packages/shell-web/package.json` 无 CodeMirror；
+- `@niri-layout/i18n` 是纯 JSON 词典 + 零运行时依赖 helper（`en_US` / `zh_CN`），`dom` / `shell-web` / `shell-codemirror` / demo 仅把它当作内部 workspace 依赖或通过 `{ t }` 注入；调用方也可只 import JSON 文件接任意 i18n 框架。
 - `packages/shell-codemirror/package.json` 的 CodeMirror 模块均在 `peerDependencies`（`devDependencies` 仅供本仓类型检查/测试）；
 - demo `renderDemoPane` 动态 `import("@niri-layout/shell-codemirror")`，适配包内部再动态 `import("@codemirror/*")`；`bun run demo:build` 产物把 CodeMirror 拆成独立 async chunk，首屏 `main-*.js` 未包含；e2e 记录打开 shell 后才出现 script 请求。
 - `packages/shell-codemirror/test/completions.test.ts` 覆盖 niri 成员/kinds/actions/options/console/globals；`packages/shell-web/test/shell-web.test.ts` 覆盖执行器、状态存储与 bridge fallback。
@@ -683,9 +705,9 @@ mountPopoutPage(document.getElementById("popout")!, {
   `handle.theme` 返回解析后的 `night|day|warm`，`handle.themeMode` 返回原始模式；`onThemeChange` 通知宿主壳。
 - 不用 JS 也可用纯 CSS：给 `.nl-root` / 宿主根设 `data-theme="night|day|warm"`；没有属性时 CSS media query
   自动按系统明暗选 `night`/`day`。
-- demo 工具栏 `Theme` 按钮（或 `T` 键）按 `Auto (日夜) → Day ink → Night OLED → Warm` 循环并写入独立 localStorage；
+- demo 工具栏 `Theme` 按钮（或 `Alt+Y` 键）按 `Auto (日夜) → Day ink → Night OLED → Warm` 循环并写入独立 localStorage；
   整个 demo 壳、toast、面板、mock 内容都随主题切换；pop-out / PiP 也会继承主题。
-- 旁边的 `Density` 按钮（或 `D` 键）循环 `Auto → Compact → Default → Touch` 并持久化；demo 工具栏按钮同样默认 32px、
+- 旁边的 `Density` 按钮（或 `Alt+D` 键）循环 `Auto → Compact → Default → Touch` 并持久化；demo 工具栏按钮同样默认 32px、
   触屏 44px；pop-out / PiP 也会继承 `density` 模式。
 
 ### 密度 / DPI、文字与间距
@@ -922,8 +944,9 @@ dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均�
    - **Expand**：不改文档的纯几何临时拉大 —— 沿 root→目标路径 + 目标子树递归把子节点设为父级可用
      流动长度的 100%（每层扣自己的 strip），路径外分支保持原尺寸、保留滚动位置；`Esc`/再点收起；
    - **Ungroup**：`dissolve-pipe` 纯命令，把 pipe 的子节点提升到父级槽位（可撤销）。
-7. **键盘与触屏等价**：方向键/hjkl 几何导航、Ctrl+方向移动 pane、Ctrl+Shift+方向移动 pipe、
-   Alt+方向调整尺寸、Ctrl+Z/Ctrl+Shift+Z 撤销重做；触屏手势和鼠标同语义（无第三方拖拽库）。
+7. **键盘与触屏等价**：`Alt` 作为 niri `Mod`（Super）的 Web/TUI 适配：`Alt+HJKL/Arrows` 几何导航、
+   `Alt+Shift+HJKL/Arrows` 移动 pane、`Alt+Ctrl+H/L` 移动 pipe、`Alt+-/=` 调整尺寸、`Alt+Z/Alt+Shift+Z` 撤销重做、
+   `Alt+T/Q` 等动作；TUI 解析 ESC 前缀/CSI modifier 序列并使用同一 keymap 表（`packages/demo/test/term.test.ts` 校验 parity）；触屏手势和鼠标同语义（无第三方拖拽库）。
    尊重 `prefers-reduced-motion`，交互目标带 ARIA role / roving focus。
 8. **UI 主题、密度与圆角可主题化**：三套主题（夜间 OLED 纯黑 / 日间水墨纯白 / 淡黄护眼）+ 默认自动日夜切换；
    密度预设统一控制文字/间距/控件（默认控件 32px，触屏 44px），单变量可独立覆盖；圆角、边框、header、tab
@@ -1027,7 +1050,7 @@ dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均�
 - 用 action/ref 挂容器，`LayoutDoc` 与命令留在你的 store；不要重渲染 `.nl-pipe`/`.nl-pane` 结构。
 
 **终端 / worker / SSR**
-- 只 import core：`computeGeometry` + 命令即可渲染任意表示（仓库内 `packages/demo/src/term.ts`）。
+- 只 import core：`computeGeometry` + 命令即可渲染任意表示（仓库内 `packages/demo/src/term.ts`）。TUI 现在用 `box.inner` / `box.stripRect` / `box.flowMode` / 四边 `stripPosition` 渲染，支持统一 Alt 快捷键、焦点/移动/移动 pipe、尺寸调整、flow/meta/strip 循环、添加/关闭 pane/pipe、图层切换/overlay、layers/help 覆盖层；`createTermSession` / `parseTerminalInput` 可 headless 测试（`packages/demo/test/term.test.ts` 覆盖 keymap parity、parser、undo 引用、四边条带、隐藏层等）。
 
 ## 性能
 

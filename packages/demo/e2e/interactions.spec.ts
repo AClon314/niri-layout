@@ -199,7 +199,7 @@ test("corrupt storage falls back to the seed layout with a warning chip", async 
 test("the layout persists across reloads and reports no repair warnings", async ({ page }) => {
   await page.goto("/");
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await expect.poll(async () => (await snapshot(page)).panes).toBe(16);
   await page.waitForTimeout(400); // debounced save (200ms)
 

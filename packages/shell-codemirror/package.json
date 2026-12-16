@@ -21,7 +21,8 @@
     "typecheck": "tsc -p ../../tsconfig.json"
   },
   "dependencies": {
-    "@niri-layout/shell-web": "0.1.0"
+    "@niri-layout/shell-web": "0.1.0",
+    "@niri-layout/i18n": "workspace:*"
   },
   "peerDependencies": {
     "@codemirror/autocomplete": "^6.0.0",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
+import { createI18n, zh_CN } from "@niri-layout/i18n";
 import { createNiriCompletionSource } from "../src/completions.ts";
 
 function complete(doc: string, host: Parameters<typeof createNiriCompletionSource>[0]) {
@@ -56,5 +57,26 @@ describe("shell niri completion source", () => {
 
   test("does not suggest globals after an arbitrary member dot", () => {
     expect(complete("other.", host)).toBeNull();
+  });
+});
+
+
+describe("shell completion i18n", () => {
+  test("uses injected zh_CN catalog for info/detail while keeping labels stable", () => {
+    const host = { kinds: ["graph", "iframe"], actions: ["help"] };
+    const i18n = createI18n({ locale: "zh_CN", catalogs: { zh_CN } });
+    const doc = "niri.";
+    const state = EditorState.create({ doc });
+    const result = createNiriCompletionSource(host, i18n)(new CompletionContext(state, doc.length, false));
+    const addPane = result?.options.find((option) => option.label === "addPane");
+    expect(addPane?.label).toBe("addPane");
+    expect(addPane?.detail).toBe("(kind?, options?) ⇒ paneId");
+    expect(addPane?.info).toContain("插入");
+    const kindsDoc = 'niri.addPane("';
+    const kindsState = EditorState.create({ doc: kindsDoc });
+    const kinds = createNiriCompletionSource(host, i18n)(
+      new CompletionContext(kindsState, kindsDoc.length, false),
+    );
+    expect(kinds?.options.find((option) => option.label === "iframe")?.detail).toBe("窗格类型");
   });
 });

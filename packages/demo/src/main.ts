@@ -45,6 +45,7 @@ import {
   type SurfaceKind,
 } from "@niri-layout/dom";
 import {
+  ALL_PANE_KINDS,
   DEMO_BOUNDS,
   LAYER_OVERLAY,
   LAYER_WORKBENCH,
@@ -56,9 +57,15 @@ import {
   paneClassOf,
   paneKindOf,
   renderPaneContent,
-  seedDoc,
+  escapeHtml,
   type PaneKind,
 } from "./layoutDoc.ts";
+import {
+  SCENARIOS,
+  isScenarioId,
+  scenarioSeed,
+  type ScenarioId,
+} from "./scenarios.ts";
 import {
   createMemoryShellStateStore,
   mountShellPane,
@@ -71,6 +78,25 @@ import {
   formatCombo,
   type ShortcutDefinition,
 } from "./shortcuts.ts";
+import { DEFAULT_ACTION_KEYS } from "./keymap.ts";
+import {
+  APP_LOCALES,
+  createAppI18n,
+  isAppLocale,
+  loadLocale,
+  saveLocale,
+  syncDocumentLocale,
+  type AppLocale,
+} from "./i18n.ts";
+import type { I18n, MessageParams } from "@niri-layout/i18n";
+
+let appLocale: AppLocale = loadLocale();
+const i18n: I18n = createAppI18n(appLocale);
+const t = (key: string, params?: MessageParams): string => i18n.t(key, params);
+const hasKey = (key: string): boolean => i18n.has(key);
+const tx = (key: string, fallback: string, params?: MessageParams): string =>
+  hasKey(key) ? i18n.t(key, params) : fallback;
+syncDocumentLocale(i18n);
 
 const SAVE_DEBOUNCE_MS = 200;
 const THEME_STORAGE_KEY = "niri-layout-demo/theme";
@@ -78,6 +104,23 @@ const THEME_ORDER: readonly ThemeMode[] = ["auto", "day", "night", "warm"];
 const DENSITY_STORAGE_KEY = "niri-layout-demo/density";
 const DENSITY_ORDER: readonly DensityMode[] = ["auto", "compact", "default", "touch"];
 const DRAG_PREVIEW_STORAGE_KEY = "niri-layout-demo/dragPreview";
+const SCENARIO_STORAGE_KEY = "niri-layout-demo/scenario";
+
+function loadScenario(): ScenarioId {
+  try {
+    const raw = window.localStorage.getItem(SCENARIO_STORAGE_KEY);
+    if (isScenarioId(raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "code-graph";
+}
+
+let scenarioId: ScenarioId = loadScenario();
+let scenarioSelect: HTMLSelectElement | null = null;
+let localeSelect: HTMLSelectElement | null = null;
+let localeCaptionEl: HTMLElement | null = null;
+let scenarioCaptionEl: HTMLElement | null = null;
 type DragPreviewMode = "label" | "element";
 
 function loadDragPreviewMode(): DragPreviewMode {
@@ -126,10 +169,10 @@ let dragPreviewMode: DragPreviewMode = loadDragPreviewMode();
 let dragPreviewButton: HTMLButtonElement | null = null;
 
 function themeLabel(theme: ThemeName, mode: ThemeMode): string {
-  if (mode === "day") return "Day ink";
-  if (mode === "night") return "Night OLED";
-  if (mode === "warm") return "Warm";
-  return theme === "night" ? "Auto · Night" : "Auto · Day";
+  if (mode === "day") return t("demo.themes.day");
+  if (mode === "night") return t("demo.themes.night");
+  if (mode === "warm") return t("demo.themes.warm");
+  return theme === "night" ? t("demo.themes.autoNight") : t("demo.themes.autoDay");
 }
 
 function applyDocumentTheme(theme: ThemeName, mode: ThemeMode = themeMode): void {
@@ -137,38 +180,36 @@ function applyDocumentTheme(theme: ThemeName, mode: ThemeMode = themeMode): void
   document.documentElement.dataset.themeMode = mode;
   document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
   if (themeButton) {
-    themeButton.textContent = `Theme: ${themeLabel(theme, mode)}`;
-    themeButton.title =
-      "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care";
+    themeButton.textContent = t("demo.themes.button", { label: themeLabel(theme, mode) });
+    themeButton.title = t("demo.themes.buttonTitle");
   }
 }
 
 function densityLabel(density: DensityName, mode: DensityMode): string {
-  if (mode === "compact") return "Compact";
-  if (mode === "touch") return "Touch";
-  if (mode === "default") return "Default";
-  return density === "touch" ? "Auto · Touch" : "Auto · Default";
+  if (mode === "compact") return t("demo.density.compact");
+  if (mode === "touch") return t("demo.density.touch");
+  if (mode === "default") return t("demo.density.default");
+  return density === "touch" ? t("demo.density.autoTouch") : t("demo.density.autoDefault");
 }
 
 function applyDocumentDensity(density: DensityName, mode: DensityMode = densityMode): void {
   document.documentElement.dataset.density = density;
   document.documentElement.dataset.densityMode = mode;
   if (densityButton) {
-    densityButton.textContent = `Density: ${densityLabel(density, mode)}`;
-    densityButton.title =
-      "Cycle density (typography + spacing + control size): Auto → Compact → Default → Touch";
+    densityButton.textContent = t("demo.density.button", { label: densityLabel(density, mode) });
+    densityButton.title = t("demo.density.buttonTitle");
   }
 }
 
 function dragPreviewLabel(mode: DragPreviewMode = dragPreviewMode): string {
-  return mode === "element" ? "whole DOM" : "title";
+  return t(mode === "element" ? "demo.dragPreview.element" : "demo.dragPreview.title");
 }
 
 function applyDragPreviewButton(): void {
   if (!dragPreviewButton) return;
-  dragPreviewButton.textContent = `Drag: ${dragPreviewLabel()}`;
+  dragPreviewButton.textContent = t("demo.dragPreview.button", { label: dragPreviewLabel() });
   dragPreviewButton.classList.toggle("is-on", dragPreviewMode === "element");
-  dragPreviewButton.title = "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (G)";
+  dragPreviewButton.title = t("demo.dragPreview.buttonTitle");
 }
 
 applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
@@ -233,6 +274,151 @@ const shortcutsSearchEl = need<HTMLInputElement>("#shortcuts-search");
 const shortcutsResetEl = need<HTMLButtonElement>("#shortcuts-reset");
 const shortcutsCloseEl = need<HTMLButtonElement>("#shortcuts-close");
 
+// --- i18n chrome refresh ---------------------------------------------------
+
+let helpInitialHtml: string | null = null;
+
+function refreshHelpLocalized(): void {
+  const body = helpEl.querySelector<HTMLElement>(".sheet-body");
+  if (!body) return;
+  if (helpInitialHtml === null) helpInitialHtml = body.innerHTML;
+  if (appLocale === "en_US") {
+    if (body.innerHTML !== helpInitialHtml) body.innerHTML = helpInitialHtml;
+    return;
+  }
+  const sections: ReadonlyArray<{ id: string; fields: readonly string[] }> = [
+    { id: "keyboard", fields: ["focus", "move", "movePipe", "resize", "escape", "toggles", "addClose", "panes", "undo"] },
+    { id: "pointer", fields: ["dragPane", "clickChip", "managerTab", "wheel", "empty", "add", "edges", "clickEdge", "longPress", "doubleClick", "touch"] },
+    { id: "model", fields: ["body"] },
+    { id: "theme", fields: ["body"] },
+    { id: "popouts", fields: ["body"] },
+    { id: "demo", fields: ["body"] },
+  ];
+  const parts = sections.map(({ id, fields }) => {
+    const title = escapeHtml(t(`demo.help.sections.${id}.title`));
+    const items = fields
+      .map((field) => {
+        const text = escapeHtml(t(`demo.help.sections.${id}.${field}`));
+        return `<p class="muted">${text}</p>`;
+      })
+      .join("");
+    return `<section><h3>${title}</h3>${items}</section>`;
+  });
+  body.innerHTML = parts.join("");
+}
+
+function refreshI18nChrome(): void {
+  document.title = t("demo.app.title");
+  actionsEl.setAttribute("aria-label", t("demo.app.toolbarAria"));
+  layoutEl.setAttribute("aria-label", t("demo.app.layoutAria"));
+  chipDismissEl.setAttribute("aria-label", t("demo.app.chip.dismissAria"));
+  helpButton.title = t("demo.app.helpButton.title");
+  helpButton.setAttribute("aria-label", t("demo.app.helpButton.ariaLabel"));
+
+  const emptyTitle = emptyHintEl.querySelector("h1");
+  const emptyBody = emptyHintEl.querySelector("p");
+  if (emptyTitle) emptyTitle.textContent = t("demo.app.emptyHint.title");
+  if (emptyBody) emptyBody.textContent = t("demo.app.emptyHint.body");
+
+  layersEl.setAttribute("aria-label", t("demo.layers.ariaLabel"));
+  layerListEl.setAttribute("aria-label", t("demo.layers.listAria"));
+  const heads = layersEl.querySelectorAll<HTMLElement>("h2 span");
+  if (heads[0]) heads[0].textContent = t("demo.layers.heading");
+  if (heads[1]) heads[1].textContent = t("demo.layers.top");
+  const note = layersEl.querySelector<HTMLElement>(".layers-note");
+  if (note) note.textContent = t("demo.layers.note");
+
+  const statusLabelMap: Array<[string, string]> = [
+    ["#status-panes", "demo.status.labels.panes"],
+    ["#status-pipes", "demo.status.labels.pipes"],
+    ["#status-layers", "demo.status.labels.layers"],
+    ["#status-command", "demo.status.labels.cmd"],
+  ];
+  for (const [id, key] of statusLabelMap) {
+    const value = document.querySelector(id);
+    const label = value?.parentElement?.querySelector("i");
+    if (label) label.textContent = t(key);
+  }
+
+  const setText = (selector: string, key: string): void => {
+    const node = document.querySelector<HTMLElement>(selector);
+    if (node) node.textContent = t(key);
+  };
+  const setAttr = (selector: string, attr: string, key: string): void => {
+    const node = document.querySelector<HTMLElement>(selector);
+    if (node) node.setAttribute(attr, t(key));
+  };
+  setText("#shortcuts-title", "demo.shortcuts.title");
+  setAttr("#shortcuts-close", "aria-label", "demo.shortcuts.closeAria");
+  setAttr("#shortcuts-search", "placeholder", "demo.shortcuts.search.placeholder");
+  setAttr("#shortcuts-search", "aria-label", "demo.shortcuts.search.ariaLabel");
+  setText("#shortcuts-reset", "demo.shortcuts.reset");
+  setText("#import-title", "demo.importSheet.title");
+  setAttr("#import-close", "aria-label", "demo.importSheet.closeAria");
+  setText("#help-title", "demo.help.title");
+  setAttr("#help-close", "aria-label", "demo.help.closeAria");
+  const importNote = importEl.querySelector<HTMLElement>(".sheet-body > p.muted");
+  if (importNote) importNote.textContent = t("demo.importSheet.note");
+  setText("#import-apply", "demo.importSheet.apply");
+  setText("#import-fill", "demo.importSheet.fill");
+  setText("#import-cancel", "demo.importSheet.cancel");
+  const shortcutsNote = shortcutsEl.querySelector<HTMLElement>(".shortcuts-note");
+  if (shortcutsNote) shortcutsNote.textContent = t("demo.shortcuts.note");
+  refreshHelpLocalized();
+
+  for (const [id, button] of actionButtons) {
+    const action = actionById.get(id);
+    if (!action) continue;
+    button.title = actionHint(action);
+    if (id !== "undo" && id !== "redo") button.textContent = actionLabel(action);
+  }
+  if (scenarioSelect) {
+    for (const option of Array.from(scenarioSelect.options)) {
+      option.textContent = tx(`demo.scenarios.${option.value}.label`, option.value);
+    }
+    scenarioSelect.value = scenarioId;
+    scenarioSelect.setAttribute("aria-label", t("demo.toolbar.scenario.ariaLabel"));
+  }
+  const scenarioField = scenarioSelect?.closest<HTMLElement>(".scenario-field");
+  if (scenarioField) {
+    scenarioField.title = t("demo.toolbar.scenario.title");
+    const caption = scenarioField.querySelector("span");
+    if (caption) caption.textContent = t("demo.toolbar.scenario.caption");
+  }
+  if (localeSelect) {
+    for (const option of Array.from(localeSelect.options)) {
+      if (isAppLocale(option.value)) option.textContent = t(`demo.locales.${option.value}`);
+    }
+    localeSelect.value = appLocale;
+    localeSelect.setAttribute("aria-label", t("demo.toolbar.language.ariaLabel"));
+  }
+  const localeField = localeSelect?.closest<HTMLElement>(".locale-field");
+  if (localeField) {
+    localeField.title = t("demo.toolbar.language.title");
+    const caption = localeField.querySelector("span");
+    if (caption) caption.textContent = t("demo.toolbar.language.caption");
+  }
+  if (scenarioCaptionEl) scenarioCaptionEl.textContent = t("demo.toolbar.scenario.caption");
+  if (localeCaptionEl) localeCaptionEl.textContent = t("demo.toolbar.language.caption");
+  applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
+  applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
+  applyDragPreviewButton();
+}
+
+function setAppLocale(next: AppLocale): void {
+  if (next === appLocale) return;
+  appLocale = next;
+  saveLocale(next);
+  i18n.setLocale(next);
+  syncDocumentLocale(i18n);
+  refreshI18nChrome();
+  handle?.invalidate();
+  renderStatus();
+  renderLayers();
+  window.dispatchEvent(new Event(DEMO_HISTORY_EVENT));
+  if (!shortcutsEl.hidden) renderShortcuts();
+}
+
 // --- boot: restore from localStorage or seed ------------------------------
 
 interface Boot {
@@ -248,11 +434,11 @@ function boot(): Boot {
   } catch {
     raw = null;
   }
-  if (!raw) return { doc: seedDoc(), errors: [], restored: false };
+  if (!raw) return { doc: scenarioSeed(scenarioId), errors: [], restored: false };
   const { doc, errors } = deserialize(raw);
   // A hopeless payload (unparseable JSON) falls back to the demo layout.
   if (errors.some((error) => error.startsWith("parse:"))) {
-    return { doc: seedDoc(), errors, restored: false };
+    return { doc: scenarioSeed(scenarioId), errors, restored: false };
   }
   return { doc, errors, restored: true };
 }
@@ -278,9 +464,11 @@ if (reattachedLayers > 0) history.reset(history.doc);
 let handle: LayoutHandle;
 let lastCommand = bootState.restored
   ? reattachedLayers > 0
-    ? `restore · reattached ${reattachedLayers} layer(s)`
-    : "restore · localStorage"
-  : "boot · seed workbench";
+    ? t("demo.status.boot.reattached", { count: reattachedLayers })
+    : t("demo.status.boot.restore")
+  : scenarioId === "code-graph"
+    ? t("demo.status.boot.seed")
+    : `boot · ${scenarioId} seed`;
 
 interface SurfaceRecord {
   kind: SurfaceKind;
@@ -364,25 +552,13 @@ function branchInsertIndex(doc: LayoutDoc, root: Pipe): number {
 }
 
 function surfaceKindSummary(): string {
-  if (surfaces.size === 0) return "none";
+  if (surfaces.size === 0) return t("demo.status.surfaceNone");
   return [...surfaces.entries()].map(([layerId, record]) => `${layerId}:${record.kind}`).join(",");
 }
 
 // --- generated ids --------------------------------------------------------
 
 let paneSeq = 0;
-
-const ALL_PANE_KINDS: readonly PaneKind[] = [
-  "graph",
-  "code",
-  "list",
-  "diag",
-  "log",
-  "palette",
-  "history",
-  "shell",
-  "blank",
-];
 
 /** Default pane creation is a JS shell so hosts can launch other pane kinds from it. */
 function newPane(): Pane {
@@ -554,7 +730,7 @@ function addPaneWith(pane: Pane, targetPipeId?: NodeId): string | null {
 function renamePipe(pipeId: NodeId): void {
   const pipe = getPipe(history.doc, pipeId);
   if (!pipe) return;
-  const next = window.prompt("Pipe name", pipe.label ?? "");
+  const next = window.prompt(t("demo.dialogs.pipeName"), pipe.label ?? "");
   if (next === null) return;
   const label = next.trim();
   if (!label || label === pipe.label) return;
@@ -573,7 +749,7 @@ function addPipeOfKind(kind: PaneKind = "shell", options: Omit<PaneLaunchOptions
   const pipe = createPipe({
     id: uniqueNodeId("pipe"),
     flowAxis: "y",
-    label: "New group",
+    label: t("demo.groups.newGroup"),
     color: "#c39dff",
     children: [pane.id],
   });
@@ -616,7 +792,7 @@ function closePane(): void {
 function closePipe(): void {
   const pipe = removablePipeOf(history.doc);
   if (!pipe) {
-    notify("The active pane sits directly in the layer root.", "warn");
+    notify(t("demo.notifications.closePipeRoot"), "warn");
     return;
   }
   commit(`remove-pipe ${pipe.id}`, [{ type: "remove-pipe", pipeId: pipe.id }]);
@@ -626,7 +802,7 @@ function togglePipeFlow(): void {
   const doc = history.doc;
   const pipe = activePipeOf(doc);
   if (!pipe) {
-    notify("Select a pane inside a pipe first.", "warn");
+    notify(t("demo.notifications.selectPaneInPipe"), "warn");
     return;
   }
   const flow = resolvePipeTraits(doc, pipe.id).flow === "tabs" ? "scroll" : "tabs";
@@ -674,7 +850,7 @@ function cycleGroupMeta(): void {
   const doc = history.doc;
   const pipe = activePipeOf(doc);
   if (!pipe) {
-    notify("Select a pane inside a pipe first.", "warn");
+    notify(t("demo.notifications.selectPaneInPipe"), "warn");
     return;
   }
   const current = GROUP_PRESETS.findIndex(
@@ -687,11 +863,38 @@ function cycleGroupMeta(): void {
   ]);
 }
 
+function cycleStripPosition(): void {
+  const doc = history.doc;
+  const pipe = activePipeOf(doc);
+  if (!pipe) return;
+  const order = ["bottom", "top", "left", "right"] as const;
+  const current = resolvePipeTraits(doc, pipe.id).stripPosition;
+  const next = order[(order.indexOf(current) + 1) % order.length] ?? "bottom";
+  commit(`set-pipe-strip-position ${pipe.id} ${next}`, [
+    { type: "set-pipe-strip-position", pipeId: pipe.id, position: next },
+  ]);
+}
+
+function focusRelativeLayer(step: -1 | 1): void {
+  const doc = history.doc;
+  const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
+  if (activeIndex < 0) return;
+  for (let offset = 1; offset < doc.layers.length; offset += 1) {
+    const index = activeIndex + step * offset;
+    const layer = doc.layers[index];
+    if (!layer) break;
+    if (layer.detached) continue;
+    focusLayer(layer.id);
+    return;
+  }
+  notify(t("demo.notifications.noOtherLayer"), "warn");
+}
+
 function setNodeSize(value: string): void {
   const doc = history.doc;
   const target = sizeTargetOf(doc);
   if (!target) {
-    notify("Select a pane first.", "warn");
+    notify(t("demo.notifications.selectPane"), "warn");
     return;
   }
   const size: Size = value === "fit" ? "fit" : value === "fill" ? "fill" : Number(value);
@@ -712,16 +915,16 @@ function redo(): void {
 
 function resetDemo(): void {
   closeAllSurfaces();
-  history.reset(seedDoc());
+  history.reset(scenarioSeed(scenarioId));
   handle.update(history.doc);
-  lastCommand = "reset · seed workbench";
+  lastCommand = scenarioId === "code-graph" ? `reset · ${t("demo.status.boot.seed")}` : `reset · ${scenarioId} seed`;
   renderStatus();
   renderLayers();
   scheduleSave();
   const paneId = activePaneIdOf(history.doc);
   if (paneId) handle.scrollToPane(paneId, "center");
   focusActivePane();
-  notify("Workbench restored.", "info");
+  notify(t("demo.notifications.scenarioRestored", { scenario: scenarioId }), "info");
 }
 
 /** Close all children of the active layer's root (root manager Close all / JS shell close_all). */
@@ -756,24 +959,62 @@ function addManyPanes(count = 100): void {
   commit(`insert-pane ×${count}`, commands);
 }
 
+function addManyIframes(count = 8): void {
+  const doc = history.doc;
+  const pipe = ownerPipeOfPane(doc, activePaneIdOf(doc)) ?? rootPipeOf(doc);
+  if (!pipe) return;
+  const start = pipe.children.length;
+  const commands: LayoutCommand[] = [];
+  let last: Pane | null = null;
+  for (let index = 0; index < count; index += 1) {
+    const pane = newPaneOfKind("iframe");
+    last = pane;
+    commands.push({ type: "insert-pane", pane, parentId: pipe.id, index: start + index });
+  }
+  if (last) commands.push({ type: "focus-pane", paneId: last.id });
+  commit(`insert-iframe ×${count}`, commands);
+}
+
+function switchScenario(next: ScenarioId): void {
+  if (next === scenarioId) return;
+  scenarioId = next;
+  if (scenarioSelect && scenarioSelect.value !== scenarioId) scenarioSelect.value = scenarioId;
+  try {
+    window.localStorage.setItem(SCENARIO_STORAGE_KEY, scenarioId);
+  } catch {
+    // ignore storage errors
+  }
+  closeAllSurfaces();
+  history.reset(scenarioSeed(scenarioId));
+  handle.update(history.doc);
+  lastCommand = `scenario · ${scenarioId}`;
+  renderStatus();
+  renderLayers();
+  scheduleSave();
+  const paneId = activePaneIdOf(history.doc);
+  if (paneId) handle.scrollToPane(paneId, "center");
+  focusActivePane();
+  notify(t("demo.notifications.scenarioLoaded", { scenario: scenarioId }), "info");
+}
+
 async function copyJson(): Promise<void> {
   const json = serialize(history.doc);
   lastCommand = "copy-json";
   renderStatus();
   try {
     await navigator.clipboard.writeText(json);
-    notify("Layout JSON copied to the clipboard.", "info");
+    notify(t("demo.notifications.jsonCopied"), "info");
   } catch {
     importTextEl.value = json;
     openSheet(importEl);
-    notify("Clipboard blocked — JSON placed in the import box.", "warn");
+    notify(t("demo.notifications.clipboardBlocked"), "warn");
   }
 }
 
 function applyImport(): void {
   const raw = importTextEl.value.trim();
   if (raw.length === 0) {
-    notify("Nothing to import.", "warn");
+    notify(t("demo.notifications.nothingToImport"), "warn");
     return;
   }
   closeAllSurfaces();
@@ -787,9 +1028,9 @@ function applyImport(): void {
   closeSheet(importEl);
   focusActivePane();
   if (errors.length > 0) {
-    notify(`Imported with ${errors.length} repaired issue(s): ${errors[0] ?? ""}`, "warn");
+    notify(t("demo.notifications.importedWithIssues", { count: errors.length, first: errors[0] ?? "" }), "warn");
   } else {
-    notify("Layout imported.", "info");
+    notify(t("demo.notifications.imported"), "info");
   }
 }
 
@@ -798,7 +1039,7 @@ function applyImport(): void {
 function toggleOverlay(): void {
   const doc = history.doc;
   if (!overlayExists(doc)) {
-    notify("This document has no overlay layer.", "warn");
+    notify(t("demo.notifications.noOverlay"), "warn");
     return;
   }
   const open = isOverlayOpen(doc);
@@ -825,7 +1066,7 @@ function focusLayer(layerId: LayerId): void {
   if (!layer) return;
   if (layer.detached) {
     const kind = surfaces.get(layerId)?.kind ?? "pop-out";
-    notify(`Layer ${layerId} is detached in the ${kind} surface.`, "warn");
+    notify(t("demo.notifications.layerDetached", { layer: layerId, kind }), "warn");
     return;
   }
   const focused = history.apply({ type: "focus-layer", layerId });
@@ -904,7 +1145,7 @@ function handleSurfaceClosed(layerId: LayerId): void {
   const record = surfaces.get(layerId);
   surfaces.delete(layerId);
   if (record && record.kind !== "layer" && !record.opened) {
-    notify(`Pop-out ${record.kind} did not open (blocked or unavailable).`, "warn");
+    notify(t("demo.notifications.popoutDidNotOpen", { kind: record.kind }), "warn");
   }
   const changed = restoreHiddenLayer(layerId);
   if (!changed) refreshChrome();
@@ -945,7 +1186,7 @@ function prepareOverlayInSurface(label: string, focusLayerId: LayerId): void {
 
 function openPopout(kind: SurfaceKind): void {
   if (!overlayExists(history.doc)) {
-    notify("This document has no overlay layer.", "warn");
+    notify(t("demo.notifications.noOverlay"), "warn");
     return;
   }
   closeSurface(LAYER_OVERLAY);
@@ -977,8 +1218,9 @@ function openPopout(kind: SurfaceKind): void {
         paneClass: paneClassOf,
         bounds: DEMO_BOUNDS,
         interactive: INTERACTION,
+        i18n,
         onAddPane: ({ pipeId }) => addPaneToPipe(pipeId),
-      onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
+        onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
       },
       onClose: () => handleSurfaceClosed(LAYER_OVERLAY),
     });
@@ -995,7 +1237,10 @@ function openPopout(kind: SurfaceKind): void {
     lastCommand = `open-surface ${kind} failed`;
     refreshChrome();
     notify(
-      `Pop-out ${kind} failed: ${error instanceof Error ? error.message : String(error)}`,
+      t("demo.notifications.popoutFailed", {
+        kind,
+        message: error instanceof Error ? error.message : String(error),
+      }),
       "warn",
     );
   }
@@ -1060,13 +1305,15 @@ interface ToolbarAction {
   enabled?: () => boolean;
 }
 
+const actionKeys = (id: string): string[] => [...(DEFAULT_ACTION_KEYS[id] ?? [])];
+
 const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "add-pane",
     label: "Pane +",
     hint: "Insert a pane next to the active one",
     category: "Layout",
-    defaultKeys: ["N"],
+    defaultKeys: actionKeys("add-pane"),
     run: addPane,
   },
   {
@@ -1074,7 +1321,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Pipe +",
     hint: "Insert a new scrolling pipe with a pane",
     category: "Layout",
-    defaultKeys: ["Shift+N"],
+    defaultKeys: actionKeys("add-pipe"),
     run: addPipe,
   },
   {
@@ -1082,7 +1329,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Pane −",
     hint: "Remove the active pane",
     category: "Layout",
-    defaultKeys: ["X"],
+    defaultKeys: actionKeys("close-pane"),
     run: closePane,
     enabled: () => activePaneIdOf(history.doc) !== null,
   },
@@ -1091,7 +1338,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Pipe −",
     hint: "Remove the pipe holding the active pane",
     category: "Layout",
-    defaultKeys: ["Shift+X"],
+    defaultKeys: actionKeys("close-pipe"),
     run: closePipe,
     enabled: () => removablePipeOf(history.doc) !== null,
   },
@@ -1100,7 +1347,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "↶",
     hint: "Undo the last structural edit (Ctrl/Cmd+Z)",
     category: "History",
-    defaultKeys: ["Mod+Z"],
+    defaultKeys: actionKeys("undo"),
     run: undo,
     enabled: () => history.canUndo,
   },
@@ -1109,7 +1356,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "↷",
     hint: "Redo (Ctrl/Cmd+Shift+Z)",
     category: "History",
-    defaultKeys: ["Mod+Shift+Z"],
+    defaultKeys: actionKeys("redo"),
     run: redo,
     enabled: () => history.canRedo,
   },
@@ -1118,7 +1365,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "History pane",
     hint: "Insert a live operation-history pane",
     category: "Panes",
-    defaultKeys: ["Alt+E"],
+    defaultKeys: actionKeys("history-pane"),
     run: addHistoryPane,
   },
   {
@@ -1126,16 +1373,16 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "JS shell pane",
     hint: "Insert a JS eval shell pane",
     category: "Panes",
-    defaultKeys: ["Alt+J"],
+    defaultKeys: actionKeys("shell-pane"),
     run: addShellPane,
   },
-  { id: "reset", label: "Reset", hint: "Reset to the seed workbench", category: "Layout", defaultKeys: [], run: resetDemo },
+  { id: "reset", label: "Reset", hint: "Reset to the seed workbench", category: "Layout", defaultKeys: actionKeys("reset"), run: resetDemo },
   {
     id: "pipe-flow",
     label: "Flow: scroll",
     hint: "Toggle the active pipe between scroll and tabs (set-pipe-flow)",
     category: "Layout",
-    defaultKeys: ["F"],
+    defaultKeys: actionKeys("pipe-flow"),
     run: togglePipeFlow,
     enabled: () => activePipeOf(history.doc) !== null,
   },
@@ -1144,7 +1391,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Group: —",
     hint: "Cycle the active pipe's label + colour (set-pipe-meta)",
     category: "Layout",
-    defaultKeys: ["R"],
+    defaultKeys: actionKeys("group-meta"),
     run: cycleGroupMeta,
     enabled: () => activePipeOf(history.doc) !== null,
   },
@@ -1153,15 +1400,23 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "+100 panes",
     hint: "Insert 100 panes as one undo step",
     category: "Layout",
-    defaultKeys: [],
+    defaultKeys: actionKeys("stress"),
     run: () => addManyPanes(100),
+  },
+  {
+    id: "iframe-stress",
+    label: "+8 iframes",
+    hint: "Insert 8 sandboxed iframe panes as one undo step (gradual stress)",
+    category: "Layout",
+    defaultKeys: actionKeys("iframe-stress"),
+    run: () => addManyIframes(8),
   },
   {
     id: "copy",
     label: "Copy JSON",
     hint: "Copy serialize(doc) to the clipboard",
     category: "Layout",
-    defaultKeys: [],
+    defaultKeys: actionKeys("copy"),
     run: () => void copyJson(),
   },
   {
@@ -1169,15 +1424,40 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Import",
     hint: "Paste a layout doc and load it",
     category: "Layout",
-    defaultKeys: [],
+    defaultKeys: actionKeys("import"),
     run: () => openSheet(importEl),
+  },
+  {
+    id: "strip-cycle",
+    label: "Strip",
+    hint: "Cycle the active pipe's strip edge: bottom → top → left → right",
+    category: "Layout",
+    defaultKeys: actionKeys("strip-cycle"),
+    run: cycleStripPosition,
+    enabled: () => activePipeOf(history.doc) !== null,
+  },
+  {
+    id: "layer-prev",
+    label: "Layer −",
+    hint: "Focus the layer below (niri workspace up)",
+    category: "View",
+    defaultKeys: actionKeys("layer-prev"),
+    run: () => focusRelativeLayer(-1),
+  },
+  {
+    id: "layer-next",
+    label: "Layer +",
+    hint: "Focus the layer above (niri workspace down)",
+    category: "View",
+    defaultKeys: actionKeys("layer-next"),
+    run: () => focusRelativeLayer(1),
   },
   {
     id: "overlay",
     label: "Overlay",
     hint: "Show/hide the overlay layer",
     category: "View",
-    defaultKeys: ["O"],
+    defaultKeys: actionKeys("overlay"),
     run: toggleOverlay,
   },
   {
@@ -1185,7 +1465,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Layers",
     hint: "Show the layer z stack (S)",
     category: "View",
-    defaultKeys: ["S"],
+    defaultKeys: actionKeys("layers"),
     run: toggleLayersPanel,
   },
   {
@@ -1193,7 +1473,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Layer",
     hint: "Pop out: focus the overlay layer in this document",
     category: "Pop out",
-    defaultKeys: [],
+    defaultKeys: actionKeys("popout-layer"),
     run: () => openPopout("layer"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1202,7 +1482,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "PiP",
     hint: "Pop out: overlay layer in a Document Picture-in-Picture window",
     category: "Pop out",
-    defaultKeys: [],
+    defaultKeys: actionKeys("popout-pip"),
     run: () => openPopout("pip"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1211,7 +1491,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Window",
     hint: "Pop out: overlay layer in a separate window (BroadcastChannel bridge)",
     category: "Pop out",
-    defaultKeys: [],
+    defaultKeys: actionKeys("popout-window"),
     run: () => openPopout("window"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1220,7 +1500,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Tab",
     hint: "Pop out: overlay layer in a browser tab (BroadcastChannel bridge)",
     category: "Pop out",
-    defaultKeys: [],
+    defaultKeys: actionKeys("popout-tab"),
     run: () => openPopout("tab"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1229,7 +1509,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Theme: Auto",
     hint: "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care",
     category: "View",
-    defaultKeys: ["T"],
+    defaultKeys: actionKeys("theme"),
     run: cycleTheme,
   },
   {
@@ -1237,7 +1517,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Density: Auto",
     hint: "Cycle density (typography + spacing + controls): Auto → Compact → Default → Touch",
     category: "View",
-    defaultKeys: ["D"],
+    defaultKeys: actionKeys("density"),
     run: cycleDensity,
   },
   {
@@ -1245,7 +1525,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Drag: title",
     hint: "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (G)",
     category: "View",
-    defaultKeys: ["G"],
+    defaultKeys: actionKeys("drag-preview"),
     run: cycleDragPreview,
   },
   {
@@ -1253,7 +1533,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Keys",
     hint: "Open the keyboard shortcut settings (Mod+/)",
     category: "Help",
-    defaultKeys: ["Mod+/"],
+    defaultKeys: actionKeys("shortcuts"),
     run: toggleShortcuts,
   },
   {
@@ -1261,7 +1541,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     label: "Help",
     hint: "Show keyboard, pointer and model help (?)",
     category: "Help",
-    defaultKeys: ["?"],
+    defaultKeys: actionKeys("help"),
     run: toggleHelp,
   },
 ];
@@ -1303,15 +1583,73 @@ function addButton(id: string): HTMLButtonElement {
   button.type = "button";
   button.className = "btn";
   button.dataset.action = action.id;
-  button.title = action.hint;
-  button.textContent = action.label;
+  button.title = actionHint(action);
+  button.textContent = actionLabel(action);
   button.addEventListener("click", () => action.run());
   actionsEl.append(button);
   actionButtons.set(action.id, button);
   return button;
 }
 
+function actionLabel(action: ToolbarAction): string {
+  return tx(`demo.toolbar.actions.${action.id}.label`, action.label);
+}
+
+function actionHint(action: ToolbarAction): string {
+  return tx(`demo.toolbar.actions.${action.id}.hint`, action.hint);
+}
+
+function actionCategory(action: ToolbarAction): string {
+  return tx(`demo.toolbar.actions.${action.id}.category`, action.category);
+}
+
 function buildToolbar(): void {
+  const scenarioField = document.createElement("label");
+  scenarioField.className = "size-field scenario-field";
+  const scenarioCaption = document.createElement("span");
+  scenarioCaption.textContent = t("demo.toolbar.scenario.caption");
+  scenarioCaptionEl = scenarioCaption;
+  scenarioField.title = t("demo.toolbar.scenario.title");
+  const scenarioEl = document.createElement("select");
+  scenarioEl.id = "scenario-select";
+  scenarioEl.setAttribute("aria-label", t("demo.toolbar.scenario.ariaLabel"));
+  for (const scenario of SCENARIOS) {
+    const option = document.createElement("option");
+    option.value = scenario.id;
+    option.textContent = tx(`demo.scenarios.${scenario.id}.label`, scenario.id);
+    scenarioEl.append(option);
+  }
+  scenarioEl.value = scenarioId;
+  scenarioEl.addEventListener("change", () => {
+    if (isScenarioId(scenarioEl.value)) switchScenario(scenarioEl.value);
+  });
+  scenarioField.append(scenarioCaption, scenarioEl);
+  actionsEl.append(scenarioField);
+  scenarioSelect = scenarioEl;
+
+  const localeField = document.createElement("label");
+  localeField.className = "size-field locale-field";
+  localeField.title = t("demo.toolbar.language.title");
+  const localeCaption = document.createElement("span");
+  localeCaption.textContent = t("demo.toolbar.language.caption");
+  localeCaptionEl = localeCaption;
+  const localeEl = document.createElement("select");
+  localeEl.id = "locale-select";
+  localeEl.setAttribute("aria-label", t("demo.toolbar.language.ariaLabel"));
+  for (const code of APP_LOCALES) {
+    const option = document.createElement("option");
+    option.value = code;
+    option.textContent = t(`demo.locales.${code}`);
+    localeEl.append(option);
+  }
+  localeEl.value = appLocale;
+  localeEl.addEventListener("change", () => {
+    if (isAppLocale(localeEl.value)) setAppLocale(localeEl.value);
+  });
+  localeField.append(localeCaption, localeEl);
+  actionsEl.append(localeField);
+  localeSelect = localeEl;
+
   addButton("undo");
   addButton("redo");
   addButton("reset");
@@ -1319,12 +1657,12 @@ function buildToolbar(): void {
 
   const field = document.createElement("label");
   field.className = "size-field";
-  field.title = "set-node-size for the active pane";
+  field.title = t("demo.toolbar.size.title");
   const caption = document.createElement("span");
-  caption.textContent = "size";
+  caption.textContent = t("demo.toolbar.size.caption");
   const select = document.createElement("select");
   select.id = "size-select";
-  select.setAttribute("aria-label", "Active pane size");
+  select.setAttribute("aria-label", t("demo.toolbar.size.ariaLabel"));
   for (const value of ["fit", "fill", "420", "240"]) {
     const option = document.createElement("option");
     option.value = value;
@@ -1333,7 +1671,7 @@ function buildToolbar(): void {
   }
   const custom = document.createElement("option");
   custom.value = "";
-  custom.textContent = "auto";
+  custom.textContent = t("demo.toolbar.size.auto");
   select.append(custom);
   select.addEventListener("change", () => {
     if (select.value === "") return;
@@ -1347,13 +1685,14 @@ function buildToolbar(): void {
   addButton("drag-preview");
   addDivider();
   addButton("stress");
+  addButton("iframe-stress");
   addDivider();
   addButton("copy");
   addDivider();
   themeButton = addButton("theme");
   densityButton = addButton("density");
   addDivider();
-  addToolLabel("pop out");
+  addToolLabel(t("demo.toolbar.popOutLabel"));
   addButton("popout-layer");
   addButton("popout-pip");
   addButton("popout-window");
@@ -1390,12 +1729,14 @@ function renderLayers(): void {
     state.className = "layer-state";
     const hiddenByStyle = (layer.style?.opacity ?? "1") === "0";
     state.textContent = layer.detached
-      ? `out · ${surfaces.get(layer.id)?.kind ?? "pop-out"}`
+      ? t("demo.layers.state.detached", {
+          kind: surfaces.get(layer.id)?.kind ?? t("demo.layers.state.popoutFallback"),
+        })
       : active
-        ? "active"
+        ? t("demo.layers.state.active")
         : hiddenByStyle
-          ? "hidden"
-          : "inert";
+          ? t("demo.layers.state.hidden")
+          : t("demo.layers.state.inert");
 
     row.append(z, name, state);
     row.addEventListener("click", () => focusLayer(layer.id));
@@ -1403,7 +1744,8 @@ function renderLayers(): void {
   });
 
   const open = isOverlayOpen(doc);
-  overlayToggleEl.textContent = open ? "Hide overlay" : "Show overlay";
+  overlayToggleEl.textContent = open ? t("demo.layers.toggle.hide") : t("demo.layers.toggle.show");
+  overlayToggleEl.title = t("demo.layers.toggle.title");
   overlayToggleEl.setAttribute("aria-pressed", open ? "true" : "false");
   overlayToggleEl.classList.toggle("btn-primary", open);
   overlayToggleEl.disabled = !overlayExists(doc);
@@ -1420,7 +1762,7 @@ function pipeExtentSummary(doc: LayoutDoc): string {
   const widths = layerGeometry.root.children.map((child) =>
     Math.round(nodeExtent(handle.geometry, child.id) ?? 0),
   );
-  return widths.length > 0 ? widths.join("·") : "empty";
+  return widths.length > 0 ? widths.join("·") : t("demo.status.empty");
 }
 
 function renderStatus(): void {
@@ -1434,8 +1776,8 @@ function renderStatus(): void {
   const layer = activeLayerOf(doc);
   const pane = activePaneOf(doc);
   statusActiveEl.textContent = layer
-    ? `${layer.id} · ${pane ? (pane.title ?? pane.id) : "no pane"}`
-    : "no layer";
+    ? `${layer.id} · ${pane ? (pane.title ?? pane.id) : t("demo.status.noPane")}`
+    : t("demo.status.noLayer");
   statusCommandEl.textContent = lastCommand;
   statusCommandEl.title = lastCommand;
 
@@ -1448,7 +1790,7 @@ function renderStatus(): void {
   const activePipe = activePipeOf(doc);
   if (flowButton) {
     const flow = activePipe ? resolvePipeTraits(doc, activePipe.id).flow : "scroll";
-    flowButton.textContent = `Flow: ${flow}`;
+    flowButton.textContent = tx(`demo.toolbar.actions.pipe-flow.flow.${flow}`, `Flow: ${flow}`);
     flowButton.classList.toggle("is-on", flow === "tabs");
     flowButton.disabled = activePipe === null;
   }
@@ -1493,7 +1835,13 @@ function renderGeometry(): void {
       )
     : 0;
   const viewport = `${Math.round(options.viewportWidth)}×${Math.round(options.viewportHeight)}`;
-  statusGeometryEl.textContent = `${viewport} · pipes ${pipeExtentSummary(doc)} · scroll ${scroll}/${maxScroll} · surface ${surfaceKindSummary()}`;
+  statusGeometryEl.textContent = t("demo.status.geometry", {
+    viewport,
+    pipes: pipeExtentSummary(doc),
+    scroll,
+    maxScroll,
+    surface: surfaceKindSummary(),
+  });
   statusGeometryEl.title = JSON.stringify(offsets, null, 0);
 }
 
@@ -1521,7 +1869,11 @@ function renderFps(): void {
   const p50 = percentile(frameTimes, 0.5);
   const p95 = percentile(frameTimes, 0.95);
   const fps = p50 > 0 ? Math.round(1000 / p50) : 0;
-  statusFpsEl.textContent = `${Math.min(999, fps)} fps · p50 ${p50.toFixed(1)}ms · p95 ${p95.toFixed(1)}ms`;
+  statusFpsEl.textContent = t("demo.status.fps", {
+    fps: Math.min(999, fps),
+    p50: p50.toFixed(1),
+    p95: p95.toFixed(1),
+  });
   statusFpsEl.classList.toggle("is-hot", isGesturing());
 }
 
@@ -1635,11 +1987,13 @@ function renderDemoPane(pane: Pane, slot: HTMLElement): void | (() => void) {
       undo,
       redo,
       undoTo: jumpHistoryTo,
+      t,
     });
   }
   if (kind === "shell") {
     return mountShellPane(slot, {
       pane,
+      i18n,
       host: {
         kinds: ALL_PANE_KINDS,
         actions: ACTIONS.map((action) => action.id),
@@ -1669,11 +2023,13 @@ function renderDemoPane(pane: Pane, slot: HTMLElement): void | (() => void) {
 // --- mount ----------------------------------------------------------------
 
 buildToolbar();
+refreshI18nChrome();
 layersEl.hidden = true;
 
 handle = mountLayout(layoutEl, {
   doc: history.doc,
   bounds: DEMO_BOUNDS,
+  i18n,
   interactive: INTERACTION,
   theme: themeMode,
   onThemeChange(theme, mode) {
@@ -1716,12 +2072,12 @@ handle = mountLayout(layoutEl, {
       slot.appendChild(button);
       return button;
     };
-    addHostButton("keys", "Keys", "Open keyboard shortcut settings (Mod+/)", toggleShortcuts);
-    addHostButton("import", "Import JSON", "Import a layout JSON document", () => openSheet(importEl));
+    addHostButton("keys", t("demo.hostManagerActions.keys.label"), t("demo.hostManagerActions.keys.title"), toggleShortcuts);
+    addHostButton("import", t("demo.hostManagerActions.import.label"), t("demo.hostManagerActions.import.title"), () => openSheet(importEl));
     const layersBtn = addHostButton(
       "layers",
-      "Layers",
-      "Show/hide the layer z stack (S)",
+      t("demo.hostManagerActions.layers.label"),
+      t("demo.hostManagerActions.layers.title"),
       toggleLayersPanel,
     );
     layersButton = layersBtn;
@@ -1738,8 +2094,8 @@ handle = mountLayout(layoutEl, {
     close.type = "button";
     close.className = "pane-close-btn";
     close.textContent = "×";
-    close.title = `Close ${pane.title ?? pane.id}`;
-    close.setAttribute("aria-label", `Close ${pane.title ?? pane.id}`);
+    close.title = t("demo.pane.closeTitle", { title: pane.title ?? pane.id });
+    close.setAttribute("aria-label", t("demo.pane.closeAria", { title: pane.title ?? pane.id }));
     close.addEventListener("click", (event) => {
       event.stopPropagation();
       commit(`remove-pane ${pane.id}`, [{ type: "remove-pane", paneId: pane.id }]);
@@ -1835,6 +2191,20 @@ function toggleShortcuts(): void {
   openSheet(shortcutsEl);
 }
 
+function localizedShortcut(record: { id: string; title: string; category: string; hint?: string }): {
+  title: string;
+  category: string;
+  hint: string;
+} {
+  const action = actionById.get(record.id);
+  if (!action) return { title: record.title, category: record.category, hint: record.hint ?? "" };
+  const title =
+    record.id === "undo" || record.id === "redo"
+      ? tx(`demo.shortcuts.titles.${record.id}`, record.title)
+      : actionLabel(action);
+  return { title, category: actionCategory(action), hint: actionHint(action) };
+}
+
 function renderShortcuts(): void {
   const query = shortcutsSearchEl.value.trim().toLowerCase();
   const conflictMap = new Map<string, string[]>();
@@ -1842,16 +2212,18 @@ function renderShortcuts(): void {
   const records = shortcuts.all().filter((record) => {
     if (recordingShortcut && record.id === recordingShortcut) return true;
     if (!query) return true;
-    return `${record.category} ${record.title} ${record.hint ?? ""} ${record.keys.join(" ")}`
+    const localized = localizedShortcut(record);
+    return `${localized.category} ${localized.title} ${localized.hint} ${record.keys.join(" ")}`
       .toLowerCase()
       .includes(query);
   });
   shortcutsListEl.replaceChildren();
   if (records.length === 0) {
-    shortcutsListEl.appendChild(div("shortcut-empty", "No shortcuts match this filter."));
+    shortcutsListEl.appendChild(div("shortcut-empty", t("demo.shortcuts.empty")));
     return;
   }
   for (const record of records) {
+    const localized = localizedShortcut(record);
     const row = document.createElement("div");
     row.className = "shortcut-row";
     row.dataset.shortcutId = record.id;
@@ -1859,13 +2231,13 @@ function renderShortcuts(): void {
     command.className = "shortcut-command";
     const category = document.createElement("span");
     category.className = "shortcut-category";
-    category.textContent = record.category;
+    category.textContent = localized.category;
     const title = document.createElement("span");
     title.className = "shortcut-title";
-    title.textContent = record.title;
+    title.textContent = localized.title;
     const hint = document.createElement("span");
     hint.className = "shortcut-hint";
-    hint.textContent = record.hint ?? "";
+    hint.textContent = localized.hint;
     command.append(category, title, hint);
 
     const keysWrap = document.createElement("div");
@@ -1873,12 +2245,12 @@ function renderShortcuts(): void {
     const keyButton = document.createElement("button");
     keyButton.type = "button";
     keyButton.className = "shortcut-key-btn" + (recordingShortcut === record.id ? " is-recording" : "");
-    keyButton.title = "Click, then press a key combination (Esc cancels)";
+    keyButton.title = t("demo.shortcuts.key.title");
     keyButton.dataset.shortcutRecord = record.id;
     if (recordingShortcut === record.id) {
-      keyButton.textContent = "Press keys… (Esc cancels)";
+      keyButton.textContent = t("demo.shortcuts.key.recording");
     } else if (record.keys.length === 0) {
-      keyButton.textContent = "Unassigned";
+      keyButton.textContent = t("demo.shortcuts.key.unassigned");
     } else {
       keyButton.replaceChildren();
       for (const combo of record.keys) {
@@ -1898,7 +2270,7 @@ function renderShortcuts(): void {
     if (conflict) {
       const badge = document.createElement("span");
       badge.className = "shortcut-conflict";
-      badge.textContent = `conflict: ${conflict.join(", ")}`;
+      badge.textContent = t("demo.shortcuts.conflict", { names: conflict.join(", ") });
       keysWrap.appendChild(badge);
     }
     if (record.keys.length > 0) {
@@ -1906,7 +2278,7 @@ function renderShortcuts(): void {
       clear.type = "button";
       clear.className = "shortcut-clear";
       clear.textContent = "×";
-      clear.title = "Clear this binding";
+      clear.title = t("demo.shortcuts.clearTitle");
       clear.addEventListener("click", () => {
         shortcuts.setKeys(record.id, []);
         renderShortcuts();
@@ -1988,6 +2360,7 @@ declare global {
       doc(): LayoutDoc;
       serialize(): string;
       surface(): string;
+      scenario(): string;
     };
   }
 }
@@ -1998,6 +2371,7 @@ window.__niriDemo = {
   doc: () => history.doc,
   serialize: () => serialize(history.doc),
   surface: () => surfaceKindSummary(),
+  scenario: () => scenarioId,
 };
 
 // --- first paint ----------------------------------------------------------
@@ -2005,7 +2379,7 @@ window.__niriDemo = {
 renderStatus();
 renderLayers();
 if (bootState.errors.length > 0) {
-  notify(`Restored with ${bootState.errors.length} repaired issue(s): ${bootState.errors[0] ?? ""}`, "warn");
+  notify(t("demo.notifications.restoredWithIssues", { count: bootState.errors.length, first: bootState.errors[0] ?? "" }), "warn");
 }
 const bootPane = activePaneIdOf(history.doc);
 if (bootState.restored && bootPane) {

@@ -1,0 +1,766 @@
+{
+  "meta": {
+    "locale": "zh_CN",
+    "name": "Chinese (Simplified)",
+    "nativeName": "简体中文",
+    "direction": "ltr"
+  },
+  "dom": {
+    "root": {
+      "ariaLabel": "布局"
+    },
+    "layer": {
+      "ariaLabel": "图层 {id}"
+    },
+    "pane": {
+      "roleDescription": "面板",
+      "fitSize": "自适应 {height}",
+      "dimensions": "{width}×{height}"
+    },
+    "strip": {
+      "managerTab": {
+        "title": "管理：{label}",
+        "ariaLabel": "管理分组 {label}"
+      },
+      "addPane": {
+        "label": "向此分组添加窗格",
+        "title": "向此分组添加窗格"
+      }
+    },
+    "splitter": {
+      "tooltip": {
+        "extend": "边：extend（拖动增大前一个）· 单击：预激活 · 再次单击：resize · 长按：切换 scroll/tabs",
+        "resize": "边：resize（拖动同时调整两侧）· 单击：预激活 · 再次单击：extend · 长按：切换 scroll/tabs"
+      }
+    },
+    "manager": {
+      "ariaLabel": "管道管理器",
+      "tabCount": {
+        "one": "{count} 个标签页",
+        "other": "{count} 个标签页"
+      },
+      "actions": {
+        "rename": "重命名",
+        "addPane": "+ 窗格",
+        "fullNiri": {
+          "label": "Full niri",
+          "exitLabel": "退出 Full niri",
+          "title": "铺满布局根区域（full niri）"
+        },
+        "webFill": {
+          "label": "Web 铺满",
+          "exitLabel": "退出 Web 铺满",
+          "title": "铺满浏览器视口（web 全屏）"
+        },
+        "screen": {
+          "label": "屏幕全屏",
+          "exitLabel": "退出屏幕全屏",
+          "title": "在布局根上调用原生 Fullscreen API，并让此管道铺满"
+        },
+        "expand": {
+          "label": "展开",
+          "collapseLabel": "收起",
+          "title": "在保留滚动的情况下逐层放大到 100%"
+        },
+        "dissolve": {
+          "label": "取消分组",
+          "title": "解散此分组：把标签页移入父管道"
+        },
+        "stripCycle": {
+          "label": "条带：{position}",
+          "title": "循环切换标签条带边缘：bottom → top → left → right"
+        }
+      },
+      "stripPositions": {
+        "bottom": "底部",
+        "top": "顶部",
+        "left": "左侧",
+        "right": "右侧"
+      },
+      "empty": "此管道还没有标签页。使用 + 窗格或分组的 + 标签页。",
+      "rows": {
+        "selectAria": "选择 {title}",
+        "badgePane": "窗格",
+        "badgeGroup": "分组",
+        "open": "打开",
+        "openAria": "打开 {title}",
+        "close": "关闭",
+        "closeAria": "关闭 {title}",
+        "closeTitle": "关闭 {title}",
+        "closeGlyph": "×"
+      },
+      "footer": {
+        "selectAllAria": "选择所有标签页",
+        "all": "全部",
+        "closeSelected": "关闭所选",
+        "closeOthers": "关闭其他",
+        "closeAll": "全部关闭"
+      }
+    },
+    "drop": {
+      "hoist": "提升到 {pipe}",
+      "newPipe": "新建{orientation}管道 · {pipe}",
+      "reorder": "在 {pipe} 中排到 {position}",
+      "join": "加入 {pipe} {position}",
+      "orientations": {
+        "vertical": "竖向",
+        "horizontal": "横向"
+      },
+      "positions": {
+        "before": "之前",
+        "after": "之后"
+      },
+      "detachPipe": "移出管道",
+      "detachPane": "新分组"
+    }
+  },
+  "shell": {
+    "tag": "js",
+    "runtime": {
+      "ariaLabel": "Shell 运行时",
+      "browser": "浏览器 · {browser}",
+      "browserDocument": "浏览器 · 当前文档",
+      "browsers": {
+        "firefox": "Firefox",
+        "edge": "Edge",
+        "chrome": "Chrome",
+        "safari": "Safari"
+      },
+      "nodejs": "nodejs · 宿主桥接",
+      "bun": "bun · 宿主桥接"
+    },
+    "toolbar": {
+      "run": "▶ 运行",
+      "clear": "清空"
+    },
+    "status": {
+      "running": "运行中…",
+      "browserRuntime": "浏览器运行时",
+      "bridgeRuntime": "桥接运行时",
+      "bridgeUnavailable": "桥接不可用",
+      "finished": "{runtime} · {elapsed} ms"
+    },
+    "output": {
+      "ariaLabel": "Shell 输出",
+      "placeholder": "# 输出会显示在这里",
+      "empty": "（无输出）"
+    },
+    "editor": {
+      "ariaLabel": "JavaScript 源码",
+      "placeholder": "return 1 + 1; // Ctrl/Cmd+Enter 运行"
+    },
+    "foot": {
+      "warning": "未沙箱的演示求值 — 请勿运行不受信任的代码"
+    },
+    "errors": {
+      "noHost": "此 Shell 挂载未附加任何宿主操作。",
+      "addPaneFailed": "添加窗格失败（{kind}）",
+      "addPipeFailed": "添加管道失败（{kind}）"
+    },
+    "bridge": {
+      "missing": "当前文档没有 {runtime} 桥接。",
+      "injectHint": "请从宿主（Node/Bun worker、原生 shell 或开发服务器）注入 window.__niriShellBridge 并实现 run 处理器来执行此运行时。"
+    }
+  },
+  "completions": {
+    "niri": {
+      "kinds": {
+        "detail": "readonly string[]",
+        "info": "此宿主可用的窗格类型。"
+      },
+      "addPane": {
+        "detail": "(kind?, options?) ⇒ paneId",
+        "info": "在当前窗格旁插入一个窗格。选项：id、title、size、pipeId。"
+      },
+      "addPipe": {
+        "detail": "(kind?, options?) ⇒ paneId",
+        "info": "创建带窗格的新列/管道。选项：id、title、size。"
+      },
+      "runAction": {
+        "detail": "(actionId) ⇒ boolean",
+        "info": "按 id 运行已注册的宿主操作。"
+      },
+      "close_all": {
+        "detail": "() ⇒ void",
+        "info": "关闭活动图层根下的所有窗格。"
+      },
+      "closeAll": {
+        "detail": "() ⇒ void",
+        "info": "close_all() 的别名。"
+      }
+    },
+    "console": {
+      "log": {
+        "detail": "(...data) ⇒ void",
+        "info": "由 Shell 捕获并追加到输出。"
+      },
+      "info": {
+        "detail": "(...data) ⇒ void",
+        "info": "由 Shell 捕获并追加到输出。"
+      },
+      "warn": {
+        "detail": "(...data) ⇒ void",
+        "info": "由 Shell 捕获并追加到输出。"
+      },
+      "error": {
+        "detail": "(...data) ⇒ void",
+        "info": "由 Shell 捕获并追加到输出。"
+      },
+      "debug": {
+        "detail": "(...data) ⇒ void",
+        "info": "由 Shell 捕获并追加到输出。"
+      },
+      "table": {
+        "detail": "(...data) ⇒ void",
+        "info": "由 Shell 捕获并追加到输出。"
+      }
+    },
+    "globals": {
+      "niri": {
+        "detail": "宿主 API",
+        "info": "注入的布局宿主 API（niri.addPane / addPipe / runAction / close_all）。"
+      },
+      "console": {
+        "detail": "捕获的 console",
+        "info": "控制台输出由 Shell 收集。"
+      },
+      "print": {
+        "detail": "(...data) ⇒ void",
+        "info": "console.log 的别名。"
+      }
+    },
+    "options": {
+      "id": {
+        "detail": "string",
+        "info": "可选的自定义节点 id。"
+      },
+      "title": {
+        "detail": "string",
+        "info": "显示在标题栏和条带中的窗格标题。"
+      },
+      "size": {
+        "detail": "\"fit\" | \"fill\" | number",
+        "info": "沿父管道流轴的长度。"
+      },
+      "pipeId": {
+        "detail": "string",
+        "info": "目标管道 id（仅 addPane）。"
+      }
+    },
+    "detail": {
+      "paneKind": "窗格类型",
+      "hostAction": "宿主操作"
+    },
+    "values": {
+      "function": "[Function {name}]",
+      "anonymous": "匿名函数",
+      "circular": "[Circular]"
+    }
+  },
+  "demo": {
+    "app": {
+      "title": "niri-layout — 代码图表工作台",
+      "popoutTitle": "niri-layout — 浮出图层",
+      "popoutRootAria": "浮出的图层",
+      "toolbarAria": "布局操作",
+      "layoutAria": "可滚动窗格布局",
+      "statusAria": "布局状态",
+      "helpButton": {
+        "label": "?",
+        "title": "键盘帮助（?）",
+        "ariaLabel": "键盘帮助"
+      },
+      "chip": {
+        "dismissAria": "关闭消息"
+      },
+      "emptyHint": {
+        "title": "没有窗格",
+        "body": "点击任意位置添加窗格，或按 N。"
+      }
+    },
+    "themes": {
+      "day": "白昼水墨",
+      "night": "夜间 OLED",
+      "warm": "暖色护眼",
+      "auto": "自动",
+      "autoNight": "自动 · 夜间",
+      "autoDay": "自动 · 白昼",
+      "button": "主题：{label}",
+      "buttonTitle": "切换主题：自动（跟随 prefers-color-scheme 日夜）→ 白昼水墨 → 夜间 OLED → 暖色护眼"
+    },
+    "density": {
+      "compact": "紧凑",
+      "default": "默认",
+      "touch": "触控",
+      "auto": "自动",
+      "autoTouch": "自动 · 触控",
+      "autoDefault": "自动 · 默认",
+      "button": "密度：{label}",
+      "buttonTitle": "切换密度（字体 + 间距 + 控件尺寸）：自动 → 紧凑 → 默认 → 触控"
+    },
+    "dragPreview": {
+      "title": "标题",
+      "element": "整个 DOM",
+      "button": "拖拽预览：{label}",
+      "buttonTitle": "切换拖拽预览：紧凑标题标签 ↔ 整个窗格/管道 DOM 克隆（G）"
+    },
+    "groups": {
+      "newGroup": "新分组",
+      "presets": {
+        "editors": "Editors",
+        "docs": "文档",
+        "review": "评审",
+        "scratch": "草稿",
+        "notes": "笔记"
+      }
+    },
+    "pane": {
+      "closeTitle": "关闭 {title}",
+      "closeAria": "关闭 {title}"
+    },
+    "dialogs": {
+      "pipeName": "管道名称"
+    },
+    "toolbar": {
+      "size": {
+        "caption": "尺寸",
+        "title": "为当前窗格设置节点尺寸（set-node-size）",
+        "ariaLabel": "当前窗格尺寸",
+        "auto": "自动"
+      },
+      "popOutLabel": "浮出",
+      "categories": {
+        "layout": "布局",
+        "history": "历史",
+        "panes": "窗格",
+        "view": "视图",
+        "popOut": "浮出",
+        "help": "帮助"
+      },
+      "actions": {
+        "add-pane": {
+          "label": "窗格 +",
+          "hint": "在当前窗格旁插入一个窗格",
+          "category": "布局"
+        },
+        "add-pipe": {
+          "label": "管道 +",
+          "hint": "插入带窗格的新滚动管道",
+          "category": "布局"
+        },
+        "close-pane": {
+          "label": "窗格 −",
+          "hint": "移除当前窗格",
+          "category": "布局"
+        },
+        "close-pipe": {
+          "label": "管道 −",
+          "hint": "移除包含当前窗格的管道",
+          "category": "布局"
+        },
+        "undo": {
+          "label": "↶",
+          "hint": "撤销上一步结构编辑（Alt+Z）",
+          "category": "历史"
+        },
+        "redo": {
+          "label": "↷",
+          "hint": "重做（Alt+Shift+Z）",
+          "category": "历史"
+        },
+        "history-pane": {
+          "label": "历史窗格",
+          "hint": "插入实时操作历史窗格",
+          "category": "窗格"
+        },
+        "shell-pane": {
+          "label": "JS Shell 窗格",
+          "hint": "插入 JS 求值 Shell 窗格",
+          "category": "窗格"
+        },
+        "reset": {
+          "label": "重置",
+          "hint": "重置为种子工作台",
+          "category": "布局"
+        },
+        "pipe-flow": {
+          "label": "流模式：scroll",
+          "hint": "在当前管道的 scroll 与 tabs 之间切换（set-pipe-flow）",
+          "category": "布局",
+          "flow": {
+            "scroll": "流向：滚动",
+            "tabs": "流向：标签页"
+          }
+        },
+        "group-meta": {
+          "label": "分组：—",
+          "hint": "循环切换当前管道的标签与颜色（set-pipe-meta）",
+          "category": "布局"
+        },
+        "stress": {
+          "label": "+100 窗格",
+          "hint": "作为一步撤销插入 100 个窗格",
+          "category": "布局"
+        },
+        "copy": {
+          "label": "复制 JSON",
+          "hint": "把 serialize(doc) 复制到剪贴板",
+          "category": "布局"
+        },
+        "import": {
+          "label": "导入",
+          "hint": "粘贴并加载布局文档",
+          "category": "布局"
+        },
+        "overlay": {
+          "label": "叠层",
+          "hint": "显示/隐藏叠层图层",
+          "category": "视图"
+        },
+        "layers": {
+          "label": "图层",
+          "hint": "显示图层 z 栈（Alt+Shift+O）",
+          "category": "视图"
+        },
+        "popout-layer": {
+          "label": "图层",
+          "hint": "浮出：在当前文档中聚焦叠层图层",
+          "category": "浮出"
+        },
+        "popout-pip": {
+          "label": "PiP",
+          "hint": "浮出：把叠层图层放入文档画中画窗口",
+          "category": "浮出"
+        },
+        "popout-window": {
+          "label": "窗口",
+          "hint": "浮出：把叠层图层放入独立窗口（BroadcastChannel 桥接）",
+          "category": "浮出"
+        },
+        "popout-tab": {
+          "label": "标签页",
+          "hint": "浮出：把叠层图层放入浏览器标签页（BroadcastChannel 桥接）",
+          "category": "浮出"
+        },
+        "theme": {
+          "label": "主题：自动",
+          "hint": "切换主题：自动（跟随 prefers-color-scheme 日夜）→ 白昼水墨 → 夜间 OLED → 暖色护眼",
+          "category": "视图"
+        },
+        "density": {
+          "label": "密度：自动",
+          "hint": "切换密度（字体 + 间距 + 控件）：自动 → 紧凑 → 默认 → 触控",
+          "category": "视图"
+        },
+        "drag-preview": {
+          "label": "拖拽：标题",
+          "hint": "循环切换拖拽预览：标题 chip ↔ 整个 pane/pipe DOM 克隆（Alt+G）",
+          "category": "视图"
+        },
+        "shortcuts": {
+          "label": "按键",
+          "hint": "打开快捷键设置（Alt+/）",
+          "category": "帮助"
+        },
+        "help": {
+          "label": "帮助",
+          "hint": "显示键盘、指针与模型帮助（Alt+?）",
+          "category": "帮助"
+        },
+        "strip-cycle": {
+          "label": "条带",
+          "hint": "循环切换当前管道的条带边缘：下 → 上 → 左 → 右",
+          "category": "布局"
+        },
+        "layer-prev": {
+          "label": "图层 −",
+          "hint": "聚焦下一层（对应 niri 工作区向上）",
+          "category": "视图"
+        },
+        "layer-next": {
+          "label": "图层 +",
+          "hint": "聚焦上一层（对应 niri 工作区向下）",
+          "category": "视图"
+        },
+        "iframe-stress": {
+          "label": "+8 iframe",
+          "hint": "一次插入 8 个沙箱 iframe 窗格（单步撤销，渐进压测）",
+          "category": "布局"
+        }
+      },
+      "scenario": {
+        "caption": "场景",
+        "title": "演示场景",
+        "ariaLabel": "演示场景"
+      },
+      "language": {
+        "caption": "语言",
+        "title": "界面语言",
+        "ariaLabel": "界面语言"
+      }
+    },
+    "hostManagerActions": {
+      "keys": {
+        "label": "按键",
+        "title": "打开快捷键设置（Alt+/）"
+      },
+      "import": {
+        "label": "导入 JSON",
+        "title": "导入布局 JSON 文档"
+      },
+      "layers": {
+        "label": "图层",
+        "title": "显示/隐藏图层 z 栈（Alt+Shift+O）"
+      }
+    },
+    "layers": {
+      "ariaLabel": "图层栈",
+      "heading": "z 栈",
+      "top": "顶部 ↓",
+      "listAria": "图层",
+      "note": "只有活动图层接收输入；分离的图层位于浮出窗口中，不在此处显示。",
+      "toggle": {
+        "show": "显示叠层",
+        "hide": "隐藏叠层",
+        "title": "动画显示/隐藏 overlay 图层（Alt+O）"
+      },
+      "state": {
+        "active": "活动",
+        "hidden": "隐藏",
+        "inert": "惰性",
+        "detached": "浮出 · {kind}",
+        "popoutFallback": "浮出"
+      }
+    },
+    "status": {
+      "labels": {
+        "panes": "窗格",
+        "pipes": "管道",
+        "layers": "图层",
+        "cmd": "命令"
+      },
+      "noPane": "无窗格",
+      "noLayer": "无图层",
+      "empty": "空",
+      "surfaceNone": "无",
+      "geometry": "{viewport} · 管道 {pipes} · 滚动 {scroll}/{maxScroll} · 表面 {surface}",
+      "fps": "{fps} fps · p50 {p50}ms · p95 {p95}ms",
+      "boot": {
+        "seed": "启动 · 种子工作台",
+        "restore": "恢复 · localStorage",
+        "reattached": "恢复 · 重新挂接 {count} 个图层"
+      }
+    },
+    "notifications": {
+      "closePipeRoot": "当前窗格直接位于图层根中。",
+      "selectPaneInPipe": "请先选择管道内的窗格。",
+      "selectPane": "请先选择一个窗格。",
+      "reset": "工作台已恢复。",
+      "jsonCopied": "布局 JSON 已复制到剪贴板。",
+      "clipboardBlocked": "剪贴板被阻止 — JSON 已放入导入框。",
+      "nothingToImport": "没有可导入的内容。",
+      "imported": "布局已导入。",
+      "importedWithIssues": "已导入，修复了 {count} 个问题：{first}",
+      "noOverlay": "此文档没有叠层图层。",
+      "layerDetached": "图层 {layer} 已在 {kind} 表面中分离。",
+      "popoutDidNotOpen": "浮出 {kind} 未打开（被阻止或不可用）。",
+      "popoutFailed": "浮出 {kind} 失败：{message}",
+      "restoredWithIssues": "已恢复，修复了 {count} 个问题：{first}",
+      "scenarioRestored": "场景已恢复：{scenario}。",
+      "scenarioLoaded": "已加载场景：{scenario}。",
+      "noOtherLayer": "该方向没有其它图层。"
+    },
+    "historyPane": {
+      "tag": "历史",
+      "undo": "↶ 撤销",
+      "redo": "↷ 重做",
+      "count": "{past} 撤销 · {future} 重做",
+      "last": "最近：{label}",
+      "noEdits": "还没有布局编辑",
+      "empty": "进行一次布局编辑（添加/移动/调整大小）以填充操作列表。",
+      "rowTitle": "撤销回到此操作之前"
+    },
+    "shortcuts": {
+      "title": "键盘快捷键",
+      "closeAria": "关闭快捷键",
+      "search": {
+        "placeholder": "按名称、分类或按键筛选命令…",
+        "ariaLabel": "筛选快捷键"
+      },
+      "reset": "全部重置",
+      "note": "默认键位贴近 niri，Web/TUI 用 Alt 代替 Super：Alt+H/J/K/L 聚焦，Alt+Shift+H/J/K/L 移动窗格，Alt+T/Q 添加/关闭，Alt+Z 撤销。点击按键后按新组合；Esc 取消录制，Ctrl+Backspace 清除所选绑定。覆盖写入 localStorage；输入框、textarea 与 Shell 编辑器中自动忽略快捷键。",
+      "empty": "没有匹配此筛选的快捷键。",
+      "key": {
+        "title": "点击后按下按键组合（Esc 取消）",
+        "recording": "请按键…（Esc 取消）",
+        "unassigned": "未分配"
+      },
+      "conflict": "冲突：{names}",
+      "clearTitle": "清除此绑定",
+      "titles": {
+        "undo": "撤销",
+        "redo": "重做"
+      }
+    },
+    "importSheet": {
+      "title": "导入布局 JSON",
+      "closeAria": "关闭导入",
+      "note": "使用 deserialize() 解析；无效部分由 repair() 修复并报告，而不是抛出异常。仅接受当前 schema。",
+      "apply": "加载布局",
+      "fill": "填入当前布局",
+      "cancel": "取消"
+    },
+    "help": {
+      "title": "键盘、手势与 v3 模型",
+      "closeAria": "关闭帮助",
+      "sections": {
+        "keyboard": {
+          "title": "键盘",
+          "focus": "Alt+H/J/K/L 或 Alt+方向键：聚焦最近窗格（基于几何，可跨嵌套管道/分组；niri 中 Alt ≈ Super）",
+          "move": "Alt+Shift+H/J/K/L 或 Alt+Shift+方向键：沿管道移动活动窗格，或移入相邻兄弟管道（分组）",
+          "movePipe": "Alt+Control+H/L：把整个所属管道在父管道内移动一个槽位",
+          "resize": "Alt+Minus / Alt+Equal：调整拥有活动窗格的槽位大小（TUI 2 格、Web resizeStep）",
+          "escape": "取消拖拽/调整大小，关闭面板",
+          "toggles": "Alt+O 叠层 · Alt+Shift+O 图层 · Alt+Y 主题 · Alt+D 密度 · Alt+G 拖拽预览 · Alt+? 帮助",
+          "addClose": "Alt+T 添加窗格 · Alt+Shift+T 添加管道 · Alt+Q 关闭窗格 · Alt+Shift+Q 关闭管道",
+          "panes": "Alt+E 历史窗格 · Alt+Shift+E JS 求值 Shell 窗格（CodeMirror 6，按需加载；Ctrl/Cmd+Enter 运行）",
+          "undo": "Alt+Z / Alt+Shift+Z 撤销/重做（焦点变化不计入撤销步骤）· Alt+/ 打开快捷键设置面板"
+        },
+        "pointer": {
+          "title": "指针",
+          "dragPane": "拖动窗格标题栏可将窗格移入任意管道或嵌套分组（4px 阈值、落点指示线、边缘自动滚动）。悬停另一窗格时使用两层命中区域：外层 X 沿匹配轴重排/加入，内层菱形总是创建新的嵌套子管道；Shift 提升到最近的同轴祖先。拖出布局外会把窗格包裹进新管道。",
+          "clickChip": "点击分组条带标签可聚焦组内子节点。中键关闭子标签页（管理标签固定且不可关闭）。",
+          "managerTab": "点击 pipeName 标签打开管道管理器：可勾选后关闭所选，或使用关闭其他 / 全部关闭 / 打开 / 重命名 / + 窗格，以及 Full niri、Web 铺满、屏幕全屏、展开、取消分组和条带操作。Esc 关闭。根管理器还承载 Keys、Import JSON 与 Layers。",
+          "wheel": "在 pipeName 上滚轮可循环切换该管道的标签页；拖动 pipeName 可移动整个管道。",
+          "empty": "点击任意空布局区域立即插入窗格，或按 Alt+T。添加窗格/管道默认创建 JS Shell；blank 窗格主体为空，适合无干扰截图。",
+          "add": "点击条带的“+”向该管道插入新窗格。拖动条带标签可重排、加入其他管道，或拖出布局把窗格分离到新管道。",
+          "edges": "悬停或拖动边缘：活动窗格始终显示粗强调边框；resize 模式用虚线框标记对侧节点，extend 朝活动侧渐变。单窗格管道也有尾部调整边缘。",
+          "clickEdge": "第一次点击预激活边缘；再次点击在 extend ↔ resize 间切换。任何拖动位移都会取消点击并按当前模式调整大小；Esc 取消预激活。",
+          "longPress": "按住不动约 500ms 后松手，可在所属管道的 flow: scroll 与 flow: tabs 间切换；按住后拖动则改为调整大小。",
+          "doubleClick": "双击标题让该窗格或管道 Full niri。双击根管道标题请求原生全屏。",
+          "touch": "三指触摸可滚动横向根管道。在条带上滚轮可横向滚动标签。"
+        },
+        "model": {
+          "title": "一屏看懂模型",
+          "body": "LayoutDoc（版本 3）包含 layers z 栈。每个图层是独立的 niri 实例，拥有 rootId 管道、activePaneId、宿主 style 和 detached 标记。管道同时是标签组和滚动隧道：flow: scroll 堆叠/滚动子节点，flow: tabs 只显示当前标签页。尺寸为 number | fit | fill。可继承特性（flow、resizeMode、gap、stripPosition）默认沿用父管道；显式值覆盖，null 重置。子节点多于一个的非根管道以及横向根管道会获得分组条带，包含固定的 pipeName 标签、可滚动标签和固定的 + 按钮。用 set-pipe-meta 重命名/改色。"
+        },
+        "theme": {
+          "title": "密度、主题与相机",
+          "body": "密度统一影响字体、间距和内置控件尺寸：自动在粗指针上使用触控，否则默认；紧凑 = 11px 文字 / 28px 条带 / 26px 控件；默认 = 12px / 34px / 32px；触控 = 14px / 46px / 44px。可覆盖单个 CSS 变量混搭。间距统一使用根上的 --layout-gap / --layout-padding、--layout-scroll-padding（4px 内边距避免活动边框被裁切），以及可选的每管道 Pipe.gap。相机滚动动画默认开启，可关闭以获得即时响应。"
+        },
+        "popouts": {
+          "title": "浮出",
+          "body": "图层面板位于 niri 布局根内部，可从根管理器标签或 Alt+Shift+O 打开。浮出操作提供图层（文档内聚焦）、PiP（文档画中画，同 realm 挂载）、窗口和标签页（通过 BroadcastChannel 的独立文档，入口页调用 mountPopoutPage）。openSurface() 将图层标记为 detached，主渲染器隐藏它；关闭时恢复图层及其隐藏样式。"
+        },
+        "demo": {
+          "title": "演示",
+          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand。内置两个演示场景：code-graph 与模拟 Blender 工作区。新增 iframe 窗格可嵌入本地沙箱 srcdoc 模拟内容（或在标题中写 http(s) URL），支持分批压力测试。en_US / zh_CN 纯 JSON 词典位于 @niri-layout/i18n，可注入任意宿主 i18n 框架。"
+        }
+      }
+    },
+    "scenarios": {
+      "code-graph": {
+        "label": "代码图表",
+        "description": "带调用图、源码、诊断和笔记的代码图表工作台。"
+      },
+      "blender": {
+        "label": "Blender",
+        "description": "类 Blender 3D 工作区模拟：视口、大纲、属性与时间线。"
+      }
+    },
+    "panes": {
+      "kinds": {
+        "graph": {
+          "label": "图表",
+          "description": "调用图、导入关系与类型层级"
+        },
+        "code": {
+          "label": "代码",
+          "description": "带语法高亮的模拟源文件"
+        },
+        "list": {
+          "label": "列表",
+          "description": "符号、导出、大纲与笔记"
+        },
+        "diag": {
+          "label": "诊断",
+          "description": "错误、警告与 lint 结果"
+        },
+        "log": {
+          "label": "日志",
+          "description": "会话时间线与事件跟踪"
+        },
+        "palette": {
+          "label": "命令面板",
+          "description": "叠层命令面板"
+        },
+        "history": {
+          "label": "历史",
+          "description": "实时撤销/重做操作列表"
+        },
+        "shell": {
+          "label": "JS Shell",
+          "description": "带 niri 宿主 API 的 JavaScript 求值 Shell"
+        },
+        "blank": {
+          "label": "空白",
+          "description": "无干扰的空白窗格"
+        },
+        "iframe": {
+          "label": "内嵌页",
+          "description": "嵌入的网页窗格"
+        },
+        "viewport": {
+          "label": "视口",
+          "description": "带网格、方块、相机与导航指示的 3D 模拟视口"
+        },
+        "outliner": {
+          "label": "大纲",
+          "description": "场景集合树"
+        },
+        "properties": {
+          "label": "属性",
+          "description": "变换 / 对象属性"
+        },
+        "timeline": {
+          "label": "时间线",
+          "description": "播放刻度与关键帧"
+        },
+        "toolbar": {
+          "label": "工具栏",
+          "description": "类 Blender 工具条"
+        }
+      }
+    },
+    "iframe": {
+      "title": "嵌入页面",
+      "addressAria": "页面地址",
+      "loading": "加载中…",
+      "reload": "重新加载",
+      "openExternal": "在新标签页打开",
+      "blocked": "此页面拒绝被嵌入。",
+      "sandboxNote": "沙箱 iframe"
+    },
+    "term": {
+      "hud": {
+        "app": "niri-layout · 终端",
+        "panes": "窗格 {panes}",
+        "pipes": "管道 {pipes}",
+        "layers": "图层 {layers}",
+        "active": "当前 {active}",
+        "layer": "图层 {index}/{total} · {id}"
+      },
+      "help": " hjkl/方向键 聚焦 · HJKL 移动窗格 · [ ] 移动管道 · +/- 调整大小 · f 流模式 · r 重命名 · 1-9 图层 · u/U 撤销重做 · q 退出",
+      "ready": "就绪 — h j k l 聚焦 · HJKL 移动 · [ ] 管道 · +/- 调整大小 · f 流模式 · r 重命名 · 1-9 图层",
+      "notes": {
+        "seed": "种子 · v3 管道带条带 [LABEL] 标签 标签 +",
+        "layers": "z 栈：叠层在工作台之上（变暗）",
+        "history": "撤销 ×{count} → 种子文档"
+      }
+    },
+    "locales": {
+      "en_US": "English",
+      "zh_CN": "简体中文"
+    }
+  }
+}

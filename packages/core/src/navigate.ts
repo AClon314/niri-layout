@@ -9,7 +9,7 @@ import {
   findNodePosition,
   getNode,
   getPipe,
-  layerNodeIds,
+  layerPaneIds,
   parentOf,
   type Axis,
   type LayoutDoc,
@@ -185,9 +185,7 @@ export function nextPaneId(doc: LayoutDoc, paneId: PaneId, step = 1): PaneId | n
 
 /** Panes of the active layer in tree order. */
 export function readingOrder(doc: LayoutDoc): PaneId[] {
-  const layer = doc.layers.find((item) => item.id === doc.activeLayerId);
-  if (!layer) return [];
-  return layerNodeIds(doc, layer.id).filter((id) => doc.nodes[id]?.kind === "pane");
+  return layerPaneIds(doc, doc.activeLayerId);
 }
 
 function centerOf(box: NodeBox): { x: number; y: number } {

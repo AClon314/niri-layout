@@ -115,7 +115,7 @@ test("pipe names and pane titles preserve their case and JS shell close_all clea
   ).toBe("none");
   await label.click();
 
-  await page.keyboard.press("Alt+j");
+  await page.keyboard.press("Alt+Shift+E");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell).toBeVisible();
   await replaceShellCode(page, shell, "niri.close_all();");

@@ -21,9 +21,14 @@ import {
   paneClassOf,
   renderPaneContent,
 } from "./layoutDoc.ts";
+import { createAppI18n, loadLocale, syncDocumentLocale } from "./i18n.ts";
 
 const root = document.getElementById("root");
 if (!(root instanceof HTMLElement)) throw new Error("popout: missing #root");
+const i18n = createAppI18n(loadLocale());
+syncDocumentLocale(i18n);
+document.title = i18n.t("demo.app.popoutTitle");
+root.setAttribute("aria-label", i18n.t("demo.app.popoutRootAria"));
 
 const THEME_STORAGE_KEY = "niri-layout-demo/theme";
 function loadThemeMode(): ThemeMode {
@@ -105,7 +110,7 @@ function addPaneToPipe(pipeId: NodeId): void {
 function renamePipe(pipeId: NodeId): void {
   const pipe = handle?.doc.nodes[pipeId];
   if (!pipe || pipe.kind !== "pipe") return;
-  const next = window.prompt("Pipe name", pipe.label ?? "");
+  const next = window.prompt(i18n.t("demo.dialogs.pipeName"), pipe.label ?? "");
   if (next === null) return;
   const label = next.trim();
   if (!label || label === pipe.label) return;
@@ -127,6 +132,7 @@ mountPopoutPage(root, {
   },
   onAddPane: ({ pipeId }) => addPaneToPipe(pipeId),
   onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
+  i18n,
   onHandle(next) {
     handle = next;
   },

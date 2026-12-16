@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { zh_CN, createI18n } from "@niri-layout/i18n";
 import {
   createMemoryShellStateStore,
   createNiriShellApi,
@@ -89,5 +90,15 @@ describe("@niri-layout/shell-web runtime", () => {
       if (previous === undefined) delete scope.window;
       else scope.window = previous;
     }
+  });
+});
+
+
+describe("@niri-layout/shell-web i18n", () => {
+  test("runner accepts injected translator for bridge errors", async () => {
+    const host = makeHost();
+    const i18n = createI18n({ locale: "zh_CN", catalogs: { zh_CN } });
+    const missing = await runShellCode("bun", "return 1", host, i18n);
+    expect(missing).toContain("没有 bun 桥接");
   });
 });

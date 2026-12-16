@@ -1,0 +1,177 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(250);
+}
+
+function paneCount(page: Page): Promise<number> {
+  return page.evaluate(
+    () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pane").length,
+  );
+}
+
+test("demo scenarios: code-graph ↔ mock Blender workspace with panels", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await open(page);
+  const select = page.locator("#scenario-select");
+  await expect(select).toHaveValue("code-graph");
+  await expect(page.locator('.nl-pane[data-pane-id="graph"]')).toBeVisible();
+
+  await select.selectOption("blender");
+  const viewport = page.locator('.nl-pane[data-pane-id="blender-viewport"]');
+  await expect(viewport).toBeVisible();
+  await expect(page.locator(".demo-blender-viewport .blender-vp-scene")).toBeVisible();
+  await expect(page.locator(".demo-blender-outliner .blender-outliner-tree")).toContainText("Cube");
+  await expect(page.locator(".demo-blender-properties")).toContainText("Transform");
+  await expect(page.locator(".demo-blender-timeline .blender-timeline-svg")).toBeVisible();
+  await expect(page.locator(".demo-blender-toolbar")).toBeVisible();
+  await expect(page.locator('.nl-pane[data-pane-id="blender-timeline"]')).toBeVisible();
+  await expect(page.locator('.nl-pane[data-pane-id="blender-outliner"]')).toBeVisible();
+  await expect(page.locator('.nl-pane[data-pane-id="blender-properties"]')).toBeVisible();
+  expect(await page.evaluate(() => window.__niriDemo.scenario())).toBe("blender");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/scenario"))).toBe("blender");
+  const vp = (await viewport.boundingBox())!;
+  expect(vp.width).toBeGreaterThan(300);
+  expect(vp.height).toBeGreaterThan(240);
+
+  // Scenario + doc persist across reloads.
+  await page.reload();
+  await expect(page.locator('.nl-pane[data-pane-id="blender-viewport"]')).toBeVisible();
+  await expect(page.locator("#scenario-select")).toHaveValue("blender");
+
+  await page.locator("#scenario-select").selectOption("code-graph");
+  await expect(page.locator('.nl-pane[data-pane-id="graph"]')).toBeVisible();
+  await expect(page.locator(".demo-blender-viewport")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await open(page);
+  const before = await paneCount(page);
+  const stress = page.locator('#actions button[data-action="iframe-stress"]');
+  await expect(stress).toHaveText("+8 iframes");
+
+  const start8 = Date.now();
+  await stress.click();
+  await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
+  await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(8);
+  expect(await paneCount(page)).toBe(before + 8);
+  expect(Date.now() - start8).toBeLessThan(5000);
+  const frame = page.locator(".demo-iframe-frame").first();
+  await expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
+  await expect(frame).toHaveAttribute("loading", "lazy");
+  const srcdoc = await frame.getAttribute("srcdoc");
+  expect(srcdoc).toContain("iframe");
+  const box = await frame.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThan(40);
+  expect(box?.height ?? 0).toBeGreaterThan(100);
+  const frameText = await frame.evaluate((node) => {
+    const doc = (node as HTMLIFrameElement).contentDocument;
+    return doc?.body?.textContent ?? "";
+  });
+  expect(frameText).toContain("iframe");
+
+  // Second batch: 16 iframes total; one history entry per batch.
+  const start16 = Date.now();
+  await stress.click();
+  await expect(page.locator(".demo-iframe-frame")).toHaveCount(16);
+  expect(await paneCount(page)).toBe(before + 16);
+  expect(Date.now() - start16).toBeLessThan(6000);
+
+  // Undo both batches cleanly (no leftover iframe DOM or nodes).
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect(page.locator(".demo-iframe-frame")).toHaveCount(0);
+  await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(0);
+  expect(await paneCount(page)).toBe(before);
+  await page.locator('#actions button[data-action="redo"]').click();
+  await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
+  expect(errors).toEqual([]);
+});
+
+test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, manager, shell and help", async ({ page }) => {
+  await open(page);
+  const locale = page.locator("#locale-select");
+  await expect(locale).toHaveValue("en_US");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
+
+  await locale.selectOption("zh_CN");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("主题：");
+  await expect(page.locator('#actions button[data-action="density"]')).toContainText("密度：");
+  await expect(page.locator("#status-panes + i")).toHaveText("窗格");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/locale"))).toBe("zh_CN");
+  // Stored document titles stay data, not translated.
+  await expect(page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-title')).toHaveText("graph · call graph");
+
+  // DOM chrome injected translator: manager + strip + splitter titles.
+  const rootLabel = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label');
+  await rootLabel.click();
+  const manager = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-manager');
+  await expect(manager).toBeVisible();
+  await expect(manager.locator('[data-manager-action="rename"]')).toHaveText("重命名");
+  await expect(manager.locator('[data-manager-action="close-all"]')).toHaveText("全部关闭");
+  await expect(manager.locator(".nl-pipe-manager-count")).toHaveText(/个标签页/);
+  await expect(manager.locator('[data-host-manager-action="keys"]')).toHaveText("按键");
+  await expect(
+    page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
+  ).toHaveAttribute("title", "向此分组添加窗格");
+  await expect(
+    page.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter').first(),
+  ).toHaveAttribute("title", /边：/);
+  await rootLabel.click();
+
+  // Shell pane uses localized UI strings (textarea fallback + labels).
+  await page.keyboard.press("Alt+Shift+E");
+  const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shell).toBeVisible();
+  await expect(shell.locator(".nl-shell-run")).toHaveText("▶ 运行");
+  // Check localized strings from injected catalog via direct shell-web render:
+  // the demo passes i18n, so toolbar/footer/status are localized.
+  await expect(shell.locator(".nl-shell-foot span").first()).toContainText("未沙箱");
+
+  // Help sheet is regenerated from the zh catalog.
+  await page.keyboard.press("?");
+  await expect(page.locator("#help")).toBeVisible();
+  await expect(page.locator("#help")).toContainText("键盘");
+  await expect(page.locator("#help")).toContainText("浮出");
+  await page.locator("#help-close").click();
+
+  // Persisted locale survives reload; switching back restores English.
+  await page.reload();
+  await expect(page.locator("#locale-select")).toHaveValue("zh_CN");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await page.locator("#locale-select").selectOption("en_US");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await page.keyboard.press("?");
+  await expect(page.locator("#help")).toContainText("group strip");
+  await expect(page.locator("#help")).toContainText("mountPopoutPage");
+});
+
+test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+/");
+  await expect(page.locator("#shortcuts-sheet")).toBeVisible();
+  const keyText = async (id: string) =>
+    (await page.locator(`.shortcut-row[data-shortcut-id="${id}"] .shortcut-key-btn`).textContent()) ?? "";
+  expect(await keyText("add-pane")).toContain("Alt+T");
+  expect(await keyText("add-pipe")).toContain("Alt+Shift+T");
+  expect(await keyText("close-pane")).toContain("Alt+Q");
+  expect(await keyText("pipe-flow")).toContain("Alt+Shift+W");
+  expect(await keyText("undo")).toContain("Alt+Z");
+  expect(await keyText("strip-cycle")).toContain("Alt+S");
+  await page.locator("#shortcuts-close").click();
+  // Alt+Q closes the active pane.
+  const before = await paneCount(page);
+  await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press("Alt+q");
+  await expect.poll(() => paneCount(page)).toBe(before - 1);
+});

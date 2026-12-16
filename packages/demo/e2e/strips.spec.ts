@@ -243,7 +243,7 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
     });
 
   // First pane: a single half-width column, no strip / tabs.
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await page.waitForTimeout(120);
   const one = await inspect();
   expect(one.rootChildren).toHaveLength(1);
@@ -269,7 +269,7 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   expect(laterWidth).toBeCloseTo(one.paneWidth, 1);
 
   // Second pane joins the same column → now it is a tab group with a strip.
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await page.waitForTimeout(150);
   const two = await inspect();
   expect(two.pipes).toHaveLength(1);
@@ -283,7 +283,7 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
 
   // Removing one pane back to a singleton auto-ungroups the surviving pane
   // directly into the root (no wrapper pipe / tabs remain).
-  await page.keyboard.press("x");
+  await page.keyboard.press("Alt+q");
   await page.waitForTimeout(150);
   const backToOne = await inspect();
   expect(backToOne.rootChildren).toHaveLength(1);
@@ -294,9 +294,9 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   // adding another pipe gives two independent groups side by side in root.
   await clearLayout(page);
   await page.waitForTimeout(150);
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await page.waitForTimeout(150);
-  await page.keyboard.press("Shift+N");
+  await page.keyboard.press("Alt+Shift+t");
   await page.waitForTimeout(300);
   const twoPipes = await inspect();
   expect(twoPipes.pipes).toHaveLength(2);

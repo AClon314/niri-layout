@@ -13,6 +13,7 @@
  */
 import {
   activeLayer,
+  boundsFromOptions,
   clampPipeSize,
   computeGeometry,
   findNodePosition,
@@ -23,7 +24,6 @@ import {
   layerOfNode,
   layerOfRootPipe,
   planPipeExpand,
-  resolveBounds,
   resolvePipeTraits,
   scrollPlanForPane,
   type CommandBounds,
@@ -42,6 +42,7 @@ import {
   type ScrollStep,
 } from "@niri-layout/core";
 import { createInteractions, type InteractionConfig, type Interactions } from "./pointer.ts";
+import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
 import { createFrameScheduler, createSizeWatcher, type FrameScheduler, type SizeWatcher } from "./resize.ts";
 import {
   el,
@@ -162,6 +163,8 @@ export interface MountOptions {
     context: PipeManagerHostContext,
   ) => void | (() => void);
   interactive?: InteractionConfig | false;
+  /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
+  i18n?: LayoutI18n;
   className?: string;
   /** Theme mode: auto (day/night by prefers-color-scheme), night, day, warm. Default auto. */
   theme?: ThemeMode;
@@ -384,6 +387,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const updateListeners = new Set<(doc: LayoutDoc) => void>();
   const rendered = new Set<NodeId>();
   let renderQueued = false;
+  const activeI18n = mountOptions.i18n ?? defaultLayoutI18n;
+  const t = translatorFor(activeI18n);
+  const i18nRevision = (): number => activeI18n.revision ?? 0;
 
   container.classList.add(ROOT_CLASS);
   if (mountOptions.className) {
@@ -391,7 +397,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
   if (!container.hasAttribute("tabindex")) container.tabIndex = -1;
   if (!container.hasAttribute("role")) container.setAttribute("role", "group");
-  if (!container.hasAttribute("aria-label")) container.setAttribute("aria-label", "Layout");
+  const ownsContainerLabel = !container.hasAttribute("aria-label");
+  if (ownsContainerLabel) container.setAttribute("aria-label", t("dom.root.ariaLabel"));
   if (prefersReducedMotion(win)) container.style.setProperty("--layout-transition", "0ms");
   const applyShowSplitters = (visible: boolean): void => {
     if (visible) container.dataset.splitters = "visible";
@@ -465,14 +472,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   function currentBounds(): CommandBounds {
-    return resolveBounds({
-      minPipeSize: measure.minPipeSize,
-      maxPipeSize: measure.maxPipeSize,
-      defaultPipeSize: measure.defaultPipeSize,
-      minPaneWidth: measure.minPaneWidth,
-      minPaneHeight: measure.minPaneHeight,
-      ...userBounds,
-    });
+    return boundsFromOptions(
+      {
+        minPipeSize: measure.minPipeSize,
+        maxPipeSize: measure.maxPipeSize,
+        defaultPipeSize: measure.defaultPipeSize,
+        minPaneWidth: measure.minPaneWidth,
+        minPaneHeight: measure.minPaneHeight,
+      },
+      userBounds,
+    );
   }
 
   function docForGeometry(): LayoutDoc {
@@ -580,6 +589,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   function render(): void {
     if (destroyed) return;
+    if (ownsContainerLabel) container.setAttribute("aria-label", t("dom.root.ariaLabel"));
     measure = measureOptions(container, userOptions);
     let expandedSizes: Record<NodeId, number> | null = null;
     if (expandedPipeId) {
@@ -754,7 +764,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
     const isRoot = parent.kind === "layer";
     record.el.classList.toggle("is-root", isRoot);
-    if (isRoot) record.el.setAttribute("aria-label", `Layer ${layer.id}`);
+    if (isRoot) record.el.setAttribute("aria-label", t("dom.layer.ariaLabel", { id: layer.id }));
     record.flowAxis = box.flowAxis ?? "x";
     record.el.dataset.flow = record.flowAxis;
     record.body.dataset.flow = record.flowAxis;
@@ -905,7 +915,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${entries
       .map((entry) => `${entry.childId}:${entry.kind}:${entry.title}`)
-      .join("|")}`;
+      .join("|")}|i18n:${i18nRevision()}`;
     if (record.stripKey === key && record.strip.childElementCount > 0) return;
     const prevTabs = record.strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
     const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
@@ -926,10 +936,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         type: "button",
         role: "tab",
         "aria-selected": managerOpen ? "true" : "false",
-        title: `Manage: ${labelText}`,
+        title: t("dom.strip.managerTab.title", { label: labelText }),
         "data-pipe-id": record.id,
         "data-manager-tab": "true",
-        "aria-label": `Manage group ${labelText}`,
+        "aria-label": t("dom.strip.managerTab.ariaLabel", { label: labelText }),
       },
     });
     tabs.appendChild(label);
@@ -968,9 +978,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       text: "+",
       attrs: {
         type: "button",
-        title: "Add pane to this group",
+        title: t("dom.strip.addPane.title"),
         "data-pipe-id": record.id,
-        "aria-label": "Add pane to this group",
+        "aria-label": t("dom.strip.addPane.label"),
       },
     });
 
@@ -1153,7 +1163,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (record.manager) return;
     const panel = el("div", {
       className: "nl-pipe-manager",
-      attrs: { role: "region", "data-pipe-id": record.id, "aria-label": "Pipe manager" },
+      attrs: { role: "region", "data-pipe-id": record.id, "aria-label": t("dom.manager.ariaLabel") },
     });
     panel.addEventListener("click", (event) => onManagerClick(event as MouseEvent, record.id));
     panel.addEventListener("change", (event) => onManagerChange(event, record.id));
@@ -1184,7 +1194,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const fillState = fillNodeId === record.id ? `${fillMode}${fillScreen ? ":screen" : ""}` : "";
     const expanded = expandedPipeId === record.id;
     const stripPosition = resolvePipeTraits(currentDoc, record.id).stripPosition;
-    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...managerSelection]
+    const key = `i18n:${i18nRevision()}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...managerSelection]
       .sort()
       .join(",")}|${children
       .map((id) => {
@@ -1204,42 +1214,50 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       el("strong", { className: "nl-pipe-manager-title", text: pipe.label ?? record.id }),
       el("span", {
         className: "nl-pipe-manager-count",
-        text: `${children.length} tab${children.length === 1 ? "" : "s"}`,
+        text: t("dom.manager.tabCount", { count: children.length }),
       }),
     );
     const headActions = el("div", { className: "nl-pipe-manager-head-actions" });
     headActions.append(
-      managerButton("rename", "Rename"),
-      managerButton("add-pane", "+ Pane"),
+      managerButton("rename", t("dom.manager.actions.rename")),
+      managerButton("add-pane", t("dom.manager.actions.addPane")),
     );
     head.append(titleWrap, headActions);
     panel.appendChild(head);
 
     const actions = el("div", { className: "nl-pipe-manager-actions" });
-    const fullNiri = managerButton("fill-niri", fillState === "niri" ? "Exit full niri" : "Full niri", {
-      title: "Fill the layout root area (full niri)",
-    });
+    const fullNiri = managerButton(
+      "fill-niri",
+      t(fillState === "niri" ? "dom.manager.actions.fullNiri.exitLabel" : "dom.manager.actions.fullNiri.label"),
+      { title: t("dom.manager.actions.fullNiri.title") },
+    );
     fullNiri.disabled = rootPipe;
-    const webFill = managerButton("fill-web", fillState === "web" ? "Exit web fill" : "Web fill", {
-      title: "Fill the browser viewport (web fullscreen)",
-    });
+    const webFill = managerButton(
+      "fill-web",
+      t(fillState === "web" ? "dom.manager.actions.webFill.exitLabel" : "dom.manager.actions.webFill.label"),
+      { title: t("dom.manager.actions.webFill.title") },
+    );
     const screen = managerButton(
       "screen",
-      fillState === "niri:screen" ? "Exit screen" : "Screen",
-      { title: "Native Fullscreen API on the layout root, with this pipe filling it" },
+      t(fillState === "niri:screen" ? "dom.manager.actions.screen.exitLabel" : "dom.manager.actions.screen.label"),
+      { title: t("dom.manager.actions.screen.title") },
     );
-    const expand = managerButton("expand", expanded ? "Collapse" : "Expand", {
-      title: "Quickly enlarge to 100% at every level while keeping scroll",
-    });
+    const expand = managerButton(
+      "expand",
+      t(expanded ? "dom.manager.actions.expand.collapseLabel" : "dom.manager.actions.expand.label"),
+      { title: t("dom.manager.actions.expand.title") },
+    );
     expand.disabled = rootPipe || children.length === 0;
-    const dissolve = managerButton("dissolve", "Ungroup", {
-      title: "Dissolve this group: move its tabs into the parent pipe",
+    const dissolve = managerButton("dissolve", t("dom.manager.actions.dissolve.label"), {
+      title: t("dom.manager.actions.dissolve.title"),
     });
     dissolve.disabled = rootPipe;
     const stripCycle = managerButton(
       "strip-cycle",
-      `Strip: ${stripPosition[0]!.toUpperCase()}${stripPosition.slice(1)}`,
-      { title: "Cycle tab strip edge: bottom → top → left → right" },
+      t("dom.manager.actions.stripCycle.label", {
+        position: t(`dom.manager.stripPositions.${stripPosition}`),
+      }),
+      { title: t("dom.manager.actions.stripCycle.title") },
     );
     actions.append(fullNiri, webFill, screen, expand, dissolve, stripCycle);
     const hostCleanup = mountOptions.renderPipeManagerActions?.(pipe, actions, {
@@ -1254,7 +1272,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       list.appendChild(
         el("div", {
           className: "nl-pipe-manager-empty",
-          text: "This pipe has no tabs yet. Use + Pane or the group + tab.",
+          text: t("dom.manager.empty"),
         }),
       );
     }
@@ -1270,32 +1288,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         attrs: {
           type: "checkbox",
           "data-manager-check": childId,
-          "aria-label": `Select ${title}`,
+          "aria-label": t("dom.manager.rows.selectAria", { title }),
         },
       }) as HTMLInputElement;
       check.checked = managerSelection.has(childId);
       const badge = el("span", {
         className: "nl-pipe-manager-badge",
-        text: node.kind === "pane" ? "pane" : "group",
+        text: t(node.kind === "pane" ? "dom.manager.rows.badgePane" : "dom.manager.rows.badgeGroup"),
       });
       const name = el("span", { className: "nl-pipe-manager-name", text: title });
       const focus = el("button", {
         className: "nl-pipe-manager-focus",
-        text: "Open",
+        text: t("dom.manager.rows.open"),
         attrs: {
           type: "button",
           "data-manager-focus": childId,
-          "aria-label": `Open ${title}`,
+          "aria-label": t("dom.manager.rows.openAria", { title }),
         },
       });
       const close = el("button", {
         className: "nl-pipe-manager-close",
-        text: "×",
+        text: t("dom.manager.rows.closeGlyph"),
         attrs: {
           type: "button",
           "data-manager-close": childId,
-          "aria-label": `Close ${title}`,
-          title: `Close ${title}`,
+          "aria-label": t("dom.manager.rows.closeAria", { title }),
+          title: t("dom.manager.rows.closeTitle", { title }),
         },
       });
       row.append(check, badge, name, focus, close);
@@ -1309,21 +1327,21 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       attrs: {
         type: "checkbox",
         "data-manager-select-all": "true",
-        "aria-label": "Select all tabs",
+        "aria-label": t("dom.manager.footer.selectAllAria"),
       },
     }) as HTMLInputElement;
     selectAll.checked = children.length > 0 && managerSelection.size === children.length;
     selectAll.indeterminate =
       managerSelection.size > 0 && managerSelection.size < children.length;
-    selectAllWrap.append(selectAll, el("span", { text: "All" }));
+    selectAllWrap.append(selectAll, el("span", { text: t("dom.manager.footer.all") }));
     foot.appendChild(selectAllWrap);
 
     const others = activeChild ? children.filter((id) => id !== activeChild) : [];
-    const closeSelected = managerButton("close-selected", "Close selected");
+    const closeSelected = managerButton("close-selected", t("dom.manager.footer.closeSelected"));
     closeSelected.disabled = managerSelection.size === 0;
-    const closeOthers = managerButton("close-others", "Close others");
+    const closeOthers = managerButton("close-others", t("dom.manager.footer.closeOthers"));
     closeOthers.disabled = others.length === 0;
-    const closeAll = managerButton("close-all", "Close all");
+    const closeAll = managerButton("close-all", t("dom.manager.footer.closeAll"));
     closeAll.disabled = children.length === 0;
     foot.append(closeSelected, closeOthers, closeAll);
     panel.appendChild(foot);
@@ -1457,10 +1475,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       else delete handle.dataset.trailing;
       handle.setAttribute("role", "separator");
       handle.setAttribute("aria-orientation", axis === "x" ? "vertical" : "horizontal");
-      handle.title =
-        resizeMode === "resize"
-          ? "Edge: resize (drag moves both) · click: arm · click again: extend · long-press: toggle scroll/tabs"
-          : "Edge: extend (drag grows previous) · click: arm · click again: resize · long-press: toggle scroll/tabs";
+      handle.title = t(
+        resizeMode === "resize" ? "dom.splitter.tooltip.resize" : "dom.splitter.tooltip.extend",
+      );
       handle.style.left = px(placement.left);
       handle.style.top = px(placement.top);
       handle.style.width = px(placement.width);
@@ -1514,8 +1531,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (!record.customTitle && record.title.textContent !== label) record.title.textContent = label;
     if (record.el.getAttribute("aria-label") !== label) record.el.setAttribute("aria-label", label);
     const tailText = box.autoSize
-      ? `fit ${Math.round(box.height)}`
-      : `${Math.round(box.width)}×${Math.round(box.height)}`;
+      ? t("dom.pane.fitSize", { height: Math.round(box.height) })
+      : t("dom.pane.dimensions", { width: Math.round(box.width), height: Math.round(box.height) });
     if (record.tailText !== tailText) {
       record.tail.textContent = tailText;
       record.tailText = tailText;
@@ -1540,7 +1557,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         "data-node-id": id,
         "data-pane-id": id,
         role: "group",
-        "aria-roledescription": "panel",
+        "aria-roledescription": t("dom.pane.roleDescription"),
         tabindex: "-1",
       },
     });
@@ -2026,7 +2043,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             collapseExpanded,
             clampSize: (value) => clampPipeSize(value, currentBounds()),
           },
-          interactionConfig,
+          { ...interactionConfig, i18n: activeI18n },
         );
 
   if (mountOptions.autoResize !== false) {

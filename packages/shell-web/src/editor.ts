@@ -6,7 +6,7 @@ export function createTextareaEditor(options: ShellEditorOptions): ShellEditor {
   textarea.className = "nl-shell-code";
   textarea.spellcheck = false;
   textarea.setAttribute("aria-label", options.ariaLabel ?? "JavaScript source");
-  textarea.placeholder = "return 1 + 1; // Ctrl/Cmd+Enter to run";
+  textarea.placeholder = options.placeholder ?? "return 1 + 1; // Ctrl/Cmd+Enter to run";
   textarea.value = options.value;
 
   const onInput = (): void => options.onChange(textarea.value);

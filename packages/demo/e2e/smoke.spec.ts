@@ -171,17 +171,17 @@ test("group strip: chip focuses a child without hiding siblings, + inserts into 
   await expect(page.locator("#status-panes")).toHaveText("16");
 });
 
-test("keyboard: focus, Ctrl move into the next pipe and Alt resize", async ({ page }) => {
+test("keyboard: Alt focus, Alt+Shift move into the next pipe and Alt+=/Minus resize", async ({ page }) => {
   await page.goto("/");
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
   await expect(page.locator(".nl-pane.is-active")).toHaveAttribute("data-pane-id", "symbols");
 
   // up inside the y pipe
-  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Alt+ArrowUp");
   await expect(page.locator(".nl-pane.is-active")).toHaveAttribute("data-pane-id", "graph");
 
-  // Ctrl+Right: perpendicular to the y pipe → join the neighbouring sibling pipe.
-  await page.keyboard.press("Control+ArrowRight");
+  // Alt+Shift+Right (niri Mod+Shift): perpendicular to the y pipe → join the neighbouring sibling pipe.
+  await page.keyboard.press("Alt+Shift+ArrowRight");
   await expect
     .poll(async () => (await snapshot(page)).children["pipe-source"])
     .toContain("graph");
@@ -195,8 +195,8 @@ test("keyboard: focus, Ctrl move into the next pipe and Alt resize", async ({ pa
   await expect.poll(async () => (await snapshot(page)).sizes["graph"]).toBe(420);
   await expect.poll(() => height(page, "graph")).toBeCloseTo(420, 0);
 
-  // Alt+Right: resize the slot that owns the active pane (+40px).
-  await page.keyboard.press("Alt+ArrowRight");
+  // Alt+=: resize the slot that owns the active pane (+40px).
+  await page.keyboard.press("Alt+Equal");
   await expect.poll(async () => (await snapshot(page)).sizes["graph"]).toBe(460);
   await expect.poll(() => height(page, "graph")).toBeCloseTo(460, 0);
   await expect(page.locator("#status-command")).toContainText("resize-node");
@@ -244,7 +244,7 @@ test("group label/colour control cycles set-pipe-meta on the active pipe", async
   // Every pipe has a pipeName; seed pipes without an explicit label get "Group N".
   const initialLabel = (await stripLabel.textContent())?.trim() ?? "";
   expect(initialLabel).toMatch(/^Group \d+$/);
-  await page.keyboard.press("r");
+  await page.keyboard.press("Alt+r");
 
   await expect.poll(async () => (await snapshot(page)).meta["pipe-graph"]).toEqual({
     label: "Editors",
@@ -255,7 +255,7 @@ test("group label/colour control cycles set-pipe-meta on the active pipe", async
   ).toHaveText("Editors");
   await expect(page.locator("#status-command")).toContainText("set-pipe-meta");
 
-  await page.keyboard.press("r");
+  await page.keyboard.press("Alt+r");
   await expect.poll(async () => (await snapshot(page)).meta["pipe-graph"]).toEqual({
     label: "Docs",
     color: "#5eead4",

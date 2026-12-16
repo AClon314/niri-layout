@@ -22,7 +22,8 @@
     "@niri-layout/core": "workspace:*",
     "@niri-layout/dom": "workspace:*",
     "@niri-layout/shell-codemirror": "workspace:*",
-    "@niri-layout/shell-web": "workspace:*"
+    "@niri-layout/shell-web": "workspace:*",
+    "@niri-layout/i18n": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",

@@ -58,5 +58,8 @@
   },
   "peerDependencies": {
     "@niri-layout/core": "0.1.0"
+  },
+  "dependencies": {
+    "@niri-layout/i18n": "workspace:*"
   }
 }

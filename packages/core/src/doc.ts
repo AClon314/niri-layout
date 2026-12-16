@@ -436,11 +436,22 @@ export interface PipeTraits {
   stripPosition: StripPosition;
 }
 
-interface TraitCache {
+interface TreeIndex {
   parents: Map<NodeId, NodeId>;
+  positions: Map<NodeId, { parentId: NodeId; index: number }>;
+  layerOf: Map<NodeId, Layer>;
+  layerNodes: Map<LayerId, NodeId[]>;
+  layerPanes: Map<LayerId, PaneId[]>;
+  firstPane: Map<NodeId, PaneId | null>;
+  tin: Map<NodeId, number>;
+  tout: Map<NodeId, number>;
+}
+
+interface TraitCache {
   resolved: Map<NodeId, PipeTraits>;
 }
 
+const treeIndexes = new WeakMap<LayoutDoc, TreeIndex>();
 const traitCaches = new WeakMap<LayoutDoc, TraitCache>();
 const DEFAULT_PIPE_TRAITS: PipeTraits = {
   flow: "scroll",
@@ -449,17 +460,83 @@ const DEFAULT_PIPE_TRAITS: PipeTraits = {
   stripPosition: "bottom",
 };
 
+/**
+ * WeakMap-cached tree index for an immutable document. Parent/position maps
+ * cover every node reachable from any pipe (including detached panes), while
+ * layer ownership, DFS preorder intervals and first-pane lookups are built
+ * from each layer root. A new doc reference gets a fresh index; reducers never
+ * mutate an indexed document.
+ */
+function treeIndexFor(doc: LayoutDoc): TreeIndex {
+  const cached = treeIndexes.get(doc);
+  if (cached) return cached;
+  const parents = new Map<NodeId, NodeId>();
+  const positions = new Map<NodeId, { parentId: NodeId; index: number }>();
+  for (const node of Object.values(doc.nodes)) {
+    if (node.kind !== "pipe") continue;
+    for (let index = 0; index < node.children.length; index += 1) {
+      const childId = node.children[index]!;
+      if (!parents.has(childId)) {
+        parents.set(childId, node.id);
+        positions.set(childId, { parentId: node.id, index });
+      }
+    }
+  }
+  const layerOf = new Map<NodeId, Layer>();
+  const layerNodes = new Map<LayerId, NodeId[]>();
+  const layerPanes = new Map<LayerId, PaneId[]>();
+  const firstPane = new Map<NodeId, PaneId | null>();
+  const tin = new Map<NodeId, number>();
+  const tout = new Map<NodeId, number>();
+  let clock = 0;
+  for (const layer of doc.layers) {
+    const ids: NodeId[] = [];
+    const panes: PaneId[] = [];
+    const seen = new Set<NodeId>();
+    const visit = (id: NodeId): PaneId | null => {
+      if (seen.has(id)) return null;
+      seen.add(id);
+      const node = doc.nodes[id];
+      if (!node) return null;
+      ids.push(id);
+      layerOf.set(id, layer);
+      tin.set(id, clock++);
+      let found: PaneId | null = null;
+      if (node.kind === "pane") {
+        panes.push(node.id);
+        found = node.id;
+      } else {
+        for (const child of node.children) {
+          const childFirst = visit(child);
+          if (found === null && childFirst !== null) found = childFirst;
+        }
+      }
+      firstPane.set(id, found);
+      tout.set(id, clock++);
+      return found;
+    };
+    visit(layer.rootId);
+    layerNodes.set(layer.id, ids);
+    layerPanes.set(layer.id, panes);
+  }
+  const index: TreeIndex = {
+    parents,
+    positions,
+    layerOf,
+    layerNodes,
+    layerPanes,
+    firstPane,
+    tin,
+    tout,
+  };
+  treeIndexes.set(doc, index);
+  return index;
+}
+
 function traitCacheFor(doc: LayoutDoc): TraitCache {
   let cache = traitCaches.get(doc);
   if (cache) return cache;
-  const parents = new Map<NodeId, NodeId>();
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind !== "pipe") continue;
-    for (const childId of node.children) {
-      if (!parents.has(childId)) parents.set(childId, node.id);
-    }
-  }
-  cache = { parents, resolved: new Map() };
+  cache = { resolved: new Map() };
   traitCaches.set(doc, cache);
   return cache;
 }
@@ -477,6 +554,7 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
   if (cached) return cached;
   const node = doc.nodes[pipeId];
   if (!node || node.kind !== "pipe") return DEFAULT_PIPE_TRAITS;
+  const parents = treeIndexFor(doc).parents;
 
   const stack: Pipe[] = [];
   const seen = new Set<NodeId>();
@@ -489,7 +567,7 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
     const known = cache.resolved.get(current.id);
     if (known) break;
     stack.push(current);
-    const parentId: NodeId | undefined = cache.parents.get(current.id);
+    const parentId: NodeId | undefined = parents.get(current.id);
     cursor = parentId ?? null;
   }
 
@@ -525,22 +603,109 @@ export interface NodePosition {
   index: number;
 }
 
-/** Where a node sits in the tree. `null` for layer roots or unknown ids. */
-export function findNodePosition(doc: LayoutDoc, nodeId: NodeId): NodePosition | null {
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind !== "pipe") continue;
-    const index = node.children.indexOf(nodeId);
-    if (index !== -1) return { parentId: node.id, index };
+// --- shared tree primitives for immutable docs and mutable reducers --------
+
+/** Parent/index lookup over a plain nodes map (reducer-friendly, no layers). */
+export function findNodePositionInNodes(
+  nodes: Readonly<Record<NodeId, LayoutNode>>,
+  nodeId: NodeId,
+): NodePosition | null {
+  for (const pipe of Object.values(nodes)) {
+    if (pipe.kind !== "pipe") continue;
+    const index = pipe.children.indexOf(nodeId);
+    if (index !== -1) return { parentId: pipe.id, index };
   }
   return null;
 }
 
-/** Parent id of a node, or `null` for layer roots / unknown ids. */
-export function parentOf(doc: LayoutDoc, nodeId: NodeId): NodeId | null {
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind === "pipe" && node.children.includes(nodeId)) return node.id;
+/** Parent id lookup over a plain nodes map. */
+export function parentOfNodes(
+  nodes: Readonly<Record<NodeId, LayoutNode>>,
+  nodeId: NodeId,
+): NodeId | null {
+  for (const pipe of Object.values(nodes)) {
+    if (pipe.kind === "pipe" && pipe.children.includes(nodeId)) return pipe.id;
   }
   return null;
+}
+
+/** Cycle-safe DFS of a subtree over a plain nodes map, root included. */
+export function collectSubtreeIds(
+  nodes: Readonly<Record<NodeId, LayoutNode>>,
+  rootId: NodeId,
+): NodeId[] {
+  const out: NodeId[] = [];
+  const seen = new Set<NodeId>();
+  const visit = (id: NodeId): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const node = nodes[id];
+    if (!node) return;
+    out.push(id);
+    if (node.kind === "pipe") for (const child of node.children) visit(child);
+  };
+  visit(rootId);
+  return out;
+}
+
+/** Cycle-safe pane ids of a subtree in reading order. */
+export function collectSubtreePaneIds(
+  nodes: Readonly<Record<NodeId, LayoutNode>>,
+  rootId: NodeId,
+): PaneId[] {
+  const out: PaneId[] = [];
+  const seen = new Set<NodeId>();
+  const visit = (id: NodeId): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const node = nodes[id];
+    if (!node) return;
+    if (node.kind === "pane") {
+      out.push(node.id);
+      return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  visit(rootId);
+  return out;
+}
+
+/** First pane of a subtree in reading order, without materializing the list. */
+export function firstPaneInNodes(
+  nodes: Readonly<Record<NodeId, LayoutNode>>,
+  rootId: NodeId,
+): PaneId | null {
+  const seen = new Set<NodeId>();
+  const visit = (id: NodeId): PaneId | null => {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const node = nodes[id];
+    if (!node) return null;
+    if (node.kind === "pane") return node.id;
+    for (const child of node.children) {
+      const found = visit(child);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return visit(rootId);
+}
+
+/** Direct owning pipe of a node, or `null`. */
+export function parentPipeOf(doc: LayoutDoc, nodeId: NodeId): Pipe | null {
+  const position = findNodePosition(doc, nodeId);
+  return position ? getPipe(doc, position.parentId) : null;
+}
+
+/** Where a node sits in the tree. `null` for layer roots or unknown ids. */
+export function findNodePosition(doc: LayoutDoc, nodeId: NodeId): NodePosition | null {
+  const position = treeIndexFor(doc).positions.get(nodeId);
+  return position ? { parentId: position.parentId, index: position.index } : null;
+}
+
+/** Parent id of a node, or `null` for layer roots / unknown ids. */
+export function parentOf(doc: LayoutDoc, nodeId: NodeId): NodeId | null {
+  return treeIndexFor(doc).parents.get(nodeId) ?? null;
 }
 
 /** Root → node id chain. Empty when the node is not in a tree. */
@@ -548,8 +713,9 @@ export function pathOf(doc: LayoutDoc, nodeId: NodeId): NodeId[] {
   const path: NodeId[] = [nodeId];
   const seen = new Set<NodeId>([nodeId]);
   let current: NodeId | null = nodeId;
+  const parents = treeIndexFor(doc).parents;
   while (current) {
-    const parent = parentOf(doc, current);
+    const parent: NodeId | null = parents.get(current) ?? null;
     if (!parent || seen.has(parent)) break;
     path.unshift(parent);
     seen.add(parent);
@@ -560,34 +726,27 @@ export function pathOf(doc: LayoutDoc, nodeId: NodeId): NodeId[] {
 
 /** True when `maybeAncestorId` is `nodeId` or one of its ancestors. */
 export function isAncestor(doc: LayoutDoc, maybeAncestorId: NodeId, nodeId: NodeId): boolean {
-  return pathOf(doc, nodeId).includes(maybeAncestorId);
+  const index = treeIndexFor(doc);
+  const ancestorIn = index.tin.get(maybeAncestorId);
+  const nodeIn = index.tin.get(nodeId);
+  if (ancestorIn !== undefined && nodeIn !== undefined) {
+    return ancestorIn <= nodeIn && index.tout.get(nodeId)! <= index.tout.get(maybeAncestorId)!;
+  }
+  return maybeAncestorId === nodeId || pathOf(doc, nodeId).includes(maybeAncestorId);
 }
 
 /** All node ids inside a layer's tree, depth first. */
 export function layerNodeIds(doc: LayoutDoc, layerId: LayerId): NodeId[] {
-  const layer = getLayer(doc, layerId);
-  if (!layer) return [];
-  const ids: NodeId[] = [];
-  const visit = (id: NodeId): void => {
-    const node = doc.nodes[id];
-    if (!node) return;
-    ids.push(id);
-    if (node.kind === "pipe") for (const child of node.children) visit(child);
-  };
-  visit(layer.rootId);
-  return ids;
+  return treeIndexFor(doc).layerNodes.get(layerId)?.slice() ?? [];
 }
 
 /** Panes of a layer in visual order. */
 export function layerPaneIds(doc: LayoutDoc, layerId: LayerId): PaneId[] {
-  return layerNodeIds(doc, layerId).filter((id) => doc.nodes[id]?.kind === "pane");
+  return treeIndexFor(doc).layerPanes.get(layerId)?.slice() ?? [];
 }
 
 export function layerOfNode(doc: LayoutDoc, nodeId: NodeId): Layer | null {
-  for (const layer of doc.layers) {
-    if (layerNodeIds(doc, layer.id).includes(nodeId)) return layer;
-  }
-  return null;
+  return treeIndexFor(doc).layerOf.get(nodeId) ?? null;
 }
 
 /** Panes not reachable from any layer root. */
@@ -607,20 +766,9 @@ export function paneCount(doc: LayoutDoc): number {
 
 /** First pane of a subtree in reading order; `nodeId` itself when it is a pane. */
 export function firstPaneInSubtree(doc: LayoutDoc, nodeId: NodeId): PaneId | null {
-  const seen = new Set<NodeId>();
-  const visit = (id: NodeId): PaneId | null => {
-    if (seen.has(id)) return null;
-    seen.add(id);
-    const node = doc.nodes[id];
-    if (!node) return null;
-    if (node.kind === "pane") return node.id;
-    for (const child of node.children) {
-      const found = visit(child);
-      if (found) return found;
-    }
-    return null;
-  };
-  return visit(nodeId);
+  const index = treeIndexFor(doc);
+  if (index.firstPane.has(nodeId)) return index.firstPane.get(nodeId) ?? null;
+  return firstPaneInNodes(doc.nodes, nodeId);
 }
 
 /**

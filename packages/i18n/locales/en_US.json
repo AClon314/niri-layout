@@ -1,0 +1,766 @@
+{
+  "meta": {
+    "locale": "en_US",
+    "name": "English (US)",
+    "nativeName": "English (US)",
+    "direction": "ltr"
+  },
+  "dom": {
+    "root": {
+      "ariaLabel": "Layout"
+    },
+    "layer": {
+      "ariaLabel": "Layer {id}"
+    },
+    "pane": {
+      "roleDescription": "panel",
+      "fitSize": "fit {height}",
+      "dimensions": "{width}×{height}"
+    },
+    "strip": {
+      "managerTab": {
+        "title": "Manage: {label}",
+        "ariaLabel": "Manage group {label}"
+      },
+      "addPane": {
+        "label": "Add pane to this group",
+        "title": "Add pane to this group"
+      }
+    },
+    "splitter": {
+      "tooltip": {
+        "extend": "Edge: extend (drag grows previous) · click: arm · click again: resize · long-press: toggle scroll/tabs",
+        "resize": "Edge: resize (drag moves both) · click: arm · click again: extend · long-press: toggle scroll/tabs"
+      }
+    },
+    "manager": {
+      "ariaLabel": "Pipe manager",
+      "tabCount": {
+        "one": "{count} tab",
+        "other": "{count} tabs"
+      },
+      "actions": {
+        "rename": "Rename",
+        "addPane": "+ Pane",
+        "fullNiri": {
+          "label": "Full niri",
+          "exitLabel": "Exit full niri",
+          "title": "Fill the layout root area (full niri)"
+        },
+        "webFill": {
+          "label": "Web fill",
+          "exitLabel": "Exit web fill",
+          "title": "Fill the browser viewport (web fullscreen)"
+        },
+        "screen": {
+          "label": "Screen",
+          "exitLabel": "Exit screen",
+          "title": "Native Fullscreen API on the layout root, with this pipe filling it"
+        },
+        "expand": {
+          "label": "Expand",
+          "collapseLabel": "Collapse",
+          "title": "Quickly enlarge to 100% at every level while keeping scroll"
+        },
+        "dissolve": {
+          "label": "Ungroup",
+          "title": "Dissolve this group: move its tabs into the parent pipe"
+        },
+        "stripCycle": {
+          "label": "Strip: {position}",
+          "title": "Cycle tab strip edge: bottom → top → left → right"
+        }
+      },
+      "stripPositions": {
+        "bottom": "Bottom",
+        "top": "Top",
+        "left": "Left",
+        "right": "Right"
+      },
+      "empty": "This pipe has no tabs yet. Use + Pane or the group + tab.",
+      "rows": {
+        "selectAria": "Select {title}",
+        "badgePane": "pane",
+        "badgeGroup": "group",
+        "open": "Open",
+        "openAria": "Open {title}",
+        "close": "Close",
+        "closeAria": "Close {title}",
+        "closeTitle": "Close {title}",
+        "closeGlyph": "×"
+      },
+      "footer": {
+        "selectAllAria": "Select all tabs",
+        "all": "All",
+        "closeSelected": "Close selected",
+        "closeOthers": "Close others",
+        "closeAll": "Close all"
+      }
+    },
+    "drop": {
+      "hoist": "Hoist into {pipe}",
+      "newPipe": "New {orientation} pipe · {pipe}",
+      "reorder": "Reorder {position} in {pipe}",
+      "join": "Join {pipe} {position}",
+      "orientations": {
+        "vertical": "vertical",
+        "horizontal": "horizontal"
+      },
+      "positions": {
+        "before": "before",
+        "after": "after"
+      },
+      "detachPipe": "out of pipe",
+      "detachPane": "new group"
+    }
+  },
+  "shell": {
+    "tag": "js",
+    "runtime": {
+      "ariaLabel": "Shell runtime",
+      "browser": "browser · {browser}",
+      "browserDocument": "browser · this document",
+      "browsers": {
+        "firefox": "Firefox",
+        "edge": "Edge",
+        "chrome": "Chrome",
+        "safari": "Safari"
+      },
+      "nodejs": "nodejs · host bridge",
+      "bun": "bun · host bridge"
+    },
+    "toolbar": {
+      "run": "▶ Run",
+      "clear": "Clear"
+    },
+    "status": {
+      "running": "running…",
+      "browserRuntime": "browser runtime",
+      "bridgeRuntime": "bridge runtime",
+      "bridgeUnavailable": "bridge unavailable",
+      "finished": "{runtime} · {elapsed} ms"
+    },
+    "output": {
+      "ariaLabel": "Shell output",
+      "placeholder": "# output appears here",
+      "empty": "(no output)"
+    },
+    "editor": {
+      "ariaLabel": "JavaScript source",
+      "placeholder": "return 1 + 1; // Ctrl/Cmd+Enter to run"
+    },
+    "foot": {
+      "warning": "unsandboxed demo eval — do not run untrusted code"
+    },
+    "errors": {
+      "noHost": "This shell mount has no host actions attached.",
+      "addPaneFailed": "failed to add pane ({kind})",
+      "addPipeFailed": "failed to add pipe ({kind})"
+    },
+    "bridge": {
+      "missing": "No {runtime} bridge in this document.",
+      "injectHint": "Inject window.__niriShellBridge with a run handler from your host (Node/Bun worker, native shell, or dev server) to execute this runtime."
+    }
+  },
+  "completions": {
+    "niri": {
+      "kinds": {
+        "detail": "readonly string[]",
+        "info": "Available pane kinds in this host."
+      },
+      "addPane": {
+        "detail": "(kind?, options?) ⇒ paneId",
+        "info": "Insert a pane next to the active one. Options: id, title, size, pipeId."
+      },
+      "addPipe": {
+        "detail": "(kind?, options?) ⇒ paneId",
+        "info": "Create a new column/pipe with a pane. Options: id, title, size."
+      },
+      "runAction": {
+        "detail": "(actionId) ⇒ boolean",
+        "info": "Run a registered host action by id."
+      },
+      "close_all": {
+        "detail": "() ⇒ void",
+        "info": "Close all panes in the active layer root."
+      },
+      "closeAll": {
+        "detail": "() ⇒ void",
+        "info": "Alias of close_all()."
+      }
+    },
+    "console": {
+      "log": {
+        "detail": "(...data) ⇒ void",
+        "info": "Captured by the shell and appended to the output."
+      },
+      "info": {
+        "detail": "(...data) ⇒ void",
+        "info": "Captured by the shell and appended to the output."
+      },
+      "warn": {
+        "detail": "(...data) ⇒ void",
+        "info": "Captured by the shell and appended to the output."
+      },
+      "error": {
+        "detail": "(...data) ⇒ void",
+        "info": "Captured by the shell and appended to the output."
+      },
+      "debug": {
+        "detail": "(...data) ⇒ void",
+        "info": "Captured by the shell and appended to the output."
+      },
+      "table": {
+        "detail": "(...data) ⇒ void",
+        "info": "Captured by the shell and appended to the output."
+      }
+    },
+    "globals": {
+      "niri": {
+        "detail": "host API",
+        "info": "Injected layout host API (niri.addPane / addPipe / runAction / close_all)."
+      },
+      "console": {
+        "detail": "captured console",
+        "info": "Console output is collected by the shell."
+      },
+      "print": {
+        "detail": "(...data) ⇒ void",
+        "info": "Alias of console.log."
+      }
+    },
+    "options": {
+      "id": {
+        "detail": "string",
+        "info": "Optional explicit node id."
+      },
+      "title": {
+        "detail": "string",
+        "info": "Pane title shown in the header and strip."
+      },
+      "size": {
+        "detail": "\"fit\" | \"fill\" | number",
+        "info": "Length along the parent pipe flow axis."
+      },
+      "pipeId": {
+        "detail": "string",
+        "info": "Target pipe id (addPane only)."
+      }
+    },
+    "detail": {
+      "paneKind": "pane kind",
+      "hostAction": "host action"
+    },
+    "values": {
+      "function": "[Function {name}]",
+      "anonymous": "anonymous",
+      "circular": "[Circular]"
+    }
+  },
+  "demo": {
+    "app": {
+      "title": "niri-layout — code graph workbench",
+      "popoutTitle": "niri-layout — pop-out layer",
+      "popoutRootAria": "Popped-out layer",
+      "toolbarAria": "Layout actions",
+      "layoutAria": "Scrolling pane layout",
+      "statusAria": "Layout status",
+      "helpButton": {
+        "label": "?",
+        "title": "Keyboard help (?)",
+        "ariaLabel": "Keyboard help"
+      },
+      "chip": {
+        "dismissAria": "Dismiss message"
+      },
+      "emptyHint": {
+        "title": "No panes",
+        "body": "Click anywhere to add a pane, or press N."
+      }
+    },
+    "themes": {
+      "day": "Day ink",
+      "night": "Night OLED",
+      "warm": "Warm",
+      "auto": "Auto",
+      "autoNight": "Auto · Night",
+      "autoDay": "Auto · Day",
+      "button": "Theme: {label}",
+      "buttonTitle": "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care"
+    },
+    "density": {
+      "compact": "Compact",
+      "default": "Default",
+      "touch": "Touch",
+      "auto": "Auto",
+      "autoTouch": "Auto · Touch",
+      "autoDefault": "Auto · Default",
+      "button": "Density: {label}",
+      "buttonTitle": "Cycle density (typography + spacing + control size): Auto → Compact → Default → Touch"
+    },
+    "dragPreview": {
+      "title": "title",
+      "element": "whole DOM",
+      "button": "Drag: {label}",
+      "buttonTitle": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (G)"
+    },
+    "groups": {
+      "newGroup": "New group",
+      "presets": {
+        "editors": "Editors",
+        "docs": "Docs",
+        "review": "Review",
+        "scratch": "Scratch",
+        "notes": "Notes"
+      }
+    },
+    "pane": {
+      "closeTitle": "Close {title}",
+      "closeAria": "Close {title}"
+    },
+    "dialogs": {
+      "pipeName": "Pipe name"
+    },
+    "toolbar": {
+      "size": {
+        "caption": "size",
+        "title": "set-node-size for the active pane",
+        "ariaLabel": "Active pane size",
+        "auto": "auto"
+      },
+      "popOutLabel": "pop out",
+      "categories": {
+        "layout": "Layout",
+        "history": "History",
+        "panes": "Panes",
+        "view": "View",
+        "popOut": "Pop out",
+        "help": "Help"
+      },
+      "actions": {
+        "add-pane": {
+          "label": "Pane +",
+          "hint": "Insert a pane next to the active one",
+          "category": "Layout"
+        },
+        "add-pipe": {
+          "label": "Pipe +",
+          "hint": "Insert a new scrolling pipe with a pane",
+          "category": "Layout"
+        },
+        "close-pane": {
+          "label": "Pane −",
+          "hint": "Remove the active pane",
+          "category": "Layout"
+        },
+        "close-pipe": {
+          "label": "Pipe −",
+          "hint": "Remove the pipe holding the active pane",
+          "category": "Layout"
+        },
+        "undo": {
+          "label": "↶",
+          "hint": "Undo the last structural edit (Alt+Z)",
+          "category": "History"
+        },
+        "redo": {
+          "label": "↷",
+          "hint": "Redo (Alt+Shift+Z)",
+          "category": "History"
+        },
+        "history-pane": {
+          "label": "History pane",
+          "hint": "Insert a live operation-history pane",
+          "category": "Panes"
+        },
+        "shell-pane": {
+          "label": "JS shell pane",
+          "hint": "Insert a JS eval shell pane",
+          "category": "Panes"
+        },
+        "reset": {
+          "label": "Reset",
+          "hint": "Reset to the seed workbench",
+          "category": "Layout"
+        },
+        "pipe-flow": {
+          "label": "Flow: scroll",
+          "hint": "Toggle the active pipe between scroll and tabs (set-pipe-flow)",
+          "category": "Layout",
+          "flow": {
+            "scroll": "Flow: scroll",
+            "tabs": "Flow: tabs"
+          }
+        },
+        "group-meta": {
+          "label": "Group: —",
+          "hint": "Cycle the active pipe's label + colour (set-pipe-meta)",
+          "category": "Layout"
+        },
+        "stress": {
+          "label": "+100 panes",
+          "hint": "Insert 100 panes as one undo step",
+          "category": "Layout"
+        },
+        "copy": {
+          "label": "Copy JSON",
+          "hint": "Copy serialize(doc) to the clipboard",
+          "category": "Layout"
+        },
+        "import": {
+          "label": "Import",
+          "hint": "Paste a layout doc and load it",
+          "category": "Layout"
+        },
+        "overlay": {
+          "label": "Overlay",
+          "hint": "Show/hide the overlay layer",
+          "category": "View"
+        },
+        "layers": {
+          "label": "Layers",
+          "hint": "Show the layer z stack (Alt+Shift+O)",
+          "category": "View"
+        },
+        "popout-layer": {
+          "label": "Layer",
+          "hint": "Pop out: focus the overlay layer in this document",
+          "category": "Pop out"
+        },
+        "popout-pip": {
+          "label": "PiP",
+          "hint": "Pop out: overlay layer in a Document Picture-in-Picture window",
+          "category": "Pop out"
+        },
+        "popout-window": {
+          "label": "Window",
+          "hint": "Pop out: overlay layer in a separate window (BroadcastChannel bridge)",
+          "category": "Pop out"
+        },
+        "popout-tab": {
+          "label": "Tab",
+          "hint": "Pop out: overlay layer in a browser tab (BroadcastChannel bridge)",
+          "category": "Pop out"
+        },
+        "theme": {
+          "label": "Theme: Auto",
+          "hint": "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care",
+          "category": "View"
+        },
+        "density": {
+          "label": "Density: Auto",
+          "hint": "Cycle density (typography + spacing + controls): Auto → Compact → Default → Touch",
+          "category": "View"
+        },
+        "drag-preview": {
+          "label": "Drag: title",
+          "hint": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (Alt+G)",
+          "category": "View"
+        },
+        "shortcuts": {
+          "label": "Keys",
+          "hint": "Open the keyboard shortcut settings (Alt+/)",
+          "category": "Help"
+        },
+        "help": {
+          "label": "Help",
+          "hint": "Show keyboard, pointer and model help (Alt+?)",
+          "category": "Help"
+        },
+        "strip-cycle": {
+          "label": "Strip",
+          "hint": "Cycle the active pipe's strip edge: bottom → top → left → right",
+          "category": "Layout"
+        },
+        "layer-prev": {
+          "label": "Layer −",
+          "hint": "Focus the layer below (niri workspace up)",
+          "category": "View"
+        },
+        "layer-next": {
+          "label": "Layer +",
+          "hint": "Focus the layer above (niri workspace down)",
+          "category": "View"
+        },
+        "iframe-stress": {
+          "label": "+8 iframes",
+          "hint": "Insert 8 sandboxed iframe panes as one undo step (gradual stress)",
+          "category": "Layout"
+        }
+      },
+      "scenario": {
+        "caption": "scenario",
+        "title": "Demo scenario",
+        "ariaLabel": "Demo scenario"
+      },
+      "language": {
+        "caption": "lang",
+        "title": "Interface language",
+        "ariaLabel": "Interface language"
+      }
+    },
+    "hostManagerActions": {
+      "keys": {
+        "label": "Keys",
+        "title": "Open keyboard shortcut settings (Alt+/)"
+      },
+      "import": {
+        "label": "Import JSON",
+        "title": "Import a layout JSON document"
+      },
+      "layers": {
+        "label": "Layers",
+        "title": "Show/hide the layer z stack (Alt+Shift+O)"
+      }
+    },
+    "layers": {
+      "ariaLabel": "Layer stack",
+      "heading": "z stack",
+      "top": "top ↓",
+      "listAria": "Layers",
+      "note": "Only the active layer receives input; detached layers live in a pop-out surface and are hidden here.",
+      "toggle": {
+        "show": "Show overlay",
+        "hide": "Hide overlay",
+        "title": "Animate the overlay layer (Alt+O)"
+      },
+      "state": {
+        "active": "active",
+        "hidden": "hidden",
+        "inert": "inert",
+        "detached": "out · {kind}",
+        "popoutFallback": "pop-out"
+      }
+    },
+    "status": {
+      "labels": {
+        "panes": "panes",
+        "pipes": "pipes",
+        "layers": "layers",
+        "cmd": "cmd"
+      },
+      "noPane": "no pane",
+      "noLayer": "no layer",
+      "empty": "empty",
+      "surfaceNone": "none",
+      "geometry": "{viewport} · pipes {pipes} · scroll {scroll}/{maxScroll} · surface {surface}",
+      "fps": "{fps} fps · p50 {p50}ms · p95 {p95}ms",
+      "boot": {
+        "seed": "boot · seed workbench",
+        "restore": "restore · localStorage",
+        "reattached": "restore · reattached {count} layer(s)"
+      }
+    },
+    "notifications": {
+      "closePipeRoot": "The active pane sits directly in the layer root.",
+      "selectPaneInPipe": "Select a pane inside a pipe first.",
+      "selectPane": "Select a pane first.",
+      "reset": "Workbench restored.",
+      "jsonCopied": "Layout JSON copied to the clipboard.",
+      "clipboardBlocked": "Clipboard blocked — JSON placed in the import box.",
+      "nothingToImport": "Nothing to import.",
+      "imported": "Layout imported.",
+      "importedWithIssues": "Imported with {count} repaired issue(s): {first}",
+      "noOverlay": "This document has no overlay layer.",
+      "layerDetached": "Layer {layer} is detached in the {kind} surface.",
+      "popoutDidNotOpen": "Pop-out {kind} did not open (blocked or unavailable).",
+      "popoutFailed": "Pop-out {kind} failed: {message}",
+      "restoredWithIssues": "Restored with {count} repaired issue(s): {first}",
+      "scenarioRestored": "Scenario restored: {scenario}.",
+      "scenarioLoaded": "Scenario loaded: {scenario}.",
+      "noOtherLayer": "No other layer in that direction."
+    },
+    "historyPane": {
+      "tag": "history",
+      "undo": "↶ Undo",
+      "redo": "↷ Redo",
+      "count": "{past} undo · {future} redo",
+      "last": "last: {label}",
+      "noEdits": "no layout edits yet",
+      "empty": "Make a layout edit (add/move/resize) to populate the operation list.",
+      "rowTitle": "Undo back to before this operation"
+    },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "closeAria": "Close shortcuts",
+      "search": {
+        "placeholder": "Filter commands by name, category or key…",
+        "ariaLabel": "Filter shortcuts"
+      },
+      "reset": "Reset all",
+      "note": "Defaults follow niri with Alt as Mod (Super on Wayland): Alt+H/J/K/L focus, Alt+Shift+H/J/K/L move pane, Alt+T/Q add/close, Alt+Z undo. Click a keybinding, then press the new combination. Esc cancels recording; Ctrl+Backspace clears the selected binding. Overrides persist in localStorage; shortcuts are ignored while typing in inputs, textareas and the shell pane.",
+      "empty": "No shortcuts match this filter.",
+      "key": {
+        "title": "Click, then press a key combination (Esc cancels)",
+        "recording": "Press keys… (Esc cancels)",
+        "unassigned": "Unassigned"
+      },
+      "conflict": "conflict: {names}",
+      "clearTitle": "Clear this binding",
+      "titles": {
+        "undo": "Undo",
+        "redo": "Redo"
+      }
+    },
+    "importSheet": {
+      "title": "Import layout JSON",
+      "closeAria": "Close import",
+      "note": "Parsed with deserialize(); invalid parts are repaired by repair() and reported instead of throwing. Only the current schema is accepted.",
+      "apply": "Load layout",
+      "fill": "Fill with current",
+      "cancel": "Cancel"
+    },
+    "help": {
+      "title": "Keyboard, gestures & the v3 model",
+      "closeAria": "Close help",
+      "sections": {
+        "keyboard": {
+          "title": "Keyboard",
+          "focus": "Alt+H/J/K/L or Alt+Arrows: focus the nearest pane (geometry based, crosses nested pipes / groups; niri Alt ≈ Super)",
+          "move": "Alt+Shift+H/J/K/L or Alt+Shift+Arrows: move the active pane along its pipe or into the neighbouring sibling pipe (group)",
+          "movePipe": "Alt+Control+H/L: move the whole owning pipe one slot inside its parent pipe",
+          "resize": "Alt+Minus / Alt+Equal: resize the slot that owns the active pane (2 cells in TUI, resizeStep in Web)",
+          "escape": "Cancel a drag / resize, close a sheet",
+          "toggles": "Alt+O overlay · Alt+Shift+O layers · Alt+Y theme · Alt+D density · Alt+G drag preview · Alt+? help",
+          "addClose": "Alt+T add pane · Alt+Shift+T add pipe · Alt+Q close pane · Alt+Shift+Q close pipe",
+          "panes": "Alt+E history pane · Alt+Shift+E JS eval shell pane (CodeMirror 6, lazily loaded; Ctrl/Cmd+Enter runs)",
+          "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings sheet"
+        },
+        "pointer": {
+          "title": "Pointer",
+          "dragPane": "Drag a pane header to move the pane into any pipe or nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers: the outer X reorders/joins on the matching axis, while the inner diamond always creates a new nested child pipe; Shift hoists into the nearest matching-axis ancestor. Dropping outside the layout wraps the pane into a new pipe.",
+          "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the manager tab is pinned and not closable).",
+          "managerTab": "Click the pipeName tab to open the pipe's manager: select tabs for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and Strip actions. Esc closes it. The root manager also hosts Keys, Import JSON and Layers.",
+          "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe.",
+          "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. Add pane / add pipe default to a JS shell; blank panes have an empty body for distraction-free screenshots.",
+          "add": "Click the strip “+” to insert a new pane into that pipe. Drag strip chips to reorder, join another pipe, or drag outside the layout to detach a pane into a new pipe.",
+          "edges": "Hover or drag an edge: active panes always show a thick accent border; resize mode marks the peer with a dashed bbox, extend fades toward the active side. Single-pane pipes also have a trailing resize edge.",
+          "clickEdge": "First click arms the edge; a second click toggles extend ↔ resize. Any drag movement cancels the click and resizes in the current mode; Esc dismisses the armed edge.",
+          "longPress": "Hold still and release after ~500ms to toggle the owning pipe between flow: scroll and flow: tabs; holding then dragging resizes instead.",
+          "doubleClick": "Double-click a title to Full niri that pane or pipe. Double-click the root pipe's title to request native fullscreen.",
+          "touch": "Three-finger touch scrolls the horizontal root pipe. Wheel over a strip scrolls its chips sideways."
+        },
+        "model": {
+          "title": "Model in one screen",
+          "body": "LayoutDoc (version 3) holds a layers z stack. Each layer is an independent niri instance with a rootId pipe, activePaneId, host style and detached flag. A pipe is both a tab group and a scroll tunnel: flow: scroll stacks/scrolls children, flow: tabs shows only the active tab. Sizes are number | fit | fill. Inheritable traits (flow, resizeMode, gap, stripPosition) default to the parent pipe; explicit values override and null resets. A non-root pipe with more than one child, and the horizontal root pipe, gets a group strip with a pinned pipeName tab, scrolling chips and a pinned + button. Use set-pipe-meta to rename/recolour."
+        },
+        "theme": {
+          "title": "Density, theme & camera",
+          "body": "Density fans out into typography, spacing and built-in control size: Auto uses touch on coarse pointers and default otherwise; Compact = 11px text / 28px strip / 26px controls; Default = 12px / 34px / 32px; Touch = 14px / 46px / 44px. Override individual CSS variables to mix. Spacing shares --layout-gap / --layout-padding at the root, --layout-scroll-padding (4px inner room so the active border is not clipped), and optional per-pipe Pipe.gap. Camera scroll motion is on by default and can be turned off for instant response."
+        },
+        "popouts": {
+          "title": "Pop-outs",
+          "body": "The Layers panel lives inside the niri layout root and opens from the root manager tab or Alt+Shift+O. Pop out actions offer Layer (focus in-document), PiP (Document Picture-in-Picture, mounted in the same realm), Window and Tab (separate documents over BroadcastChannel, entry page calls mountPopoutPage). openSurface() marks the layer detached while the main renderer hides it; closing brings the layer back and restores its hidden style."
+        },
+        "demo": {
+          "title": "Demo",
+          "body": "Every toolbar action is a LayoutCommand applied to an immutable LayoutDoc through createHistory. Two demo scenarios are built in: code-graph and a mock Blender workspace. New iframe panes embed local sandboxed srcdoc mock content (or an explicit http(s) URL in the pane title) and can be stress-tested in batches. Pure JSON en_US / zh_CN catalogs live in @niri-layout/i18n and can be injected into any host i18n framework."
+        }
+      }
+    },
+    "scenarios": {
+      "code-graph": {
+        "label": "Code graph",
+        "description": "Code-graph workbench with call graph, source, diagnostics and notes."
+      },
+      "blender": {
+        "label": "Blender",
+        "description": "Blender-like 3D workspace mock: viewport, outliner, properties and timeline."
+      }
+    },
+    "panes": {
+      "kinds": {
+        "graph": {
+          "label": "Graph",
+          "description": "Call graph, imports and type hierarchy"
+        },
+        "code": {
+          "label": "Code",
+          "description": "Syntax-highlighted mock source file"
+        },
+        "list": {
+          "label": "List",
+          "description": "Symbols, exports, outline and notes"
+        },
+        "diag": {
+          "label": "Diagnostics",
+          "description": "Errors, warnings and lint findings"
+        },
+        "log": {
+          "label": "Log",
+          "description": "Session timeline and event trace"
+        },
+        "palette": {
+          "label": "Command palette",
+          "description": "Overlay command palette"
+        },
+        "history": {
+          "label": "History",
+          "description": "Live undo/redo operation list"
+        },
+        "shell": {
+          "label": "JS shell",
+          "description": "JavaScript eval shell with niri host API"
+        },
+        "blank": {
+          "label": "Blank",
+          "description": "Empty distraction-free pane"
+        },
+        "iframe": {
+          "label": "Iframe",
+          "description": "Embedded web page pane"
+        },
+        "viewport": {
+          "label": "Viewport",
+          "description": "3D viewport mock with grid, cube, camera and gizmo"
+        },
+        "outliner": {
+          "label": "Outliner",
+          "description": "Scene collection tree"
+        },
+        "properties": {
+          "label": "Properties",
+          "description": "Transform / object properties"
+        },
+        "timeline": {
+          "label": "Timeline",
+          "description": "Playback ruler and keyframes"
+        },
+        "toolbar": {
+          "label": "Toolbar",
+          "description": "Blender-like tool rail"
+        }
+      }
+    },
+    "iframe": {
+      "title": "Embedded page",
+      "addressAria": "Page address",
+      "loading": "Loading…",
+      "reload": "Reload",
+      "openExternal": "Open in new tab",
+      "blocked": "This page refused to be embedded.",
+      "sandboxNote": "Sandboxed iframe"
+    },
+    "term": {
+      "hud": {
+        "app": "niri-layout · term",
+        "panes": "panes {panes}",
+        "pipes": "pipes {pipes}",
+        "layers": "layers {layers}",
+        "active": "active {active}",
+        "layer": "layer {index}/{total} · {id}"
+      },
+      "help": " hjkl/arrows focus · HJKL move pane · [ ] move pipe · +/- resize · f flow · r rename · 1-9 layer · u/U undo · q quit",
+      "ready": "ready — h j k l focus · HJKL move · [ ] pipe · +/- resize · f flow · r rename · 1-9 layer",
+      "notes": {
+        "seed": "seed · v3 pipes carry strips [LABEL] chip chip +",
+        "layers": "z stack: overlay above workbench (dimmed)",
+        "history": "undo ×{count} → the seed document"
+      }
+    },
+    "locales": {
+      "en_US": "English",
+      "zh_CN": "简体中文"
+    }
+  }
+}

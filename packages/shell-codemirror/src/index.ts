@@ -175,7 +175,7 @@ export async function createCodeMirrorEditor(
   );
 
   const root = (options.container.closest(".nl-root") as HTMLElement | null) ?? document.body;
-  const niriCompletions = createNiriCompletionSource(options.host);
+  const niriCompletions = createNiriCompletionSource(options.host, options.i18n);
 
   const state = EditorState.create({
     doc: options.value,

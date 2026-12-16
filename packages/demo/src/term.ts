@@ -34,19 +34,28 @@ import {
   computeGeometry,
   createHistory,
   createLayout,
+  createPane,
+  createPipe,
   defaultLayoutOptions,
+  describeCommand,
+  findNodePosition,
+  getLayer,
   getNode,
   getPipe,
   isAncestor,
   moveCommandFor,
   movePipeCommandFor,
   neighborPane,
+  nextId,
+  nextPipeLabel,
   nodeExtent,
   parentOf,
   resizeCommandFor,
+  resolvePipeTraits,
   scrollPlanForPane,
   type Direction,
   type LayerGeometry,
+  type LayerId,
   type LayoutCommand,
   type LayoutDoc,
   type LayoutGeometry,
@@ -55,6 +64,7 @@ import {
   type MeasurementMap,
   type NodeBox,
   type NodeId,
+  type Pane,
   type PaneId,
   type Pipe,
 } from "@niri-layout/core";
@@ -266,7 +276,7 @@ const CELL_OPTIONS: Partial<LayoutOptions> = {
 /** Command bounds in cells; the core default (`120..2400`) is pixel sized. */
 const CELL_BOUNDS = { minPipeSize: 4, maxPipeSize: 400, defaultPipeSize: 24 } as const;
 
-function termOptions(cols: number, viewportRows: number): LayoutOptions {
+export function termOptions(cols: number, viewportRows: number): LayoutOptions {
   return defaultLayoutOptions({
     ...CELL_OPTIONS,
     viewportWidth: Math.max(24, Math.floor(cols)),
@@ -304,7 +314,7 @@ function termMeasurement(doc: LayoutDoc): Measurement {
 }
 
 /** Geometry of every layer, in cells, with the adapter's measurements applied. */
-function termGeometry(doc: LayoutDoc, cols: number, rows: number): LayoutGeometry {
+export function termGeometry(doc: LayoutDoc, cols: number, rows: number): LayoutGeometry {
   return computeGeometry(doc, termOptions(cols, rows - 3), termMeasurement(doc));
 }
 
@@ -331,7 +341,7 @@ const OVERLAY_LAYER = "overlay";
  * - `p-notes` is a horizontal group with two nested groups (`g-edit`, `g-prev`)
  *   whose strips render inside its own strip — nested pipes render own strips.
  */
-function seedDoc(): LayoutDoc {
+export function seedDoc(): LayoutDoc {
   return createLayout({
     activeLayerId: BASE_LAYER,
     layers: [
@@ -473,7 +483,7 @@ function overlayCommand(): LayoutCommand | null {
  * Interactive start state: the base layer plus the overlay on top of it, with
  * the base still focused so `1..9` has something to switch to.
  */
-function interactiveSeed(): LayoutDoc {
+export function interactiveSeed(): LayoutDoc {
   const base = seedDoc();
   const command = overlayCommand();
   if (!command) return base;
@@ -558,7 +568,12 @@ interface FrameSpec {
   help: boolean;
 }
 
-function paintFrame(doc: LayoutDoc, geometry: LayoutGeometry, spec: FrameSpec): string {
+function paintFrame(
+  doc: LayoutDoc,
+  geometry: LayoutGeometry,
+  spec: FrameSpec,
+  scrollByLayer?: Map<LayerId, ScrollState>,
+): string {
   const cols = Math.max(24, Math.round(spec.cols));
   const rows = Math.max(9, Math.round(spec.rows));
   const canvas = new Canvas(cols, rows);
@@ -572,6 +587,9 @@ function paintFrame(doc: LayoutDoc, geometry: LayoutGeometry, spec: FrameSpec): 
   doc.layers.forEach((layer, index) => {
     const layerGeometry = geometry.layerById.get(layer.id);
     if (!layerGeometry) return;
+    // Hosts hide layers with style.opacity === "0"; detached layers live in a
+    // pop-out surface and are not painted in the main TUI either.
+    if (layer.detached || layer.style?.opacity === "0") return;
     const isActive = index === activeIndex;
     const context: PaintContext = {
       doc,
@@ -580,7 +598,7 @@ function paintFrame(doc: LayoutDoc, geometry: LayoutGeometry, spec: FrameSpec): 
       activePaneId: layer.activePaneId,
       isActive,
       opaque: isActive,
-      scroll: revealScroll(geometry, layer.activePaneId),
+      scroll: scrollByLayer?.get(layer.id) ?? revealScroll(geometry, layer.activePaneId),
     };
     canvas.withClip(viewport, () => {
       if (isActive || index < activeIndex) {
@@ -601,7 +619,7 @@ function paintFrame(doc: LayoutDoc, geometry: LayoutGeometry, spec: FrameSpec): 
 }
 
 const HELP_LINE =
-  " hjkl/arrows focus · HJKL move pane · [ ] move pipe · +/- resize · f flow · r rename · 1-9 layer · u/U undo · q quit";
+  " Alt+HJKL focus · Alt+Shift+HJKL move pane · Alt+-/= resize · Alt+Shift+W flow · Alt+R meta · Alt+S strip · Alt+? help · Alt+Q close · q quit";
 
 function hudLine(doc: LayoutDoc): string {
   const layerIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
@@ -617,6 +635,20 @@ function hudLine(doc: LayoutDoc): string {
     `active ${layer?.activePaneId ?? "-"}`,
     `layer ${layerIndex + 1}/${doc.layers.length} · ${layer?.id ?? "-"}`,
   ].join(" │ ");
+}
+
+/** Translate an absolute layer-space rect into screen cell coordinates. */
+function screenRect(
+  rect: { x: number; y: number; width: number; height: number },
+  offX: number,
+  offY: number,
+): Rect {
+  return {
+    x0: Math.round(rect.x) + offX,
+    y0: Math.round(rect.y) + offY,
+    x1: Math.round(rect.x + rect.width) - 1 + offX,
+    y1: Math.round(rect.y + rect.height) - 1 + offY,
+  };
 }
 
 /** Box coordinates are content-space; `offX/offY` carry the pipe scroll offsets. */
@@ -662,10 +694,9 @@ function paintPipe(
   const scroll = context.scroll[box.id];
   const sx = scroll?.left ?? 0;
   const sy = scroll?.top ?? 0;
-  const flow = getPipe(context.doc, box.id)?.flow ?? "scroll";
-  const stripRows = Math.round(box.stripHeight);
-  // Children live in the box minus its bottom strip; the strip stays put when children scroll.
-  const innerRect: Rect = stripRows > 0 ? { ...rect, y1: rect.y1 - stripRows } : rect;
+  const flow = box.flowMode ?? resolvePipeTraits(context.doc, box.id).flow;
+  const innerRect = screenRect(box.inner, offX, offY);
+  const stripRect = box.stripRect ? screenRect(box.stripRect, offX, offY) : null;
   const contentVisible = intersectRect(innerRect, clip);
 
   canvas.withClip(visible, () => {
@@ -685,31 +716,31 @@ function paintPipe(
         paintOverflowMarker(canvas, box, contentVisible, clippedChildren, styles.frame);
       });
     }
-    if (stripRows > 0) paintStrip(canvas, context, box, rect, styles);
+    if (stripRect && box.stripPosition) {
+      const stripVisible = intersectRect(stripRect, visible);
+      if (!isEmptyRect(stripVisible)) {
+        canvas.withClip(stripVisible, () =>
+          paintStrip(canvas, context, box, stripRect, box.stripPosition!, styles),
+        );
+      }
+    }
   });
 }
 
 /**
- * Bottom strip (non-root pipe with >1 child, or the horizontal root pipe): `[LABEL] chip chip +`.
- * The active child (the one whose subtree holds the layer's active pane) is
- * bracketed and inverted; labels use the group colour token; overflow truncates
- * with `…`.
+ * Group strip (non-root pipe with >1 child, or horizontal root pipe):
+ * `[LABEL] chip chip +` along the resolved strip edge (bottom/top/left/right).
  */
 function paintStrip(
   canvas: Canvas,
   context: PaintContext,
   box: NodeBox,
   rect: Rect,
+  stripPosition: "bottom" | "top" | "left" | "right",
   styles: StyleSet,
 ): void {
-  const stripRows = Math.round(box.stripHeight);
-  if (stripRows <= 0) return;
-  const y = rect.y1;
-  const x0 = rect.x0;
-  const x1 = rect.x1;
-  if (x1 < x0) return;
-  if (context.opaque) canvas.fill({ x0, y0: y, x1, y1: y }, "none");
-
+  if (isEmptyRect(rect)) return;
+  if (context.opaque) canvas.fill(rect, "none");
   const tokens: Array<{ text: string; style: CellStyle; plus?: boolean }> = [];
   if (box.label !== undefined) {
     const labelStyle = context.isActive
@@ -729,12 +760,25 @@ function paintStrip(
   }
   tokens.push({ text: "+", style: styles.tab, plus: true });
 
-  let x = x0;
+  if (stripPosition === "left" || stripPosition === "right") {
+    const width = Math.max(1, rectWidth(rect));
+    let y = rect.y0;
+    for (const token of tokens) {
+      if (y > rect.y1) break;
+      const text = truncate(token.text, width);
+      canvas.text(rect.x0, y, text, token.style, width);
+      y += 1;
+    }
+    return;
+  }
+
+  const y = rect.y0;
+  let x = rect.x0;
+  const x1 = rect.x1;
   for (const token of tokens) {
-    const sep = x > x0 ? 1 : 0;
+    const sep = x > rect.x0 ? 1 : 0;
     const room = x1 - x + 1 - sep;
     if (room <= 0) {
-      // Tokens remain but there is no cell left: mark the cut in the last cell.
       if (!token.plus) canvas.put(x1, y, "…", styles.tab);
       break;
     }
@@ -750,8 +794,7 @@ function paintStrip(
       canvas.text(x, y, token.text, token.style, room);
       x += token.text.length;
     } else {
-      const shown = truncate(token.text, room);
-      canvas.text(x, y, shown, token.style, room);
+      canvas.text(x, y, truncate(token.text, room), token.style, room);
       break;
     }
   }
@@ -832,10 +875,18 @@ function paintPane(canvas: Canvas, context: PaintContext, box: NodeBox, rect: Re
   drawBox(canvas, rect, focused ? styles.active : styles.frame);
   const title = node.title ?? node.id;
   const header = focused ? `▸ ${title} ` : ` ${title} `;
-  canvas.text(rect.x0 + 2, rect.y0, header, focused ? styles.activeTitle : styles.title, Math.max(0, rectWidth(rect) - 3));
-  if (rectHeight(rect) >= 2) {
-    const badge = `${Math.max(0, rectWidth(rect) - 2)}×${Math.max(0, rectHeight(rect) - 2)}`;
-    canvas.text(rect.x1 - badge.length - 1, rect.y1, badge, styles.body, badge.length);
+  const headerY = rect.y1;
+  const badge = `${Math.max(0, rectWidth(rect) - 2)}×${Math.max(0, rectHeight(rect) - 2)}`;
+  const badgeWidth = rectWidth(rect) >= badge.length + 6 ? badge.length + 1 : 0;
+  canvas.text(
+    rect.x0 + 2,
+    headerY,
+    header,
+    focused ? styles.activeTitle : styles.title,
+    Math.max(0, rectWidth(rect) - 3 - badgeWidth),
+  );
+  if (badgeWidth > 0) {
+    canvas.text(rect.x1 - badge.length, headerY, badge, styles.body, badge.length);
   }
   if (rectHeight(rect) >= 4) {
     paintSparkline(
@@ -951,16 +1002,188 @@ function scripted(): void {
 
 // --- interactive TUI -----------------------------------------------------
 
-const ARROW_DIRECTIONS: Record<string, Direction> = {
-  "\u001b[A": "up",
-  "\u001b[B": "down",
-  "\u001b[C": "right",
-  "\u001b[D": "left",
+const GROUP_PRESETS = [
+  { label: "Editors", color: "#4aa8ff" },
+  { label: "Docs", color: "#5eead4" },
+  { label: "Review", color: "#c39dff" },
+  { label: "Scratch", color: "#f0b072" },
+  { label: "Notes", color: "#8fd47a" },
+] as const;
+
+const STRIP_ORDER = ["bottom", "top", "left", "right"] as const;
+
+/**
+ * TUI key table (mirrors packages/demo/src/keymap.ts). Kept local so term.ts
+ * continues to import only @niri-layout/core; parity tests assert it stays in
+ * sync with the Web defaults.
+ */
+export const TERM_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "focus-left": ["Alt+H", "Alt+ArrowLeft"],
+  "focus-right": ["Alt+L", "Alt+ArrowRight"],
+  "focus-up": ["Alt+K", "Alt+ArrowUp"],
+  "focus-down": ["Alt+J", "Alt+ArrowDown"],
+  "move-pane-left": ["Alt+Shift+H", "Alt+Shift+ArrowLeft"],
+  "move-pane-right": ["Alt+Shift+L", "Alt+Shift+ArrowRight"],
+  "move-pane-up": ["Alt+Shift+K", "Alt+Shift+ArrowUp"],
+  "move-pane-down": ["Alt+Shift+J", "Alt+Shift+ArrowDown"],
+  "move-pipe-left": ["Alt+Control+H", "Alt+Control+ArrowLeft"],
+  "move-pipe-right": ["Alt+Control+L", "Alt+Control+ArrowRight"],
+  "resize-shrink": ["Alt+Minus"],
+  "resize-grow": ["Alt+Equal", "Alt+Plus"],
+  "add-pane": ["Alt+T"],
+  "add-pipe": ["Alt+Shift+T"],
+  "close-pane": ["Alt+Q"],
+  "close-pipe": ["Alt+Shift+Q"],
+  undo: ["Alt+Z"],
+  redo: ["Alt+Shift+Z"],
+  "pipe-flow": ["Alt+Shift+W"],
+  "group-meta": ["Alt+R"],
+  "strip-cycle": ["Alt+S"],
+  "layer-prev": ["Alt+I"],
+  "layer-next": ["Alt+U"],
+  overlay: ["Alt+O"],
+  layers: ["Alt+Shift+O"],
+  help: ["Alt+?", "?"],
+  shortcuts: ["Alt+/"],
 };
 
-const FOCUS_KEYS: Record<string, Direction> = { h: "left", j: "down", k: "up", l: "right" };
-const MOVE_KEYS: Record<string, Direction> = { H: "left", J: "down", K: "up", L: "right" };
-const RENAME_COLORS = ["blue", "green", "amber", "pink", "teal", "purple"] as const;
+const TERM_KEY_ACTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(TERM_ACTION_KEYS).flatMap(([action, keys]) =>
+    keys.map((combo) => [combo, action] as const),
+  ),
+);
+
+const DIRECTIONS: Record<string, Direction> = {
+  left: "left",
+  right: "right",
+  up: "up",
+  down: "down",
+};
+
+/** Canonicalize modifier order to match Web shortcut combos. */
+function canonicalCombo(
+  mods: { alt?: boolean; control?: boolean; shift?: boolean },
+  key: string,
+): string {
+  const out: string[] = [];
+  if (mods.alt) out.push("Alt");
+  if (mods.control) out.push("Control");
+  if (mods.shift) out.push("Shift");
+  out.push(key);
+  return out.join("+");
+}
+
+function arrowKeyName(final: string): string | null {
+  switch (final) {
+    case "A":
+      return "ArrowUp";
+    case "B":
+      return "ArrowDown";
+    case "C":
+      return "ArrowRight";
+    case "D":
+      return "ArrowLeft";
+    default:
+      return null;
+  }
+}
+
+/** Parse raw terminal input into canonical key combos (handles multi-key chunks, ESC/Alt and CSI arrows). */
+export function parseTerminalInput(text: string): string[] {
+  const out: string[] = [];
+  let index = 0;
+  while (index < text.length) {
+    const ch = text[index]!;
+    if (ch !== "\u001b") {
+      if (ch === "\u0003") {
+        out.push("Ctrl+C");
+        index += 1;
+        continue;
+      }
+      out.push(ch);
+      index += 1;
+      continue;
+    }
+    if (index + 1 >= text.length) {
+      out.push("Escape");
+      index += 1;
+      continue;
+    }
+    const next = text[index + 1]!;
+    if (next === "[") {
+      let end = index + 2;
+      while (end < text.length && !/[A-Za-z~]/.test(text[end]!)) end += 1;
+      if (end >= text.length) {
+        out.push("Escape");
+        index += 1;
+        continue;
+      }
+      const final = text[end]!;
+      const body = text.slice(index + 2, end);
+      const seq = text.slice(index, end + 1);
+      index = end + 1;
+      if (seq.startsWith("\u001b[<")) continue; // mouse report: ignore in pure key mode
+      if (body.startsWith("1;")) {
+        const mod = Number(body.slice(2));
+        const key = arrowKeyName(final);
+        if (key && Number.isFinite(mod) && mod >= 2) {
+          const mask = mod - 1;
+          out.push(
+            canonicalCombo(
+              { shift: (mask & 1) !== 0, alt: (mask & 2) !== 0, control: (mask & 4) !== 0 },
+              key,
+            ),
+          );
+          continue;
+        }
+      }
+      const key = arrowKeyName(final);
+      if (key) out.push(key);
+      continue;
+    }
+    if (next === "O") {
+      const final = text[index + 2];
+      const key = final ? arrowKeyName(final) : null;
+      if (key && final) {
+        out.push(key);
+        index += 3;
+        continue;
+      }
+    }
+    const char = next;
+    index += 2;
+    const code = char.charCodeAt(0);
+    if (code >= 1 && code <= 26) {
+      const key = String.fromCharCode(64 + code);
+      out.push(canonicalCombo({ alt: true, control: true }, key));
+      continue;
+    }
+    if (char === "-" || char === "_") {
+      out.push("Alt+Minus");
+      continue;
+    }
+    if (char === "=" || char === "+") {
+      out.push("Alt+Equal");
+      continue;
+    }
+    if (char === "?") {
+      out.push("Alt+?");
+      continue;
+    }
+    if (char === "/") {
+      out.push("Alt+/");
+      continue;
+    }
+    if (/[A-Za-z]/.test(char)) {
+      const upper = char.toUpperCase();
+      const shifted = char === upper;
+      out.push(canonicalCombo({ alt: true, shift: shifted }, upper));
+      continue;
+    }
+    out.push(`Alt+${char}`);
+  }
+  return out;
+}
 
 /** Nearest ancestor pipe of a node (the pane's own parent pipe first). */
 function nearestPipe(doc: LayoutDoc, nodeId: NodeId): Pipe | null {
@@ -996,7 +1219,7 @@ function resizeStep(
   paneId: PaneId,
   delta: number,
 ): LayoutCommand | null {
-  const command = resizeCommandFor(doc, paneId, delta);
+  const command = resizeCommandFor(doc, paneId, delta, geometry);
   if (!command || command.type !== "resize-node") return command;
   const node = getNode(doc, command.nodeId);
   if (!node) return command;
@@ -1005,131 +1228,590 @@ function resizeStep(
   return { type: "resize-node", nodeId: command.nodeId, size: Math.round(base + delta) };
 }
 
+function rootBranchInsertIndex(doc: LayoutDoc, root: Pipe, active: PaneId | null): number {
+  let cursor: NodeId | null = active;
+  const guard = new Set<NodeId>();
+  while (cursor && !guard.has(cursor)) {
+    guard.add(cursor);
+    const parent = parentOf(doc, cursor);
+    if (!parent) break;
+    if (parent === root.id) return root.children.indexOf(cursor) + 1;
+    cursor = parent;
+  }
+  return root.children.length;
+}
+
+function helpScreen(cols: number, rows: number): string {
+  const canvas = new Canvas(cols, rows);
+  canvas.text(1, 0, " niri-layout · TUI help (Alt ≈ niri Mod/Super) ", "hud");
+  const lines = [
+    "Focus        Alt+H/J/K/L or Alt+Arrows",
+    "Move pane    Alt+Shift+H/J/K/L (niri move window/column)",
+    "Move pipe    Alt+Control+H/L  (fallback: [ and ])",
+    "Resize       Alt+- / Alt+= (2 cells)",
+    "Add pane     Alt+T            Add pipe  Alt+Shift+T",
+    "Close pane   Alt+Q            Close pipe Alt+Shift+Q",
+    "Undo / Redo  Alt+Z / Alt+Shift+Z",
+    "Flow         Alt+Shift+W      Meta cycle Alt+R",
+    "Strip edge   Alt+S (bottom→top→left→right)",
+    "Layers       Alt+U / Alt+I switch · 1-9 direct · Alt+O overlay",
+    "Layer panel  Alt+Shift+O      Help Alt+? (or /) · Esc closes",
+    "Quit         q or Ctrl+C",
+  ];
+  lines.forEach((line, index) => {
+    if (index + 2 < rows) canvas.text(1, index + 2, truncate(line, cols - 2), "title");
+  });
+  canvas.text(1, rows - 1, truncate(" Esc / Alt+? close help", cols), "help");
+  return canvas.toString();
+}
+
+function layersScreen(doc: LayoutDoc, cols: number, rows: number): string {
+  const canvas = new Canvas(cols, rows);
+  canvas.text(1, 0, " niri-layout · layers (z stack, top ↓) ", "hud");
+  const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
+  doc.layers.forEach((layer, index) => {
+    if (index + 2 >= rows) return;
+    const hidden = layer.style?.opacity === "0";
+    const state = layer.detached
+      ? "out"
+      : index === activeIndex
+        ? "active"
+        : hidden
+          ? "hidden"
+          : "inert";
+    const row = ` ${index + 1}. ${layer.id} · ${state} · activePane ${layer.activePaneId ?? "-"}`;
+    canvas.text(1, index + 2, truncate(row, cols - 2), index === activeIndex ? "activeTitle" : "title");
+  });
+  canvas.text(
+    1,
+    rows - 1,
+    truncate(" 1-9 focus layer · Alt+U/I switch · Esc closes", cols),
+    "help",
+  );
+  return canvas.toString();
+}
+
+export type TermPanel = "help" | "layers" | null;
+
+export interface TermSession {
+  readonly history: ReturnType<typeof createHistory>;
+  note: string;
+  closed: boolean;
+  panel: TermPanel;
+  setSize(cols: number, rows: number): void;
+  geometry(): LayoutGeometry;
+  press(key: string): void;
+  pressChunk(chunk: string): void;
+  frame(): string;
+}
+
+export function createTermSession(
+  initialDoc: LayoutDoc = interactiveSeed(),
+  cols = 110,
+  rows = 32,
+): TermSession {
+  const history = createHistory(initialDoc, { bounds: CELL_BOUNDS, recordFocus: false });
+  let viewport = { cols: Math.max(40, cols), rows: Math.max(12, rows) };
+  let note = "ready — Alt+HJKL focus · Alt+Shift+HJKL move · Alt+-/= resize · Alt+? help";
+  const scrollByLayer = new Map<LayerId, ScrollState>();
+  let panel: TermPanel = null;
+  let closed = false;
+
+  const geometryNow = (): LayoutGeometry =>
+    termGeometry(history.doc, viewport.cols, viewport.rows);
+
+  const revealActive = (align: "start" | "nearest" | "center" = "nearest"): void => {
+    const doc = history.doc;
+    const layer = activeLayer(doc);
+    const active = layer?.activePaneId ?? null;
+    if (!layer || !active) return;
+    const geo = geometryNow();
+    const current = scrollByLayer.get(layer.id) ?? {};
+    const steps = scrollPlanForPane(geo, active, align, current);
+    const next: ScrollState = { ...current };
+    for (const step of steps) next[step.pipeId] = { left: step.left, top: step.top };
+    scrollByLayer.set(layer.id, next);
+  };
+
+  const uniqueId = (prefix: string): string => {
+    for (;;) {
+      const id = nextId(prefix);
+      if (!(id in history.doc.nodes)) return id;
+    }
+  };
+
+  const applyOne = (command: LayoutCommand | null, label?: string): boolean => {
+    if (!command) {
+      note = `no-op: ${label ?? "command"}`;
+      return false;
+    }
+    const text = label ?? describeCommand(command);
+    const changed = history.apply(command, text);
+    note = changed ? text : `not applied: ${text}`;
+    return changed;
+  };
+
+  const applyBatch = (commands: readonly LayoutCommand[], label: string): boolean => {
+    if (commands.length === 0) return false;
+    const changed = history.applyBatch(commands, label);
+    note = changed ? label : `not applied: ${label}`;
+    return changed;
+  };
+
+  const activePaneOf = (doc: LayoutDoc): PaneId | null => activeLayer(doc)?.activePaneId ?? null;
+
+  const addPane = (): void => {
+    const doc = history.doc;
+    const layer = activeLayer(doc);
+    const root = layer ? getPipe(doc, layer.rootId) : null;
+    if (!layer || !root) return;
+    const active = layer.activePaneId;
+    const owner = active ? nearestPipe(doc, active) : null;
+    const pane: Pane = createPane({
+      id: uniqueId("p"),
+      title: `shell · term ${doc.layers.length}`,
+    });
+    if (!owner || owner.id === root.id || !active) {
+      const position = active ? findNodePosition(doc, active) : null;
+      const index =
+        position && position.parentId === root.id ? position.index + 1 : root.children.length;
+      const pipe = createPipe({
+        id: uniqueId("pipe"),
+        flowAxis: "y",
+        label: nextPipeLabel(doc.nodes),
+        color: "#4aa8ff",
+        children: [pane.id],
+      });
+      if (
+        applyBatch(
+          [
+            { type: "insert-pipe", pipe, parentId: root.id, index, panes: [pane] },
+            { type: "focus-pane", paneId: pane.id },
+          ],
+          `insert-pipe ${pipe.id} (pane ${pane.id})`,
+        )
+      ) {
+        revealActive("nearest");
+      }
+      return;
+    }
+    const position = active ? findNodePosition(doc, active) : null;
+    const index = position ? position.index + 1 : undefined;
+    if (
+      applyBatch(
+        [
+          {
+            type: "insert-pane",
+            pane,
+            parentId: owner.id,
+            ...(index !== undefined ? { index } : {}),
+          },
+          { type: "focus-pane", paneId: pane.id },
+        ],
+        `insert-pane ${pane.id}`,
+      )
+    ) {
+      revealActive("nearest");
+    }
+  };
+
+  const addPipe = (): void => {
+    const doc = history.doc;
+    const layer = activeLayer(doc);
+    const root = layer ? getPipe(doc, layer.rootId) : null;
+    if (!layer || !root) return;
+    const pane: Pane = createPane({ id: uniqueId("p"), title: "shell · term column" });
+    const pipe = createPipe({
+      id: uniqueId("pipe"),
+      flowAxis: "y",
+      label: nextPipeLabel(doc.nodes),
+      color: "#c39dff",
+      children: [pane.id],
+    });
+    const index = rootBranchInsertIndex(doc, root, layer.activePaneId);
+    if (
+      applyBatch(
+        [
+          { type: "insert-pipe", pipe, parentId: root.id, index, panes: [pane] },
+          { type: "focus-pane", paneId: pane.id },
+        ],
+        `insert-pipe ${pipe.id}`,
+      )
+    ) {
+      revealActive("nearest");
+    }
+  };
+
+  const closePane = (): void => {
+    const active = activePaneOf(history.doc);
+    if (!active) {
+      note = "no active pane";
+      return;
+    }
+    if (applyOne({ type: "remove-pane", paneId: active })) revealActive("nearest");
+  };
+
+  const closePipe = (): void => {
+    const doc = history.doc;
+    const active = activePaneOf(doc);
+    const pipe = active ? nearestPipe(doc, active) : null;
+    if (!pipe || !parentOf(doc, pipe.id)) {
+      note = "no removable pipe (the active pane sits in the layer root)";
+      return;
+    }
+    if (applyOne({ type: "remove-pipe", pipeId: pipe.id })) revealActive("nearest");
+  };
+
+  const toggleFlow = (): void => {
+    const doc = history.doc;
+    const active = activePaneOf(doc);
+    const pipe = active ? nearestPipe(doc, active) : null;
+    if (!pipe) {
+      note = "no pipe for the active pane";
+      return;
+    }
+    const current = resolvePipeTraits(doc, pipe.id).flow;
+    const flow = current === "tabs" ? "scroll" : "tabs";
+    applyOne({ type: "set-pipe-flow", pipeId: pipe.id, flow });
+  };
+
+  const cycleMeta = (): void => {
+    const doc = history.doc;
+    const active = activePaneOf(doc);
+    const pipe = active ? nearestPipe(doc, active) : null;
+    if (!pipe) {
+      note = "no pipe for the active pane";
+      return;
+    }
+    const current = GROUP_PRESETS.findIndex(
+      (preset) => preset.label === pipe.label && preset.color === pipe.color,
+    );
+    const next = GROUP_PRESETS[(current + 1) % GROUP_PRESETS.length]!;
+    applyOne({
+      type: "set-pipe-meta",
+      pipeId: pipe.id,
+      label: next.label,
+      color: next.color,
+    });
+  };
+
+  const cycleStrip = (): void => {
+    const doc = history.doc;
+    const active = activePaneOf(doc);
+    const pipe = active ? nearestPipe(doc, active) : null;
+    if (!pipe) {
+      note = "no pipe for the active pane";
+      return;
+    }
+    const current = resolvePipeTraits(doc, pipe.id).stripPosition;
+    const next = STRIP_ORDER[(STRIP_ORDER.indexOf(current) + 1) % STRIP_ORDER.length]!;
+    applyOne({ type: "set-pipe-strip-position", pipeId: pipe.id, position: next });
+  };
+
+  const focusLayerByIndex = (index: number): void => {
+    const doc = history.doc;
+    const layer = doc.layers[index];
+    if (!layer) {
+      note = `no layer ${index + 1}`;
+      return;
+    }
+    applyOne({ type: "focus-layer", layerId: layer.id }, `layer ${index + 1}/${doc.layers.length} · ${layer.id}`);
+  };
+
+  const focusRelativeLayer = (step: -1 | 1): void => {
+    const doc = history.doc;
+    const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
+    if (activeIndex < 0) return;
+    for (let offset = 1; offset < doc.layers.length; offset += 1) {
+      const layer = doc.layers[activeIndex + step * offset];
+      if (!layer) break;
+      if (layer.detached) continue;
+      applyOne({ type: "focus-layer", layerId: layer.id }, `layer ${layer.id}`);
+      return;
+    }
+    note = "no layer in that direction";
+  };
+
+  const toggleOverlay = (): void => {
+    const doc = history.doc;
+    const overlay = getLayer(doc, "overlay");
+    if (!overlay) {
+      note = "no overlay layer";
+      return;
+    }
+    const hidden = (overlay.style?.opacity ?? "1") === "0";
+    const nextStyle = { ...(overlay.style ?? {}), opacity: hidden ? "1" : "0" };
+    const focusTarget = hidden
+      ? "overlay"
+      : (doc.layers.find((layer) => layer.id !== "overlay" && !layer.detached)?.id ??
+        doc.activeLayerId);
+    applyBatch(
+      [
+        { type: "set-layer-style", layerId: "overlay", style: nextStyle },
+        { type: "focus-layer", layerId: focusTarget },
+      ],
+      hidden ? "overlay · show" : "overlay · hide",
+    );
+  };
+
+  const press = (key: string): void => {
+    const doc = history.doc;
+    const active = activePaneOf(doc);
+    const geometry = geometryNow();
+
+    if (key === "q" || key === "Ctrl+C") {
+      closed = true;
+      return;
+    }
+    if (key === "Escape") {
+      if (panel) {
+        panel = null;
+        note = "closed panel";
+      } else {
+        note = "ready";
+      }
+      return;
+    }
+    if (/^[1-9]$/.test(key)) {
+      const index = Number(key) - 1;
+      focusLayerByIndex(index);
+      panel = null;
+      return;
+    }
+    if (key === "?" || key === "Alt+?" || key === "Alt+/") {
+      panel = panel === "help" ? null : "help";
+      return;
+    }
+    if (key === "[" || key === "]") {
+      const pipe = active ? movablePipe(doc, active) : null;
+      if (pipe) {
+        if (
+          applyOne(movePipeCommandFor(doc, pipe.id, key === "[" ? "left" : "right")) &&
+          active
+        ) {
+          revealActive("nearest");
+        }
+      } else {
+        note = "no movable pipe here";
+      }
+      return;
+    }
+
+    const action = TERM_KEY_ACTIONS[key];
+    if (!action) {
+      note = `unbound: ${key}`;
+      return;
+    }
+
+    if (action.startsWith("focus-")) {
+      const direction = DIRECTIONS[action.slice("focus-".length)] ?? null;
+      if (!active) {
+        note = "no active pane";
+        return;
+      }
+      if (!direction) return;
+      const next = neighborPane(geometry, active, direction);
+      if (!next) {
+        note = `edge: no pane ${direction} of ${active}`;
+        return;
+      }
+      history.apply({ type: "focus-pane", paneId: next }, `focus ${next} (${direction})`);
+      note = `focus ${next} (${direction})`;
+      revealActive("nearest");
+      return;
+    }
+    if (action.startsWith("move-pane-")) {
+      const direction = DIRECTIONS[action.slice("move-pane-".length)] ?? null;
+      if (!active) {
+        note = "no active pane";
+        return;
+      }
+      if (!direction) return;
+      if (applyOne(moveCommandFor(doc, active, direction), `move-pane ${direction}`)) {
+        revealActive("nearest");
+      }
+      return;
+    }
+    if (action.startsWith("move-pipe-")) {
+      const direction = DIRECTIONS[action.slice("move-pipe-".length)] ?? null;
+      const pipe = active ? movablePipe(doc, active) : null;
+      if (!pipe) {
+        note = "no movable pipe here";
+        return;
+      }
+      if (!direction) return;
+      if (applyOne(movePipeCommandFor(doc, pipe.id, direction), `move-pipe ${pipe.id} ${direction}`)) {
+        revealActive("nearest");
+      }
+      return;
+    }
+    if (action === "resize-shrink" || action === "resize-grow") {
+      if (!active) {
+        note = "no active pane";
+        return;
+      }
+      const delta = action === "resize-grow" ? 2 : -2;
+      applyOne(resizeStep(doc, geometry, active, delta), `resize-node ${delta > 0 ? "+2" : "-2"} cells`);
+      return;
+    }
+    if (action === "undo") {
+      note = history.undo() ? "undo" : "nothing to undo";
+      revealActive("nearest");
+      return;
+    }
+    if (action === "redo") {
+      note = history.redo() ? "redo" : "nothing to redo";
+      revealActive("nearest");
+      return;
+    }
+    if (action === "pipe-flow") {
+      toggleFlow();
+      return;
+    }
+    if (action === "group-meta") {
+      cycleMeta();
+      return;
+    }
+    if (action === "strip-cycle") {
+      cycleStrip();
+      return;
+    }
+    if (action === "add-pane") {
+      addPane();
+      return;
+    }
+    if (action === "add-pipe") {
+      addPipe();
+      return;
+    }
+    if (action === "close-pane") {
+      closePane();
+      return;
+    }
+    if (action === "close-pipe") {
+      closePipe();
+      return;
+    }
+    if (action === "layer-prev") {
+      focusRelativeLayer(-1);
+      return;
+    }
+    if (action === "layer-next") {
+      focusRelativeLayer(1);
+      return;
+    }
+    if (action === "overlay") {
+      toggleOverlay();
+      return;
+    }
+    if (action === "layers") {
+      panel = panel === "layers" ? null : "layers";
+      return;
+    }
+    if (action === "help" || action === "shortcuts") {
+      panel = panel === "help" ? null : "help";
+      return;
+    }
+    note = `TUI action unavailable: ${action}`;
+  };
+
+  const pressChunk = (chunk: string): void => {
+    for (const key of parseTerminalInput(chunk)) {
+      press(key);
+      if (closed) break;
+    }
+  };
+
+  return {
+    history,
+    get note() {
+      return note;
+    },
+    set note(value: string) {
+      note = value;
+    },
+    get closed() {
+      return closed;
+    },
+    get panel() {
+      return panel;
+    },
+    set panel(value: TermPanel) {
+      panel = value;
+    },
+    setSize(nextCols: number, nextRows: number) {
+      viewport = { cols: Math.max(40, Math.floor(nextCols)), rows: Math.max(12, Math.floor(nextRows)) };
+    },
+    geometry: geometryNow,
+    press,
+    pressChunk,
+    frame(): string {
+      if (panel === "help") return helpScreen(viewport.cols, viewport.rows);
+      if (panel === "layers") return layersScreen(history.doc, viewport.cols, viewport.rows);
+      return paintFrame(
+        history.doc,
+        geometryNow(),
+        {
+          cols: viewport.cols,
+          rows: viewport.rows,
+          caption: note,
+          help: true,
+        },
+        scrollByLayer,
+      );
+    },
+  };
+}
+
 function interactive(): void {
   const out = process.stdout;
   const input = process.stdin;
-  const history = createHistory(interactiveSeed(), { bounds: CELL_BOUNDS, recordFocus: false });
   const isTty = out.isTTY === true;
-  let note = "ready — h j k l focus · HJKL move · [ ] pipe · +/- resize · f flow · r rename · 1-9 layer";
+  const size = terminalSize();
+  const session = createTermSession(interactiveSeed(), size.cols, size.rows);
   let closed = false;
-  let renameCounter = 0;
-
-  const size = (): { cols: number; rows: number } => terminalSize();
-
-  const geometryNow = (): LayoutGeometry => {
-    const { cols, rows } = size();
-    return termGeometry(history.doc, cols, rows);
-  };
+  let pendingEscape: ReturnType<typeof setTimeout> | null = null;
 
   const redraw = (): void => {
-    const { cols, rows } = size();
-    const frame = paintFrame(history.doc, geometryNow(), { cols, rows, caption: note, help: true });
-    out.write(`${isTty ? "\u001b[H\u001b[2J" : ""}${frame}\n`);
+    const next = terminalSize();
+    session.setSize(next.cols, next.rows);
+    out.write(`${isTty ? "\u001b[H\u001b[2J" : ""}${session.frame()}\n`);
   };
 
   const quit = (): void => {
     if (closed) return;
     closed = true;
+    if (pendingEscape !== null) clearTimeout(pendingEscape);
     if (input.isTTY === true && typeof input.setRawMode === "function") input.setRawMode(false);
     input.pause();
     out.write("\u001b[?25h\n");
     process.exit(0);
   };
 
-  const apply = (command: LayoutCommand | null, label: string): void => {
-    if (!command) {
-      note = `no-op: ${label}`;
-      return;
-    }
-    note = history.apply(command) ? label : `not applied: ${label}`;
-  };
-
-  const handleKey = (key: string): void => {
-    const doc = history.doc;
-    const geometry = geometryNow();
-    const active = activeLayer(doc)?.activePaneId ?? null;
-
-    if (key === "q" || key === "\u0003") {
-      quit();
-      return;
-    }
-
-    const focusDirection = ARROW_DIRECTIONS[key] ?? FOCUS_KEYS[key];
-    const moveDirection = MOVE_KEYS[key];
-
-    if (key === "u") {
-      note = history.undo() ? "undo" : "nothing to undo";
-    } else if (key === "U") {
-      note = history.redo() ? "redo" : "nothing to redo";
-    } else if (/^[1-9]$/.test(key)) {
-      const index = Number(key) - 1;
-      const layer = doc.layers[index];
-      if (layer) {
-        const changed = history.apply({ type: "focus-layer", layerId: layer.id });
-        note = changed ? `layer ${index + 1}/${doc.layers.length} · ${layer.id}` : `already on layer ${layer.id}`;
-      } else {
-        note = `no layer ${key}`;
-      }
-    } else if (focusDirection) {
-      if (!active) {
-        note = "no active pane";
-      } else {
-        const next = neighborPane(geometry, active, focusDirection);
-        if (next) {
-          history.apply({ type: "focus-pane", paneId: next });
-          note = `focus ${next} (${focusDirection})`;
-        } else {
-          note = `edge: no pane ${focusDirection} of ${active}`;
-        }
-      }
-    } else if (moveDirection) {
-      if (active) apply(moveCommandFor(doc, active, moveDirection), `move-pane ${moveDirection}`);
-      else note = "no active pane";
-    } else if (key === "[" || key === "]") {
-      const pipe = active ? movablePipe(doc, active) : null;
-      if (pipe) apply(movePipeCommandFor(doc, pipe.id, key === "[" ? "left" : "right"), `move-pipe ${pipe.id}`);
-      else note = "no movable pipe here";
-    } else if (key === "+" || key === "=" || key === "-" || key === "_") {
-      const delta = key === "+" || key === "=" ? 2 : -2;
-      if (active) {
-        apply(resizeStep(doc, geometry, active, delta), `resize-node ${delta > 0 ? "+2" : "-2"} cells`);
-      } else {
-        note = "no active pane";
-      }
-    } else if (key === "f") {
-      const pipe = active ? nearestPipe(doc, active) : null;
-      if (pipe) {
-        const flow = pipe.flow === "tabs" ? "scroll" : "tabs";
-        apply({ type: "set-pipe-flow", pipeId: pipe.id, flow }, `set-pipe-flow ${pipe.id} → ${flow}`);
-      } else {
-        note = "no pipe for the active pane";
-      }
-    } else if (key === "r") {
-      const pipe = active ? nearestPipe(doc, active) : null;
-      if (pipe) {
-        renameCounter += 1;
-        const label = `group-${renameCounter}`;
-        const color = RENAME_COLORS[(renameCounter - 1) % RENAME_COLORS.length]!;
-        apply(
-          { type: "set-pipe-meta", pipeId: pipe.id, label, color },
-          `set-pipe-meta ${pipe.id} → ${label}/${color}`,
-        );
-      } else {
-        note = "no pipe for the active pane";
-      }
-    }
-  };
-
-  /** One data chunk may hold several keystrokes; an escape sequence is one key. */
   const onData = (chunk: Buffer): void => {
     const text = chunk.toString("utf8");
-    for (let index = 0; index < text.length; index += 1) {
-      if (text[index] === "\u001b") {
-        handleKey(text.slice(index));
-        break;
-      }
-      handleKey(text[index]!);
-      if (closed) return;
+    if (pendingEscape !== null) {
+      clearTimeout(pendingEscape);
+      pendingEscape = null;
+    }
+    // A lone ESC byte waits briefly so Alt+key and CSI sequences can arrive
+    // in the next chunk; complete chunks are processed in one go.
+    if (text === "\u001b") {
+      pendingEscape = setTimeout(() => {
+        pendingEscape = null;
+        session.press("Escape");
+        if (session.closed) {
+          quit();
+          return;
+        }
+        redraw();
+      }, 25);
+      return;
+    }
+    session.pressChunk(text);
+    if (session.closed) {
+      quit();
+      return;
     }
     redraw();
   };
@@ -1139,15 +1821,16 @@ function interactive(): void {
   if (input.isTTY === true && typeof input.setRawMode === "function") input.setRawMode(true);
   input.resume();
   input.on("data", onData);
-  // No TTY (piped input): make sure a closed pipe still ends the process.
   input.on("end", quit);
   out.on("resize", redraw);
 }
 
 // --- entry point ---------------------------------------------------------
 
-const argv = new Set(process.argv.slice(2));
-const wantsInteractive = argv.has("--interactive") || (process.stdin.isTTY === true && !argv.has("--script"));
-
-if (wantsInteractive) interactive();
-else scripted();
+if (import.meta.main) {
+  const argv = new Set(process.argv.slice(2));
+  const wantsInteractive =
+    argv.has("--interactive") || (process.stdin.isTTY === true && !argv.has("--script"));
+  if (wantsInteractive) interactive();
+  else scripted();
+}

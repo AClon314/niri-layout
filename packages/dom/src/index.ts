@@ -48,6 +48,7 @@ export {
   type SurfaceKind,
   type SurfaceOptions,
 } from "./surface.ts";
+export { defaultLayoutI18n, type LayoutI18n } from "./i18n.ts";
 export {
   createInteractions,
   type InteractionConfig,

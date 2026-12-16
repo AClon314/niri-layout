@@ -11,15 +11,21 @@
 import type { Axis } from "./doc.ts";
 import {
   LAYOUT_VERSION,
+  collectSubtreeIds,
+  collectSubtreePaneIds,
   findNodePosition,
+  findNodePositionInNodes,
+  firstPaneInNodes,
   getLayer,
   getNode,
   getPipe,
   isAncestor,
   isRootPipe,
   layerNodeIds,
+  layerOfNode,
   nextPipeLabel,
   nextRootPipeLabel,
+  parentPipeOf,
   resolvePipeTraits,
   type Layer,
   type LayerId,
@@ -137,15 +143,19 @@ export function resolveBounds(partial: Partial<CommandBounds> = {}): CommandBoun
  * to the same numbers. Non-pixel hosts (terminal) must pass the result of this
  * to both `applyCommand` and `createHistory`.
  */
-export function boundsFromOptions(options: {
-  minPipeSize: number;
-  maxPipeSize: number;
-  defaultPipeSize: number;
-  minPaneWidth?: number;
-  minPaneHeight?: number;
-  keepEmptyPipes?: boolean;
-}): CommandBounds {
+export function boundsFromOptions(
+  options: {
+    minPipeSize: number;
+    maxPipeSize: number;
+    defaultPipeSize: number;
+    minPaneWidth?: number;
+    minPaneHeight?: number;
+    keepEmptyPipes?: boolean;
+  },
+  overrides: Partial<CommandBounds> = {},
+): CommandBounds {
   return resolveBounds({
+    ...overrides,
     minPipeSize: options.minPipeSize,
     maxPipeSize: options.maxPipeSize,
     defaultPipeSize: options.defaultPipeSize,
@@ -504,7 +514,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       // The layer's active pane must live inside its own subtree.
       const active = command.layer.activePaneId;
       if (active !== null && active !== undefined) {
-        if (!subtreeIds(command.nodes, command.layer.rootId).has(active)) {
+        if (!collectSubtreeIds(command.nodes, command.layer.rootId).includes(active)) {
           return "insert-layer: activePaneId must belong to the new layer";
         }
       }
@@ -743,7 +753,7 @@ function insertPane(
     [pane.id]: sanitizePane(pane),
     [parent.id]: { ...parent, children: withInserted(parent.children, at, pane.id) },
   };
-  const layer = layerOf(doc, parentId);
+  const layer = layerOfNode(doc, parentId);
   const layers = layer
     ? doc.layers.map((item) =>
         item.id === layer.id && !item.activePaneId ? { ...item, activePaneId: pane.id } : item,
@@ -795,26 +805,12 @@ function applySlotSize(
   }
 }
 
-/** Find a node's parent/index in a mutable nodes map (no layers needed). */
-function positionInNodes(
-  nodes: Record<NodeId, LayoutNode>,
-  nodeId: NodeId,
-): NodePosition | null {
-  for (const pipe of Object.values(nodes)) {
-    if (pipe.kind !== "pipe") continue;
-    const index = pipe.children.indexOf(nodeId);
-    if (index !== -1) return { parentId: pipe.id, index };
-  }
-  return null;
-}
-
-/** Shared ungroup primitive: replace `pipeId` in its parent with its children. */
 function promotePipeIntoParent(
   nodes: Record<NodeId, LayoutNode>,
   pipeId: PipeId,
   children: readonly NodeId[],
 ): NodeId | null {
-  const position = positionInNodes(nodes, pipeId);
+  const position = findNodePositionInNodes(nodes, pipeId);
   const pipe = nodes[pipeId];
   if (!position) return null;
   const parent = nodes[position.parentId];
@@ -863,7 +859,7 @@ function normalizeTouchedPipes(
     const pipe = nodes[pipeId];
     if (!pipe || pipe.kind !== "pipe") continue;
     if (isRootPipe(doc, pipeId)) continue;
-    const position = positionInNodes(nodes, pipeId);
+    const position = findNodePositionInNodes(nodes, pipeId);
     if (!position) continue;
     if (pipe.children.length === 0) {
       if (bounds.keepEmptyPipes) continue;
@@ -915,7 +911,7 @@ function movePane(
     };
     normalizeTouchedPipes(nodes, [source.id], doc, bounds);
   }
-  const layer = layerOf({ ...doc, nodes }, paneId);
+  const layer = layerOfNode({ ...doc, nodes }, paneId);
   const focused = doc.layers.map((item) =>
     layer && item.id === layer.id ? { ...item, activePaneId: paneId } : item,
   );
@@ -979,7 +975,7 @@ function wrapPane(
   nodes[fresh.id] = fresh;
   nodes[target.id] = { ...targetAfter, children: withInserted(targetAfter.children, at, fresh.id) };
   if (source.id !== target.id) normalizeTouchedPipes(nodes, [source.id], doc, bounds);
-  const layer = layerOf({ ...doc, nodes }, paneId);
+  const layer = layerOfNode({ ...doc, nodes }, paneId);
   const layers = repairLayerFocus(
     doc.layers.map((item) =>
       layer && item.id === layer.id ? { ...item, activePaneId: paneId } : item,
@@ -1105,7 +1101,7 @@ function groupPanes(
 }
 
 function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
-  const layer = layerOf(doc, paneId);
+  const layer = layerOfNode(doc, paneId);
   if (!layer) return doc;
   // A detached layer lives in a pop-out window: its own focus updates, but the
   // main window must keep an in-document layer active (otherwise it goes inert).
@@ -1208,11 +1204,11 @@ function insertPipe(
   nodes[next.id] = next;
   const at = clampIndex(index, parent.children.length);
   nodes[parentId] = { ...parent, children: withInserted(parent.children, at, next.id) };
-  const layer = layerOf(doc, parentId);
+  const layer = layerOfNode(doc, parentId);
   const layers = layer
     ? doc.layers.map((item) =>
         item.id === layer.id && !item.activePaneId
-          ? { ...item, activePaneId: firstPaneId(nodes, next.id) }
+          ? { ...item, activePaneId: firstPaneInNodes(nodes, next.id) }
           : item,
       )
     : doc.layers;
@@ -1234,11 +1230,11 @@ function insertNodes(
   }
   const at = clampIndex(index, parent.children.length);
   nodes[parent.id] = { ...parent, children: withInserted(parent.children, at, rootId) };
-  const layer = layerOf(doc, parentId);
+  const layer = layerOfNode(doc, parentId);
   const layers = layer
     ? doc.layers.map((item) =>
         item.id === layer.id && !item.activePaneId
-          ? { ...item, activePaneId: firstPaneId(nodes, rootId) }
+          ? { ...item, activePaneId: firstPaneInNodes(nodes, rootId) }
           : item,
       )
     : doc.layers;
@@ -1249,7 +1245,7 @@ function removePipe(doc: LayoutDoc, pipeId: PipeId, bounds: CommandBounds): Layo
   const position = findNodePosition(doc, pipeId);
   const parent = position ? getPipe(doc, position.parentId) : null;
   if (!parent) return doc;
-  const removedIds = new Set(layerSubtreeIds(doc, pipeId));
+  const removedIds = new Set(collectSubtreeIds(doc.nodes, pipeId));
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   for (const id of removedIds) delete nodes[id];
   const children = parent.children.filter((id) => id !== pipeId);
@@ -1327,9 +1323,9 @@ function insertLayer(
     nodes[node.id] = sanitizeNode(node, fallback);
   }
   const activePane =
-    layer.activePaneId !== null && subtreeIds(nodes, layer.rootId).has(layer.activePaneId)
+    layer.activePaneId !== null && collectSubtreeIds(nodes, layer.rootId).includes(layer.activePaneId)
       ? layer.activePaneId
-      : firstPaneIdInLayer(nodes, layer.rootId);
+      : firstPaneInNodes(nodes, layer.rootId);
   const nextLayer: Layer = { ...layer, activePaneId: activePane };
   const layers = [...doc.layers, nextLayer];
   return { ...doc, nodes, layers, activeLayerId: layer.id };
@@ -1402,70 +1398,6 @@ function isPlacedPane(doc: LayoutDoc, paneId: PaneId | null | undefined): boolea
   return findNodePosition(doc, paneId) !== null;
 }
 
-function parentPipeOf(doc: LayoutDoc, nodeId: NodeId): Pipe | null {
-  const position = findNodePosition(doc, nodeId);
-  if (!position) return null;
-  return getPipe(doc, position.parentId);
-}
-
-function layerOf(doc: LayoutDoc, nodeId: NodeId): Layer | null {
-  for (const layer of doc.layers) {
-    if (layerNodeIds(doc, layer.id).includes(nodeId)) return layer;
-  }
-  return null;
-}
-
-function subtreeIds(nodes: Record<NodeId, LayoutNode>, rootId: NodeId): Set<NodeId> {
-  const out = new Set<NodeId>();
-  const visit = (id: NodeId): void => {
-    if (out.has(id)) return;
-    const node = nodes[id];
-    if (!node) return;
-    out.add(id);
-    if (node.kind === "pipe") for (const child of node.children) visit(child);
-  };
-  visit(rootId);
-  return out;
-}
-
-function layerSubtreeIds(doc: LayoutDoc, nodeId: NodeId): NodeId[] {
-  const ids: NodeId[] = [];
-  const visit = (id: NodeId): void => {
-    const node = doc.nodes[id];
-    if (!node) return;
-    ids.push(id);
-    if (node.kind === "pipe") for (const child of node.children) visit(child);
-  };
-  visit(nodeId);
-  return ids;
-}
-
-function firstPaneId(nodes: Record<NodeId, LayoutNode>, nodeId: NodeId): PaneId | null {
-  return layerPaneIdsFromNodes(nodes, nodeId)[0] ?? null;
-}
-
-function firstPaneIdInLayer(nodes: Record<NodeId, LayoutNode>, rootId: NodeId): PaneId | null {
-  return layerPaneIdsFromNodes(nodes, rootId)[0] ?? null;
-}
-
-function layerPaneIdsFromNodes(nodes: Record<NodeId, LayoutNode>, rootId: NodeId): PaneId[] {
-  const out: PaneId[] = [];
-  const seen = new Set<NodeId>();
-  const visit = (id: NodeId): void => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    const node = nodes[id];
-    if (!node) return;
-    if (node.kind === "pane") {
-      out.push(node.id);
-      return;
-    }
-    for (const child of node.children) visit(child);
-  };
-  visit(rootId);
-  return out;
-}
-
 /**
  * Keep every layer's `activePaneId` valid: when the active pane disappeared or
  * moved to another layer, fall back to the first pane of the layer's tree.
@@ -1479,9 +1411,7 @@ function repairLayerFocus(
     const root = nodes[layer.rootId];
     const set = new Set<NodeId>();
     if (root && root.kind === "pipe") {
-      for (const id of subtreeIds(nodes, layer.rootId)) {
-        if (nodes[id]?.kind === "pane") set.add(id);
-      }
+      for (const id of collectSubtreePaneIds(nodes, layer.rootId)) set.add(id);
     }
     placedByLayer.set(layer.id, set);
   }

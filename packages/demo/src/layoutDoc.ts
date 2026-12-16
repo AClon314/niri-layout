@@ -17,6 +17,7 @@ import {
   type LayoutDoc,
   type Pane,
 } from "@niri-layout/core";
+import { blenderPaneBodyHtml } from "./blenderScenario.ts";
 
 /** localStorage key; bumped with the schema so older payloads are never reused. */
 export const STORAGE_KEY = "niri-layout-demo/v3";
@@ -247,21 +248,56 @@ export function escapeHtml(value: string): string {
 
 // --- pane identity --------------------------------------------------------
 
-export type PaneKind = "graph" | "code" | "list" | "diag" | "log" | "palette" | "history" | "shell" | "blank";
+export type PaneKind =
+  | "graph"
+  | "code"
+  | "list"
+  | "diag"
+  | "log"
+  | "viewport"
+  | "outliner"
+  | "properties"
+  | "timeline"
+  | "toolbar"
+  | "iframe"
+  | "palette"
+  | "history"
+  | "shell"
+  | "blank";
 
-export const KINDS: readonly PaneKind[] = ["graph", "code", "list", "diag", "log", "blank"];
-
-const KIND_SET: ReadonlySet<string> = new Set<string>([
+export const KINDS: readonly PaneKind[] = [
   "graph",
   "code",
   "list",
   "diag",
   "log",
+  "viewport",
+  "properties",
+  "timeline",
+  "iframe",
+  "blank",
+];
+
+/** Single source of truth for launchable demo pane kinds (shell/UI included). */
+export const ALL_PANE_KINDS: readonly PaneKind[] = [
+  "graph",
+  "code",
+  "list",
+  "diag",
+  "log",
+  "viewport",
+  "outliner",
+  "properties",
+  "timeline",
+  "toolbar",
+  "iframe",
   "palette",
   "history",
   "shell",
   "blank",
-]);
+];
+
+const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
 
 /** Titles are `"<kind> · <slug>"`; the prefix survives persistence. */
 const SEPARATOR = "·";
@@ -284,6 +320,12 @@ const SLUGS: Record<PaneKind, readonly string[]> = {
   list: ["symbols", "exports", "outline", "imports", "notes", "invariants"],
   diag: ["problems", "type errors", "lint", "unused exports"],
   log: ["session timeline", "pointer trace", "render pass", "scroll trace"],
+  viewport: ["user perspective", "front orthographic"],
+  outliner: ["scene collection", "view layer"],
+  properties: ["object transform", "render settings"],
+  timeline: ["frame 1 / 250", "playback"],
+  toolbar: ["tools", "active tool"],
+  iframe: ["live preview", "embedded docs"],
   palette: ["command palette", "focus mode"],
   history: ["operations", "undo stack"],
   shell: ["js shell", "eval console"],
@@ -691,6 +733,29 @@ function paletteHtml(pane: Pane): string {
   );
 }
 
+// --- iframe (embedded web content) ----------------------------------------
+
+function iframeSource(pane: Pane): { src?: string; srcdoc?: string } {
+  const detail = paneDetailOf(pane).trim();
+  if (/^https?:\/\//i.test(detail)) return { src: detail };
+  const mock = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:#0b1117;color:#dbe4f3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}strong{color:#4aa8ff;font-size:15px}small{color:#8da0b8}</style></head><body><strong>iframe · ${escapeHtml(detail || "embedded content")}</strong><small>${escapeHtml(pane.id)} · local srcdoc mock</small><small>Add a URL to the pane title for real embedding.</small></body></html>`;
+  return { srcdoc: mock };
+}
+
+function iframeHtml(pane: Pane): string {
+  const { src, srcdoc } = iframeSource(pane);
+  const attrs = src
+    ? `src="${escapeHtml(src)}" sandbox="allow-scripts allow-forms allow-popups"`
+    : `srcdoc="${escapeHtml(srcdoc ?? "")}" sandbox="allow-same-origin"`;
+  return (
+    `<div class="demo demo-iframe" data-pane="${escapeHtml(pane.id)}">` +
+    `<div class="demo-head"><span class="tag">iframe</span><span>${escapeHtml(src ? "external url" : "local mock")}</span><span>${escapeHtml(pane.id)}</span></div>` +
+    `<iframe class="demo-iframe-frame" title="${escapeHtml(pane.title ?? pane.id)}" loading="lazy" referrerpolicy="no-referrer" ${attrs}></iframe>` +
+    `<div class="demo-foot"><span>sandboxed embed</span><span class="mono">${escapeHtml(pane.id)}</span></div>` +
+    `</div>`
+  );
+}
+
 // --- dispatcher -----------------------------------------------------------
 
 /**
@@ -714,6 +779,14 @@ export function paneBodyHtml(pane: Pane): string {
       return `<div class="demo demo-history" data-pane="${escapeHtml(pane.id)}"><div class="demo-head"><span class="tag">history</span><span>live in the demo shell</span></div><div class="demo-foot"><span>operation log</span><span class="mono">${escapeHtml(pane.id)}</span></div></div>`;
     case "shell":
       return `<div class="demo demo-shell" data-pane="${escapeHtml(pane.id)}"><div class="demo-head"><span class="tag">js</span><span>live in the demo shell</span></div><div class="demo-foot"><span>eval console</span><span class="mono">${escapeHtml(pane.id)}</span></div></div>`;
+    case "viewport":
+    case "outliner":
+    case "properties":
+    case "timeline":
+    case "toolbar":
+      return blenderPaneBodyHtml(pane) ?? "";
+    case "iframe":
+      return iframeHtml(pane);
     case "blank":
       // Deliberately empty: a distraction-free canvas for screenshots/layout work.
       return "";

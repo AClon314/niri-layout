@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "bun test packages/core/test packages/shell-web/test packages/shell-codemirror/test",
+    "test": "bun test packages/core/test packages/i18n/test packages/shell-web/test packages/shell-codemirror/test packages/demo/test",
     "demo": "bun run --cwd packages/demo dev",
     "demo:build": "bun run --cwd packages/demo build",
     "term": "bun run packages/demo/src/term.ts",

@@ -15,6 +15,7 @@ export type {
   ShellBridgeResult,
   ShellEditor,
   ShellEditorLoader,
+  ShellI18n,
   ShellEditorOptions,
   ShellHost,
   ShellPaneOptions,

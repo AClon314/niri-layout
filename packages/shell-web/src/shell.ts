@@ -1,3 +1,4 @@
+import { createI18n } from "@niri-layout/i18n";
 import { createTextareaEditor } from "./editor.ts";
 import { runShellCode } from "./runner.ts";
 import { ensureShellStyles } from "./styles.ts";
@@ -25,13 +26,15 @@ function button(className: string, label: string): HTMLButtonElement {
   return node;
 }
 
-function browserLabel(): string {
+const defaultShellI18n = createI18n();
+
+function browserLabel(t: (key: string, params?: Record<string, string | number>) => string): string {
   const ua = navigator.userAgent;
-  if (/Firefox\//.test(ua)) return "browser · Firefox";
-  if (/Edg\//.test(ua)) return "browser · Edge";
-  if (/Chrome\//.test(ua)) return "browser · Chrome";
-  if (/Safari\//.test(ua)) return "browser · Safari";
-  return "browser · this document";
+  if (/Firefox\//.test(ua)) return t("shell.runtime.browser", { browser: t("shell.runtime.browsers.firefox") });
+  if (/Edg\//.test(ua)) return t("shell.runtime.browser", { browser: t("shell.runtime.browsers.edge") });
+  if (/Chrome\//.test(ua)) return t("shell.runtime.browser", { browser: t("shell.runtime.browsers.chrome") });
+  if (/Safari\//.test(ua)) return t("shell.runtime.browser", { browser: t("shell.runtime.browsers.safari") });
+  return t("shell.runtime.browserDocument");
 }
 
 function initialCode(title: string | undefined, paneId: string, host: ShellHost): string {
@@ -80,6 +83,8 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   slot.replaceChildren();
 
   const { pane, host, store } = options;
+  const i18n = options.i18n ?? defaultShellI18n;
+  const t = (key: string, params?: Record<string, string | number>): string => i18n.t(key, params);
   const current = getOrCreateState(store, options);
 
   const root = div("nl-shell");
@@ -91,11 +96,11 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   tag.textContent = "js";
   const runtimeSelect = document.createElement("select");
   runtimeSelect.className = "nl-shell-runtime";
-  runtimeSelect.setAttribute("aria-label", "Shell runtime");
+  runtimeSelect.setAttribute("aria-label", t("shell.runtime.ariaLabel"));
   const runtimeOptions: Array<{ value: ShellRuntimeId; label: string }> = [
-    { value: "browser", label: browserLabel() },
-    { value: "nodejs", label: "nodejs · host bridge" },
-    { value: "bun", label: "bun · host bridge" },
+    { value: "browser", label: browserLabel(t) },
+    { value: "nodejs", label: t("shell.runtime.nodejs") },
+    { value: "bun", label: t("shell.runtime.bun") },
   ];
   for (const option of runtimeOptions) {
     const node = document.createElement("option");
@@ -107,8 +112,8 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   head.append(tag, runtimeSelect);
 
   const bar = div("nl-shell-toolbar");
-  const runBtn = button("nl-shell-btn nl-shell-btn-primary nl-shell-run", "▶ Run");
-  const clearBtn = button("nl-shell-btn nl-shell-clear", "Clear");
+  const runBtn = button("nl-shell-btn nl-shell-btn-primary nl-shell-run", t("shell.toolbar.run"));
+  const clearBtn = button("nl-shell-btn nl-shell-clear", t("shell.toolbar.clear"));
   const status = document.createElement("span");
   status.className = "nl-shell-status";
   bar.append(runBtn, clearBtn, status);
@@ -116,11 +121,11 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   const editorSlot = div("nl-shell-editor");
   const output = document.createElement("pre");
   output.className = "nl-shell-output";
-  output.setAttribute("aria-label", "Shell output");
+  output.setAttribute("aria-label", t("shell.output.ariaLabel"));
 
   const foot = div("nl-shell-foot");
   const footLeft = document.createElement("span");
-  footLeft.textContent = "unsandboxed demo eval — do not run untrusted code";
+  footLeft.textContent = t("shell.foot.warning");
   const footRight = document.createElement("span");
   footRight.textContent = pane.id;
   foot.append(footLeft, footRight);
@@ -130,29 +135,33 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
 
   const refresh = (): void => {
     status.textContent = current.running
-      ? "running…"
+      ? t("shell.status.running")
       : current.runtime === "browser"
-        ? "browser runtime"
+        ? t("shell.status.browserRuntime")
         : typeof window !== "undefined" && window.__niriShellBridge
-          ? "bridge runtime"
-          : "bridge unavailable";
-    output.textContent = current.output || "# output appears here";
+          ? t("shell.status.bridgeRuntime")
+          : t("shell.status.bridgeUnavailable");
+    output.textContent = current.output || t("shell.output.placeholder");
     runBtn.disabled = current.running;
   };
 
-  let disposed = false;
-  let editor: ShellEditor = createTextareaEditor({
+  const makeEditorOptions = () => ({
     value: current.code,
-    ariaLabel: "JavaScript source",
+    ariaLabel: t("shell.editor.ariaLabel"),
+    placeholder: t("shell.editor.placeholder"),
     host,
+    i18n,
     container: editorSlot,
-    onChange(code) {
+    onChange(code: string) {
       current.code = code;
     },
     onRun() {
       void run();
     },
   });
+
+  let disposed = false;
+  let editor: ShellEditor = createTextareaEditor(makeEditorOptions());
   editorSlot.appendChild(editor.element);
 
   const run = async (): Promise<void> => {
@@ -164,15 +173,19 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     refresh();
     const started = performance.now();
     try {
-      const result = await runShellCode(current.runtime, code, host);
-      current.output = result.length > 0 ? result : "(no output)";
+      const result = await runShellCode(current.runtime, code, host, i18n);
+      current.output = result.length > 0 ? result : t("shell.output.empty");
     } catch (error) {
       current.output = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     } finally {
       current.running = false;
       const elapsed = Math.max(0, performance.now() - started);
-      current.output = `${current.output}\n# ${current.runtime} · ${elapsed.toFixed(1)} ms`;
-      status.textContent = `${current.runtime} · ${elapsed.toFixed(1)} ms`;
+      const finished = t("shell.status.finished", {
+        runtime: current.runtime,
+        elapsed: elapsed.toFixed(1),
+      });
+      current.output = `${current.output}\n# ${finished}`;
+      status.textContent = finished;
       refresh();
     }
   };
@@ -192,18 +205,7 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
 
   if (options.loadEditor) {
     const load = options.loadEditor;
-    const editorOptions = {
-      value: current.code,
-      ariaLabel: "JavaScript source",
-      host,
-      container: editorSlot,
-      onChange(code: string) {
-        current.code = code;
-      },
-      onRun() {
-        void run();
-      },
-    };
+    const editorOptions = makeEditorOptions();
     void Promise.resolve()
       .then(() => load(editorOptions))
       .then((next) => {

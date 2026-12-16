@@ -7,6 +7,8 @@
  */
 import {
   LAYOUT_VERSION,
+  collectSubtreeIds,
+  collectSubtreePaneIds,
   createPipe,
   emptyLayout,
   nextId,
@@ -367,14 +369,9 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
   // Drop everything unreachable from the layer roots.
   const reachable = new Set<NodeId>();
-  const mark = (id: NodeId): void => {
-    if (reachable.has(id)) return;
-    const node = nodes[id];
-    if (!node) return;
-    reachable.add(id);
-    if (node.kind === "pipe") for (const child of node.children) mark(child);
-  };
-  for (const layer of layers) mark(layer.rootId);
+  for (const layer of layers) {
+    for (const id of collectSubtreeIds(nodes, layer.rootId)) reachable.add(id);
+  }
   for (const id of Object.keys(nodes)) {
     if (!reachable.has(id)) delete nodes[id];
   }
@@ -404,7 +401,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
   // Repair focus per layer.
   for (const layer of layers) {
-    const panes = paneIdsOf(nodes, layer.rootId);
+    const panes = collectSubtreePaneIds(nodes, layer.rootId);
     if (layer.activePaneId && !panes.includes(layer.activePaneId)) layer.activePaneId = null;
     if (!layer.activePaneId) layer.activePaneId = panes[0] ?? null;
   }
@@ -414,24 +411,6 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     : layers.at(-1)!.id;
 
   return { version: LAYOUT_VERSION, layers, nodes, activeLayerId };
-}
-
-function paneIdsOf(nodes: Record<NodeId, LayoutNode>, rootId: NodeId): NodeId[] {
-  const out: NodeId[] = [];
-  const seen = new Set<NodeId>();
-  const visit = (id: NodeId): void => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    const node = nodes[id];
-    if (!node) return;
-    if (node.kind === "pane") {
-      out.push(node.id);
-      return;
-    }
-    for (const child of node.children) visit(child);
-  };
-  visit(rootId);
-  return out;
 }
 
 // --- serialization --------------------------------------------------------

@@ -321,6 +321,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
 }
 
 export interface PopoutPageOptions {
+  i18n?: PopoutMountOptions["i18n"];
   renderPane?: PopoutMountOptions["renderPane"];
   paneClass?: PopoutMountOptions["paneClass"];
   onAddPane?: PopoutMountOptions["onAddPane"];
@@ -375,6 +376,7 @@ export function mountPopoutPage(
     if (!handle) {
       handle = mountLayout(container, {
         doc: msg.doc,
+        ...(options.i18n ? { i18n: options.i18n } : {}),
         ...(options.options ? { options: options.options } : {}),
         ...(options.bounds ? { bounds: options.bounds } : {}),
         ...(options.renderPane ? { renderPane: options.renderPane } : {}),

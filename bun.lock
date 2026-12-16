@@ -29,6 +29,7 @@
         "@lezer/highlight": "^1",
         "@niri-layout/core": "workspace:*",
         "@niri-layout/dom": "workspace:*",
+        "@niri-layout/i18n": "workspace:*",
         "@niri-layout/shell-codemirror": "workspace:*",
         "@niri-layout/shell-web": "workspace:*",
       },
@@ -40,14 +41,22 @@
     "packages/dom": {
       "name": "@niri-layout/dom",
       "version": "0.1.0",
+      "dependencies": {
+        "@niri-layout/i18n": "workspace:*",
+      },
       "peerDependencies": {
         "@niri-layout/core": "0.1.0",
       },
+    },
+    "packages/i18n": {
+      "name": "@niri-layout/i18n",
+      "version": "0.1.0",
     },
     "packages/shell-codemirror": {
       "name": "@niri-layout/shell-codemirror",
       "version": "0.1.0",
       "dependencies": {
+        "@niri-layout/i18n": "workspace:*",
         "@niri-layout/shell-web": "0.1.0",
       },
       "devDependencies": {
@@ -72,6 +81,9 @@
     "packages/shell-web": {
       "name": "@niri-layout/shell-web",
       "version": "0.1.0",
+      "dependencies": {
+        "@niri-layout/i18n": "workspace:*",
+      },
       "peerDependencies": {
         "@niri-layout/core": "0.1.0",
       },
@@ -109,6 +121,8 @@
     "@niri-layout/demo": ["@niri-layout/demo@workspace:packages/demo"],
 
     "@niri-layout/dom": ["@niri-layout/dom@workspace:packages/dom"],
+
+    "@niri-layout/i18n": ["@niri-layout/i18n@workspace:packages/i18n"],
 
     "@niri-layout/shell-codemirror": ["@niri-layout/shell-codemirror@workspace:packages/shell-codemirror"],
 

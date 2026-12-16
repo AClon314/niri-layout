@@ -1,0 +1,23 @@
+{
+  "name": "@niri-layout/i18n",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Zero-dependency message catalogs and tiny runtime for niri-layout UI chrome.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./en_US": "./locales/en_US.json",
+    "./zh_CN": "./locales/zh_CN.json",
+    "./package.json": "./package.json"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": [
+    "src",
+    "locales"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p ../../tsconfig.json"
+  }
+}

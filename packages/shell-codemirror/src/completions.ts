@@ -1,3 +1,4 @@
+import { createI18n } from "@niri-layout/i18n";
 import type {
   Completion,
   CompletionContext,
@@ -17,120 +18,37 @@ const FALLBACK_KINDS = [
   "blank",
 ] as const;
 
-const NIRI_MEMBERS: readonly Completion[] = [
-  {
-    label: "kinds",
-    type: "property",
-    detail: "readonly string[]",
-    info: "Available pane kinds in this host.",
-  },
-  {
-    label: "addPane",
-    type: "method",
-    detail: "(kind?, options?) ⇒ paneId",
-    info: "Insert a pane next to the active one. Options: id, title, size, pipeId.",
-  },
-  {
-    label: "addPipe",
-    type: "method",
-    detail: "(kind?, options?) ⇒ paneId",
-    info: "Create a new column/pipe with a pane. Options: id, title, size.",
-  },
-  {
-    label: "runAction",
-    type: "method",
-    detail: "(actionId) ⇒ boolean",
-    info: "Run a registered host action by id.",
-  },
-  {
-    label: "close_all",
-    type: "method",
-    detail: "() ⇒ void",
-    info: "Close all panes in the active layer root.",
-  },
-  {
-    label: "closeAll",
-    type: "method",
-    detail: "() ⇒ void",
-    info: "Alias of close_all().",
-  },
-];
+const NIRI_MEMBER_NAMES = ["kinds", "addPane", "addPipe", "runAction", "close_all", "closeAll"] as const;
+const CONSOLE_MEMBER_NAMES = ["log", "info", "warn", "error", "debug", "table"] as const;
+const GLOBAL_MEMBER_NAMES = ["niri", "console", "print"] as const;
+const OPTION_KEYS_NAMES = ["id", "title", "size", "pipeId"] as const;
 
-const CONSOLE_MEMBERS: readonly Completion[] = [
-  "log",
-  "info",
-  "warn",
-  "error",
-  "debug",
-  "table",
-].map((label) => ({
-  label,
-  type: "method",
-  detail: "(...data) ⇒ void",
-  info: "Captured by the shell and appended to the output.",
-}));
+type I18nLike = { t(key: string, params?: Record<string, string | number | boolean | null | undefined>): string };
+const defaultCompletionI18n: I18nLike = createI18n();
 
-const GLOBAL_MEMBERS: readonly Completion[] = [
-  {
-    label: "niri",
-    type: "variable",
-    detail: "host API",
-    info: "Injected layout host API (niri.addPane / addPipe / runAction / close_all).",
-  },
-  {
-    label: "console",
-    type: "variable",
-    detail: "captured console",
-    info: "Console output is collected by the shell.",
-  },
-  {
-    label: "print",
-    type: "function",
-    detail: "(...data) ⇒ void",
-    info: "Alias of console.log.",
-  },
-];
+function memberCompletion(
+  label: string,
+  type: string,
+  detailKey: string,
+  infoKey: string,
+  t: I18nLike["t"],
+): Completion {
+  return { label, type, detail: t(detailKey), info: t(infoKey) };
+}
 
-const OPTION_KEYS: readonly Completion[] = [
-  {
-    label: "id",
-    type: "property",
-    detail: "string",
-    info: "Optional explicit node id.",
-  },
-  {
-    label: "title",
-    type: "property",
-    detail: "string",
-    info: "Pane title shown in the header and strip.",
-  },
-  {
-    label: "size",
-    type: "property",
-    detail: '"fit" | "fill" | number',
-    info: "Length along the parent pipe flow axis.",
-  },
-  {
-    label: "pipeId",
-    type: "property",
-    detail: "string",
-    info: "Target pipe id (addPane only).",
-  },
-];
-
-function kindOptions(kinds: readonly string[]): readonly Completion[] {
+function kindOptions(kinds: readonly string[], t: I18nLike["t"]): readonly Completion[] {
   return kinds.map((label) => ({
     label,
     type: "constant",
-    detail: "pane kind",
+    detail: t("completions.detail.paneKind"),
   }));
 }
 
-function actionOptions(actions: readonly string[]): readonly Completion[] {
+function actionOptions(actions: readonly string[], t: I18nLike["t"]): readonly Completion[] {
   return actions.map((label) => ({
     label,
     type: "constant",
-    detail: "host action",
+    detail: t("completions.detail.hostAction"),
   }));
 }
 
@@ -151,11 +69,50 @@ function quoteContentMatch(context: CompletionContext, pattern: RegExp): { from:
  */
 export function createNiriCompletionSource(
   host: Pick<ShellHost, "kinds" | "actions">,
+  i18n?: I18nLike,
 ): (context: CompletionContext) => CompletionResult | null {
+  const active = i18n ?? defaultCompletionI18n;
+  const t: I18nLike["t"] = (key, params) => active.t(key, params);
   const kinds = host.kinds.length > 0 ? [...host.kinds] : [...FALLBACK_KINDS];
   const actions = [...(host.actions ?? [])];
-  const kindsCompletion = kindOptions(kinds);
-  const actionsCompletion = actionOptions(actions);
+  const kindsCompletion = kindOptions(kinds, t);
+  const actionsCompletion = actionOptions(actions, t);
+  const niriMembers = NIRI_MEMBER_NAMES.map((name) =>
+    memberCompletion(
+      name,
+      name === "kinds" ? "property" : "method",
+      `completions.niri.${name}.detail`,
+      `completions.niri.${name}.info`,
+      t,
+    ),
+  );
+  const consoleMembers = CONSOLE_MEMBER_NAMES.map((name) =>
+    memberCompletion(
+      name,
+      "method",
+      `completions.console.${name}.detail`,
+      `completions.console.${name}.info`,
+      t,
+    ),
+  );
+  const globalMembers = GLOBAL_MEMBER_NAMES.map((name) =>
+    memberCompletion(
+      name,
+      name === "print" ? "function" : "variable",
+      `completions.globals.${name}.detail`,
+      `completions.globals.${name}.info`,
+      t,
+    ),
+  );
+  const optionKeys = OPTION_KEYS_NAMES.map((name) =>
+    memberCompletion(
+      name,
+      "property",
+      `completions.options.${name}.detail`,
+      `completions.options.${name}.info`,
+      t,
+    ),
+  );
 
   return (context: CompletionContext): CompletionResult | null => {
     // First string argument of niri.addPane(...) / niri.addPipe(...): kinds.
@@ -186,7 +143,7 @@ export function createNiriCompletionSource(
     if (niriMember) {
       return {
         from: niriMember.from + "niri.".length,
-        options: NIRI_MEMBERS,
+        options: niriMembers,
         validFor: /^[\w$]*$/,
       };
     }
@@ -194,7 +151,7 @@ export function createNiriCompletionSource(
     if (consoleMember) {
       return {
         from: consoleMember.from + "console.".length,
-        options: CONSOLE_MEMBERS,
+        options: consoleMembers,
         validFor: /^[\w$]*$/,
       };
     }
@@ -207,7 +164,7 @@ export function createNiriCompletionSource(
       const typed = /[\w$]*$/.exec(optionsObject.text)?.[0] ?? "";
       return {
         from: context.pos - typed.length,
-        options: OPTION_KEYS,
+        options: optionKeys,
         validFor: /^[\w$]*$/,
       };
     }
@@ -218,7 +175,7 @@ export function createNiriCompletionSource(
     if (context.state.sliceDoc(Math.max(0, bare.from - 1), bare.from) === ".") return null;
     return {
       from: bare.from,
-      options: GLOBAL_MEMBERS,
+      options: globalMembers,
       validFor: /^[\w$]*$/,
     };
   };

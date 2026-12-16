@@ -30,7 +30,7 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   await dragButton.click();
   await expect(dragButton).toHaveText("Drag: whole DOM");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("element");
-  await page.keyboard.press("g");
+  await page.keyboard.press("Alt+g");
   await expect(dragButton).toHaveText("Drag: title");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("label");
 });
@@ -79,7 +79,7 @@ test("element drag preview clones the whole pane and pipe DOM", async ({ page })
 
 test("global shortcut settings sheet rebinds, persists and runs actions", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Control+/");
+  await page.keyboard.press("Alt+/");
   const sheet = page.locator("#shortcuts-sheet");
   await expect(sheet).toBeVisible();
   const rows = sheet.locator(".shortcut-row");
@@ -100,12 +100,12 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   await expect
     .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))
     .toBe(before + 1);
-  // Opening again and Reset all restores default N.
-  await page.keyboard.press("Control+/");
+  // Opening again and Reset all restores default Alt+T.
+  await page.keyboard.press("Alt+/");
   await page.locator("#shortcuts-reset").click();
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toBeNull();
   await page.locator("#shortcuts-close").click();
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await expect
     .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))
     .toBe(before + 2);
@@ -118,7 +118,7 @@ test("history pane lists operations and supports undo/redo/jump", async ({ page 
   await expect(historyPane).toBeVisible();
   await expect(historyPane.locator(".demo-history")).toBeVisible();
   await expect(historyPane.locator(".history-row")).toHaveCount(1);
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   await expect(historyPane.locator(".history-row")).toHaveCount(2);
   const labels = await historyPane.locator(".history-row .history-label").allTextContents();
   expect(labels.join("\n")).toContain("insert-");
@@ -139,7 +139,7 @@ test("history pane lists operations and supports undo/redo/jump", async ({ page 
 
 test("JS shell pane evaluates browser code, guards typing and reports missing bridge", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Alt+j");
+  await page.keyboard.press("Alt+Shift+E");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane).toBeVisible();
   await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
@@ -166,10 +166,10 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
   await replaceShellCode(page, shellPane, "return (await Promise.resolve(3)) + 4;");
   await editor.press("Control+Enter");
   await expect(output).toContainText("7");
-  // Typing in the shell must not fire global shortcuts like N.
+  // Typing in the shell must not fire global shortcuts like Alt+T.
   const before = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
   await editor.click();
-  await page.keyboard.press("n");
+  await page.keyboard.press("Alt+t");
   expect(await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length)).toBe(before);
   await shellPane.locator(".nl-shell-runtime").selectOption("nodejs");
   await shellPane.locator(".nl-shell-run").click();
@@ -185,7 +185,7 @@ test("CodeMirror shell highlights JS, completes niri API and loads lazily", asyn
   page.on("request", (request) => {
     if (request.resourceType() === "script") scriptRequests.push(request.url());
   });
-  await page.keyboard.press("Alt+j");
+  await page.keyboard.press("Alt+Shift+E");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
   // Static bundling would leave the main entry self-contained; the editor
@@ -343,8 +343,8 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
   })).toMatch(/^shell · /);
   await expect(page.locator(".nl-shell-editor .cm-editor")).toHaveCount(1);
 
-  // N shortcut also inserts a JS shell pane; run code in it to launch a graph pane.
-  await page.keyboard.press("n");
+  // Alt+T shortcut also inserts a JS shell pane; run code in it to launch a graph pane.
+  await page.keyboard.press("Alt+t");
   const shells = page.locator(".nl-pane .nl-shell-editor .cm-editor");
   await expect(shells).toHaveCount(2);
   const shellPane = page.locator(".nl-pane").filter({ has: page.locator(".nl-shell") }).last();
@@ -889,7 +889,7 @@ test("combining panes remembers the target width; Ungroup restores it", async ({
   const pane1El = page.locator(`.nl-pane[data-pane-id="${pane1}"]`);
   const header1 = (await pane1El.locator(".nl-pane-header").boundingBox())!;
   await page.mouse.click(header1.x + 30, header1.y + header1.height / 2);
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press("Alt+ArrowLeft");
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("Alt+Minus");
   await page.waitForTimeout(240);
   const before = await page.evaluate((id) => {
     const doc = window.__niriDemo.doc();

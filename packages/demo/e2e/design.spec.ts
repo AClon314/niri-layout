@@ -115,7 +115,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     await page.reload();
     await expect(page.locator(".nl-pane").first()).toBeVisible();
     await expect(page.locator('#actions button[data-action="density"]')).toHaveText("Density: Compact");
-    await page.keyboard.press("d");
+    await page.keyboard.press("Alt+d");
     await expect(page.locator('#actions button[data-action="density"]')).toHaveText("Density: Default");
   });
 
