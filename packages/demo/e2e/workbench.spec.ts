@@ -1,0 +1,940 @@
+import { expect, test, type Page } from "@playwright/test";
+import { clearLayout, replaceShellCode } from "./helpers.ts";
+
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(250);
+}
+
+test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", async ({ page }) => {
+  await open(page);
+  await expect(page.locator(".brand")).toHaveCount(0);
+  for (const id of [
+    "add-pane",
+    "add-pipe",
+    "close-pane",
+    "close-pipe",
+    "group-meta",
+    "clear",
+    "shortcuts",
+    "import",
+    "layers",
+  ]) {
+    await expect(page.locator(`#actions button[data-action="${id}"]`)).toHaveCount(0);
+  }
+  await expect(page.locator('#actions button[data-action="undo"]')).toHaveText("↶");
+  await expect(page.locator('#actions button[data-action="redo"]')).toHaveText("↷");
+  const dragButton = page.locator('#actions button[data-action="drag-preview"]');
+  await expect(dragButton).toHaveText("Drag: title");
+  await dragButton.click();
+  await expect(dragButton).toHaveText("Drag: whole DOM");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("element");
+  await page.keyboard.press("g");
+  await expect(dragButton).toHaveText("Drag: title");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("label");
+});
+
+test("element drag preview clones the whole pane and pipe DOM", async ({ page }) => {
+  await open(page);
+  await page.locator('#actions button[data-action="drag-preview"]').click();
+  const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
+  const target = (await page.locator('.nl-pipe[data-node-id="pipe-notes"]').boundingBox())!;
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(header.x + 12, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 30, header.y + header.height / 2 + 8, { steps: 3 });
+  await page.mouse.move(
+    Math.min(target.x + target.width / 2, viewport.width - 40),
+    Math.min(target.y + target.height * 0.55, viewport.height - 80),
+    { steps: 8 },
+  );
+  const ghost = page.locator(".nl-drag-ghost.is-element");
+  await expect(ghost).toHaveCount(1);
+  await expect(ghost.locator(".nl-pane")).toHaveCount(1);
+  await expect(ghost.locator(".nl-pane .nl-pane-content .demo-list")).toHaveCount(1);
+  await expect(ghost.locator("[data-pane-id]")).toHaveCount(0);
+  await expect(page.locator('.nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+
+  // Chip drag of a pipe clones the whole pipe (body + strip).
+  await page.evaluate(() => {
+    const scroller = document.querySelector(
+      '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+    ) as HTMLElement;
+    scroller.scrollLeft = 0;
+  });
+  await page.waitForTimeout(220);
+  const chip = page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-pipe-strip-tab[data-child-id="source"]');
+  const chipBox = (await chip.boundingBox())!;
+  await page.mouse.move(chipBox.x + chipBox.width / 2, chipBox.y + chipBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(chipBox.x + chipBox.width / 2 + 20, chipBox.y + chipBox.height / 2 + 20, { steps: 4 });
+  await expect(ghost).toHaveCount(1);
+  await expect(ghost.locator(".nl-pane")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+});
+
+test("global shortcut settings sheet rebinds, persists and runs actions", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Control+/");
+  const sheet = page.locator("#shortcuts-sheet");
+  await expect(sheet).toBeVisible();
+  const rows = sheet.locator(".shortcut-row");
+  expect(await rows.count()).toBeGreaterThan(10);
+  await page.locator("#shortcuts-search").fill("History pane");
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="history-pane"]')).toHaveCount(1);
+  await page.locator("#shortcuts-search").fill("Pane +");
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="add-pane"]')).toHaveCount(1);
+  await sheet.locator('[data-shortcut-record="add-pane"]').click();
+  await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Press keys/);
+  await page.keyboard.press("Control+Alt+n");
+  await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
+  await page.locator("#shortcuts-close").click();
+  await expect(sheet).toBeHidden();
+  const before = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
+  await page.keyboard.press("Control+Alt+n");
+  await expect
+    .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))
+    .toBe(before + 1);
+  // Opening again and Reset all restores default N.
+  await page.keyboard.press("Control+/");
+  await page.locator("#shortcuts-reset").click();
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toBeNull();
+  await page.locator("#shortcuts-close").click();
+  await page.keyboard.press("n");
+  await expect
+    .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))
+    .toBe(before + 2);
+});
+
+test("history pane lists operations and supports undo/redo/jump", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+e");
+  const historyPane = page.locator('.nl-pane[data-pane-id^="history-"]');
+  await expect(historyPane).toBeVisible();
+  await expect(historyPane.locator(".demo-history")).toBeVisible();
+  await expect(historyPane.locator(".history-row")).toHaveCount(1);
+  await page.keyboard.press("n");
+  await expect(historyPane.locator(".history-row")).toHaveCount(2);
+  const labels = await historyPane.locator(".history-row .history-label").allTextContents();
+  expect(labels.join("\n")).toContain("insert-");
+  // Undo/redo buttons inside the pane update the list live (future rows are dimmed).
+  const pastRows = historyPane.locator(".history-row:not(.is-future)");
+  await historyPane.locator(".history-btn").first().click();
+  await expect(pastRows).toHaveCount(1);
+  await expect(historyPane.locator(".history-row.is-future")).toHaveCount(1);
+  await historyPane.locator(".history-btn").nth(1).click();
+  await expect(pastRows).toHaveCount(2);
+  await expect(historyPane.locator(".history-row.is-future")).toHaveCount(0);
+  // Clicking the second row undoes back to one entry (keeps the history pane).
+  await historyPane.locator('.history-row[data-history-index="1"]').click();
+  await expect(pastRows).toHaveCount(1);
+  await expect(historyPane.locator(".history-row.is-future")).toHaveCount(1);
+  await expect(historyPane).toBeVisible();
+});
+
+test("JS shell pane evaluates browser code, guards typing and reports missing bridge", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+j");
+  const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shellPane).toBeVisible();
+  await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
+  const editor = shellPane.locator(".nl-shell-editor .cm-content");
+  const output = shellPane.locator(".nl-shell-output");
+  await expect(editor).toContainText('niri.addPane("blank"');
+  const beforeDefaultRun = await page.evaluate(
+    () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pane").length,
+  );
+  await shellPane.locator(".nl-shell-run").click();
+  await expect(output).toContainText("added blank pane");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pane").length,
+      ),
+    )
+    .toBe(beforeDefaultRun + 1);
+  const blank = page.locator(".nl-pane.pane-kind-blank").last();
+  await expect(blank).toBeVisible();
+  expect(
+    await blank.locator(".nl-pane-content").evaluate((element) => element.innerHTML),
+  ).toBe("");
+  await replaceShellCode(page, shellPane, "return (await Promise.resolve(3)) + 4;");
+  await editor.press("Control+Enter");
+  await expect(output).toContainText("7");
+  // Typing in the shell must not fire global shortcuts like N.
+  const before = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
+  await editor.click();
+  await page.keyboard.press("n");
+  expect(await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length)).toBe(before);
+  await shellPane.locator(".nl-shell-runtime").selectOption("nodejs");
+  await shellPane.locator(".nl-shell-run").click();
+  await expect(output).toContainText("No nodejs bridge");
+  // Demo renderPaneActions adds a close button inside the header.
+  await shellPane.locator(".pane-close-btn").click();
+  await expect(shellPane).toHaveCount(0);
+});
+
+test("CodeMirror shell highlights JS, completes niri API and loads lazily", async ({ page }) => {
+  await open(page);
+  const scriptRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "script") scriptRequests.push(request.url());
+  });
+  await page.keyboard.press("Alt+j");
+  const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
+  // Static bundling would leave the main entry self-contained; the editor
+  // should have been fetched as a separate async script chunk on first mount.
+  await expect.poll(() => scriptRequests.length).toBeGreaterThan(0);
+
+  const editor = shellPane.locator(".nl-shell-editor .cm-content");
+  await expect.poll(async () => {
+    const colors = await shellPane.locator(".cm-content span").evaluateAll((nodes) => [
+      ...new Set(nodes.map((node) => getComputedStyle(node).color)),
+    ]);
+    return colors.length;
+  }).toBeGreaterThan(1);
+
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("niri.");
+  const tooltip = page.locator(".cm-tooltip-autocomplete");
+  await expect(tooltip).toBeVisible();
+  expect((await tooltip.locator(".cm-completionLabel").allTextContents()).sort()).toEqual([
+    "addPane",
+    "addPipe",
+    "closeAll",
+    "close_all",
+    "kinds",
+    "runAction",
+  ]);
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type('niri.addPane("');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip.locator(".cm-completionLabel").first()).toBeVisible();
+  await expect(tooltip).toContainText("blank");
+});
+
+test("handle exposes stable pane/pipe parts and header action slot", async ({ page }) => {
+  await open(page);
+  const parts = await page.evaluate(() => {
+    const handle = window.__niriDemo.handle;
+    const pane = handle.getPaneParts("source");
+    const pipe = handle.getPipeParts("pipe-source");
+    return {
+      paneKeys: pane ? Object.keys(pane).sort() : [],
+      headerClass: pane?.header.className,
+      contentClass: pane?.content.className,
+      actionButtons: pane?.actions.querySelectorAll("button").length ?? 0,
+      pipeKeys: pipe ? Object.keys(pipe).sort() : [],
+      trackClass: pipe?.track.className,
+      hasStrip: Boolean(pipe?.strip),
+      emptyParts: handle.getPipeParts("source"),
+    };
+  });
+  expect(parts.paneKeys).toEqual(["actions", "body", "content", "header", "root", "tail", "title"]);
+  expect(parts.headerClass).toBe("nl-pane-header");
+  expect(parts.contentClass).toBe("nl-pane-content");
+  expect(parts.actionButtons).toBe(1);
+  expect(parts.pipeKeys).toEqual(["body", "root", "strip", "track"]);
+  expect(parts.trackClass).toBe("nl-pipe-track");
+  expect(parts.hasStrip).toBe(true);
+  expect(parts.emptyParts).toBeNull();
+
+  // Close action sits at the bottom-right, right of the pane size tail.
+  const headerLayout = await page.evaluate(() => {
+    const pane = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
+    const header = pane.querySelector(".nl-pane-header") as HTMLElement;
+    const tail = pane.querySelector(".nl-pane-header-tail") as HTMLElement;
+    const close = pane.querySelector(".pane-close-btn") as HTMLElement;
+    const h = header.getBoundingClientRect();
+    const t = tail.getBoundingClientRect();
+    const c = close.getBoundingClientRect();
+    return {
+      closeRightOfTail: c.left >= t.right - 1,
+      closeRightInset: h.right - c.right,
+      closeBottomInset: h.bottom - c.bottom,
+      headerHeight: h.height,
+      closeWidth: c.width,
+      closeFontSize: Number.parseFloat(getComputedStyle(close).fontSize),
+    };
+  });
+  expect(headerLayout.closeRightOfTail).toBe(true);
+  expect(headerLayout.closeRightInset).toBeLessThan(24);
+  expect(headerLayout.closeBottomInset).toBeLessThan(headerLayout.headerHeight / 2);
+  expect(headerLayout.closeWidth).toBeGreaterThanOrEqual(26);
+  expect(headerLayout.closeFontSize).toBeGreaterThanOrEqual(15);
+});
+
+test("dragging a pane outside wraps it in a pipe and two singleton panes can be regrouped", async ({ page }) => {
+  await open(page);
+  const docState = () =>
+    page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const root = doc.nodes["root"] as { children: string[] };
+      return {
+        rootChildren: root.children,
+        pipes: Object.values(doc.nodes)
+          .filter((node) => node.kind === "pipe")
+          .map((pipe) => ({ id: pipe.id, children: [...(pipe as { children: string[] }).children] })),
+      };
+    });
+
+  // Pane header drag outside the layout now defaults to a wrapped pipe.
+  const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(header.x + 24, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 40, header.y + 12, { steps: 3 });
+  await page.mouse.move(viewport.width / 2, 18, { steps: 12 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await docState()).rootChildren.length)
+    .toBeGreaterThanOrEqual(5);
+  const detached = await docState();
+  const wrapper = detached.pipes.find(
+    (pipe) => pipe.children.length === 1 && pipe.children[0] === "symbols",
+  );
+  expect(wrapper).toBeTruthy();
+  // Removing symbols from the two-pane pipe-graph ungrouped the surviving
+  // graph pane directly into root (the old singleton wrapper was dissolved).
+  expect(detached.rootChildren).toContain("graph");
+  expect(detached.pipes.some((pipe) => pipe.id === "pipe-graph")).toBe(false);
+
+  // Drag the other singleton pane onto the wrapped pane body: both merge into
+  // the wrapper pipe and its strip appears (2 chips).
+  const graphHeader = (await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-header').boundingBox())!;
+  const symbolsBody = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').boundingBox())!;
+  await page.mouse.move(graphHeader.x + graphHeader.width / 2, graphHeader.y + graphHeader.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(graphHeader.x + 20, graphHeader.y + 8, { steps: 3 });
+  await page.mouse.move(symbolsBody.x + symbolsBody.width / 2, symbolsBody.y + 50, { steps: 12 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => {
+      const state = await docState();
+      return state.pipes.find((pipe) => pipe.id === wrapper!.id)?.children.slice().sort() ?? [];
+    })
+    .toEqual(["graph", "symbols"]);
+  const wrapperEl = page.locator(`.nl-pipe[data-node-id="${wrapper!.id}"]`);
+  await expect(wrapperEl.locator(":scope > .nl-pipe-strip .nl-pipe-strip-tab")).toHaveCount(2);
+});
+
+test("default add pane is a JS shell and shell code can launch other pane kinds", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(150);
+
+  // Strip "+" on the empty horizontal root defaults to a JS shell pane.
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const first = doc.nodes[root.children[0]!];
+    return first?.kind === "pane" ? first.title : null;
+  })).toMatch(/^shell · /);
+  await expect(page.locator(".nl-shell-editor .cm-editor")).toHaveCount(1);
+
+  // N shortcut also inserts a JS shell pane; run code in it to launch a graph pane.
+  await page.keyboard.press("n");
+  const shells = page.locator(".nl-pane .nl-shell-editor .cm-editor");
+  await expect(shells).toHaveCount(2);
+  const shellPane = page.locator(".nl-pane").filter({ has: page.locator(".nl-shell") }).last();
+  await replaceShellCode(page, shellPane, 'return niri.addPane("graph", { title: "graph · from shell" });');
+  await shellPane.locator(".nl-shell-run").click();
+  await expect(shellPane.locator(".nl-shell-output")).toContainText("graph-");
+  const launched = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return Object.values(doc.nodes).find(
+      (node) => node.kind === "pane" && node.title === "graph · from shell",
+    );
+  });
+  expect(launched).toBeTruthy();
+  await expect(page.locator('.nl-pane.pane-kind-graph')).toHaveCount(1);
+});
+
+test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(150);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  const paneIds = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  expect(paneIds).toHaveLength(2);
+  const [pane1Id, pane2Id] = paneIds as [string, string];
+
+  const header = (await page.locator(`.nl-pane[data-pane-id="${pane2Id}"] .nl-pane-header`).boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${pane1Id}"]`).boundingBox())!;
+  await page.mouse.move(header.x + 50, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 66, header.y + header.height / 2 + 8, { steps: 3 });
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, { steps: 12 });
+  // X-shaped drop zone highlights the bottom wedge and names the operation.
+  const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(indicator).toHaveAttribute("data-direction", "bottom");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
+  await expect(indicator.locator(".nl-pane-drop-zone")).toHaveCount(4);
+  await expect(indicator.locator(".nl-pane-drop-diamond")).toHaveCount(1);
+  await page.mouse.up();
+
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    return {
+      rootChildren: root.children,
+      pipe: (() => {
+        const child = doc.nodes[root.children[0]!];
+        if (!child || child.kind !== "pipe") return null;
+        return { id: child.id, flowAxis: child.flowAxis, children: child.children };
+      })(),
+    };
+  })).toEqual({
+    rootChildren: [expect.any(String)],
+    pipe: { id: expect.any(String), flowAxis: "y", children: [pane1Id, pane2Id] },
+  });
+  const state = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const pipe = doc.nodes[root.children[0]!] as { id: string; children: string[] };
+    return pipe;
+  });
+  const pipeEl = page.locator(`.nl-pipe[data-node-id="${state.id}"]`);
+  await expect(pipeEl.locator(":scope > .nl-pipe-strip .nl-pipe-strip-tab")).toHaveCount(2);
+  const p1 = (await page.locator(`.nl-pane[data-pane-id="${pane1Id}"]`).boundingBox())!;
+  const p2 = (await page.locator(`.nl-pane[data-pane-id="${pane2Id}"]`).boundingBox())!;
+  expect(p2.y).toBeGreaterThan(p1.y + p1.height - 4);
+});
+
+
+test("X inner diamond creates a nested vertical pipe on drop at center", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [first, second] = ids as [string, string];
+  const header = (await page.locator(`.nl-pane[data-pane-id="${first}"] .nl-pane-header`).boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${second}"]`).boundingBox())!;
+  await page.mouse.move(header.x + 40, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 });
+  const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(indicator).toHaveAttribute("data-direction", "bottom");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const child = doc.nodes[root.children[0]!];
+    return {
+      rootChildren: root.children.length,
+      childKind: child?.kind,
+      childFlow: child?.kind === "pipe" ? child.flowAxis : null,
+      childChildren: child?.kind === "pipe" ? [...child.children] : [],
+      extraPipes: Object.values(doc.nodes).filter(
+        (node) => node.kind === "pipe" && !doc.layers.some((layer) => layer.rootId === node.id),
+      ).length,
+    };
+  })).toEqual({
+    rootChildren: 1,
+    childKind: "pipe",
+    childFlow: "y",
+    childChildren: [second, first],
+    extraPipes: 1,
+  });
+});
+
+test("X inner diamond highlights only its hovered segment; mismatched outer wedge unions into group", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [first, second] = ids as [string, string];
+  const header = (await page.locator(`.nl-pane[data-pane-id="${second}"] .nl-pane-header`).boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${first}"]`).boundingBox())!;
+  await page.mouse.move(header.x + 40, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
+
+  // Inner diamond top segment (inside |nx|+|ny| <= 0.75).
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.35, { steps: 12 });
+  const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(indicator).toHaveAttribute("data-direction", "top");
+  await expect(indicator).toHaveAttribute("data-kind", "group");
+  await expect(indicator.locator(".nl-pane-drop-diamond-part")).toHaveCount(4);
+  await page.waitForTimeout(140);
+  const parts = await page.evaluate(() => {
+    const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
+    return Object.fromEntries(
+      Array.from(root.querySelectorAll<HTMLElement>(".nl-pane-drop-diamond-part")).map((el) => [
+        el.dataset.part,
+        Number.parseFloat(getComputedStyle(el).opacity),
+      ]),
+    );
+  });
+  expect(parts.top).toBeGreaterThan(0.9);
+  expect(parts.right).toBeLessThan(0.5);
+  expect(parts.bottom).toBeLessThan(0.5);
+  expect(parts.left).toBeLessThan(0.5);
+
+  // Outer top wedge on an x-flow root: top/bottom reorder is invalid, so it
+  // unions with the inner diamond and resolves as a new nested vertical pipe.
+  await page.mouse.move(target.x + target.width / 2, target.y + 6, { steps: 12 });
+  await expect(indicator).toHaveAttribute("data-zone", "outer");
+  await expect(indicator).toHaveAttribute("data-direction", "top");
+  await expect(indicator).toHaveAttribute("data-kind", "group");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
+  await page.waitForTimeout(140);
+  const union = await page.evaluate(() => {
+    const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
+    const diamond = root.querySelector(".nl-pane-drop-diamond-part.is-top") as HTMLElement;
+    const wedge = root.querySelector(".nl-pane-drop-zone.is-top") as HTMLElement;
+    const diagonal = root.querySelector(".nl-pane-drop-x.is-a") as HTMLElement;
+    const style = getComputedStyle(root);
+    return {
+      diamondOpacity: Number.parseFloat(getComputedStyle(diamond).opacity),
+      wedgeDisplay: getComputedStyle(wedge).display,
+      wedgeOpacity: Number.parseFloat(getComputedStyle(wedge).opacity),
+      diagonalDisplay: getComputedStyle(diagonal).display,
+      dropNewVar: style.getPropertyValue("--layout-drop-new-color").trim(),
+      dropHoistVar: style.getPropertyValue("--layout-drop-hoist-color").trim(),
+    };
+  });
+  // Only the inner diamond is visible; outer X wedges and X divider lines are hidden,
+  // and the diamond uses the primary accent token rather than a green drop token.
+  expect(union.diamondOpacity).toBeGreaterThan(0.9);
+  expect(union.wedgeDisplay).toBe("none");
+  expect(union.wedgeOpacity).toBe(0);
+  expect(union.diagonalDisplay).toBe("none");
+  expect(union.dropNewVar).toBe("");
+  expect(union.dropHoistVar).toBe("");
+  await page.mouse.up();
+  const grouped = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const child = doc.nodes[root.children[0]!];
+    return {
+      rootChildren: root.children.length,
+      kind: child?.kind,
+      flow: child?.kind === "pipe" ? child.flowAxis : null,
+      children: child?.kind === "pipe" ? [...child.children] : [],
+    };
+  });
+  expect(grouped).toEqual({
+    rootChildren: 1,
+    kind: "pipe",
+    flow: "y",
+    children: [second, first],
+  });
+});
+
+test("dragging one pane out of a two-pane group ungroups the remaining sibling", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [pane1, pane2] = ids as [string, string];
+  // Group pane2 below pane1 (inner diamond bottom) into a vertical pipe.
+  const h2 = (await page.locator(`.nl-pane[data-pane-id="${pane2}"] .nl-pane-header`).boundingBox())!;
+  const p1Box = (await page.locator(`.nl-pane[data-pane-id="${pane1}"]`).boundingBox())!;
+  await page.mouse.move(h2.x + 40, h2.y + h2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h2.x + 56, h2.y + h2.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(p1Box.x + p1Box.width * 0.5, p1Box.y + p1Box.height * 0.72, { steps: 12 });
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveAttribute("data-zone", "inner");
+  await page.mouse.up();
+  await page.waitForTimeout(220);
+  const grouped = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    return {
+      rootChildren: [...root.children],
+      childKind: doc.nodes[root.children[0]!]?.kind,
+      extraPipes: Object.values(doc.nodes).filter(
+        (node) => node.kind === "pipe" && !doc.layers.some((layer) => layer.rootId === node.id),
+      ).length,
+    };
+  });
+  expect(grouped.rootChildren).toHaveLength(1);
+  expect(grouped.childKind).toBe("pipe");
+  expect(grouped.extraPipes).toBe(1);
+
+  // Drag pane1 out to the root's empty right area.
+  const root = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-body');
+  const rootBox = (await root.boundingBox())!;
+  const h1 = (await page.locator(`.nl-pane[data-pane-id="${pane1}"] .nl-pane-header`).boundingBox())!;
+  await page.mouse.move(h1.x + 40, h1.y + h1.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h1.x + 56, h1.y + h1.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(rootBox.x + rootBox.width - 24, rootBox.y + rootBox.height / 2, { steps: 12 });
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(1);
+  await page.mouse.up();
+  await page.waitForTimeout(240);
+  const flat = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const rootNode = doc.nodes.root as { children: string[] };
+    return {
+      rootChildren: [...rootNode.children],
+      kinds: rootNode.children.map((id) => doc.nodes[id]?.kind),
+      extraPipes: Object.values(doc.nodes).filter(
+        (node) => node.kind === "pipe" && !doc.layers.some((layer) => layer.rootId === node.id),
+      ).length,
+    };
+  });
+  expect(flat).toEqual({
+    rootChildren: [pane2, pane1],
+    kinds: ["pane", "pane"],
+    extraPipes: 0,
+  });
+
+  // One undo restores the two-pane group.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const rootNode = doc.nodes.root as { children: string[] };
+    return doc.nodes[rootNode.children[0]!]?.kind;
+  })).toBe("pipe");
+});
+
+test("X left wedge creates a horizontal pipe inside a vertical parent", async ({ page }) => {
+  await open(page);
+  const header = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  const target = (await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox())!;
+  await page.mouse.move(header.x + 40, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
+  // Inner X wedge (outside the outer reorder ring) creates a nested pipe.
+  await page.mouse.move(target.x + target.width * 0.25, target.y + target.height * 0.5, { steps: 12 });
+  const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(indicator).toHaveAttribute("data-direction", "left");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const graphPipe = doc.nodes["pipe-graph"] as { children: string[] };
+    const last = doc.nodes[graphPipe.children.at(-1)!];
+    return {
+      graphChildren: graphPipe.children.length,
+      lastKind: last?.kind,
+      lastFlow: last?.kind === "pipe" ? last.flowAxis : null,
+      lastChildren: last?.kind === "pipe" ? [...last.children] : [],
+      sourceChildren: [...(doc.nodes["pipe-source"] as { children: string[] }).children],
+    };
+  })).toEqual({
+    graphChildren: 2,
+    lastKind: "pipe",
+    lastFlow: "x",
+    lastChildren: ["source", "symbols"],
+    sourceChildren: ["diagnostics", "imports"],
+  });
+});
+
+test("X inner wedge allows same-axis nesting (multiple strips) and outer ring reorders", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [first, second] = ids as [string, string];
+
+  // Outer right band on the same x-flow parent reorders in place (no new pipe,
+  // no pane overlay/hint: uses the existing pipe edge insertion line).
+  const beforeIds = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return Object.keys(doc.nodes).filter((id) => doc.nodes[id]?.kind === "pipe").length;
+  });
+  const firstHeader = (await page.locator(`.nl-pane[data-pane-id="${first}"] .nl-pane-header`).boundingBox())!;
+  const secondPane = (await page.locator(`.nl-pane[data-pane-id="${second}"]`).boundingBox())!;
+  await page.mouse.move(firstHeader.x + 40, firstHeader.y + firstHeader.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(firstHeader.x + 56, firstHeader.y + firstHeader.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(secondPane.x + secondPane.width - 6, secondPane.y + secondPane.height * 0.5, {
+    steps: 12,
+  });
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveCount(0);
+  await expect(page.locator('.nl-drop-indicator[data-axis="x"]')).toHaveCount(1);
+  await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return [...(doc.nodes.root as { children: string[] }).children];
+  })).toEqual([second, first]);
+  expect(await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return Object.keys(doc.nodes).filter((id) => doc.nodes[id]?.kind === "pipe").length;
+  })).toBe(beforeIds);
+  await page.waitForTimeout(220);
+
+  // Inner-left wedge on an x-flow root creates an x-flow child pipe (x > x).
+  const header = (await page.locator(`.nl-pane[data-pane-id="${second}"] .nl-pane-header`).boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${first}"]`).boundingBox())!;
+  await page.mouse.move(header.x + 40, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(target.x + target.width * 0.24, target.y + target.height * 0.5, { steps: 12 });
+  const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await page.mouse.up();
+  const nested = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const child = doc.nodes[root.children[0]!];
+    return {
+      rootChildren: root.children.length,
+      childKind: child?.kind,
+      childFlow: child?.kind === "pipe" ? child.flowAxis : null,
+      childChildren: child?.kind === "pipe" ? [...child.children] : [],
+    };
+  });
+  expect(nested).toEqual({
+    rootChildren: 1,
+    childKind: "pipe",
+    childFlow: "x",
+    childChildren: [second, first],
+  });
+  // Root x strip + nested x pipe strip = two stacked tab bars.
+  await expect(page.locator(".nl-pipe-strip")).toHaveCount(2);
+});
+
+test("same-direction inner diamond preserves original pane widths", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  await page.waitForTimeout(180);
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [pane1, pane2] = ids as [string, string];
+  const before = await page.evaluate(({ a, b }) => {
+    const rect = (id: string) =>
+      (document.querySelector(`.nl-pane[data-pane-id="${id}"]`) as HTMLElement).getBoundingClientRect();
+    return { a: rect(a).width, b: rect(b).width };
+  }, { a: pane1, b: pane2 });
+
+  // Drag pane2 into pane1's inner-right diamond: same-axis (x) nested pipe.
+  const header2 = (await page.locator(`.nl-pane[data-pane-id="${pane2}"] .nl-pane-header`).boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${pane1}"]`).boundingBox())!;
+  await page.mouse.move(header2.x + 30, header2.y + header2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header2.x + 46, header2.y + header2.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(target.x + target.width * 0.75, target.y + target.height * 0.5, { steps: 12 });
+  const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
+  await expect(indicator).toHaveAttribute("data-zone", "inner");
+  await expect(indicator).toHaveAttribute("data-direction", "right");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await page.mouse.up();
+  await page.waitForTimeout(220);
+
+  const after = await page.evaluate(({ a, b }) => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const child = doc.nodes[root.children[0]!] as {
+      id: string;
+      flowAxis: string;
+      children: string[];
+      size?: unknown;
+    };
+    const rect = (id: string) =>
+      (document.querySelector(`.nl-pane[data-pane-id="${id}"]`) as HTMLElement).getBoundingClientRect();
+    const pipeRect = (document.querySelector(`.nl-pipe[data-node-id="${child.id}"]`) as HTMLElement).getBoundingClientRect();
+    return {
+      flowAxis: child.flowAxis,
+      children: [...child.children],
+      aWidth: rect(a).width,
+      bWidth: rect(b).width,
+      pipeWidth: pipeRect.width,
+      sizes: [(doc.nodes[a] as { size?: unknown }).size, (doc.nodes[b] as { size?: unknown }).size],
+    };
+  }, { a: pane1, b: pane2 });
+  expect(after.flowAxis).toBe("x");
+  expect(after.children).toEqual([pane1, pane2]);
+  // Both implicit/default widths are materialized: pane2 keeps its old width.
+  expect(after.aWidth).toBeCloseTo(before.a, 0);
+  expect(after.bWidth).toBeCloseTo(before.b, 0);
+  expect(typeof after.sizes[0]).toBe("number");
+  expect(typeof after.sizes[1]).toBe("number");
+  expect(after.pipeWidth).toBeCloseTo(before.a, 0);
+});
+
+test("combining panes remembers the target width; Ungroup restores it", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  await page.waitForTimeout(200);
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [pane1, pane2] = ids as [string, string];
+
+  // Give pane1 a distinct numeric width via keyboard resize.
+  const pane1El = page.locator(`.nl-pane[data-pane-id="${pane1}"]`);
+  const header1 = (await pane1El.locator(".nl-pane-header").boundingBox())!;
+  await page.mouse.click(header1.x + 30, header1.y + header1.height / 2);
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("Alt+ArrowLeft");
+  await page.waitForTimeout(240);
+  const before = await page.evaluate((id) => {
+    const doc = window.__niriDemo.doc();
+    const pane = doc.nodes[id] as { size?: unknown };
+    const rect = (document.querySelector(`.nl-pane[data-pane-id="${id}"]`) as HTMLElement).getBoundingClientRect();
+    return { size: pane.size ?? null, width: rect.width };
+  }, pane1);
+  expect(typeof before.size).toBe("number");
+
+  // Drag pane2 into pane1's inner bottom wedge → new vertical pipe.
+  const header2 = (await page.locator(`.nl-pane[data-pane-id="${pane2}"] .nl-pane-header`).boundingBox())!;
+  const target = (await pane1El.boundingBox())!;
+  await page.mouse.move(header2.x + 30, header2.y + header2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header2.x + 46, header2.y + header2.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, { steps: 12 });
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveAttribute("data-zone", "inner");
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  const grouped = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const pipe = doc.nodes[root.children[0]!] as { id: string; flowAxis: string; size?: unknown; children: string[] };
+    const w = (document.querySelector(`.nl-pipe[data-node-id="${pipe.id}"]`) as HTMLElement).getBoundingClientRect().width;
+    return { pipeId: pipe.id, flowAxis: pipe.flowAxis, size: pipe.size ?? null, width: w };
+  });
+  expect(grouped.flowAxis).toBe("y");
+  expect(grouped.size).toBe(before.size);
+  expect(grouped.width).toBeCloseTo(before.width, 0);
+
+  // Ungroup from its manager: promoted children get the remembered width.
+  const pipeEl = page.locator(`.nl-pipe[data-node-id="${grouped.pipeId}"]`);
+  await pipeEl.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
+  await page.locator('.nl-pipe.is-manager-open .nl-pipe-manager [data-manager-action="dissolve"]').click();
+  await page.waitForTimeout(250);
+  const ungrouped = await page.evaluate((ids) => {
+    const doc = window.__niriDemo.doc();
+    const [a, b] = ids as [string, string];
+    const root = doc.nodes.root as { children: string[] };
+    const sizes = [a, b].map((id) => (doc.nodes[id] as { size?: unknown }).size ?? null);
+    const widths = [a, b].map((id) =>
+      (document.querySelector(`.nl-pane[data-pane-id="${id}"]`) as HTMLElement).getBoundingClientRect().width,
+    );
+    return { rootChildren: root.children, sizes, widths };
+  }, [pane1, pane2]);
+  expect(ungrouped.rootChildren).toEqual([pane1, pane2]);
+  expect(ungrouped.sizes).toEqual([before.size, before.size]);
+  expect(ungrouped.widths[0]).toBeCloseTo(before.width, 0);
+  expect(ungrouped.widths[1]).toBeCloseTo(before.width, 0);
+});
+
+test("root drop-target tint stays inside the scroll body, not the strip", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add');
+  await rootAdd.click();
+  await rootAdd.click();
+  const ids = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children;
+  });
+  const [first, second] = ids as [string, string];
+  const header = (await page.locator(`.nl-pane[data-pane-id="${second}"] .nl-pane-header`).boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${first}"]`).boundingBox())!;
+  await page.mouse.move(header.x + 40, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, { steps: 10 });
+  const probe = await page.evaluate(() => {
+    const root = document.querySelector('.nl-pipe[data-node-id="root"]') as HTMLElement;
+    const body = root.querySelector(":scope > .nl-pipe-body") as HTMLElement;
+    const strip = root.querySelector(":scope > .nl-pipe-strip") as HTMLElement;
+    const br = body.getBoundingClientRect();
+    const sr = strip.getBoundingClientRect();
+    return {
+      rootBg: getComputedStyle(root).backgroundColor,
+      bodyBg: getComputedStyle(body).backgroundColor,
+      gap: sr.top - br.bottom,
+    };
+  });
+  expect(probe.rootBg).toBe("rgba(0, 0, 0, 0)");
+  expect(probe.bodyBg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(probe.gap).toBeGreaterThanOrEqual(-1);
+  await page.mouse.up();
+  await expect(page.locator(".nl-pipe.is-drop-target")).toHaveCount(0);
+});
+
+test("Shift + X wedge hoists into the nearest matching-axis ancestor pipe", async ({ page }) => {
+  await open(page);
+  const header = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  const target = (await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox())!;
+  await page.mouse.move(header.x + 40, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
+  await page.keyboard.down("Shift");
+  await page.mouse.move(target.x + target.width * 0.25, target.y + target.height * 0.5, { steps: 12 });
+  // Hoist is a move/reorder into an ancestor pipe: use its edge insertion line.
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveCount(0);
+  await expect(page.locator('.nl-drop-indicator[data-axis="x"]')).toHaveCount(1);
+  await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect.poll(() => page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    return {
+      rootFirst: root.children[0],
+      rootFirstKind: doc.nodes[root.children[0]!]?.kind,
+      graphChildren: [...(doc.nodes["pipe-graph"] as { children: string[] }).children],
+      sourceChildren: [...(doc.nodes["pipe-source"] as { children: string[] }).children],
+    };
+  })).toEqual({
+    rootFirst: "source",
+    rootFirstKind: "pane",
+    graphChildren: ["graph", "symbols"],
+    sourceChildren: ["diagnostics", "imports"],
+  });
+});

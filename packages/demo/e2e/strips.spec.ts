@@ -1,0 +1,492 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { clearLayout } from "./helpers.ts";
+
+/**
+ * v3.1 strip + touch coverage:
+ * - every pipe has a default pipeName, rendered as a clickable label button;
+ * - the "+" button is pinned (never covered by chips), chips scroll, wheel
+ *   scrolls horizontally, active chip auto-scrolls into view;
+ * - chip drag reorders within a pipe, joins another pipe, and detaches a pane
+ *   into a new pipe when dropped outside the layout;
+ * - touch: tap chip, tap "+", swipe strip scroll, long-press chip drag, pane
+ *   header drag, splitter resize.
+ */
+
+const GRAPH_STRIP = '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip';
+
+interface DocShape {
+  children: Record<string, string[]>;
+  labels: Record<string, string | undefined>;
+  activePane: string | null;
+  pipes: number;
+}
+
+async function shape(page: Page): Promise<DocShape> {
+  return page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const children: Record<string, string[]> = {};
+    const labels: Record<string, string | undefined> = {};
+    let pipes = 0;
+    for (const node of Object.values(doc.nodes)) {
+      if (node.kind !== "pipe") continue;
+      pipes += 1;
+      children[node.id] = [...node.children];
+      labels[node.id] = node.label;
+    }
+    const layer = doc.layers.find((item) => item.id === doc.activeLayerId) ?? doc.layers[0];
+    return { children, labels, activePane: layer?.activePaneId ?? null, pipes };
+  });
+}
+
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.waitForSelector(".nl-pane");
+  await page.waitForTimeout(350);
+}
+
+test("every pipe has a default pipeName and its label button renames it", async ({ page }) => {
+  await open(page);
+  const state = await shape(page);
+  for (const [id, label] of Object.entries(state.labels)) {
+    expect(label, `pipe ${id}`).toBeTruthy();
+  }
+  // Unlabelled seed pipes got deterministic "Group N" defaults.
+  expect(state.labels["pipe-graph"]).toMatch(/^Group \d+$/);
+  const label = page.locator(`${GRAPH_STRIP} .nl-pipe-strip-label`);
+  await expect(label).toHaveJSProperty("tagName", "BUTTON");
+  await expect(label).toHaveAttribute("data-pipe-id", "pipe-graph");
+
+  // pipeName is now a manager tab: clicking it opens the pipe manager.
+  await label.click();
+  const manager = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-manager');
+  await expect(manager).toBeVisible();
+  await expect(label).toHaveClass(/is-active/);
+  await expect(manager.locator(".nl-pipe-manager-row")).toHaveCount(2);
+  page.once("dialog", (dialog) => void dialog.accept("Renamed Group"));
+  await manager.locator('[data-manager-action="rename"]').click();
+  await expect(label).toHaveText("Renamed Group");
+  expect((await shape(page)).labels["pipe-graph"]).toBe("Renamed Group");
+  // The toolbar Group button was removed; pipeName is managed in the strip.
+  await expect(page.locator('#actions button[data-action="group-meta"]')).toHaveCount(0);
+  await label.click();
+  await expect(manager).toHaveCount(0);
+});
+
+test("pinned + is never covered by chips while the strip scrolls", async ({ page }) => {
+  await open(page);
+  const add = page.locator(`${GRAPH_STRIP} .nl-pipe-strip-add`);
+  const before = await add.boundingBox();
+  for (let i = 0; i < 14; i += 1) await add.click();
+  await page.waitForTimeout(200);
+
+  const report = await page.evaluate(() => {
+    const strip = document.querySelector('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip')!;
+    const tabs = strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs")!;
+    const addEl = strip.querySelector<HTMLElement>(".nl-pipe-strip-add")!;
+    const addRect = addEl.getBoundingClientRect();
+    const stripRect = strip.getBoundingClientRect();
+    const under = document.elementFromPoint(
+      addRect.left + addRect.width / 2,
+      addRect.top + addRect.height / 2,
+    );
+    const chips = [...tabs.querySelectorAll<HTMLElement>(".nl-pipe-strip-tab")];
+    const chipRects = chips.map((chip) => chip.getBoundingClientRect());
+    const active = tabs.querySelector<HTMLElement>(".nl-pipe-strip-tab.is-active")!;
+    const tabsRect = tabs.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    return {
+      overflow: tabs.scrollWidth > tabs.clientWidth,
+      scrollLeft: tabs.scrollLeft,
+      addPinned: Math.abs(addRect.right - stripRect.right) < 1.5,
+      underAdd: under === addEl || addEl.contains(under),
+      chipsOverAdd: chipRects.filter((r) => r.right > addRect.left + 0.5 && r.left < addRect.right).length,
+      activeVisible: activeRect.left >= tabsRect.left - 1 && activeRect.right <= tabsRect.right + 1,
+      addBg: getComputedStyle(addEl).backgroundColor,
+      stripBg: getComputedStyle(strip).backgroundColor,
+      children: document.querySelectorAll('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tab').length,
+    };
+  });
+  expect(report.children).toBe(16);
+  expect(report.overflow).toBe(true);
+  expect(report.scrollLeft).toBeGreaterThan(0);
+  expect(report.addPinned).toBe(true);
+  expect(report.underAdd).toBe(true);
+  expect(report.chipsOverAdd).toBe(0);
+  expect(report.activeVisible).toBe(true);
+  expect(report.addBg).not.toBe(report.stripBg);
+
+  const after = await add.boundingBox();
+  expect(after!.x).toBeCloseTo(before!.x, 0);
+  expect(after!.width).toBeCloseTo(before!.width, 0);
+
+  // Vertical wheel scrolls the strip horizontally.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tabs')!.scrollLeft = 0;
+  });
+  const tabsBox = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tabs`).boundingBox())!;
+  await page.mouse.move(tabsBox.x + tabsBox.width / 2, tabsBox.y + tabsBox.height / 2);
+  await page.mouse.wheel(0, 140);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.querySelector<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tabs')!
+            .scrollLeft,
+      ),
+    )
+    .toBeGreaterThan(0);
+
+  // "+" still works after scrolling.
+  await add.click();
+  await expect.poll(async () => (await shape(page)).children["pipe-graph"]?.length).toBe(17);
+});
+
+test("chip drag reorders, joins another pipe, and detaches a pane into a new pipe", async ({ page }) => {
+  await open(page);
+
+  // Reorder within the same strip: drag "symbols" before "graph".
+  const graph = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab[data-child-id="graph"]`).boundingBox())!;
+  const symbols = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab[data-child-id="symbols"]`).boundingBox())!;
+  await page.mouse.move(symbols.x + symbols.width / 2, symbols.y + symbols.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(graph.x + 8, graph.y + graph.height / 2, { steps: 8 });
+  await expect(page.locator(`${GRAPH_STRIP} .nl-drop-line`)).toHaveCount(1);
+  await page.mouse.up();
+  await expect.poll(async () => (await shape(page)).children["pipe-graph"]).toEqual(["symbols", "graph"]);
+
+  // Join another pipe by dropping a chip on its strip.
+  const diag = (await page.locator('.nl-pipe-strip-tab[data-child-id="diagnostics"]').boundingBox())!;
+  const targetTabs = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tabs`).boundingBox())!;
+  await page.mouse.move(diag.x + diag.width / 2, diag.y + diag.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(targetTabs.x + targetTabs.width - 4, targetTabs.y + targetTabs.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await shape(page)).children["pipe-graph"])
+    .toEqual(["symbols", "graph", "diagnostics"]);
+  expect((await shape(page)).children["pipe-source"]).toEqual(["source", "imports"]);
+
+  // Detach by dragging a chip outside the layout (onto the toolbar).
+  const before = await shape(page);
+  // Bring the strip back to the start so the "symbols" chip is visible.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tabs')!.scrollLeft = 0;
+  });
+  const chip = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab[data-child-id="symbols"]`).boundingBox())!;
+  await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(60, 40, { steps: 12 });
+  await expect(page.locator(".nl-drag-ghost.is-chip.is-detach")).toHaveCount(1);
+  await expect(page.locator(".nl-drag-ghost")).toContainText("new group");
+  await page.mouse.up();
+
+  await expect.poll(async () => (await shape(page)).pipes).toBe(before.pipes + 1);
+  const after = await shape(page);
+  expect(after.children["pipe-graph"]).toEqual(["graph", "diagnostics"]);
+  expect(after.activePane).toBe("symbols");
+  const newPipe = Object.keys(after.children).find((id) => !(id in before.children))!;
+  expect(after.children[newPipe]).toEqual(["symbols"]);
+  expect(after.labels[newPipe]).toMatch(/^Group \d+$/);
+  // The detached group sits right after its source pipe in the root.
+  const rootChildren = after.children["root"]!;
+  expect(rootChildren.indexOf(newPipe)).toBe(rootChildren.indexOf("pipe-graph") + 1);
+
+  // Undo is a single step (wrap-pane).
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect.poll(async () => (await shape(page)).children["pipe-graph"]).toEqual([
+    "symbols",
+    "graph",
+    "diagnostics",
+  ]);
+});
+
+test("singleton pane has no tabs; joining a second pane forms the group; panes can append into another pipe", async ({
+  page,
+}) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(150);
+
+
+  const inspect = () =>
+    page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
+      const root = doc.nodes[layer.rootId] as { children: string[] };
+      const el = document.querySelector<HTMLElement>('.nl-layer[data-layer-id="workbench"]');
+      const pipes = root.children
+        .filter((id) => doc.nodes[id]?.kind === "pipe")
+        .map((id) => {
+          const pipe = doc.nodes[id] as { flowAxis: string; children: string[]; label?: string };
+          const pe = document.querySelector<HTMLElement>(
+            `.nl-layer[data-layer-id="workbench"] .nl-pipe[data-node-id="${id}"]`,
+          );
+          return {
+            id,
+            flowAxis: pipe.flowAxis,
+            children: pipe.children,
+            label: pipe.label,
+            width: pe?.getBoundingClientRect().width ?? 0,
+            strips: pe?.querySelectorAll(":scope > .nl-pipe-strip").length ?? 0,
+            chips: pe?.querySelectorAll(":scope > .nl-pipe-strip .nl-pipe-strip-tab").length ?? 0,
+          };
+        });
+      const rootKinds = root.children.map((id) => doc.nodes[id]?.kind ?? null);
+      const paneEl = document.querySelector<HTMLElement>('.nl-layer[data-layer-id="workbench"] .nl-pane');
+      return {
+        rootChildren: root.children,
+        rootKinds,
+        pipes,
+        paneWidth: paneEl?.getBoundingClientRect().width ?? 0,
+        layerWidth: el?.getBoundingClientRect().width ?? 0,
+      };
+    });
+
+  // First pane: a single half-width column, no strip / tabs.
+  await page.keyboard.press("n");
+  await page.waitForTimeout(120);
+  const one = await inspect();
+  expect(one.rootChildren).toHaveLength(1);
+  expect(one.pipes).toHaveLength(1);
+  expect(one.pipes[0]!.flowAxis).toBe("y");
+  expect(one.pipes[0]!.children).toHaveLength(1);
+  expect(one.pipes[0]!.strips).toBe(0);
+  expect(one.pipes[0]!.chips).toBe(0);
+  // Default width ≈ half the horizontal root viewport; pane fills the group.
+  const ratio = one.pipes[0]!.width / one.layerWidth;
+  expect(ratio).toBeGreaterThan(0.45);
+  expect(ratio).toBeLessThan(0.52);
+  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.options.scrollPadding);
+  expect(one.paneWidth).toBeCloseTo(one.pipes[0]!.width - scrollPad * 2, 0);
+  // Width is stable: no content-measurement shrink loop.
+  await page.waitForTimeout(550);
+  const laterWidth = await page.evaluate(
+    () =>
+      document
+        .querySelector<HTMLElement>('.nl-layer[data-layer-id="workbench"] .nl-pane')!
+        .getBoundingClientRect().width,
+  );
+  expect(laterWidth).toBeCloseTo(one.paneWidth, 1);
+
+  // Second pane joins the same column → now it is a tab group with a strip.
+  await page.keyboard.press("n");
+  await page.waitForTimeout(150);
+  const two = await inspect();
+  expect(two.pipes).toHaveLength(1);
+  expect(two.pipes[0]!.children).toHaveLength(2);
+  expect(two.pipes[0]!.strips).toBe(1);
+  expect(two.pipes[0]!.chips).toBe(2);
+  expect(two.pipes[0]!.label).toMatch(/^Group \d+$/);
+  await expect(
+    page.locator(`.nl-pipe[data-node-id="${two.pipes[0]!.id}"] > .nl-pipe-strip .nl-pipe-strip-label`),
+  ).toHaveText(two.pipes[0]!.label!);
+
+  // Removing one pane back to a singleton auto-ungroups the surviving pane
+  // directly into the root (no wrapper pipe / tabs remain).
+  await page.keyboard.press("x");
+  await page.waitForTimeout(150);
+  const backToOne = await inspect();
+  expect(backToOne.rootChildren).toHaveLength(1);
+  expect(backToOne.rootKinds).toEqual(["pane"]);
+  expect(backToOne.pipes).toHaveLength(0);
+
+  // Fresh clear: Pipe + adds a vertical singleton group (no strip), ~half width;
+  // adding another pipe gives two independent groups side by side in root.
+  await clearLayout(page);
+  await page.waitForTimeout(150);
+  await page.keyboard.press("n");
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Shift+N");
+  await page.waitForTimeout(300);
+  const twoPipes = await inspect();
+  expect(twoPipes.pipes).toHaveLength(2);
+  expect(twoPipes.pipes.map((pipe) => pipe.flowAxis)).toEqual(["y", "y"]);
+  expect(twoPipes.pipes[0]!.children).toHaveLength(1);
+  expect(twoPipes.pipes[1]!.children).toHaveLength(1);
+  expect(twoPipes.pipes[1]!.strips).toBe(0);
+  expect(twoPipes.pipes[1]!.width).toBeCloseTo(twoPipes.pipes[0]!.width, 0);
+
+  const source = twoPipes.pipes[1]!;
+  const target = twoPipes.pipes[0]!;
+  const movedPane = source.children[0]!;
+  const header = (await page.locator(`.nl-pane[data-pane-id="${movedPane}"] .nl-pane-header`).boundingBox())!;
+  const targetBody = (await page.locator(`.nl-pipe[data-node-id="${target.id}"] .nl-pipe-body`).boundingBox())!;
+  await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(targetBody.x + targetBody.width / 2, targetBody.y + targetBody.height - 35, { steps: 12 });
+  await expect(page.locator(".nl-drop-indicator")).toHaveCount(1);
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => (await shape(page)).children[target.id])
+    .toEqual([...target.children, movedPane]);
+  // The emptied singleton source group is pruned; the target now has 2 tabs.
+  const after = await inspect();
+  expect(after.pipes).toHaveLength(1);
+  expect(after.pipes[0]!.id).toBe(target.id);
+  expect(after.pipes[0]!.chips).toBe(2);
+});
+
+test("touch: tap, swipe, long-press drag, pane header drag and splitter resize", async ({
+  browser,
+}: {
+  browser: Browser;
+}) => {
+  const context = await browser.newContext({
+    baseURL: "http://localhost:4173",
+    viewport: { width: 1440, height: 900 },
+    hasTouch: true,
+  });
+  // Each page starts from the seed doc (no cross-page persistence in this test).
+  await context.addInitScript(() => {
+    try {
+      localStorage.clear();
+    } catch {
+      // ignore
+    }
+  });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await open(page);
+  const client = await context.newCDPSession(page);
+  const touch = async (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) => {
+    await client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints:
+        type === "touchEnd" ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }],
+    });
+  };
+  const tap = async (x: number, y: number) => {
+    await touch("touchStart", x, y);
+    await page.waitForTimeout(40);
+    await touch("touchEnd", 0, 0);
+    await page.waitForTimeout(140);
+  };
+
+  // Tap a chip → focus that member.
+  const symbolChip = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab[data-child-id="symbols"]`).boundingBox())!;
+  await tap(symbolChip.x + symbolChip.width / 2, symbolChip.y + symbolChip.height / 2);
+  expect((await shape(page)).activePane).toBe("symbols");
+
+  // Tap "+" → insert a pane into that pipe.
+  const add = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-add`).boundingBox())!;
+  await tap(add.x + add.width / 2, add.y + add.height / 2);
+  await expect.poll(async () => (await shape(page)).children["pipe-graph"]?.length).toBe(3);
+
+  // Swipe left on a chip scrolls the strip (no focus change, no drag).
+  for (let i = 0; i < 8; i += 1) await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-add`).click();
+  await page.waitForTimeout(150);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tabs')!.scrollLeft = 0;
+  });
+  const swipeChip = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab`).nth(1).boundingBox())!;
+  const sx = swipeChip.x + swipeChip.width / 2;
+  const sy = swipeChip.y + swipeChip.height / 2;
+  await touch("touchStart", sx, sy);
+  for (let i = 1; i <= 5; i += 1) {
+    await touch("touchMove", sx - i * 20, sy);
+    await page.waitForTimeout(16);
+  }
+  await touch("touchEnd", 0, 0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.querySelector<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tabs')!
+            .scrollLeft,
+      ),
+    )
+    .toBeGreaterThan(0);
+
+  // Fresh page for the long-press reorder + pane drag (the strip above is long).
+  await page.close();
+  const page2 = await context.newPage();
+  await open(page2);
+  const client2 = await context.newCDPSession(page2);
+  const touch2 = async (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) => {
+    await client2.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints:
+        type === "touchEnd" ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }],
+    });
+  };
+  const g = (await page2.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab[data-child-id="graph"]`).boundingBox())!;
+  const s = (await page2.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab[data-child-id="symbols"]`).boundingBox())!;
+  const hsx = s.x + s.width / 2;
+  const hsy = s.y + s.height / 2;
+  await touch2("touchStart", hsx, hsy);
+  await page2.waitForTimeout(420);
+  await expect(page2.locator(".nl-drag-ghost.is-chip")).toHaveText("list · symbols");
+  for (let i = 1; i <= 6; i += 1) {
+    await touch2("touchMove", hsx + (g.x + 8 - hsx) * (i / 6), hsy);
+    await page2.waitForTimeout(20);
+  }
+  await touch2("touchEnd", 0, 0);
+  await expect
+    .poll(async () => {
+      const state = await page2.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        return (doc.nodes["pipe-graph"] as { children: string[] }).children;
+      });
+      return state;
+    })
+    .toEqual(["symbols", "graph"]);
+  // Let the 150ms layout transition settle before reading pane geometry.
+  await page2.waitForTimeout(260);
+
+  // Touch pane header drag moves the pane into another pipe via the outer X
+  // edge (inner diamond creates a nested pipe instead).
+  const header = (await page2.locator('.nl-pane[data-pane-id="graph"] .nl-pane-header').boundingBox())!;
+  const sourcePane = (await page2.locator('.nl-pane[data-pane-id="source"]').boundingBox())!;
+  const hx = header.x + header.width / 2;
+  const hy = header.y + header.height / 2;
+  const bx = sourcePane.x + sourcePane.width / 2;
+  const by = sourcePane.y + sourcePane.height - 8;
+  await touch2("touchStart", hx, hy);
+  for (let i = 1; i <= 8; i += 1) {
+    await touch2("touchMove", hx + (bx - hx) * (i / 8), hy + (by - hy) * (i / 8));
+    await page2.waitForTimeout(20);
+  }
+  await expect(page2.locator(".nl-root.is-dragging")).toHaveCount(1);
+  await touch2("touchEnd", 0, 0);
+  await expect
+    .poll(() =>
+      page2.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        return (doc.nodes["pipe-source"] as { children: string[] }).children;
+      }),
+    )
+    .toContain("graph");
+
+  // Touch splitter resize.
+  const splitterLoc = page2
+    .locator('.nl-layer[data-layer-id="workbench"] .nl-splitter[data-axis="x"]')
+    .first();
+  const splitter = (await splitterLoc.boundingBox())!;
+  const splitterNodeId = (await splitterLoc.getAttribute("data-node-id"))!;
+  const beforeSize = await page2.evaluate((id) => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes[id] as { size?: number } | undefined)?.size ?? null;
+  }, splitterNodeId);
+  const px = splitter.x + splitter.width / 2;
+  const py = splitter.y + splitter.height / 2;
+  await touch2("touchStart", px, py);
+  for (let i = 1; i <= 5; i += 1) {
+    await touch2("touchMove", px + i * 8, py);
+    await page2.waitForTimeout(16);
+  }
+  await expect(page2.locator(".nl-root.is-resizing")).toHaveCount(1);
+  await touch2("touchEnd", 0, 0);
+  await expect
+    .poll(() =>
+      page2.evaluate((id) => {
+        const doc = window.__niriDemo.doc();
+        return (doc.nodes[id] as { size?: number } | undefined)?.size ?? null;
+      }, splitterNodeId),
+    )
+    .not.toBe(beforeSize);
+
+  expect(errors).toEqual([]);
+  await context.close();
+});

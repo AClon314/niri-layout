@@ -1,0 +1,121 @@
+/**
+ * Demo-only live history pane.
+ *
+ * Demonstrates the host-owned pane-body contract: the layout renderer owns the
+ * pane lifecycle (header/footer/geometry) and simply calls
+ * `renderPane(pane, slot)`; the host can mount any stateful app inside `slot`.
+ * The JS eval shell now lives in the optional `@niri-layout/shell-web` and
+ * `@niri-layout/shell-codemirror` packages.
+ */
+import type { HistoryEntry, LayoutCommand, LayoutHistory, Pane } from "@niri-layout/core";
+
+export const DEMO_HISTORY_EVENT = "niri-demo:history";
+
+export interface HistoryPaneEnv {
+  history: LayoutHistory;
+  describe(command: LayoutCommand): string;
+  undo(): void;
+  redo(): void;
+  /** Undo until `entries.length === target`. */
+  undoTo(target: number): void;
+}
+
+function div(className: string, text?: string): HTMLDivElement {
+  const node = document.createElement("div");
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(className: string, label: string): HTMLButtonElement {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.className = className;
+  node.textContent = label;
+  return node;
+}
+
+function entryLabel(entry: HistoryEntry, describe: (command: LayoutCommand) => string): string {
+  return entry.label ?? describe(entry.command);
+}
+
+export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPaneEnv): (() => void) | void {
+  slot.replaceChildren();
+  const root = div("demo demo-history");
+  root.dataset.pane = pane.id;
+  const head = div("demo-head");
+  const tag = document.createElement("span");
+  tag.className = "tag";
+  tag.textContent = "history";
+  const count = document.createElement("span");
+  head.append(tag, count);
+
+  const bar = div("history-toolbar");
+  const undoBtn = button("btn history-btn", "↶ Undo");
+  const redoBtn = button("btn history-btn", "↷ Redo");
+  bar.append(undoBtn, redoBtn);
+
+  const list = div("history-list");
+  const foot = div("demo-foot");
+  const footLeft = document.createElement("span");
+  const footRight = document.createElement("span");
+  footRight.className = "mono";
+  footRight.textContent = pane.id;
+  foot.append(footLeft, footRight);
+  root.append(head, bar, list, foot);
+  slot.appendChild(root);
+
+  const render = (): void => {
+    const history = env.history;
+    const past = history.entries;
+    const future = history.futureEntries;
+    count.textContent = `${past.length} undo · ${future.length} redo`;
+    undoBtn.disabled = !history.canUndo;
+    redoBtn.disabled = !history.canRedo;
+    footLeft.textContent = history.canUndo
+      ? `last: ${entryLabel(past.at(-1)!, env.describe)}`
+      : "no layout edits yet";
+    list.replaceChildren();
+    if (past.length === 0 && future.length === 0) {
+      list.appendChild(div("history-empty", "Make a layout edit (add/move/resize) to populate the operation list."));
+      return;
+    }
+    for (const [index, entry] of past.entries()) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "history-row";
+      row.dataset.historyIndex = String(index);
+      row.title = "Undo back to before this operation";
+      const seq = document.createElement("span");
+      seq.className = "history-seq";
+      seq.textContent = String(index + 1);
+      const label = document.createElement("span");
+      label.className = "history-label";
+      label.textContent = entryLabel(entry, env.describe);
+      const countBadge = document.createElement("span");
+      countBadge.className = "history-badge";
+      countBadge.textContent = entry.commands ? `×${entry.commands.length}` : "";
+      row.append(seq, label, countBadge);
+      row.addEventListener("click", () => env.undoTo(index));
+      list.appendChild(row);
+    }
+    for (const entry of future.slice().reverse()) {
+      const row = div("history-row is-future");
+      const seq = document.createElement("span");
+      seq.className = "history-seq";
+      seq.textContent = "↷";
+      const label = document.createElement("span");
+      label.className = "history-label";
+      label.textContent = entryLabel(entry, env.describe);
+      row.append(seq, label);
+      list.appendChild(row);
+    }
+  };
+
+  undoBtn.addEventListener("click", () => env.undo());
+  redoBtn.addEventListener("click", () => env.redo());
+  const listener = (): void => render();
+  window.addEventListener(DEMO_HISTORY_EVENT, listener);
+  render();
+  return () => window.removeEventListener(DEMO_HISTORY_EVENT, listener);
+}

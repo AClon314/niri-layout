@@ -1,0 +1,47 @@
+{
+  "name": "@niri-layout/core",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Headless niri-style scrolling tiled layout: document model, commands, geometry.",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./doc": {
+      "types": "./src/doc.ts",
+      "default": "./src/doc.ts"
+    },
+    "./commands": {
+      "types": "./src/commands.ts",
+      "default": "./src/commands.ts"
+    },
+    "./geometry": {
+      "types": "./src/geometry.ts",
+      "default": "./src/geometry.ts"
+    },
+    "./navigate": {
+      "types": "./src/navigate.ts",
+      "default": "./src/navigate.ts"
+    },
+    "./validate": {
+      "types": "./src/validate.ts",
+      "default": "./src/validate.ts"
+    },
+    "./history": {
+      "types": "./src/history.ts",
+      "default": "./src/history.ts"
+    }
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p ../../tsconfig.json"
+  }
+}

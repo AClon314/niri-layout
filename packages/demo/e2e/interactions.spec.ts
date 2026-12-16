@@ -1,0 +1,328 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * v3 interaction coverage for the DOM adapter + pop-out surfaces: pane drag
+ * between pipes (ghost + drop indicator), splitter resize, Escape cancellation,
+ * native wheel scrolling, the 100-pane stress batch (one undo step), corrupt
+ * storage, reload persistence (including detached-layer recovery) and all
+ * four pop-out forms.
+ */
+
+const WORKBENCH = '.nl-layer[data-layer-id="workbench"]';
+const OVERLAY = '.nl-layer[data-layer-id="overlay"]';
+
+interface Snapshot {
+  activeLayerId: string;
+  activePane: Record<string, string | null>;
+  children: Record<string, string[]>;
+  sizes: Record<string, number | "fit" | "fill" | null>;
+  detached: Record<string, boolean>;
+  panes: number;
+}
+
+async function snapshot(page: Page): Promise<Snapshot> {
+  return page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const children: Record<string, string[]> = {};
+    const sizes: Record<string, number | "fit" | "fill" | null> = {};
+    const activePane: Record<string, string | null> = {};
+    const detached: Record<string, boolean> = {};
+    let panes = 0;
+    for (const node of Object.values(doc.nodes)) {
+      if (node.kind === "pipe") children[node.id] = [...node.children];
+      if (node.kind === "pane") panes += 1;
+      sizes[node.id] = node.size ?? null;
+    }
+    for (const layer of doc.layers) {
+      activePane[layer.id] = layer.activePaneId;
+      detached[layer.id] = layer.detached === true;
+    }
+    return { activeLayerId: doc.activeLayerId, activePane, children, sizes, detached, panes };
+  });
+}
+
+/** Clamp a target to the viewport: `elementFromPoint` ignores off-screen points. */
+function inside(page: Page, box: { x: number; y: number; width: number; height: number }): { x: number; y: number } {
+  const viewport = page.viewportSize()!;
+  return {
+    x: Math.min(box.x + box.width / 2, viewport.width - 40),
+    y: Math.min(box.y + box.height * 0.55, viewport.height - 80),
+  };
+}
+
+async function dragBy(
+  page: Page,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 16, from.y + 8, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+}
+
+test("dragging a pane header into another pipe shows ghost + indicator and commits", async ({ page }) => {
+  await page.goto("/");
+  const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
+  // Drop on the outer bottom edge of the visible `source` pane (the inner
+  // diamond creates a nested pipe; outer X reorders/joins in the current pipe).
+  const target = (await page.locator('.nl-pane[data-pane-id="source"]').boundingBox())!;
+
+  await dragBy(
+    page,
+    { x: header.x + header.width / 2, y: header.y + header.height / 2 },
+    { x: target.x + target.width / 2, y: target.y + target.height - 8 },
+  );
+
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(1);
+  await expect(page.locator("#layout")).toHaveClass(/is-dragging/);
+  // Reorder/join uses the existing pipe edge insertion line, no pane overlay/hint.
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveCount(0);
+  await expect(page.locator('.nl-drop-indicator[data-axis="y"]')).toHaveCount(1);
+  await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
+  await expect(page.locator(".nl-pipe.is-drop-target")).toHaveCount(1);
+
+  await page.mouse.up();
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+  await expect(page.locator("#layout")).not.toHaveClass(/is-dragging/);
+
+  await expect
+    .poll(async () => (await snapshot(page)).children["pipe-source"])
+    .toContain("symbols");
+  const moved = await snapshot(page);
+  // The two-pane pipe-graph was ungrouped: surviving `graph` is a direct root pane.
+  expect(moved.children["pipe-graph"]).toBeUndefined();
+  expect(moved.children.root).toContain("graph");
+  expect(moved.children["pipe-source"]).toContain("source");
+  await expect(page.locator("#status-command")).toContainText("move-pane");
+
+  // One undo step per gesture.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect
+    .poll(async () => (await snapshot(page)).children["pipe-graph"])
+    .toEqual(["graph", "symbols"]);
+});
+
+test("dragging the root splitter resizes the pipe and commits one resize-node", async ({ page }) => {
+  await page.goto("/");
+  const pipe = page.locator('.nl-pipe[data-node-id="pipe-graph"]');
+  const before = (await pipe.boundingBox())!.width;
+  const splitter = (await page.locator('.nl-splitter[data-node-id="pipe-graph"]').boundingBox())!;
+
+  const x = splitter.x + splitter.width / 2;
+  const y = splitter.y + splitter.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 130, y, { steps: 10 });
+  await page.mouse.up();
+
+  // Pipes animate their size; poll instead of reading the box right away.
+  await expect
+    .poll(async () => (await pipe.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(before + 100);
+  await expect(page.locator("#status-command")).toContainText("resize-node");
+  const sizes = (await snapshot(page)).sizes;
+  const width = sizes["pipe-graph"];
+  expect(typeof width).toBe("number");
+  expect(width as number).toBeGreaterThan(400);
+});
+
+test("Escape cancels a drag without touching the document", async ({ page }) => {
+  await page.goto("/");
+  const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
+  const target = (await page.locator('.nl-pipe[data-node-id="pipe-source"]').boundingBox())!;
+
+  await dragBy(
+    page,
+    { x: header.x + header.width / 2, y: header.y + header.height / 2 },
+    inside(page, target),
+  );
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+  await expect(page.locator(".nl-drop-indicator")).toHaveCount(0);
+  await expect(page.locator("#layout")).not.toHaveClass(/is-dragging/);
+  await page.mouse.up();
+
+  const state = await snapshot(page);
+  expect(state.children["pipe-source"]).toEqual(["source", "diagnostics", "imports"]);
+  expect(state.children["pipe-graph"]).toEqual(["graph", "symbols"]);
+  expect(state.panes).toBe(15);
+  await expect(page.locator("#status-command")).not.toContainText("move-pane");
+});
+
+test("native wheel scrolling is left untouched", async ({ page }) => {
+  await page.goto("/");
+  const rootScroller = page.locator(`${WORKBENCH} .nl-pipe.is-root > .nl-pipe-body`);
+  const before = await rootScroller.evaluate((node) => node.scrollLeft);
+
+  // Hover the gap between two root branches: the wheel targets the root body.
+  const pipe = (await page.locator('.nl-pipe[data-node-id="pipe-source"]').boundingBox())!;
+  await page.mouse.move(pipe.x + pipe.width + 5, pipe.y + 200);
+  await page.mouse.wheel(600, 0);
+
+  await expect
+    .poll(() => rootScroller.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(before + 100);
+  // The renderer reports the same offset through the handle (root pipe key).
+  const reported = await page.evaluate(() => window.__niriDemo.handle.scrollOffsets()["root"]?.left ?? 0);
+  expect(reported).toBeGreaterThan(before + 100);
+});
+
+test("100 panes are one undo step", async ({ page }) => {
+  await page.goto("/");
+  const before = await snapshot(page);
+  await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(13);
+
+  const started = Date.now();
+  await page.locator('#actions button[data-action="stress"]').click();
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(before.panes + 100);
+  expect(Date.now() - started).toBeLessThan(5000);
+
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(before.panes);
+  await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(13);
+});
+
+test("corrupt storage falls back to the seed layout with a warning chip", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("niri-layout-demo/v3", "{not json");
+  });
+  await page.goto("/");
+  await expect(page.locator("#chip")).toBeVisible();
+  await expect(page.locator("#chip-text")).toContainText(/parse|repair|invalid/i);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(15);
+  await expect(page.locator(`${WORKBENCH} .nl-pipe`)).toHaveCount(8);
+});
+
+test("the layout persists across reloads and reports no repair warnings", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
+  await page.keyboard.press("n");
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(16);
+  await page.waitForTimeout(400); // debounced save (200ms)
+
+  await page.reload();
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(16);
+  await expect(page.locator("#chip")).toBeHidden();
+  await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(14);
+});
+
+test("a detached layer stored before reload is reattached on boot", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const doc = JSON.parse(window.__niriDemo.serialize());
+    const overlay = doc.layers.find((layer: { id: string }) => layer.id === "overlay");
+    overlay.detached = true;
+    window.localStorage.setItem("niri-layout-demo/v3", JSON.stringify(doc));
+  });
+  await page.reload();
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
+  await expect(page.locator(OVERLAY)).toHaveCount(1);
+  await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(13);
+});
+
+test("pop-out window: opens popout.html, a focus in the popup updates main, closing restores the layer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout-window"]').click(),
+  ]);
+  const popupErrors: string[] = [];
+  popup.on("console", (message) => {
+    if (message.type() === "error") popupErrors.push(message.text());
+  });
+  popup.on("pageerror", (error) => popupErrors.push(String(error)));
+  await popup.waitForSelector('.nl-pane[data-pane-id="palette"]');
+  expect(popup.url()).toContain("popout.html");
+  expect(popup.url()).toContain("layer=overlay");
+  await expect(popup.locator(".nl-pane")).toHaveCount(2);
+  expect(
+    await popup.evaluate(() => {
+      const layer = document.querySelector(".nl-layer")?.getBoundingClientRect();
+      return layer ? Math.abs(layer.width - innerWidth) <= 2 && Math.abs(layer.height - innerHeight) <= 2 : false;
+    }),
+  ).toBe(true);
+  expect(popupErrors).toEqual([]);
+
+  // Main is detached and hides the layer; workbench stays active.
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(true);
+  await expect(page.locator(OVERLAY)).toHaveCount(0);
+  await expect(page.locator(WORKBENCH)).toHaveCount(1);
+  await expect(page.locator("#status-geometry")).toContainText("overlay:window");
+
+  // Interacting in the popup is bridged back to the main document.
+  await popup.locator('.nl-pane[data-pane-id="recent"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
+  await expect.poll(async () => (await snapshot(page)).activePane["overlay"]).toBe("recent");
+  await expect(page.locator("#status-command")).toContainText("focus-pane");
+  expect((await snapshot(page)).activeLayerId).toBe("workbench");
+
+  // Closing the popup reattaches the layer, restores hidden style and clears the surface.
+  await popup.close();
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
+  await expect.poll(() => page.locator(OVERLAY).count()).toBe(1);
+  await expect
+    .poll(() => page.locator(OVERLAY).evaluate((node) => Number(getComputedStyle(node).opacity)))
+    .toBe(0);
+  expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
+  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
+  await expect(page.locator("#status-geometry")).toContainText("surface none");
+});
+
+test("pop-out tab: same BroadcastChannel bridge, closing restores the layer", async ({ page }) => {
+  await page.goto("/");
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout-tab"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="palette"]');
+  expect(popup.url()).toContain("popout.html");
+  expect(popup.url()).toContain("layer=overlay");
+  await expect(popup.locator(".nl-pane")).toHaveCount(2);
+
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(true);
+  await expect(page.locator(OVERLAY)).toHaveCount(0);
+  await expect(page.locator("#status-geometry")).toContainText("overlay:tab");
+
+  await popup.locator('.nl-pane[data-pane-id="recent"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
+  await expect.poll(async () => (await snapshot(page)).activePane["overlay"]).toBe("recent");
+  expect((await snapshot(page)).activeLayerId).toBe("workbench");
+
+  await popup.close();
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
+  await expect.poll(() => page.locator(OVERLAY).count()).toBe(1);
+  await expect
+    .poll(() => page.locator(OVERLAY).evaluate((node) => Number(getComputedStyle(node).opacity)))
+    .toBe(0);
+  await expect(page.locator("#status-geometry")).toContainText("surface none");
+});
+
+test("pop-out PiP: layer detaches in main and the PiP document mounts the panes", async ({ page }) => {
+  await page.goto("/");
+  const supported = await page.evaluate(() => "documentPictureInPicture" in window);
+  test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
+
+  await page.locator('#actions button[data-action="popout-pip"]').click();
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(true);
+  await expect(page.locator("#status-geometry")).toContainText("overlay:pip");
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pip = (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
+          .documentPictureInPicture?.window;
+        return pip?.document.querySelectorAll('.nl-pane[data-pane-id="palette"]').length ?? 0;
+      }),
+    )
+    .toBeGreaterThan(0);
+
+  await page.evaluate(() => {
+    (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
+      .documentPictureInPicture?.window?.close();
+  });
+  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
+  await expect.poll(() => page.locator(OVERLAY).count()).toBe(1);
+});

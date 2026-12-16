@@ -1,0 +1,1062 @@
+# niri-layout
+
+在线 Demo：<https://AClon314.github.io/niri-layout/>
+
+niri 式空间布局库：**图层（Layer，z 轴）→ Pipe（一个标签组 + 一条滚动隧道）→ Pane**。
+
+headless core + 原生 DOM adapter：布局算法与文档模型不碰 DOM、不绑定框架；DOM 层只用原生能力
+（Pointer Events、`ResizeObserver`、rAF、原生滚动、CSS transform），不接管浏览器滚动。
+
+```
+Layer 2 (overlay)        ← z 轴堆叠；每层是一个独立的 niri 实例，可弹出成 PiP / 新窗口 / 新标签
+┌──────────────────────────────────────────────────────────────┐
+│  Layer 1 (workbench)  root pipe = x 轴流动（横向滚动）        │
+│  ┌──────────────┐ ┌──────────────┐ ┌──────────────────────┐  │
+│  │ pipe A       │ │ pipe B       │ │ pipe C (无组名)       │  │
+│  │ ↓ flow:tabs  │ │ ↓ fit 栈     │ │  ↓                    │  │
+│  │ ┌──────────┐ │ │ ┌──────────┐ │ │ ┌──────────────────┐  │  │
+│  │ │ pane     │ │ │ │ pane fit │ │ │ │ ▸ pipe "Editors" │  │  │
+│  │ └──────────┘ │ │ └──────────┘ │ │ │   pane · pane     │  │  │
+│  │ ┌──────────┐ │ │ ┌──────────┐ │ │ └──────────────────┘  │  │
+│  │ │ pane     │ │ │ │ pane fit │ │ │ ┌──────────────────┐  │  │
+│  │ └──────────┘ │ │ └──────────┘ │ │ │ ▸ pipe "Docs"     │  │  │
+│  │ [OUTPUT] tabs│ │ [FILES] tabs │ │ │   pane            │  │  │
+│  └──────────────┘ └──────────────┘ └──────────────────────┘  │
+└──────────────────────────────────────────────────────────────┘
+```
+
+一句话回忆模型：**Pipe 同时是一个 TabGroup 和一个滚动隧道** —— 竖线那两轴被固定（子节点铺满），
+箭头那轴畅通（默认 `flow:"scroll"` 堆叠滚动；`flow:"tabs"` 只呈现当前 tab、其他 tab 通过 strip 切换）；
+**pipe 里的子节点就是这个组的“标签”**，条带（strip）列出它们、点击聚焦；条带默认在底部，也可以用 `Pipe.stripPosition` 放到顶/左/右（详见下文；**想要多个标签组就嵌套 pipe**）。每个 pipe 都有 `pipeName`
+（`label`，默认 `Group N`），在成为真正的标签组（>1 个子节点）时显示为 strip 最左端/最上端的**固定管理 tab**（不可关闭）；
+**只有一个 pane 的普通 pipe 不显示 tabs / strip**，看起来就是普通一列/一块 pane，等第二个 tab 加入才出现 tabs 栏；
+例外是**横向 root pipe**：它始终显示 tabs 栏（即便只有一个子节点），因为 root 栏里的 manager tab / `+` 是启动其他 pipe/pane 的入口。
+每个 pipe 的 tabs 栏最左侧是固定的 `pipeName` **管理 tab**（不可关闭），点击进入该 pipe 的管理面板。
+strip 的 chip 可以像 Chrome tab 一样拖拽重排、拖进别的 pipe 加入、拖出布局脱离成新 pipe；`+` 固定在右端不被遮挡，
+chip 轨道可横向滚动。
+
+| 概念 | 含义 |
+| --- | --- |
+| **Layer** | z 轴上的一个平面，一个 Layer 就是一个 niri 实例：自己的 `rootId`、`activePaneId`、宿主 `style`（opacity/filter/transform…）。`doc.layers` 从底到顶，`activeLayerId` 决定谁接收输入；`detached` 表示它正住在弹出窗口里。 |
+| **Pipe** | 既是 **标签组**（`pipeName`=`label` / `color` / `resizeMode` / `gap` / `stripPosition` / strip）又是**隧道**：`flowAxis: "x" \| "y"` 是畅通轴（可滚动），另一轴固定、子节点铺满。子节点可以是 Pane 或嵌套 Pipe。**非 root 且 `children > 1` 的 pipe 才显示 strip/tabs**（单成员普通 pipe = 普通列，不显示 tabs，即使带 label/color）；**横向 root pipe 始终显示 strip**（特例）。strip 里第一个固定 tab 是 `pipeName` 管理 tab（不可关闭，点击打开管理面板），后面是子节点 chips。文档规范化时没有 `label` 的 pipe 自动获得默认名：**layer root 为 `niri`**（多层自动编号 `niri 2`…），嵌套 pipe 为 `Group N`。 |
+| **Pane** | 叶子瓦片 / 一个标签。`title` 渲染在**底栏**；`size` 决定它沿父 Pipe 的 `flowAxis` 占多少。 |
+| **Size** | `number`（固定 px）\| `"fit"`（内容自适应）\| `"fill"`（平分剩余空间）。 |
+| **Pipe.flow** | `"scroll"`（默认，按 `size` 排布、超出则滚动）\| `"tabs"`（只呈现当前 tab，当前 tab = 包含 layer activePane 的子节点，否则第一个子节点；其他子节点仍挂载但隐藏，通过 strip 切换）。**可继承**：省略时继承父 pipe，显式值覆盖，`null` 重置回默认 `"scroll"`。 |
+| **Pipe.resizeMode / gap / stripPosition** | 同样继承：`resizeMode` 默认 `"extend"`；`gap` 是当前 pipe 子节点间距（px），省略继承父级，`null` 回退到根布局 `--layout-gap`/`LayoutOptions.gap`；`stripPosition` 接受 `"bottom" \| "top" \| "left" \| "right"`，默认 `"bottom"`，`null` 重置回 `"bottom"`，与 `flowAxis` 正交（纵向 pipe 也能左侧条带，横向 pipe 也能顶部条带）。 |
+| **Surface** | runtime 概念：一个 layer 渲染在哪 —— 主文档 layer / Document PiP / 新窗口 / 新标签（见「弹出（pop-out）」）。 |
+
+## 安装
+
+当前**未发 npm**，以 monorepo 内部包源码直出（`exports` → `src/index.ts`），由 Vite / Bun / 任何
+能编译 TS 的打包器消费：
+
+```jsonc
+// 消费方 package.json
+{
+  "dependencies": {
+    "@niri-layout/core": "workspace:*",   // 或 file:../niri-layout/packages/core
+    "@niri-layout/dom": "workspace:*",
+
+    // 可选：Web JS shell（按需）
+    "@niri-layout/shell-web": "workspace:*",       // 零外部运行时依赖 + textarea fallback
+    "@niri-layout/shell-codemirror": "workspace:*" // CodeMirror 6 适配层
+  }
+}
+```
+
+`@niri-layout/shell-codemirror` 把直接 import 的 CodeMirror 6 模块声明为 **`peerDependencies`**（不是内置副本）：
+宿主项目若已用 CodeMirror 6，只需保证同一套兼容版本，包管理器会解析成**唯一实例**，避免重复 `@codemirror/state`
+导致 `Facet`/`Extension` 身份冲突；未使用 CodeMirror 的宿主：
+`bun add @niri-layout/shell-codemirror @codemirror/state @codemirror/view @codemirror/language @codemirror/commands @codemirror/autocomplete @codemirror/lang-javascript @lezer/highlight`
+（npm 7+/pnpm/Bun 通常自动安装缺失 peer）。`@niri-layout/shell-web` 可单独用于 textarea/自定义编辑器，不需要 CodeMirror。
+
+`core` / `dom` / `shell-web` 的依赖清单不包含 CodeMirror；`shell-codemirror` 是可选叶子包，且其内部对 CodeMirror 模块使用动态 `import()`，demo 在挂载 shell pane 时才请求对应 async chunk。样式由 `mountLayout` 自动注入一份 `<style>`（shell 另有 `ensureShellStyles()` 懒注入）；严格 CSP 见「宿主集成」。
+
+## 快速开始
+
+```ts
+import { createHistory, createLayout, serialize } from "@niri-layout/core";
+import { mountLayout } from "@niri-layout/dom";
+
+const doc = createLayout({
+  layers: [
+    {
+      id: "workbench",
+      root: {
+        kind: "pipe",
+        flowAxis: "x",                      // root：横向滚动
+        children: [
+          {
+            kind: "pipe", id: "left", flowAxis: "y", size: 360, label: "Files", color: "#4aa8ff",
+            children: [
+              { kind: "pane", id: "graph", title: "Graph", size: "fit", minHeight: 200 },
+              { kind: "pane", id: "symbols", title: "Symbols" },
+            ],
+          },
+          {
+            // 一个列里放两个标签组 → 嵌套 pipe
+            kind: "pipe", id: "right", flowAxis: "y", size: 380, children: [
+              {
+                kind: "pipe", id: "editors", flowAxis: "y", size: "fill", label: "Editors", color: "#5eead4",
+                children: [
+                  { kind: "pane", id: "source", title: "layout.ts", size: "fill" },
+                  { kind: "pane", id: "test", title: "layout.test.ts" },
+                ],
+              },
+              {
+                kind: "pipe", id: "docs", flowAxis: "y", size: "fill", label: "Docs", color: "#f0a",
+                children: [{ kind: "pane", id: "notes", title: "Notes", size: "fill" }],
+              },
+            ],
+          },
+        ],
+      },
+      activePaneId: "graph",
+    },
+    {
+      id: "overlay",
+      style: { opacity: "0", transform: "translateY(12px)", pointerEvents: "none" },
+      root: {
+        kind: "pipe", flowAxis: "y",
+        children: [{ kind: "pane", id: "palette", title: "Command palette" }],
+      },
+      activePaneId: "palette",
+    },
+  ],
+  activeLayerId: "workbench",
+});
+
+const history = createHistory(doc, { recordFocus: false });
+
+const handle = mountLayout(document.querySelector("#layout")!, {
+  doc,
+  onCommand(command) {
+    if (history.apply(command)) handle.update(history.doc);
+  },
+  onAddPane({ pipeId }) {
+    // strip 上的 “+” 按钮：宿主决定新 pane 长什么样
+    const pane = { kind: "pane", id: `pane-${Date.now()}`, title: "untitled" } as const;
+    if (history.apply({ type: "insert-pane", pane, parentId: pipeId })) handle.update(history.doc);
+  },
+  renderPane(pane, slot) {
+    const view = createMyContent(pane);
+    slot.append(view.el);              // 每个 pane 元素只调用一次
+    return () => view.destroy();       // pane 被关闭时调用
+  },
+});
+```
+
+容器自己要有限定高度（`flex: 1; min-height: 0` 或固定高）。库会把它变成布局根。
+
+## 布局语义（`computeGeometry`）
+
+- 父 Pipe 沿 `flowAxis` 依次摆放子节点，交叉轴一律 **铺满**（pane 宽度 = pipe 内宽）。
+- 子节点沿父 Pipe 流动轴的长度：
+  - `number` → 固定像素；
+  - `"fit"` → 内容自适应：pane 用**测量到的内容高度 + 底栏高度**，pipe 用子节点累计 + gap；
+  - `"fill"` → 平分「父 Pipe 可见长度 − 固定/自适应子节点 − gap」剩下的部分；
+  - **省略 `size`**：
+    - 父 Pipe 沿 **x 轴**（例如横向 root 里的竖向子 pipe / 列 / 直接子 pane）→ 默认 **约 50% 可见长度**
+      （`(可见长度 − gap) / 2`，两列 + gap 刚好铺满；第三列开始横向滚动 —— niri 的默认列宽）。
+    - 父 Pipe 沿 **y 轴** → 默认 `"fit"`（尊重子元素高度：pane 按内容高度、pipe 按子节累计）。
+- 因此「横向 root → 竖向子 pipe → pane」是默认形态：列宽由 root 给（50%），pane 高度由列内子元素决定。
+- **默认 `flow: "scroll"`**：子节点按上面的 `size` 规则依次排布；超出时该 Pipe 自己**原生滚动**
+  （`.nl-pipe-body` 的 `overflow: auto`，只滚 `flowAxis`）。`size: "fill"` 仍然表示平分剩余空间，
+  与 `Pipe.flow` 无关（要“平均铺满”给子节点设 `size:"fill"` 即可）。
+- **`flow: "tabs"`（标签页模式）**：该 pipe 始终只呈现**一个当前 tab** —— 包含当前 layer
+  `activePaneId` 的那个子节点（没有/不在此 pipe 时回退到第一个子节点），它填满 pipe 的整个 inner box
+  （宽高都 100%，仍扣掉自己的 strip）；其他子节点在 doc 树里保留、DOM 仍挂载但隐藏（`.is-tab-hidden`，
+  `display:none`，不参与测量/导航/滚动），通过 tabs strip 点击切换。点击其他 chip 会 `focus-pane`
+  到该子树的 active pane，从而把当前 tab 切过去。几何里隐藏 tab 的 placeholder `NodeBox` 标记 `hidden:true`
+  且宽高为 0，`LayerGeometry.panes` 只列出可见 pane。
+- strip 规则：非 root pipe 在 `children.length > 1` 时有 strip；**横向 root pipe（`flowAxis: "x"`）始终有 strip**
+  （0/1 个子节点也保留，用于 manager tab 与启动其他 pipe/pane）；竖向 root pipe 无 strip。条带位置由
+  `stripPosition` 决定：`bottom/top` 扣 `headerSize` 高度，`left/right` 扣 `headerSize` 宽度；NodeBox 统一给出
+  `inner`（排除 strip 后的可用矩形/track 原点）、`stripRect`（绝对坐标）、`stripWidth`/`stripHeight` 和
+  `stripPosition`。当前所有几何（子节点排布、splitter、drop indicator、scroll plan、Expand、dropIndex）都基于
+  `inner`，加/删成员或切换条带边时几何同步变化。
+- `"fit"` 需要一次测量回填：DOM adapter 观察 `.nl-pane-content` 并只回填**内容高度**（`.nl-pane-content`
+  宽度是铺满 pane 的 block 宽度，回填宽度会让 pane 每帧缩 2px 直到 `minPaneWidth` 形成“慢慢收缩”动画，
+  已去掉）；无测量环境（终端/worker）用 `minWidth/minHeight/defaultPaneExtent` 兜底。
+
+`computeGeometry(doc, options, measurement)` 返回：
+
+```ts
+{
+  layers: LayerGeometry[],           // 每层一份，按 doc.layers 顺序
+  byId: Map<NodeId, NodeBox>,        // 所有层的节点
+  layerById: Map<LayerId, LayerGeometry>,
+}
+```
+
+`NodeBox`：`{ id, kind, parentId, layerId, depth, x, y, width, height, flowAxis,
+contentWidth, contentHeight, overflowX, overflowY, sizeMode, extent, autoSize,
+children, activePaneId?, body?, stripHeight, stripWidth, stripPosition, stripRect, inner,
+label?, color?, hidden? }`；pipe box 还带解析后的 `flowMode`、`resizeMode`、`gap`（有效值）。
+坐标是「层内容坐标」（不含滚动偏移，滚动由 DOM 承担）；`inner` 是去掉条带后的内容矩形（track 坐标原点）。
+
+### 尺寸与边界
+
+所有尺寸命令（`resize-node`、拖 splitter、`Alt+方向`）都经过 `CommandBounds` 夹取。
+**几何和 reducer 必须用同一套边界**，否则「预览的尺寸」和「落库的尺寸」会不一致：
+
+```ts
+const options = defaultLayoutOptions({ minPipeSize: 160, maxPipeSize: 2400, defaultPipeSize: 420 });
+const bounds = boundsFromOptions(options);          // core 提供
+const history = createHistory(doc, { bounds });
+applyCommand(doc, command, bounds);                 // 同一个 bounds
+```
+
+浏览器里不用手写：`mountLayout` 的 `bounds` 不传时会跟随 `--layout-min-pipe-size` /
+`--layout-max-pipe-size` 等 CSS 变量。非像素宿主（终端以“字符格”为单位）应当自己给
+`options`、`bounds` 和 `history` 传同一组数值。
+
+## 命令
+
+| 命令 | 字段 | 行为 |
+| --- | --- | --- |
+| `insert-pane` | `pane, parentId, index?` | 插入 Pipe（成为该组的成员 / 标签） |
+| `remove-pane` | `paneId` | 删除；空 Pipe 一并清理（`keepEmptyPipes` 可保留） |
+| `move-pane` | `paneId, parentId, index?` | 同 Pipe 重排或跨 Pipe/跨组移动；index 是**移除后**目标容器中的插入位置 |
+| `wrap-pane` | `paneId, pipe, parentId, index?, paneSize?` | **脱离/包装**：把 pane 从原 pipe 拆出、装进一个**新 pipe**（`pipe.id` 必须未使用；`label` 缺省自动分配 `Group N`），插入 `parentId` 的 `index`；原 pipe 空了会按 `keepEmptyPipes` 清理。**槽位/长度记忆**：同轴包装继承 pane 旧 `size`；从嵌套列拆到父 pipe 时继承源列 pipe 的槽位 `size`；跨轴移动的 pane 清掉旧轴 token；拖拽可传 `paneSize` 把隐式默认宽/高物化为新 pipe `flowAxis` 上的数值，避免拆出后缩小（显式 `fit`/`fill`/数字 token 保留语义） |
+| `group-panes` | `paneIds, pipe, parentId, index?, anchorPaneId?, paneSizes?` | **组合**：把 ≥2 个已有 pane（可来自不同父 pipe）装进同一个**新 pipe**（`pipe.id` 必须未使用；子节点顺序 = `paneIds`；朝向由 `pipe.flowAxis` 决定），插入 `parentId` 的 `index`；原 pipe 空了按 `keepEmptyPipes` 清理；**新 pipe 的槽位 `size` 继承 anchor（默认目标/第一个仍在父 pipe 的）pane 的旧 size**，跨轴子 pane 清掉旧轴 size；`paneSizes` 可显式指定子 pane 在新 pipe `flowAxis` 上的长度（拖拽同轴组合时把默认/隐式宽度物化，保持原长度不缩小）；如果 `parentId` 是非 root pipe 且其子节点被全部组合走，则新 pipe 直接替换该空父 pipe 的槽位并继承父 pipe 的槽位 size（折叠空壳，避免无意义嵌套）；一步 undo |
+| `focus-pane` | `paneId` | 设置所属 Layer 的焦点 + 切换 `activeLayerId` |
+| `resize-node` | `nodeId, size` | 夹到节点自己的范围（pipe 用 `minPipeSize/maxPipeSize`；pane 按父 pipe 轴向用 `minWidth/minHeight`），把任意节点变成固定尺寸 |
+| `resize-pair` | `firstId, firstSize, secondId, secondSize` | 同时调整同一父 pipe 下的两个兄弟节点（`resize` 拖拽提交，一步 undo） |
+| `set-node-size` | `nodeId, size` | 显式设为 `number \| "fit" \| "fill"` |
+| `set-pipe-flow` | `pipeId, flow` | `"scroll" ↔ "tabs"`；`null` 重置回默认 `"scroll"`（长按 edge 并松手触发；默认 scroll） |
+| `set-pipe-resize-mode` | `pipeId, mode` | 切换该 pipe 内 splitter 的拖动模式：`"extend"`（默认）↔ `"resize"`（先点击 edge 激活，再次点击同一 edge 才触发）；`null` 重置默认 `"extend"` |
+| `set-pipe-strip-position` | `pipeId, position` | 切换条带边：`"bottom" \| "top" \| "left" \| "right" \| null`（`null` 重置为 `"bottom"`）；继承规则同其他 pipe traits（省略继承，显式覆盖，`null` 重置） |
+| `set-pipe-meta` | `pipeId, label?, color?, gap?` | 改标签组的 `pipeName`/组色/子节点间距；`label: null` 重置默认名（root 为 `niri`，嵌套为新的 `Group N`；pipe 永远有名字），`color: null` 清除组色，`gap: null` 回退根布局默认间距 |
+| `insert-pipe` | `pipe, parentId, index?, panes?` | 原子地建 Pipe + 新 pane |
+| `insert-nodes` | `nodes, rootId, parentId, index?` | 插入整棵**新**子树（新的嵌套组、带初始内容）；子树必须自包含 |
+| `remove-pipe` | `pipeId` | 删除整棵子树（root pipe 需走 `remove-layer`） |
+| `dissolve-pipe` | `pipeId` | **解体（Ungroup）** 非 root pipe：把它的子节点按原顺序提升到父 pipe 的原槽位（保留 metadata）；**跨轴解体时把被解 pipe 的槽位 `size` 传给每个子节点**（例如竖列宽度变成每个子 pane 在横向 root 中的宽度，减少记忆负担；同轴解体保留各自 size）；删除该 pipe；空父链按 `keepEmptyPipes` 清理；root 拒绝 |
+| `move-pipe` | `pipeId, parentId, index?` | 重排/嵌套；禁止移进自己的子树 |
+| `insert-layer` | `layer, nodes` | 注册一整层（`activePaneId` 必须属于该层） |
+| `remove-layer` / `move-layer` / `focus-layer` | `layerId, index?` | 图层 z 序与激活 |
+| `set-layer-style` | `layerId, style` | 合并宿主样式（opacity/filter/…） |
+| `set-layer-detached` | `layerId, detached` | 标记/收回“住在弹出窗口里”的层 |
+| `scroll` | `pipeId, left, top` | **运行时命令**：reducer 原样返回，适配器自己滚动 |
+
+`applyCommand(doc, cmd)` 纯函数：非法/无变更返回**同一个引用**。
+
+## `@niri-layout/core` API 速查
+
+```ts
+// 文档
+createLayout(input) / emptyLayout() / createPane / createPipe
+nextPipeLabel(nodes) / nextRootPipeLabel(nodes, excludeId?)   // 嵌套默认 Group N / root 默认 niri
+resolvePipeTraits(doc, pipeId)                              // 继承后的 { flow, resizeMode, gap }（WeakMap 缓存）
+getNode / getPane / getPipe / getLayer / activeLayer / activePaneId
+parentOf / findNodePosition / pathOf / isAncestor / layerNodeIds / layerPaneIds
+firstPaneInSubtree / focusTargetInSubtree / detachedPaneIds / paneCount
+nextId / resetIdCounter
+
+// 命令
+applyCommand / applyCommands / validateCommand / resolveBounds / clampPipeSize
+boundsFromOptions / isRuntimeCommand / isFocusCommand
+
+// 几何
+computeGeometry(doc, options?, measurement?, overrides?) / defaultLayoutOptions
+planPipeExpand(doc, targetId, options?)                    // Expand 动作的纯尺寸计划（runtime-only）
+pipeHasStrip(pipe, isRoot)                                  // strip 规则
+dropIndexInPipe(geometry, pipeId, offset, excludeId?)       // 拖拽命中
+slotOffsetInPipe(geometry, pipeId, nodeId)
+scrollPlanForPane(geometry, paneId, align, currentOffsets)  // 外→内滚动计划
+intrinsicExtent / nodeExtent / layerPaneBoxes
+
+// 导航
+neighborPane(geometry, paneId, dir) / focusCommandFor(geometry, paneId, dir)
+moveCommandFor(doc, paneId, dir) / movePipeCommandFor(doc, pipeId, dir)
+resizeCommandFor(doc, nodeId, delta, geometry?) / readingOrder / nextPaneId
+
+// 历史 / 校验 / 序列化
+createHistory(doc, { limit?, bounds?, recordFocus? })
+validate / assertValid / repair / clone / serialize / deserialize
+```
+
+`LayoutOptions`：`gap` 8、`padding` 8、`headerSize` 34、`minPaneWidth` 120、`minPaneHeight` 96、
+`defaultPaneExtent` 160、`defaultPipeSize` 420、`minPipeSize` 160、`maxPipeSize` 2400、
+`viewportWidth/Height`。
+
+## `@niri-layout/dom` API
+
+### `mountLayout(container, options)`
+
+| option | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `doc` | `LayoutDoc` | 必填 | 初始文档；之后用 `handle.update()` |
+| `onCommand` | `(cmd) => void` | – | 手势命令；**必须同步落库并 `update()`** |
+| `onFocus` | `(paneId, layerId) => void` | – | active layer / pane 变化 |
+| `renderPane` | `(pane, slot) => void \| cleanup` | – | 每个 pane 元素创建时一次；返回清理函数（`slot` 是 `.nl-pane-content`） |
+| `renderPaneTitle` | `(pane, slot) => void \| cleanup` | – | 自定义 pane 标题内容（接管 `.nl-pane-title`；默认显示 `pane.title ?? pane.id`） |
+| `renderPaneActions` | `(pane, slot, context) => void \| cleanup` | – | 在 pane 头栏最右侧的 `.nl-pane-header-actions` 槽里追加按钮/控件（排在大小 tail 之后，所以关闭按钮天然在右下角）；按钮不会触发拖动（`context: { paneId, pane, header, actions }`） |
+| `renderStripChip` | `(node, chip, context) => void \| cleanup` | – | 自定义 strip chip 内部内容；库仍拥有 `.nl-pipe-strip-tab[data-child-id]`、激活态和点击/拖拽委托（`context: { pipeId, childId, title, active, kind, node }`） |
+| `onAfterRender` | `(context) => void` | – | 渲染管线后置节点：每帧 render 完成后拿到 `{ root, doc, geometry }`，可做二次 DOM 调整（不要写入 layout 状态） |
+| `onAddPane` | `({ pipeId }) => void` | – | 组 strip 上的 “+” 按钮：往这个 pipe 加成员 |
+| `onPipeLabelClick` | `(pipeId) => void` | – | `pipeName` 管理 tab 被点击（管理面板会自动打开；可作额外通知） |
+| `onPipeRenameRequest` | `(pipeId) => void` | – | 管理面板里点 `Rename` 时回调宿主（例如弹出重命名输入框） |
+| `renderPipeManagerActions` | `(pipe, slot, context) => void \| cleanup` | – | 在内置管理面板的 `.nl-pipe-manager-actions` 行追加宿主按钮；`context: { pipeId, root }`，面板关闭/重绘时调用 cleanup |
+| `paneClass` | `(pane) => string \| undefined` | – | 额外 class（pane 对象变化时重算） |
+| `options` / `bounds` | `Partial<LayoutOptions>` / `Partial<CommandBounds>` | CSS 变量 | 覆盖几何/钳制；`bounds` 不传则跟随 CSS |
+| `interactive` | `InteractionConfig \| false` | `{}` | 手势开关与参数（含 `chipLongPressMs`、`splitterLongPressMs`、`middleClickClose`、`threeFingerScroll`、`dragPreview: "label" \| "element"`） |
+| `measure` | `boolean` | `true` | 观察 pane 内容以支持 `"fit"` |
+| `showSplitters` | `boolean` | `false` | 默认隐藏 splitter 视觉条（碰撞箱仍生效）；设为 `true` 显示可选视觉条（也可用 `handle.setShowSplitters()`、`data-splitters="visible"` 或 CSS 变量） |
+| `maxSplitterChildren` | `number` | `12` | 超过该子节点数的 pipe 不渲染 splitter DOM（长栈保持 60fps） |
+| `autoResize` | `boolean` | `true` | 容器尺寸变化重算 |
+| `theme` | `"auto" \| "night" \| "day" \| "warm"` | `"auto"` | 主题：`auto` 默认随 `prefers-color-scheme` 在夜间 OLED 纯黑 / 日间水墨纯白间切换；`warm` 是淡黄色护眼主题 |
+| `onThemeChange` | `(theme, mode) => void` | – | 解析后的实际主题（`night`/`day`/`warm`）或模式变化时回调，便于同步宿主壳的主题 |
+| `onActivate` | `(event) => void` | – | 每次激活（点击、strip、滚轮、键盘、manager、API…）回调 `{ targetId, paneId, by, camera }`，便于宿主记录来源/埋点 |
+| `density` | `"auto" \| "compact" \| "default" \| "touch"` | `"auto"` | DPI/密度预设：统一缩放文字 + 间距 + 内置按钮尺寸；`auto` 在 coarse pointer 上用 `touch`，否则 `default` |
+| `onDensityChange` | `(density, mode) => void` | – | 解析后的实际密度（`compact`/`default`/`touch`）变化回调 |
+| `cameraAnimation` | `boolean` | `true` | 相机滚动/布局 move 动画开关；`false` 让聚焦/滚动立即到位并关闭 transform transition |
+| `cameraDuration` | `number` (ms) | 读 `--layout-camera-duration`，180 | 相机滚动补间时长 |
+| `cameraEasing` | `string` | 读 `--layout-camera-easing`，`cubic-bezier(.2,.8,.2,1)` | 相机滚动曲线，支持 CSS 的 `linear` / `ease*` / `cubic-bezier()` / `steps()` / `linear()` |
+| `injectStyles` / `styleNonce` | `boolean` / `string` | `true` / – | 内置样式注入与 CSP |
+
+### `LayoutHandle`
+
+`update(doc)`（同引用直接返回）· `setOptions` · `getNodeElement` / `getPaneElement` /
+`getLayerElement` · `getPaneParts(paneId)` / `getPipeParts(pipeId)`（稳定 DOM 部件引用，见「渐进式定制」）·
+`setShowSplitters(visible)` · `setDragPreview("label" | "element")` · `openPipeManager(pipeId | null)`（`pipeManager` 只读当前值）·
+`toggleFill(nodeId, "niri" | "web")` / `exitFill()` / `requestFullscreen()`（`fill` 只读当前 `{ nodeId, mode, screen } | null`）·
+`togglePipeExpand(pipeId)`（`expandedPipe` 只读当前值；Esc 或再次 toggle 收起）·
+`setTheme(mode)`（`theme` / `themeMode` 只读当前解析主题与模式；`auto` 跟随系统日夜）·
+`setDensity(mode)`（`density` / `densityMode` 只读当前密度与模式）·
+`setCameraAnimation(next)`（`boolean` 或 `{ enabled?, duration?, easing? }`；`cameraAnimation` 只读解析后的 `{ enabled, duration, easing }`）·
+`scrollOffsets()` / `restoreScroll(offsets)` · `scrollToPane(id, align)` · `focusPane(id)` ·
+`activate(targetId, options?)`（统一激活原语：target 可为 Pipe 或 Pane；返回实际激活的 PaneId 或 `null`）·
+`invalidate()` · `destroy()` · `geometry` / `doc` / `options`。
+
+### DOM 结构与类名
+
+```html
+<div class="nl-root" role="group">
+  <div class="nl-layer is-active" data-layer-id="workbench" data-flow="x">
+    <div class="nl-layer-track">
+      <div class="nl-pipe is-root" data-node-id="root" data-flow="x">
+        <div class="nl-pipe-body" data-flow="x">
+          <div class="nl-pipe-track">
+            <div class="nl-pipe" data-node-id="editors" data-flow="y">
+              <div class="nl-pipe-body" data-flow="y">
+                <div class="nl-pipe-track">
+                  <div class="nl-pane is-active" data-node-id="source" data-pane-id="source"
+                       role="group" aria-roledescription="panel" tabindex="0">
+                    <div class="nl-pane-body"><div class="nl-pane-content"><!-- renderPane slot --></div></div>
+                    <div class="nl-pane-header"><span class="nl-pane-title">layout.ts</span>
+                      <span class="nl-pane-header-tail">fill 412×286</span></div>
+                  </div>
+                  <div class="nl-splitter" data-node-id="source" data-axis="y"></div>
+                </div>
+              </div>
+              <div class="nl-pipe-strip" role="tablist" data-pipe-id="editors" style="--group-color:#5eead4">
+                <div class="nl-pipe-strip-tabs">   <!-- 横向滚动容器 -->
+                  <button class="nl-pipe-strip-label is-manager-tab" role="tab"
+                          data-manager-tab="true" data-pipe-id="editors">Editors</button>
+                  <button class="nl-pipe-strip-tab is-active" role="tab" data-child-id="source" data-pipe-id="editors">
+                    <span class="nl-pipe-strip-tab-text">layout.ts</span>
+                  </button>
+                  <button class="nl-pipe-strip-tab" role="tab" data-child-id="test" data-pipe-id="editors">
+                    <span class="nl-pipe-strip-tab-text">layout.test.ts</span>
+                  </button>
+                </div>
+                <button class="nl-pipe-strip-add" data-pipe-id="editors">+</button>  <!-- 固定右端，不随 chip 滚动 -->
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="nl-pipe-strip" role="tablist" data-pipe-id="root">  <!-- root 的 strip 在 body 外，滚动时固定 -->
+          <div class="nl-pipe-strip-tabs">
+            <button class="nl-pipe-strip-label is-manager-tab" data-pipe-id="root">niri</button>
+            <button class="nl-pipe-strip-tab is-active" data-child-id="editors">Editors</button>
+            ...
+          </div>
+          <button class="nl-pipe-strip-add" data-pipe-id="root">+</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+```
+
+- pane 头栏（标题）在**底部**；pipe 的**组条带**（`.nl-pipe-strip`）也在底部，且位于 `.nl-pipe-body` **外面**：
+  body 负责滚动，strip 固定在 pipe 底部（横向 root 滚动时 tabs 栏保持不动）。`.nl-layer` 只是固定视口 frame，不滚动。
+- strip 结构：`[可横向滚动的 `.nl-pipe-strip-tabs`][固定 “+”]`；tab 轨道里第一个是
+  `.nl-pipe-strip-label.is-manager-tab`（`pipeName` 管理 tab，sticky 固定在左端、不可关闭），后面是子节点 chips。
+  “+” 不随 chip 滚动、有自己的背景和分隔线，永远不会被某个 tab 盖住。非 root 单成员 pipe 不显示 strip；
+  横向 root pipe 始终显示 strip。
+- 点击管理 tab 打开 `.nl-pipe-manager`（挂在同一个 `.nl-pipe` 内，`.nl-pipe.is-manager-open` 会隐藏
+  `.nl-pipe-body`）：列出该 pipe 的 tabs，支持勾选、逐项关闭、**Close selected / Close others / Close all**、
+  **Open**（聚焦并关闭面板）、**Rename**、**+ Pane**，以及一组占满/组合动作（见下）；`Esc` 或再次点击
+  管理 tab 关闭。面板是 runtime UI，不写进 `LayoutDoc`；批量操作逐条发出 `remove-pane` / `remove-pipe`（可撤销）。
+- 管理 tab 激活时背景使用不透明的 `--layout-manager-tab-active-bg`（sticky 覆盖在滚动 chips 上，不能透出下层文字）。
+- 宿主可通过 `renderPipeManagerActions(pipe, slot, { pipeId, root })` 往 `.nl-pipe-manager-actions` 追加自己的按钮；
+  demo 的 root manager 就用它放置 **Keys / Import JSON / Layers**（以及图层/JSON/快捷键入口），不再占顶栏。
+  `pipeName` 保持用户输入的大小写（不再强制 `text-transform: uppercase`）。
+- **管理面板动作（`.nl-pipe-manager-actions`）**：
+
+| 按钮 | `data-manager-action` | 名称/行为 |
+| --- | --- | --- |
+| **Full niri** | `fill-niri` | 目标 100% 占满 `.nl-root` 区域（不覆盖宿主在布局外的工具栏）；root 本身禁用；再点退出 |
+| **Web fill** | `fill-web` | 目标 100% 占满当前浏览器视口（`window.innerWidth × innerHeight`，会盖住 demo 上下栏）的“网页全屏”；再点退出 |
+| **Screen** | `screen` | 请求原生 Fullscreen API（`container.requestFullscreen()`）并把目标按 Full niri 填满全屏后的 root；失败自动回退，成功后再点/退出浏览器全屏清除 |
+| **Expand** | `expand` | **快速拉大且保持滚动**：纯布局方式临时放大（见下）；再点 **Collapse** 或 `Esc` 收起 |
+| **Ungroup** | `dissolve` | 解体该 pipe：发出 `dissolve-pipe`（可 Undo；跨轴解体时把 pipe 槽位宽度传给子节点）；root pipe 禁用 |
+| **Strip: …** | `strip-cycle` | 循环条带位置 `bottom → top → left → right`，发出 `set-pipe-strip-position`；也可由宿主/命令直接切任意边 |
+| 宿主按钮 | `data-host-manager-action` | demo：`keys`（快捷键面板）、`import`（Import JSON）、`layers`（图层面板；Layers 面板嵌在 `.nl-root` 顶层内） |
+
+  “Full niri / Web fill / Screen”三种占满都进入同一个 runtime fill 状态（`fill.mode` 区分
+  `niri`/`web`，screen 额外带原生全屏标记），目标 DOM 位置不变，用合成 viewport 几何二次渲染并加
+  `.is-fill-target`；**只把目标祖先**标记 `.is-fill-ancestor` 来解除 transform/clip，目标自身保持
+  `overflow:hidden` + 内部 `.nl-pipe-body` 正常滚动，所以内容不会溢出 root 或盖住自己的 strip。
+- **Expand 的纯几何方案**：`planPipeExpand(doc, targetId, options)` 从上到下只根据
+  viewport、`padding`、`gap`、`headerSize` 和树的 `pipeHasStrip` 计算每层可用流动长度：
+  - root → target 路径上每个子节点沿父 `flowAxis` 设为父可用长度的 100%（x=innerWidth；y=height−stripHeight）；
+  - target 子树内递归让每条边的子节点都填满父的可用流动长度（因此不同层级/不同 `flowAxis` 自动层层传导）；
+  - 每经过一个有 strip 的 pipe 就扣一次 `headerSize`（root strip + column strip = 扣 2 次）；
+  - 路径外的兄弟分支保持原尺寸，root/父 pipe 仍可原生滚动；**不改 `LayoutDoc`、不进 undo、几何用
+    `computeGeometry(..., { sizes })` 精确覆盖（绕过 min/max clamp）**。Expand 是单目标 runtime 状态，
+    目标被删除自动清除；保持当前 scroll offsets，`Esc`/Collapse 恢复原尺寸。
+- `splitter` 插在同一个 Pipe 的相邻子节点之间，拖它调整**前一个**节点的 `size`；单成员 Pipe
+  （只有一个子节点）也会在子节点沿 `flowAxis` 的尾边生成一个 `data-trailing="true"` 的 edge，
+  所以只有一个 pane 的 column 也能拖动调整高度/宽度；超过 `maxSplitterChildren`（默认 12）的长栈不渲染 splitter DOM。
+- **edge 默认不可见 & 两段式点击激活**：`.nl-splitter` 本身是透明碰撞箱（保留 hover / 点击 / 拖拽 / 长按），
+  视觉条 `::after` 默认 `opacity: 0`。需要显示时传 `showSplitters: true`（或
+  `handle.setShowSplitters(true)` / 给 `.nl-root` 设 `data-splitters="visible"`），或直接覆盖
+  `--layout-splitter-opacity`；`.nl-splitter` 仍带 `data-resize-mode="extend|resize"`、
+  `role="separator"`、`aria-orientation` 和说明 `title`。
+- **edge 激活模型（防误触）**：第一次点击 edge 只**激活**它（`.nl-splitter.is-edge-armed`，高亮保持）；
+  再点击同一个已激活 edge 才在 `extend` ↔ `resize` 间切换（`set-pipe-resize-mode`）。任何超过 2px 的
+  指针移动都取消“点击”判定；未激活 edge 直接拖拽只按当前模式 resize，不会切换或激活模式；长按（不移动、
+  松手）仍切换 `flow`。点击其他位置、按 `Esc` 或窗口失焦会取消激活。
+- 拖拽期间：`.nl-drag-ghost`（挂 body，chip 拖拽会多 `.is-chip`，拖出布局时 `.is-detach`）、
+  `.nl-drop-indicator`（挂在目标 pipe 的 track 里）、`.nl-drop-line`（挂在目标 strip 的
+  `.nl-pipe-strip-tabs` 里）、`.nl-root.is-dragging` / `.is-resizing` / `.is-detaching`。
+- **激活 pane 与 resize 高亮（niri 核心：激活 = 粗外 border）**：
+  - 激活 pane：`.nl-pane.is-active` 用 accent 粗外 border（`box-shadow: 0 0 0 var(--layout-active-border-width, 3px) var(--layout-accent)`）
+    + 标题 accent；不再有左上角 L 角标或独立琥珀色相。
+  - `extend` 模式：调整前一个节点。若激活 pane 就在被调整节点内（pane 自身即 active border；若节点是整条 pipe 则 pipe 画实线
+    `.nl-resize-bbox.is-active`）直接用激活 border 表达；若激活 pane 在别处/另一侧，在被调整节点上画
+    `.nl-resize-fade[data-dir="left|right|up|down"]` 虚线渐变覆盖层：向激活 pane 所在方向从 0%→50% 完全透明、50%→100%
+    渐显到 33% 透明度（远端竖/横边透明，靠激活侧边为 33% 虚线，顶/底或左/右线用 mask 渐变），相对方向变化时方向翻转。
+  - `resize` 模式（有后一个兄弟时）：两个相邻节点分别表达——不含激活 pane 的对侧节点画**虚线**
+    `.nl-resize-bbox.is-peer`（临时与 active 配对）；包含激活 pane 的一侧保持**实线**激活外 border（若该侧是整条 pipe 则 pipe
+    画实线 `.nl-resize-bbox.is-active`）。`data-kind="panes|pipes"`、`data-axis="x|y"`、`data-role="active|peer"`；
+    仍然是整节点/整 pipe 包裹，不散列内部 pane。单成员尾边在 `resize` 模式没有 next，退化为调整唯一节点。
+  - 根节点同时有 `.nl-root.is-edge-active` 与 `data-edge-mode="extend|resize"`；激活 edge 时带
+    `.is-edge-armed` 的 splitter 条可见；移动 pointer 离开 hover / 点击别处 / `Esc` 后的行为见上。
+  - 内环与强调边画在 pane 的 `::after` 覆盖层（`z-index:6`），位于底部标题栏之上，不会被 title 栏遮住；
+    外发光仍在 pane 本身。
+- 点击 pane 内容只聚焦不滚动父 pipe（`pointerdown` 的 focus 路径 `reveal=false`，`applyDoc` 不自动
+  scrollIntoView，`handle.focusPane()` 也不滚动）；否则部分可见的大 pane 会每次点击在顶部/底部对齐之间反复横跳。
+- **双击标题**：双击 pane 标题栏（`.nl-pane-header`）或 pipe 标题/chip，切换 **Full niri**（目标 100%
+  占满 `.nl-root` 区域；不是浏览器视口，demo 上下工具栏不会被盖住）；目标以合成 root 几何重绘
+  （pane/pipe 都可），其余内容 `visibility:hidden`，`Esc` 或再次双击退出。双击 **root pipe** 的管理
+  tab/标题则直接调用 `container.requestFullscreen()`（原生 Fullscreen API）。
+  三种“占满”的文案/入口区分：**Full niri**（root 区域）、**Web fill**（浏览器视口）、**Screen**（原生
+  Fullscreen API）；都暂放在 `.nl-pipe-manager` 的 actions 行里，双击默认走 Full niri。
+
+### 手势与键盘
+
+| 操作 | 指针 / 触屏 | 键盘 |
+| --- | --- | --- |
+| 聚焦 / 激活 tab | 点击 pane 或 chip | `←→↑↓` / `hjkl` |
+| 移动 pane / X 二层拖拽 | 拖 pane 头栏（≥4px，边缘自动滚动）；触屏直接拖。悬停到另一个 pane 时只有**两层**：**外层 X**（命中区，视觉隐藏，无 X 分界线）匹配父轴时在当前父 pipe 内重排/加入，不匹配轴向与内层菱形 union 新建嵌套 pipe；**内层菱形**（唯一可见视觉，4 段只高亮当前段）= 创建新的嵌套子 pipe（同轴也嵌套，上/下=`y`，左/右=`x`；`Shift + 菱形` 尝试 hoist 到最近同轴祖先分支）。reorder/join/hoist 不显示额外 hint，而是复用管道 edge 插入线 `.nl-drop-indicator[data-axis]`；group new pipe 仍显示菱形 + `New vertical/horizontal pipe · …` hint；拖到普通 pipe body 仍是沿 pipe 轴的插入条 | `Ctrl` + 方向 / `hjkl` |
+| 移动整个 Pipe | 拖嵌套 pipe 的 chip 到别的 pipe（加入）/ 拖出布局（拆到 root） | `Ctrl+Shift` + 方向 / `hjkl` |
+| 调整尺寸 | 拖相邻节点之间的 edge（触屏直接拖）；单成员 pipe 拖其尾边；悬停/拖动时高亮包裹被调整区域的 bbox（extend=前一个边框；resize=两个相邻节点合围的圆角 bbox） | `Alt` + `←→`（`Shift` ×3） |
+| 组内切换成员 | 点 strip 的 chip（聚焦并让相机滚动到可见）；在 `pipeName` 管理 tab 上**滚轮**快速切换前后 tab（新激活 tab 若超出相机范围，相机会以 `nearest` 跟随滚动） | 方向键 / `hjkl` |
+| 管理 tab | 点 `pipeName` tab 打开 `.nl-pipe-manager`（批量关闭/打开/改名/加 pane/Full niri/Web fill/Screen/Expand/Ungroup/Strip 循环切换）；`Esc` 关闭 | `Esc` |
+| 移动整个 Pipe | 除拖 chip 外，也可以直接**拖 `pipeName` 管理 tab**（拖到别的 pipe 成为嵌套组，拖出布局拆到 root） | `Ctrl+Shift` + 方向 / `hjkl` |
+| 关闭 tab | **鼠标中键**点击任意子 tab chip（默认开启，`middleClickClose:false` 可关）；管理 tab 不可关闭 | — |
+| 双击标题全屏 | 双击 pane 标题栏或 pipe 标题/管理 tab：进入/退出 **Full niri**（目标 100% 占满 `.nl-root` 区域，而非整个浏览器视口；demo 的上下工具栏不会被盖住）；双击 root pipe 标题 → 原生 `requestFullscreen()`；Web fill / Screen / Expand 在管理面板 actions 行 | — |
+| **chip 重排** | 鼠标：拖 chip 沿 strip 移动（`.nl-drop-line` 指示插入点）；触屏：**长按 ~320ms** 后拖 | —（`Ctrl+方向` 重排 pane） |
+| **chip 加入 / 脱离** | 拖到另一个 pipe 的 strip 或 body → 加入；拖出 `.nl-root` 外 → pane **默认套一个新 pipe**（`wrap-pane`），嵌套 pipe 拆到 root。**拖 pane 头栏出界**同样默认 `wrap-pane`；两个单成员 pipe 的 pane 通过拖头栏并入同一 pipe（空 pipe 自动清理，合并后出现 strip/2 个 chip） | — |
+| **splitter 模式** | **首次点击** edge 仅激活（`.is-edge-armed`，不高亮切换模式）；**再次点击同一已激活 edge** 才在该 pipe 的 `extend`（只增长前一个兄弟，后面不变；高亮前一个节点）↔ `resize`（前后两个 `+/-`、`-/ +`，总和不变；用单个圆角 `.nl-resize-bbox` 包裹两个节点，两 pane 或两 pipe 都是外围 bbox）之间切换；未激活 edge 直接拖拽只按当前模式 resize，不会切模式；点击别处 / `Esc` 取消激活；单成员 pipe 只有尾边，`resize` 拖拽退化为调整该节点 | — |
+| **splitter 切换 flow** | **长按** edge（`splitterLongPressMs`，默认 500ms）**且期间不移动、松手后**才切换该 pipe 的 `flow: scroll ↔ tabs`（`set-pipe-flow`）；按下后等一会儿再拖动仍按 resize 处理，不触发切换 | — |
+| 三指触屏滚动 | 默认开启（`threeFingerScroll: false` 可关）：三指拖动按 root pipe 的 `flowAxis` 滚动 root `.nl-pipe-body`（横向 root 横向滚，strip 固定） | — |
+| strip 滚动 / 方向 | 横向条带（bottom/top）：垂直滚轮转横向，chip 横滑/拖空白轨道；纵向条带（left/right）：按纵向滚轮/竖滑滚动，chip 拖拽与插入线也沿纵向；条带边可用管理面板 `Strip:` 或 `set-pipe-strip-position` 任意切换 | — |
+| 命名/管理 tab | 点 strip 左端 `pipeName` 管理 tab 打开/关闭 `.nl-pipe-manager`（`onPipeLabelClick` 额外通知；Rename 走 `onPipeRenameRequest`） | `Esc` 关闭面板 |
+| 取消手势 | `Esc` / `pointercancel` / 失焦 | `Esc` |
+
+触屏细节：chip 上**横向滑动 = 滚动 strip**、**长按后拖动 = 重排/加入/脱离**、轻点 = 聚焦；
+pane 头栏、splitter、chip 都设了 `touch-action: none`（由 Pointer Events 接管），pane 内容区保持原生
+滚动；`pointercancel` 回滚手势。
+
+```ts
+interactive: {
+  dragThreshold: 4,
+  dragSource: "header",        // "pane" 可整块拖
+  dragPreview: "label",        // "label"=标题文字 ghost；"element"=克隆整个 pane/pipe DOM
+  resizeStep: 40,
+  chipLongPressMs: 320,        // 触屏长按多久开始拖 chip
+  splitterLongPressMs: 500,    // 长按并松手（期间不动）切换 flow: scroll/tabs
+  middleClickClose: true,      // 鼠标中键关闭子 tab
+  threeFingerScroll: true,     // 三指触屏滚动 root pipe
+  autoScroll: { edge: 56, maxSpeed: 26 },
+  drag: true, resize: true, keyboard: true,
+}
+```
+
+### Demo：全局快捷键、历史面板与 JS Shell
+
+- **全局快捷键系统**（`packages/demo/src/shortcuts.ts`）：动作只声明一次（id/category/default keys），运行时按规范化组合键匹配（`Mod` = Ctrl/Cmd，`Mod+Shift+Z`、`Shift+N`、`?`…），输入框/`textarea`/`select`/`contenteditable` 内自动让键；覆盖写 `localStorage`。root manager 的 **Keys** 按钮或 `Mod+/` 打开仿 VSCode 的快捷键设置：搜索、点击录制新组合、冲突提示、单条清除（`Ctrl+Backspace`）、`Reset all`。默认：`N` 新 pane、`Shift+N` 新 pipe、`X` / `Shift+X` 关闭 pane/pipe、`Alt+E` 历史 pane、`Alt+J` JS shell pane、`G` 切换拖拽预览。**所有默认新增（`N`、`Shift+N`、strip `+`、manager `+ Pane`）现在默认创建 JS shell pane**，方便直接从 shell 启动其它类型 pane；`+100 panes` 压测仍循环 mock 类型。demo 顶栏不再放 Pane/Pipe +/-、Group、Clear、Keys、Import JSON、Layers 按钮（这些入口移至 root manager；Undo/Redo 用 `↶`/`↷`；清空等价于 root manager 的 **Close all** 或 JS shell `niri.close_all()`）。空布局显示 NO PANES，点击空白区域直接新增 pane。
+- **历史操作记录 pane**：core `LayoutHistory` 的 `HistoryEntry` 增加可选 `label`，`apply/applyBatch` 可传 label，并暴露 `futureEntries`（redo 栈）。demo 的历史 pane 实时列出 past/future 操作（批处理显示 ×N），支持 Undo/Redo 按钮与**点击某条历史回退到该步**；每条记录随 `handle.onUpdate` 事件刷新。
+- **空白 pane（`blank`）**：`niri.addPane("blank")` / `niri.addPipe("blank")` 可创建无 mock 内容的空白 pane（body 为空、无额外信息干扰，适合截图/纯布局验证）；`paneKindOf` 识别 `blank` 前缀，默认标题如 `blank · canvas`。
+- **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root manager 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行；CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
+- demo 通过在 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）。
+
+### Web JS Shell 包（`@niri-layout/shell-web` + `@niri-layout/shell-codemirror`）
+
+**包边界**
+
+- `@niri-layout/shell-web`：**零外部运行时依赖**（仅 type-only peer `@niri-layout/core`）。包含浏览器/bridge 执行器、`ShellHost` API 包装、`ShellStateStore`、shell DOM（`.nl-shell-*`）与 textarea fallback，以及 `ShellEditor` 注入协议；不 import 任何 CodeMirror。
+- `@niri-layout/shell-codemirror`：**唯一可选 CodeMirror 6 包**。直接 import 的 `@codemirror/state|view|language|commands|autocomplete|lang-javascript` 与 `@lezer/highlight` 全部列 `peerDependencies`（宿主拥有唯一实例，可安全共享/注入 `Extension`）；内部再动态 import CodeMirror 模块，挂载编辑器时才加载。`core` / `dom` / `shell-web` / demo 首屏包都不带 CodeMirror。
+- `@niri-layout/shell-codemirror` 依赖 `@niri-layout/shell-web`，提供 `createCodeMirrorEditor(options)`（返回 `Promise<ShellEditor>`）和便捷入口
+  `mountShellPaneWithCodeMirror(slot, { pane, host, store }, { extensions?, dark? })`。
+
+**宿主直接接入（推荐动态加载）**
+
+```ts
+import {
+  createMemoryShellStateStore,
+  mountShellPane,
+  type ShellEditorLoader,
+  type ShellHost,
+} from "@niri-layout/shell-web";
+
+const shellStore = createMemoryShellStateStore();
+const loadEditor: ShellEditorLoader = async (editorOptions) => {
+  const { createCodeMirrorEditor } = await import("@niri-layout/shell-codemirror");
+  return createCodeMirrorEditor(editorOptions);
+};
+
+const host: ShellHost = {
+  kinds: ["graph", "code", "list", "blank"],
+  actions: ["help", "theme"],             // 供 niri.runAction(...) 补全（可选）
+  addPane: (kind, options) => /* insert-pane → PaneId | null */ null,
+  addPipe: (kind, options) => /* insert-pipe → PaneId | null */ null,
+  runAction: (actionId) => /* host action */ false,
+  closeAll: () => {/* clear active root */},
+};
+
+function renderPane(pane, slot) {
+  if (paneKindOf(pane) !== "shell") return renderOtherPane(pane, slot);
+  return mountShellPane(slot, { pane, host, store: shellStore, loadEditor });
+}
+```
+
+- `mountShellPane` 同步返回 cleanup（满足 `renderPane` 契约）：立即显示 textarea fallback，`loadEditor` 解析后（`createCodeMirrorEditor` 再异步加载 CodeMirror）才替换为 CodeMirror；加载失败保留 textarea；若在加载完成前销毁则立刻 `next.destroy()`；已聚焦会还给新编辑器；保留已输入代码。
+- 状态按 `pane.id` 存在 `ShellStateStore`：`{ code, runtime, output, running }`；默认 `createMemoryShellStateStore()`。关闭 pane 不删状态，便于 undo 恢复 shell 代码；宿主可按需 `store.delete(id)` 或替换为 localStorage 持久化。
+- `ShellEditor` 仅暴露 `element / getValue / setValue / focus / destroy`，不泄漏 `EditorView`；`CodeMirrorEditorOptions` 接受 `extensions?: Extension[]` 与 `dark?`（默认从 `.nl-root[data-theme]` 推断，night 为 dark；编辑器/补全 tooltip 颜色走 CSS 变量，主题切换自动跟随）。
+- 自动补全保留 JavaScript 语言自身 snippets/局部变量补全，并通过 `languageData` 追加：
+  `niri.kinds / addPane / addPipe / runAction / close_all / closeAll`、`niri.addPane|addPipe("...")` 内补全 `host.kinds`、`niri.runAction("...")` 内补全 `host.actions`、`addPane/addPipe({ ... })` 选项键 `id/title/size/pipeId`、`console.*` 与 `print` / `niri` / `console` 全局。
+- 键盘：`Mod+Enter`（Prec.highest）运行；`.cm-content[contenteditable]` 被现有快捷键/pointer typing guard 忽略（输入时不会触发 `N` 等全局动作）；补全 tooltip 使用 `tooltips({ parent: .nl-root })`，避免被 `.nl-pane` transform/`.nl-pipe-body` overflow 裁切，并继承布局主题变量。
+
+**Shell CSS 变量**（`ensureShellStyles` / `.nl-shell`）
+
+`--nl-shell-bg` `--nl-shell-fg` `--nl-shell-muted` `--nl-shell-border` `--nl-shell-soft-border`
+`--nl-shell-accent` `--nl-shell-code-bg` `--nl-shell-output-bg` `--nl-shell-button-bg` `--nl-shell-button-fg`
+`--nl-shell-font` `--nl-shell-mono` `--nl-shell-editor-height`（默认 180px）
+`--nl-shell-syntax-keyword` `--nl-shell-syntax-string` `--nl-shell-syntax-number` `--nl-shell-syntax-comment` `--nl-shell-syntax-invalid`
+
+默认回退到 `--layout-pane-bg` / `--layout-fg` / `--layout-pane-border` / `--layout-accent` / `--layout-font-family`，因此三套主题自动适配。
+
+**零运行时 / tree shaking 验证**
+
+- `packages/dom/package.json`、`packages/core/package.json`、`packages/shell-web/package.json` 无 CodeMirror；
+- `packages/shell-codemirror/package.json` 的 CodeMirror 模块均在 `peerDependencies`（`devDependencies` 仅供本仓类型检查/测试）；
+- demo `renderDemoPane` 动态 `import("@niri-layout/shell-codemirror")`，适配包内部再动态 `import("@codemirror/*")`；`bun run demo:build` 产物把 CodeMirror 拆成独立 async chunk，首屏 `main-*.js` 未包含；e2e 记录打开 shell 后才出现 script 请求。
+- `packages/shell-codemirror/test/completions.test.ts` 覆盖 niri 成员/kinds/actions/options/console/globals；`packages/shell-web/test/shell-web.test.ts` 覆盖执行器、状态存储与 bridge fallback。
+
+### Pane 拖拽 X 区语义（两层：外层 X 重排 / 内层菱形四段新建嵌套）
+
+目标 pane 只分两层，命中和绘制共用同一几何：
+
+- 归一化 `nx = dx/(w/2)`、`ny = dy/(h/2)`；`|nx| + |ny| <= 0.75` 为**内层菱形**（宽高各占 pane 75%，
+  面积约 28%，既容易命中又给外层留出足够面积）；菱形外为**外层 X 四楔形**（沿两条对角线分上/右/下/左）。
+- **内层菱形（inner）**：进一步分成上/右/下/左 4 个 kite 小段，悬浮到哪一段只高亮该段；指向的段决定
+  `flowAxis`（上/下=`y`，左/右=`x`）并创建新的嵌套子 pipe（`group-panes`），顺序上/左让 dragged 在前，下/右在后。
+  同轴嵌套也允许（如 `x > x > x` 产生多层 strip）；若目标父 pipe 是单成员非 root 且被全部组合走，仍折叠替换空父 pipe。
+  `Shift + 菱形`：沿父链找最近同轴祖先 pipe，把 pane 插到包含目标的子分支前/后（`move-pane`，hint `Hoist into …`）；
+  没有匹配祖先则回退新建。
+- **外层 X（outer，命中区隐藏）**：
+  - 当落点方向轴 == 目标 pane 直接父 pipe 的 `flowAxis`（如横向 pipe 的左/右、纵向 pipe 的上/下）：
+    在当前父 pipe 内 `move-pane` 插到目标前/后（上/左在前，下/右在后）；**不显示额外 hint / pane overlay**，
+    直接复用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]` 指示前/后位置。
+  - 当方向轴 != 父 pipe 的 `flowAxis`（如横向 root 上的上/下）：**与内层菱形 union**，按 group 语义创建新的嵌套子 pipe
+    （`group-panes`，`flowAxis` = 落点方向轴），仍显示菱形与 `New vertical/horizontal pipe · …` hint；
+    即只有与父 pipe 轴一致的方向才 reorder，其余方向都是 group new pipe。
+- **普通 pipe body / strip chip**：仍按 pipe 轴插入/重排，不新建 pipe；**拖出 root**：`wrap-pane` 包一层新 pipe。
+- **组合时的尺寸记忆**：`group-panes` 传 `anchorPaneId = targetPaneId`，新 pipe 的 `size` 继承目标 pane 原来的槽位宽度（例如把 pane2 拖到 pane1 下方，新的竖向 pipe 宽度 = pane1 宽度）；Ungroup 时跨轴把该宽度传回子 pane。**新增同向 pipe（`fresh.flowAxis === 旧父轴`）时**，若子 pane 的 `size` 是省略的默认值，拖拽端把当前几何长度通过 `paneSizes` 传下并物化为新 pipe `flowAxis` 上的数值（例如 root 内 pane1/pane2，把 pane2 拖到 pane1 右侧新建同向 x pipe，pane2 保持原宽度而不是缩成新 pipe 的一半）；显式 `fit`/`fill`/数字 token 保持语义。`wrap-pane` 同轴拆出也通过 `paneSize` 做同样的事。
+- **Ungroup 原语统一**：`dissolve-pipe` 与所有会减少成员的结构命令（`remove-pane` / `move-pane` / `wrap-pane` /
+  `group-panes` / `remove-pipe` / `move-pipe`）共用同一个 promote/ungroup 原语：非 root pipe 变空按
+  `keepEmptyPipes` 清理，变成只剩 1 个子节点时**自动把该子节点提升到父 pipe 原槽位（等同 Ungroup）**并传播槽位
+  size——所以两 pane 组里拖出一个 pane 后直接得到同级 pane1 pane2，而不是残留一个 singleton `Group` 包裹。
+- **视觉**：外圈 X 楔形与 X 对角线隐藏（DOM 保留兼容/命中），视觉上只有内层菱形可见；4 段菱形底色统一用
+  **主体色 accent**（`--layout-accent`，只有当前方向段高亮，不再使用绿色/紫色 drop CSS token）。
+  `.nl-drop-indicator.is-pane-zone` 含 4 `.nl-pane-drop-zone`（`display:none`）+ `.nl-pane-drop-diamond`
+  （4 `.nl-pane-drop-diamond-part`）+ 2 `.nl-pane-drop-x`（`display:none`），带 `data-zone="inner|outer"`、
+  `data-direction`、`data-kind="move|group|hoist"`；group 时 `.nl-drop-hint` 显示动作与目标 pipe 名，
+  move/hoist（reorder/join）改用管道 edge 插入线且不显示 hint。
+- 尺寸依据/参考实现与设计原则见 [`UX.md`](./UX.md)（Dockview compass、VS Code drop target、Atlassian hitbox、GridStack nested、dnd-kit nested）。
+
+### 弹出（pop-out surfaces）
+
+一个能力、四种目标，统一在 `openSurface(handle, options)`：
+
+| kind | 形态 | 机制 | 状态同步 | 可用性 |
+| --- | --- | --- | --- | --- |
+| `"layer"` | 同文档 layer | 不弹出，只 `focus-layer` + `style` | 无需 | 全平台（已有） |
+| `"pip"` | Document Picture-in-Picture | `documentPictureInPicture.requestWindow()` + 在新文档里再 mount 一个实例 | **不需要**（同 realm，直接调用） | Chromium 116+；一次一个 |
+| `"window"` | 新浏览器窗口 | `window.open(url, name, features)` → 新文档加载 pop-out 入口页 | `BroadcastChannel` 传 doc + command | 全平台 |
+| `"tab"` | 新浏览器标签 | 同 `"window"`，只是 `features` 为空（`windowName="_blank"`） | 同上 | 全平台 |
+
+`window` 与 `tab` **是同一套实现**（同一入口页、同一协议），只有 `window.open` 参数不同。
+
+```ts
+import { openSurface, mountPopoutPage } from "@niri-layout/dom";
+
+// 主窗口：点“弹出”时调用（必须在用户手势里同步调 openSurface，否则会被弹窗拦截）
+const surface = openSurface(handle, {
+  layerId: "overlay",
+  kind: "window",                          // "pip" | "window" | "tab"
+  url: new URL("popout.html", location.href).href,   // window/tab 的入口页（同源）
+  dispatch: (cmd) => { if (history.apply(cmd)) handle.update(history.doc); },
+  mount: { renderPane, paneClass, options, bounds, interactive, onAddPane }, // PiP 文档里的挂载参数
+  pipSize: { width: 760, height: 520 },
+  onClose: () => { /* 恢复 main 里该层的样式/显隐 */ },
+});
+surface.window;   // Window | null
+surface.close();  // 收回 layer + 关闭窗口
+
+// 入口页 popout.html：
+mountPopoutPage(document.getElementById("popout")!, {
+  renderPane, paneClass, options, bounds, interactive, onAddPane,
+  onHandle: (popupHandle) => { /* 可选 */ },
+});
+```
+
+**语义与协议**
+
+- `openSurface` 发 `set-layer-detached { layerId, detached: true }`；主窗口渲染器跳过 `detached` 的层，
+  弹出窗口只渲染 `filterDocForLayer(doc, layerId)`（该 layer 的子树）。
+- 主窗口是唯一 source of truth。`window/tab` 用 `BroadcastChannel("niri-layout:" + channel)`：
+  `hello → doc`（pop-out 挂载时拉取）、`doc`（主窗口每次 `onUpdate` 广播）、`command`（弹窗内手势 →
+  主窗口 `validateCommand` 后 `dispatch`）、`bye`（`pagehide`）与 `close`。`channel`/`layer` 走 URL query。
+- `pip` 不需要协议：在 PiP 文档里建容器、复制 `--layout-*` 变量与 body 主题、直接 `mountLayout`，
+  命令直接调 `dispatch`，主窗口 `onUpdate` 直接 `pipHandle.update(filtered)`。
+- 每个 layer 同时只应存在于一个 surface（宿主管理；再次弹出前先 `close()`）。
+- 关闭路径：窗口 `pagehide` → `bye`；主窗口每 400ms 轮询 `win.closed` 兜底；`surface.close()` 主动关。
+  三者都会 `set-layer-detached { detached: false }` 并回调 `onClose`。
+
+**已知边界（参考 dockview 的坑，但我们的模型让它更薄）**
+
+- 入口页必须与主页面**同源**（`BroadcastChannel`）；跨源 pop-out 需要换成 `postMessage` + `targetOrigin`。
+- 弹窗被拦截：`window.open` 返回 null → `openSurface` 抛错；`documentPictureInPicture` 不存在 → 抛错。
+  在用户手势里同步调用；出错就留在 layer 形态。
+- 样式/主题不会自动跟着走：PiP 会复制 `.nl-root` 上的 `--layout-*` 与 body 主题；
+  新窗口/新标签的入口页**必须自己 import 宿主样式**（demo 的 `popout.html` 引用了同一份 `style.css`）。
+- `window.open` 窗口里 `opener` 不保证存在（`noopener`），所以通信只用 `BroadcastChannel`。
+- 跨窗口拖拽**不做**：原生不支持，改为菜单/命令「弹出到窗口 / 收回」。
+- 一个窗口里如果有多层，弹出的是**该层整棵树**（单层），不是多个层。
+
+### 主题（3 套 + 自动日夜）
+
+库内置三套主题，通过 `.nl-root[data-theme="…"]` 切换，全部照明/边框/表面颜色都由主题 token 提供：
+
+| 主题 | `data-theme` | 视觉 |
+| --- | --- | --- |
+| 夜间 OLED 纯黑 | `night` | 背景/层/pipe/pane 全部 `#000`，低亮度灰边框，冷蓝 accent（适合 OLED 省电/夜间） |
+| 日间水墨屏纯白 | `day` | 背景/pane 纯白 `#fff`，墨黑文字 `#111`，灰阶边框与灰阶 accent（接近墨水屏/纸面） |
+| 淡黄色护眼 | `warm` | 米黄纸面 `#f5edd9` / `#fbf5e7`，暖棕文字与琥珀 accent（降低蓝光） |
+
+- 默认 `theme: "auto"`：`prefers-color-scheme: dark` → `night`，light → `day`；监听媒体查询实时切换。
+- `mountLayout(el, { theme: "auto" | "night" | "day" | "warm" })` 设置初始主题；之后 `handle.setTheme(mode)`；
+  `handle.theme` 返回解析后的 `night|day|warm`，`handle.themeMode` 返回原始模式；`onThemeChange` 通知宿主壳。
+- 不用 JS 也可用纯 CSS：给 `.nl-root` / 宿主根设 `data-theme="night|day|warm"`；没有属性时 CSS media query
+  自动按系统明暗选 `night`/`day`。
+- demo 工具栏 `Theme` 按钮（或 `T` 键）按 `Auto (日夜) → Day ink → Night OLED → Warm` 循环并写入独立 localStorage；
+  整个 demo 壳、toast、面板、mock 内容都随主题切换；pop-out / PiP 也会继承主题。
+- 旁边的 `Density` 按钮（或 `D` 键）循环 `Auto → Compact → Default → Touch` 并持久化；demo 工具栏按钮同样默认 32px、
+  触屏 44px；pop-out / PiP 也会继承 `density` 模式。
+
+### 密度 / DPI、文字与间距
+
+库把「文字、间距、按钮尺寸」拆成三组可独立覆盖的 CSS 变量，再用一个 **density 预设**作为整体 DPI 旋钮
+（`DPI = 文字 + 间距 + 控件`），而不是把一切绑死在一个 scale 上：
+
+| density | 根 `data-density` | 文字（base / sm / xs） | 间距（gap / padding） | 内置控件高度 | 典型场景 |
+| --- | --- | --- | --- | --- | --- |
+| `compact` | `compact` | 11 / 10 / 9px | 6 / 6px | 26px | 鼠标键盘、信息密集桌面 |
+| `default` | `default` | 12 / 11 / 10px | 8 / 8px | 32px | 默认桌面 / 键鼠 |
+| `touch` | `touch` | 14 / 13 / 12px | 12 / 12px | 44px | 触屏 / 触摸笔 |
+
+- 默认 `density: "auto"`：`(pointer: coarse)` 为真选 `touch`，否则 `default`，并监听 media query 实时更新。
+- 预设内部只覆盖 `--_nl-density-*` 私有变量，公开变量由它们派生；因此宿主或单个部件仍可覆盖：
+  ```css
+  .nl-root {
+    --layout-font-family: "Inter", sans-serif;  /* 只换字体 */
+    --layout-font-size: 15px;                   /* 只换正文 */
+    --layout-control-size: 40px;                /* 只换按钮最小高度 */
+    --layout-gap: 14px;                         /* 只换节点间距 */
+  }
+  ```
+- 公开变量：`--layout-font-family`、`--layout-font-size` / `--layout-font-size-sm` / `--layout-font-size-xs`、
+  `--layout-control-size`、`--layout-ui-gap`、`--layout-gap`、`--layout-padding`、`--layout-scroll-padding`、`--layout-header-size`。
+  其中 `--layout-gap` / `--layout-padding` / `--layout-scroll-padding` / `--layout-header-size` 会被几何读取（density 改变会重算几何）；
+  `--layout-scroll-padding`（默认 `4px`，对应 `LayoutOptions.scrollPadding`）是每个 pipe 滚动 body 内部预留的呼吸间隙，
+  由 `NodeBox.inner` 统一扣除，保证激活 pane 的 3px 粗外 border 与 resize bbox 不被 `overflow` 裁掉；
+  所有内置按钮（pipe 管理面板、strip label/chip/`+`、pane header）默认最小高度 32px（touch 44px）。
+- 宿主壳不必跟库的密度耦合：demo 自己的工具栏按钮也有 `--ui-control` / `--ui-font` / `--ui-space`，
+  通过 `onDensityChange` / `document.documentElement.dataset.density` 同步，默认同样是 32px。
+
+### 间距：统一模型 + 每 pipe 覆盖
+
+- **统一公式**：所有兄弟节点（pane↔pane、pane↔pipe、pipe↔pipe）在一个 pipe 内共用同一个间距；
+  根布局 `--layout-gap`（`LayoutOptions.gap`）是默认值，`--layout-padding` 是 layer 外圈 inset。
+  这样几何、splitter 命中、drop 指示线、auto-scroll 都只读一个 `gap`，不会出现「视觉间距和拖拽判定打架」。
+- **按 pipe 覆盖**：`Pipe.gap?: number | null` 可给某个 pipe 单独设置子节点间距，**省略时继承父 pipe**，
+  `null` 回退到根布局 `--layout-gap`。`computeGeometry` 解析进 `NodeBox.gap`，DOM 的 splitter / drop indicator
+  也使用解析后的 `box.gap`；拖拽提交的 `resize-node`/`resize-pair` 数值仍由几何算出，因此与间距一致。
+- 不建议给 pane/pipe 分成两套独立 gap：同一 pipe 里两类节点可能混排，双 gap 会让等分公式、拖拽索引和布局
+  预览都不一致；需要「内紧外松」时用嵌套 pipe + `Pipe.gap` 更清晰。
+
+### 可继承的 Pipe 特性（为什么不需要信号运行时）
+
+`Pipe` 的三个行为字段**按树继承**：`flow`（默认 `"scroll"`）、`resizeMode`（默认 `"extend"`）、`gap`（默认回退根 gap）。
+新插入的子 pipe 不写字段就自动继承父 pipe；显式值覆盖；`null` 显式重置为默认值（停止继续向上继承）。
+
+```ts
+resolvePipeTraits(doc, pipeId): { flow: "scroll" | "tabs"; resizeMode: "extend" | "resize"; gap: number | null }
+```
+
+- 这是纯函数 + `WeakMap<LayoutDoc, ...>` 的记忆化：一个不可变 `doc` 第一次查询时建立父节点索引和缓存，
+  之后同一 `doc` 的解析 O(1)，新文档自然得到新缓存；`computeGeometry` 把结果写入 `NodeBox.flowMode/resizeMode/gap`，
+  DOM 的 splitter / strip / 长按 flow 切换直接读几何或 `resolvePipeTraits`，无需在每个组件里重复向上找。
+- **不引入 signal 运行时**：布局状态的所有权是「不可变 `LayoutDoc` + 显式 `handle.update()` / `applyCommand()`」，
+  没有需要细粒度订阅的派生图；`LayoutDoc` 本身是纯数据、必须可序列化、core 零依赖。引入 `@preact/signals-core`
+  或类似库会打破 core 的零依赖与文档可序列化边界；宿主（Svelte/React/VSCode）可以自由使用自己的 store/signal，
+  把新 `doc` 交给 `handle.update` 即可，`A/B` 两套响应式系统不必耦合。
+- `set-pipe-flow` / `set-pipe-resize-mode` / `set-pipe-meta { gap }` 修改字段时遵循同一规则：
+  已是目标有效值时是 no-op（返回同一 doc 引用）；显式切到默认值时会写入显式值/`null` 以切断继承。
+
+### 渐进式定制：从 CSS 到渲染管线
+
+调用者有四层渐进式控制面，不需要修改核心包；层与层可以混用：
+
+1. **样式/主题层**：CSS 变量（`--layout-*`、圆角、字体、密度、相机）与稳定的 DOM class/data 属性（`.nl-pane-header`、`.nl-pane-title`、`.nl-pipe-strip-tab`、`[data-node-id]`…）。适合主题、圆角、密度和纯视觉覆盖。
+2. **槽位层（推荐默认）**：`renderPane`（body）、`renderPaneTitle`（标题）、`renderPaneActions`（头栏按钮，按钮自动不触发拖拽）、`renderStripChip`（tabs chip 内容）、`paneClass`。库保留 DOM 壳、结构定位、事件委托与生命周期；每个渲染函数可返回 cleanup，pane 移除/demount 时统一调用。比如给每个 pane title 加按钮只需 `renderPaneActions`，不必接管整个 pane。
+3. **稳定部件 + 后置管线层**：`handle.getPaneParts(id)` 返回 `{ root, body, content, header, title, actions, tail }`；`getPipeParts(id)` 返回 `{ root, body, track, strip }`。`onAfterRender({ root, doc, geometry })` 在每个 render 帧的最后执行，类似渲染管线的自定义流程节点，可对已渲染 DOM 做二次 HTML 调整；注意不要改布局状态（几何唯一来源仍是 core，下一帧 render 会重新投影）。
+4. **完全自定义渲染器**：TUI/Svelte/Canvas 等直接使用 `@niri-layout/core` 的 `computeGeometry` + 命令 reducer，再参考 DOM adapter 消费 `geometry` 与 `activate`。`term.ts` 只依赖 core 就是这条路径的证明。
+
+设计原则：**渐进暴露稳定 facade，不暴露内部可变实例**（例如不把 `PipeRecord`/`PaneRecord` 给宿主；只给稳定 DOM 部件和槽位）。TUI 侧不强行复用 DOM 类型，未来把“节点视图协议”抽成 renderer-agnostic 接口；DOM 与 TUI 共用 core 的几何/命令，自定义流程节点由各自 adapter 提供。这样 Pane 继续作为**叶子/子应用生命周期隔离容器**（外部内容挂载、measure、cleanup、pointer 事件边界），Pipe 继续作为**布局/分组/滚动容器**；两者不建议合并。合并后“内容生命周期”和“标签组/滚动隧道”耦合，外部子应用（编辑器、终端、iframe）会失去稳定宿主边界。两个 pane 重组用现有 `move-pane` 并入同一 pipe 即可（空源 pipe 会被 prune / 或 `wrap-pane` 建新组）；不需要把 Pane 溶进 Pipe。
+
+### 拖拽预览：两套默认样式
+
+`interactive.dragPreview`（或 `handle.setDragPreview(mode)`）：
+
+- `"label"`（默认）：现有的紧凑标题文字 ghost，轻量、不改 DOM。
+- `"element"`：**克隆整个 pane 或 pipe DOM** 作为浮动预览（包含头栏、内容、strip；克隆会去掉 `data-node-id`/`data-pane-id`/`id` 等身份属性与激活态，放进 `.nl-root` 壳并复制宿主 CSS 变量，保证主题/密度/内容样式一致）。pane 头栏拖拽克隆 `.nl-pane`，chip 拖拽克隆被拖节点（pane 或整棵 pipe）。原 DOM 不搬动、pointer capture 不受影响；drop 逻辑和提交时机完全不变。
+
+### 相机移动动画
+
+- 默认开启：键盘/几何导航、strip chip 点击、`scrollToPane`、`ensureVisible` 等相机滚动会做补间；布局结构变化
+  （transform 位移）也使用同一 `--layout-camera-easing`。用户手动 `wheel` / `pointerdown` / `touchstart`
+  会立即打断正在进行的相机动画。
+- 配置优先级：`mountOptions.cameraAnimation / cameraDuration / cameraEasing` > `handle.setCameraAnimation()` 
+  > CSS 变量 `--layout-camera-duration`（默认 180ms）/ `--layout-camera-easing`（默认 `cubic-bezier(.2, .8, .2, 1)`）。
+- 曲线支持 CSS 系统的 easing：`linear`、`ease`、`ease-in`、`ease-out`、`ease-in-out`、`cubic-bezier(x1,y1,x2,y2)`、
+  `steps(n, position)`、`step-start` / `step-end`，以及现代 CSS `linear(...)` 分段点；解析在 `packages/dom/src/easing.ts`，
+  不引入动画/补间依赖。无效曲线回退默认曲线。
+- 关闭：`mountLayout(el, { cameraAnimation: false })` 或 `handle.setCameraAnimation(false)`；此时滚动立即到位，
+  根元素设置 `data-camera-motion="off"` 关闭 transform/overlay transition。`prefers-reduced-motion: reduce`
+  始终自动禁用相机动画（`handle.cameraAnimation.enabled === false`）。
+- 单独调曲线/时长：`handle.setCameraAnimation({ duration: 260, easing: "ease-out" })`，
+  传 `{ easing: undefined }` 可回到 CSS 变量默认值。
+
+### 统一激活原语 `activate(target, options)`
+
+所有「激活某个目标」的输入路径现在都走同一个原语（`packages/dom/src/activation.ts` + `mount.ts` 的 `activate`）：
+
+```ts
+type ActivationCamera = "none" | "nearest" | "start" | "center";
+interface ActivateOptions {
+  by?: string;                    // 来源：api / pointer / strip / wheel / keyboard / manager / focus / drag
+  camera?: ActivationCamera | null; // "none"=保持相机；nearest/start/center=把 pane 滚入视野
+  focusDom?: boolean;             // 是否把 DOM 焦点移到 pane（preventScroll），默认 true
+  emitCommand?: boolean;          // 是否 emit focus-pane 让 doc/layer 跟随，默认 true
+  closeManager?: boolean;         // 激活前是否关闭 pipe manager 面板，默认 false
+}
+handle.activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
+```
+
+- `target` 可以是 **Pane** 或 **Pipe**：Pane 直接作为目标；Pipe 解析成所属 layer 的 activePane（若在该子树内）否则该子树的第一个 pane；返回实际激活的 `PaneId`；不存在的 target / 无 pane 的 pipe 返回 `null`。
+- 顺序固定：关闭 manager（可选）→ emit `focus-pane`（同步落库/更新 geometry）→ 按 `camera` 执行 `scrollPlanForPane` + 相机补间 → DOM focus（`preventScroll`）→ 通知 `onActivate`。宿主必须像现有约定一样在 `onCommand` 里同步 `handle.update()`，否则滚动计划会用旧几何。
+- 内置调用点：
+
+| 来源 `by` | target | camera | 其他 |
+| --- | --- | --- | --- |
+| `pointer`（点击 pane） | pane | `none` | 点击部分可见 pane 不抢相机 |
+| `strip`（点 chip） | 子节点 | `nearest` | `closeManager` |
+| `wheel`（pipeName 滚轮） | 循环到的子节点 | `nearest` | `closeManager`；滚轮事件 `preventDefault` 后不再被输入的取消相机监听误杀 |
+| `keyboard`（方向键导航） | 邻居 pane | `nearest` | 键盘焦点随 pane |
+| `manager`（manager Open/聚焦） | 子节点 | `nearest` | `closeManager` |
+| `drag`（拖放/脱离结束） | 被拖节点 | `nearest` | `focusDom:false, emitCommand:false`（只保持可见） |
+| `focus`（Tab 进入 pane） | pane | `none` | `focusDom:false`，已 active 时跳过 |
+| `api`（公开 `handle.focusPane`） | pane | `none` | `emitCommand:false`，仅聚焦 DOM |
+| `api`（公开 `handle.activate`） | pane/pipe | 默认 `none` | 默认 emit；由调用者显式指定 camera |
+
+- 这样避免了之前在 pointer.ts / mount.ts 各处复制 `emit({focus-pane})` → `focusPane(...)` → `ensureVisible(...)` 的顺序差异，也让「哪条路径要动相机」变成显式参数；`onActivate` 的 `by` 为后续来源追踪/多输入路由留出统一入口。
+
+**CSS token / 圆角**
+
+`--layout-gap` `--layout-padding` `--layout-scroll-padding` `--layout-radius` `--layout-transition` `--layout-header-size`
+`--layout-font-family` `--layout-font-size` `--layout-font-size-sm` `--layout-font-size-xs`
+`--layout-control-size` `--layout-ui-gap` `--layout-camera-duration` `--layout-camera-easing`
+`--layout-fg` `--layout-accent` `--layout-bg` `--layout-layer-bg` `--layout-pipe-bg` `--layout-pane-bg`
+`--layout-pane-border` `--layout-pane-header-bg` `--layout-pane-header-fg`
+`--layout-tab-bg` `--layout-tab-active`（组 strip 的激活色；组色走 `pipe.color` → `--group-color`）
+`--layout-manager-tab-active-bg`（管理 tab 激活时的不透明背景）
+`--layout-min-pane-width` `--layout-min-pane-height` `--layout-min-pipe-size`
+`--layout-max-pipe-size` `--layout-collapsed-width`
+
+主题 token 可在主题选择器内覆盖（例如 `.nl-root[data-theme="warm"]`），三套主题分别设置 `--layout-bg/fg/pipe-bg/
+pane-bg/pane-border/pane-header-bg/pane-header-fg/tab-bg/tab-active/manager-tab-active-bg/accent` 等。
+
+**圆角矩形（按部件细分，全部是 CSS 变量，一处可改）**
+
+`--layout-radius` 是总旋钮；以下别名默认继承它，需要时单独覆盖：
+
+`--layout-root-radius`（默认 0）`--layout-pipe-radius` `--layout-pane-radius`
+`--layout-strip-radius`（底部条带）`--layout-tab-radius`（默认 6px）`--layout-control-radius`
+（按钮/管理控件，默认 5px）`--layout-manager-row-radius`（默认 6px）
+`--layout-fill-radius`（占满目标，默认 0）`--layout-ghost-radius`（拖拽 ghost，默认 8px）
+
+```css
+/* 例：统一 16px 圆角，pane 更紧凑，管理按钮更圆 */
+.nl-root {
+  --layout-radius: 16px;
+  --layout-pane-radius: 12px;
+  --layout-tab-radius: 8px;
+  --layout-control-radius: 8px;
+  --layout-manager-tab-active-bg: #263a55;
+}
+```
+
+**edge / resize 高亮（默认隐藏 edge；激活 pane 与 resize 用不同色/形）**
+
+`--layout-splitter-opacity`（默认 `0`；设 `0.55` 或 `data-splitters="visible"` 显示视觉条）
+`--layout-splitter-color` `--layout-splitter-active-color`
+`--layout-active-border-width`（激活 pane 粗外 border 宽度，默认 `3px`）
+`--layout-resize-border-color`（peer 虚线 bbox / extend 渐变线颜色）`--layout-resize-ring-size`（默认 `1px`）
+`--layout-resize-glow-color` `--layout-resize-glow-size`（默认 `2px`，设 `0` 关闭外发光）
+`--layout-resize-edge-color`（朝向 edge 的强调边颜色）`--layout-resize-edge-size`
+（默认 `3px`，设 `0` 关闭加粗边）
+激活 pane 是 accent 粗外 border（`.nl-pane.is-active`）；resize peer 用虚线 `.nl-resize-bbox.is-peer`，active 侧保持实线（pane 用 active border，pipe 用 `.nl-resize-bbox.is-active`）；extend 对非 active 调整节点用 `.nl-resize-fade` 虚线渐变。条带边通过 `.nl-pipe[data-strip-position="bottom|top|left|right"]` 切换布局/圆角/边框。
+
+```css
+/* 示例：显示 edge 条 + 更细的高亮环 + 4px 强调边 */
+.nl-root {
+  --layout-splitter-opacity: .55;
+  --layout-resize-border-color: #7cc4ff;
+  --layout-resize-ring-size: 1px;
+  --layout-resize-glow-size: 0px;
+  --layout-resize-edge-color: #4aa8ff;
+  --layout-resize-edge-size: 4px;
+}
+```
+
+挂载时也可以 `mountLayout(el, { doc, showSplitters: true, ... })`，之后用
+`handle.setShowSplitters(true/false)` 动态切换；不想用视觉条时保留默认即可，碰撞箱和 pane
+高亮仍然完整工作。所有样式都可用 `.nl-pane.is-active`、`.nl-resize-bbox.is-active/.is-peer`、
+`.nl-resize-fade[data-dir]` 与上述 `--layout-*` 变量（含 `--layout-pane-radius`）覆盖，无需改库源码。
+
+管理器面板、root strip、全屏等可用 class 覆盖：`.nl-pipe-manager` / `.nl-pipe-manager-row` /
+`.nl-pipe-manager-actions` / `.nl-pipe.is-manager-open` / `.nl-root.is-fill-active` /
+`.is-fill-target` / `.is-fill-ancestor`。
+三指滚动与中键关闭都用原生 Pointer/Touch/Mouse 事件实现，**不引入第三方手势库**（保持 core 零依赖、
+dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均位移）。
+
+分组颜色来自 `Pipe.color`（写进 `--group-color`）；`"blue"` 这类纯词会变成
+`var(--blue-color, blue)`，方便宿主用主题变量覆盖。
+
+## 交互设计思路（与 niri 的异同）
+
+本库是 **DOM / 嵌入式布局库**，不是窗口管理器；"niri" 是致敬 niri 滚动平铺模型的名字。设计目标是让
+一个网页/IDE Webview/终端里的面板树，拥有 niri 式的空间直觉，同时适配浏览器里的标签组、指针/触屏和宿主主题。
+
+### 核心设计原则
+
+1. **几何是唯一真相**：`computeGeometry(LayoutDoc, options, measurement, overrides)` 是纯函数，DOM 只把
+   `x/y/width/height` 写成 transform / 尺寸；唯一从 DOM 读回的是 pane 内容高度（`"fit"`）。拖拽预览、
+   scroll offset、Full/Web/Screen、Expand、manager、theme 都是 runtime state，不进 `LayoutDoc`。
+2. **树结构表达一切**：`Layer (z 栈) → Pipe (flowAxis + 子节点) → Pane`。Pipe 同时是**标签组**和
+   **滚动隧道**：底部 strip 是它的 tab 栏，里面第一个固定 tab 是 `pipeName` 管理 tab，后面是成员 chips
+   和固定 `+`。多个组在同一列就用嵌套 pipe，没有单独的 tabs 节点。
+3. **两种流动语义**：默认 `flow:"scroll"` 按 `size` 排布/原生滚动；`flow:"tabs"` 只呈现当前 tab 填满
+   可用区域（扣掉每一层 strip），其他 tab 保留 DOM 但隐藏、由 strip 切换。`size` 的 `"fill"` 只在
+   scroll 模式中做等分，不改变流动模式。
+4. **操作按时间/位移分层**（避免误触）：
+   - pane 头栏/整块拖拽：4px 阈值才进入 drag，pointerup 才提交命令；`Esc` / `pointercancel` 回滚；
+   - edge：第一次点击只激活 edge，再次点击同一激活 edge 才切 `extend`/`resize`；任何移动（≥2px）取消
+     点击判定，拖动按当前模式 resize（未激活 edge 的拖拽不会切模式）；长按 ≥500ms 且不移动、**松手时**才切
+     `flow: scroll ↔ tabs`（按住再拖动自动取消长按，按 resize 处理）；edge 视觉默认隐藏，靠 bbox 高亮
+     （extend=前一个节点，resize=两个相邻节点合围的圆角 bbox）表达可用性；
+   - strip chip：鼠标点击切 tab / 4px 拖动重排；触屏 tap = 切 tab、横滑 = 滚 strip、长按 ~320ms = 拖拽；
+   - 中键点击子 chip 关闭 tab（管理 tab 不可关）；滚轮划过 `pipeName` 循环切换 tab；三指触控滚 root。
+5. **聚焦不抢相机**：点击部分可见的 pane 只聚焦，不自动 `scrollIntoView`（避免大 pane 每次点击在
+   top/bottom 对齐间横跳）；需要滚动可见时由 strip 芯片点击 / 键盘导航显式调用 `ensureVisible`。
+   root strip 位于 root scroller 之外，横向滚动时保持固定。
+6. **尺寸动作分层**：拖 edge 调整槽位；管理面板里把“占满/组合”拆成语义明确的一组：
+   - **Full niri**：通过合成 geometry + `position:fixed` 占满 `.nl-root` 区域（不盖住宿主工具栏）；
+   - **Web fill**：占满当前浏览器视口（`innerWidth × innerHeight`）；
+   - **Screen**：调用原生 Fullscreen API 并让目标填满全屏后的 root；
+   - **Expand**：不改文档的纯几何临时拉大 —— 沿 root→目标路径 + 目标子树递归把子节点设为父级可用
+     流动长度的 100%（每层扣自己的 strip），路径外分支保持原尺寸、保留滚动位置；`Esc`/再点收起；
+   - **Ungroup**：`dissolve-pipe` 纯命令，把 pipe 的子节点提升到父级槽位（可撤销）。
+7. **键盘与触屏等价**：方向键/hjkl 几何导航、Ctrl+方向移动 pane、Ctrl+Shift+方向移动 pipe、
+   Alt+方向调整尺寸、Ctrl+Z/Ctrl+Shift+Z 撤销重做；触屏手势和鼠标同语义（无第三方拖拽库）。
+   尊重 `prefers-reduced-motion`，交互目标带 ARIA role / roving focus。
+8. **UI 主题、密度与圆角可主题化**：三套主题（夜间 OLED 纯黑 / 日间水墨纯白 / 淡黄护眼）+ 默认自动日夜切换；
+   密度预设统一控制文字/间距/控件（默认控件 32px，触屏 44px），单变量可独立覆盖；圆角、边框、header、tab
+   等全部通过 `--layout-*` CSS 变量分部件覆盖，不写死颜色/圆角。
+9. **行为也能继承，动画可关**：`flow` / `resizeMode` / `gap` 沿 pipe 树解析（显式覆盖，`null` 回退默认），
+   解析结果缓存在不可变文档的 WeakMap 里，不需要引入 signal 运行时；默认开启可配置曲线的相机动画，
+   可一键关闭或由 prefers-reduced-motion 自动关闭。
+
+### 与 niri 的相同点
+
+| 维度 | 相同/相近的设计 |
+| --- | --- |
+| 滚动平铺模型 | 横向 root 管道放置竖向 column pipe，列沿 x 轴依次排布、默认约 50% 可见宽度，超出后**原生横向滚动**；列内子节点沿 y 轴堆叠，尊重各自尺寸并纵向滚动。 |
+| 几何导航 | 方向键按几何位置找最近 pane（可跨嵌套组），焦点移动与视觉邻接一致；支持把 pane 移入相邻列/pipe、调整槽位尺寸。 |
+| 布局直觉 | 窗口不会互相覆盖（非浮动/非 dock），空间不足时保持布局并滚动；`flow`/`size` 显式描述槽位如何占用可见长度，而不是绝对定位。 |
+| 占满/放大 | 提供“占满可见区域”的动作（Full niri / Web fill / Screen），以及不破坏文档状态的临时拉大（Expand）；root 可请求原生全屏。 |
+| 焦点与滚动独立 | scroll offset 是 runtime 状态，不改变文档几何；调整尺寸/切 tab/聚焦不会随意重置滚动位置（点击 pane 不自动滚动）。 |
+
+### 与 niri 的不同点
+
+| 维度 | 本库的选择 | 与 niri 的差异 |
+| --- | --- | --- |
+| 产品边界 | 只做浏览器/宿主容器内的布局树、弹出 surface 与交互适配，不实现 Wayland 合成器、屏幕输出、窗口协议、overview、workspace 切换、窗口规则。 | niri 是完整的 Wayland 合成器/窗口管理器；本库不管理真实窗口、多显示器或输入设备。 |
+| 基本单元 | Pipe 既是**标签组**又是滚动隧道；`flow:"tabs"` 时只显示一个当前 tab，其余隐藏在 strip 后可切换；单成员普通 pipe 隐藏 strip 保持纯粹 pane 外观。 | niri 的列是窗口栈（同一列窗口可同时可见/按规则滚动），没有一等公民的 tab strip / pipe manager / tabs 模式。 |
+| 嵌套与轴 | 任意 pipe 可嵌套 pipe，`flowAxis` 每层可不同（x/y 混合树）；组是结构性的，空/单成员也可以保留容器。 | niri 的层级更扁平：横向滚动列 + 列内垂直窗口布局，不支持任意正交嵌套管道。 |
+| 标签页交互 | Chrome 式 chip 拖拽重排/加入/脱离、触屏长按拖拽、中键关闭、滚轮过 `pipeName` 切 tab、固定 `pipeName` 管理 tab（批量选择/Close selected/Close others/Close all/Rename/+ Pane）。 | niri 没有浏览器 tab 概念与 tab 管理面板。 |
+| 布局尺寸原语 | `size: number \| "fit" \| "fill"`、`flow: "scroll" \| "tabs"`、`resizeMode: "extend" \| "resize"`；`"fit"` 由内容高度测量回填（DOM 适配器负责）。 | niri 由窗口尺寸/用户拖拽/规则决定列宽，没有 fit 测量和 DOM 内容自适应语义。 |
+| 边缘调整 | edge 默认不可见；首次点击激活 edge、再次点击切 `extend`（只改前一个）↔`resize`（前后总和不变）；active pane 用粗外 border；resize peer 用虚线 bbox、active 侧实线/pipe bbox；extend 调整非 active 节点时朝向 active 侧显示渐变虚线；长按松手切 flow。 | niri 有 compositor 边框/分隔条和窗口规则，交互/视觉由 compositor 控制；我们提供两套 resize 策略、防误触激活模型与可主题化 CSS 变量。 |
+| 占满动作 | Full niri / Web fill / Screen / Expand / Ungroup 都在 Pipe 管理面板；`Full niri` 用合成几何只占满 `.nl-root`，`Web fill` 占浏览器视口，`Screen` 用 Fullscreen API；Expand 保持滚动与文档不变。 | niri 的全屏/最大化针对真实显示器上的窗口/列；没有 Web viewport vs layout root 的区分，也没有“纯几何 Expand + strip 扣减”的嵌套树传播。 |
+| 层与弹出 | Layer 是 z 栈（宿主可设 opacity/filter/transform），可 detached 到 PiP / 新窗口 / 新标签；层间可叠放。 | niri 有 workspace/overview/多输出，不是同文档 z-stack layer；本库的 pop-out 是 DOM surface + BroadcastChannel。 |
+| 其他 DOM 交互 | 三指触屏滚 root、中键关 tab、`prefers-reduced-motion`、`fit`/`fill` 约束、三套主题与圆角 CSS 变量、主题自动日夜切换。 | 这些属于浏览器/宿主适配与演示层，不是 compositor 功能。 |
+| 主题 | 内置 night（OLED 纯黑）/ day（水墨纯白）/ warm（淡黄护眼），默认 auto 随 `prefers-color-scheme` 日夜切换。 | niri 的视觉主题由合成器/桌面主题或配置文件决定，不提供这三套 Web 主题。 |
+
+### 主题与交互状态机小结
+
+- **Pipe 状态机**：`flow = scroll`（默认，堆叠滚动）⇄ `tabs`（只显示当前 tab，strip 切换）；
+  `resizeMode = extend ⇄ resize`；`managerOpen` / `fillMode(niri|web|screen)` / `expandedPipe` /
+  `managerSelection` 都是 runtime-only，文档只保存 `LayoutDoc` 本身。
+- **占满状态机**：`none → fill(niri|web, screen?) → none`；`Screen` 在 `fill(niri)` 上附加原生
+  Fullscreen API，退出原生全屏或失败会回滚；Esc 退出 fill，再 Esc 收起 Expand / 关闭 manager。
+- **主题状态机**：`auto`（按 `prefers-color-scheme` 解析为 day/night，媒体变化实时切换）或显式
+  `day` / `night` / `warm`；宿主壳通过 `onThemeChange` 与 `handle.theme` 同步。
+
+### 多指针 / Wayland multiseat：浏览器现状（调研）
+
+浏览器目前**不支持**让多个真实鼠标设备同时在网页内容里产生独立指针/独立焦点（Wayland multiseat 的多 seat 鼠标事件无法通过标准 Web API 同时送到页面）：
+
+- **Chromium**：在 W3C Pointer Events 官方 issue #343 的讨论中，Chrome 工程师明确说明 Chrome 在实现多 pointer 的兼容 mouse 事件时「最多 3 个 active pointer 同时存在，每个 `pointerType` 一个」；团队测过的每个 OS 在接多个鼠标时屏幕上仍然只有一个鼠标指针（Windows 只是记住每个鼠标各自的位置，但显示最后移动的那个）；因此兼容 mouse 的边界事件按「屏幕上单一指针」设计（<https://github.com/w3c/pointerevents/issues/343>，W3C 邮件归档 <https://lists.w3.org/Archives/Public/public-pointer-events/2020OctDec/0070.html>）。
+- **Chrome 的多设备新特性不解决 multiseat 鼠标**：Chrome 128 新增 `PointerEvent.deviceProperties.uniqueId`（最初叫 `persistentDeviceId`）用于 **multi-pen inking**，只用来区分数位板上的多支笔，方便给不同笔分配颜色/笔形；它不提供多个鼠标 seat 或独立鼠标焦点语义（<https://developer.chrome.com/blog/new-in-chrome-128>，blink-dev Intent <https://groups.google.com/a/chromium.org/g/blink-dev/c/3eU-AHH8x4k>）。
+- **Firefox / Gecko**：Bug 1967878（RESOLVED FIXED，Firefox 141 Branch）让 `PointerEventHandler` 按 `pointerId` 合成 `ePointerMove`，以支持多个**可悬停** pointer（如 pen 或 WebDriver 的合成多鼠标）——这是事件层的 per-pointerId 支持，不是 OS 级多鼠标 seat 的网页多焦点。Bug 1513769 同步的 WPT「Support multiple mouse pointers inputs」也来自 ChromeDriver 的测试输入，而不是桌面多鼠标。另一方面，Bug 2075886（Core::Widget: Gtk，已修复，Firefox 162 Branch）显示 Wayland 多 `wl_seat` 确实存在，但修复的是 Firefox 自身 GTK 拖拽要选对 seat 的 pointer；GTK 客户端默认只拿最近添加设备的单一 client pointer，网页里仍没有「每个 seat 一个独立鼠标/焦点」的 Web API（<https://bugzilla.mozilla.org/show_bug.cgi?id=1967878>、<https://bugzilla.mozilla.org/show_bug.cgi?id=2075886>、<https://bugzilla.mozilla.org/show_bug.cgi?id=1513769>）。
+- **对本库的含义**：当前 DOM adapter 仍以「单一 active 层 + 单一 activePane + 一套 pointer/drag/resize 状态」为模型；`pointerId` 只在同一套指针流里区分 touch/pen/mouse。统一的 `activate(target, { by, camera })` 把激活入口与来源 `by` 收敛到一个地方，未来若宿主 shell（Wayland compositor 原生壳、WebView/Electron 原生桥、或未来浏览器 multi-pointer API）能注入多 seat 事件，可以按 seat 扩展 `by`/多 active 焦点与 pointer 状态；在那之前网页内容只能处理单鼠标指针。
+
+### 模块体量与 tree shaking
+
+当前仓库实测（`bun build --minify --target browser` 只导入单个入口）：
+
+| 入口 | minified | gzip |
+| --- | ---: | ---: |
+| `@niri-layout/core` 仅 `computeGeometry`/`createLayout` | 11.3 KB | 3.8 KB |
+| `@niri-layout/core` 全部导出 | 48.2 KB | 13.8 KB |
+| `@niri-layout/dom` 仅 `mountLayout` | 105.0 KB | 29.9 KB |
+| `@niri-layout/dom` 全部导出 | 119.5 KB | 34.0 KB |
+
+`core` 的导出级 tree shaking 已经有效（geometry 子集比全量小约 77%）；`dom` 的瓶颈不在 barrel，而在 `mount.ts`（约 82 KB 源码）+ `pointer.ts`（约 65 KB 源码）+ 内嵌 `styles.ts` 字符串（约 30 KB）——`mountLayout` 单函数引用几乎所有渲染/管理/填充/拖拽代码，运行时选项（如 `interactive:false`）不会让 bundler 删掉分支。建议：
+
+- 保持 ESM named exports + `"sideEffects": false`（已满足），避免模块顶层实例化/样式注入副作用；不要用 default 导出大对象。
+- 已为 core/dom 增加 subpath exports（`@niri-layout/core/geometry|commands|validate|history|doc|navigate`、`@niri-layout/dom/mount|styles|pointer|surface|activation|easing|scroll|resize|dom`），宿主可深导入避免 barrel；构建时还可 `preserveModules`。可选大依赖已用独立包落地：`@niri-layout/shell-web`（零外部运行时依赖）+ `@niri-layout/shell-codemirror`（CodeMirror 6 peer + 动态 import）；未来 launcher / TUI 编辑器 / runtime bridge 仍按独立 package 拆，不放进 core/dom。
+- `dom` 若要进一步变小，按**可选能力**拆入口/插件：如 `mountLayout` 核心渲染 vs `interactions`（拖拽/键盘）、`surface`（弹出）、内嵌 CSS（提供 `@niri-layout/dom/styles.css` 或可选注入入口），或提供无交互的 minimal mount；仅靠函数细化不够，因为 option 分支不是编译期常量。
+- tree shaking 是**导出/模块可达性**而非函数内分支裁剪：函数颗粒度有影响在“是否被单一入口的可达图全部抓住”；把可选功能拆成独立导出/独立模块/动态 `import()`（确实需要按需加载时）才能自动移除。不要把状态实例建在模块顶层；用工厂/懒初始化。
+- 参考：web.dev《Reduce JavaScript payloads with tree shaking》、Rollup/Webpack sideEffects 文档、Rich Harris《Tree-shaking versus dead code elimination》、HN 讨论（Tiny Treeshaker #27670859、esbuild #22335707）；可用 `agadoo` 验证库的 tree-shake 性。`code-graph` 索引了 46 文件/998 节点/3882 边（20 unresolved calls）；PageRank 热点是 `doc.ts` 查询函数、`mount.ts#render`、`resolvePipeTraits`，说明 core 查询是共享枢纽；分析器不建 import graph，做 tree-shaking 仍需 bundler 实测。
+
+## 宿主集成
+
+**图层**
+- `Layer.style` 是宿主的展示层：`opacity`/`filter`/`transform` 直接写内联样式，库不解释。
+- 只有 `activeLayerId` 那层可交互（其它层 `inert` + `pointer-events:none`）。
+  切层 = `focus-layer`；淡入淡出 = `set-layer-style`；z 序 = `move-layer`。
+- 每层有自己的 `activePaneId`，所以切层不会丢焦点。
+
+**pane 内容与测量**
+- `renderPane(pane, slot)` 每个 pane 元素只调用一次；切 tab / 关 pane / `destroy()` 时调用返回的清理函数。
+- `"fit"` 依赖 `.nl-pane-content` 的自然高度：**不要让 slot 里的内容撑满父级**（不要 `height:100%`），
+  否则测出来就是视口高度。需要内部滚动的内容自己加 `overflow:auto` 包一层。
+
+**滚动**
+- 每个 pipe（包括 root pipe）都在自己的 `.nl-pipe-body` 里滚动，strip 在 scroller 外固定；`.nl-layer` 只是 z 栈 frame。
+  都用原生滚动，位置 runtime-only；`focusPane(id)` 只聚焦 DOM 不滚动，显式滚动用 `scrollToPane(id, align)`（点击 pane 内容不会移动父 pipe 的 camera）。
+- 需要保存/恢复：`handle.scrollOffsets()` → 存储 → `update(doc)` 后 `handle.restoreScroll(...)`。
+- `scrollToPane(id, align)` 会从最外层到最内层逐级滚动。
+
+**`detached` 层**
+- `layer.detached === true` 时主窗口不渲染该层（`geometry` 里仍在，宿主可据此取尺寸/焦点数据）。
+- 宿主负责：弹出前设置可见 style、把主窗口 `focus-layer` 切到别的层；收回后恢复原 style。
+- 恢复存档时若发现 `detached`,应主动 `set-layer-detached { detached: false }` 把层收回（窗口句柄不是持久状态）。
+
+**CSP / VSCode webview**
+- 默认注入 `<style>`；严格 CSP 二选一：`mountLayout(el, { styleNonce })`，或 `injectStyles:false` +
+  把 `LAYOUT_STYLES` 打进自己的样式表。
+
+**Svelte / React**
+- 用 action/ref 挂容器，`LayoutDoc` 与命令留在你的 store；不要重渲染 `.nl-pipe`/`.nl-pane` 结构。
+
+**终端 / worker / SSR**
+- 只 import core：`computeGeometry` + 命令即可渲染任意表示（仓库内 `packages/demo/src/term.ts`）。
+
+## 性能
+
+`bun run perf`（1440×900，Chromium，本机）——递归 pipe 布局，含 `"fit"` 测量与标签条：
+
+| panes | root pipes | 纯几何 p50 | mount → 首帧 | 结构性 update p50 | 滚动 / 拖拽帧 p95 |
+| --- | --- | --- | --- | --- | --- |
+| 100 | 10 | 0.10ms | 6.5ms | 0.60ms | 16.7ms（60fps） |
+| 500 | 22 | 0.20ms | 12.7ms | 1.70ms | 16.7ms（60fps） |
+| 2000 | 45 | 0.60ms | 35.5ms | 9.00ms | 16.8ms（60fps） |
+
+- 2000 pane / 45 个 pipe 仍然 60fps；**不做虚拟化**。优化入口是 `renderPane` 懒加载。
+- 长栈（单个 pipe 子节点 > `maxSplitterChildren`，默认 12）不渲染逐间隙的 splitter DOM，
+  用键盘或命令调整尺寸 —— 这是 2000-pane 压力下保持 60fps 的关键（每个间隙一个 DOM 会翻倍绘制量）。
+
+## 当前 schema / 校验与修复
+
+`LAYOUT_VERSION = 3` 是当前且唯一的 schema；净室开发，不保留旧版本迁移或兼容别名：
+
+- 文档结构：`{ version: 3, layers, nodes, activeLayerId }`；每个 layer 的 root 是 Pipe；
+  Pipe 必有非空 `label`（root 默认 `niri`，嵌套默认 `Group N`）；`flow` 只有 `"scroll" | "tabs"`，
+  `resizeMode` 只有 `"extend" | "resize"`，`size` 支持 `number | "fit" | "fill"`。
+- `validate(doc)` 给出结构化错误列表；`assertValid(doc)` 在信任边界抛错。
+- `repair(input)` 对**当前 schema**做防御性重建（丢弃未知节点/悬挂引用/循环、去重 pane、重排 id 与 layer、
+  修正 focus、补默认 pipeName），绝不抛错；`deserialize(text)` = `JSON.parse` + `validate` + `repair`
+  并返回 `{ doc, errors }`。
+- `serialize(doc)` 确定性输出（key 排序）；`clone(doc)` 深拷贝。
+- 不再接受/迁移 v1/v2 或旧字段值：非法或不认识的字段由 `validate` 报告、`repair` 丢弃或重建为当前 schema。
+
+## 明确不做
+
+dockview / golden-layout 式的固定视口 + tab 工作区、浮动窗口、跨窗口拖出、通用窗口管理器、
+图布局算法、跨窗口拖拽、多显示器窗口位置持久化、嵌套 pop-out。本库只负责
+「图层 + 滚动 Pipe（= 标签组）+ 堆叠 pane」这类空间结构；弹出只做一层。
+
+## 开发
+
+本 README 只讲**怎么用**。仓库结构、开发命令、包边界、不变量与实现坑见 [`AGENTS.md`](./AGENTS.md)；
+需求与里程碑见 [`TODO.md`](./TODO.md)。

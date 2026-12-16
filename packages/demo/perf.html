@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>niri-layout — perf harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0d1118;
+        color: #dbe4f3;
+        font: 12px/1.4 ui-monospace, Menlo, monospace;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script type="module" src="/src/perf.ts"></script>
+  </body>
+</html>

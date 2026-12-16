@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230a0f16'/%3E%3Crect x='2.5' y='3' width='4' height='10' rx='1' fill='%234aa8ff'/%3E%3Crect x='8.5' y='3' width='2' height='6' rx='1' fill='%235eead4'/%3E%3Crect x='11.5' y='3' width='2' height='9' rx='1' fill='%238fd47a'/%3E%3C/svg%3E"
+    />
+    <title>niri-layout — code graph workbench</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="toolbar">
+        <div id="actions" class="actions" role="toolbar" aria-label="Layout actions"></div>
+        <button id="help-button" class="btn btn-icon" type="button" title="Keyboard help (?)" aria-label="Keyboard help">
+          ?
+        </button>
+      </header>
+
+      <div id="chip" class="chip" hidden>
+        <span id="chip-text" class="chip-text"></span>
+        <button id="chip-dismiss" class="chip-dismiss" type="button" aria-label="Dismiss message">×</button>
+      </div>
+
+      <main id="stage">
+        <div id="layout" aria-label="Scrolling pane layout"></div>
+
+        <div id="layers" class="layers-panel" aria-label="Layer stack">
+          <h2><span>z stack</span><span>top ↓</span></h2>
+          <div id="layer-list" class="layer-list" role="group" aria-label="Layers"></div>
+          <div class="layer-actions">
+            <button id="overlay-toggle" class="btn" type="button" title="Animate the overlay layer (O)">
+              Show overlay
+            </button>
+          </div>
+          <p class="layers-note">Only the active layer receives input; detached layers live in a pop-out surface and are hidden here.</p>
+        </div>
+
+        <div id="empty-hint" class="empty-hint" hidden>
+          <div>
+            <h1>No panes</h1>
+            <p>Click anywhere to add a pane, or press <kbd>N</kbd>.</p>
+          </div>
+        </div>
+      </main>
+
+      <footer class="status" aria-label="Layout status">
+        <span class="stat"><b id="status-panes">0</b><i>panes</i></span>
+        <span class="stat"><b id="status-pipes">0</b><i>pipes</i></span>
+        <span class="stat"><b id="status-layers">0</b><i>layers</i></span>
+        <span class="stat stat-active"><b id="status-active">—</b></span>
+        <span class="grow"></span>
+        <span class="stat stat-cmd"><i>cmd</i><b id="status-command">boot</b></span>
+        <span class="stat stat-geom"><b id="status-geometry">—</b></span>
+        <span class="stat stat-fps"><b id="status-fps">—</b></span>
+      </footer>
+    </div>
+
+    <div id="help" class="overlay" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <header class="sheet-head">
+          <h2 id="help-title">Keyboard, gestures &amp; the v3 model</h2>
+          <button id="help-close" class="btn btn-icon" type="button" aria-label="Close help">×</button>
+        </header>
+        <div class="sheet-body">
+          <section>
+            <h3>Keyboard</h3>
+            <dl class="keys">
+              <dt><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> / <kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd></dt>
+              <dd>Focus the nearest pane (geometry based, crosses nested pipes / groups)</dd>
+              <dt><kbd>Ctrl</kbd> + arrows / hjkl</dt>
+              <dd>Move the active pane along its pipe, or into the neighbouring sibling pipe (group)</dd>
+              <dt><kbd>Ctrl</kbd><kbd>Shift</kbd> + ← <kbd>→</kbd></dt>
+              <dd>Move the whole owning pipe one slot inside its parent pipe</dd>
+              <dt><kbd>Alt</kbd> + <kbd>←</kbd><kbd>→</kbd></dt>
+              <dd>Resize the slot that owns the active pane (add <kbd>Shift</kbd> for a 3× step)</dd>
+              <dt><kbd>Esc</kbd></dt>
+              <dd>Cancel a drag / resize, close a sheet</dd>
+              <dt><kbd>O</kbd> · <kbd>S</kbd> · <kbd>T</kbd> · <kbd>D</kbd> · <kbd>G</kbd> · <kbd>?</kbd></dt>
+              <dd>Toggle the overlay layer · the layer stack panel · cycle themes (Auto / Day ink / Night OLED / Warm) · cycle density (Auto / Compact / Default / Touch) · cycle drag preview (title chip / whole DOM) · this help</dd>
+              <dt><kbd>N</kbd> · <kbd>Shift</kbd>+<kbd>N</kbd> · <kbd>X</kbd> · <kbd>Shift</kbd>+<kbd>X</kbd></dt>
+              <dd>Add pane · add pipe · close pane · close pipe (all configurable in <kbd>Keys</kbd>)</dd>
+              <dt><kbd>Alt</kbd>+<kbd>E</kbd> · <kbd>Alt</kbd>+<kbd>J</kbd></dt>
+              <dd>Insert a live operation-history pane · a JS eval shell pane (CodeMirror 6 JavaScript highlighting + niri API completion, lazily loaded; <kbd>Ctrl/Cmd+Enter</kbd> runs, <kbd>Ctrl/Cmd+Space</kbd> completes)</dd>
+              <dt><kbd>Mod</kbd>+<kbd>Z</kbd> / <kbd>Mod</kbd><kbd>Shift</kbd> + <kbd>Z</kbd> · <kbd>Mod</kbd>+<kbd>/</kbd></dt>
+              <dd>Undo / redo (focus changes are not undo steps) · open the shortcut settings sheet</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>Pointer</h3>
+            <dl class="keys">
+              <dt>Drag a pane header</dt>
+              <dd>Move the pane into any pipe / nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers but only the inner diamond is visible (75% width/height, ~28% area, split into top/right/bottom/left highlight segments, drawn in the primary accent color; outer X wedges and X divider lines are hidden). Matching-axis outer zones reorder/join before/after the target using the existing pipe edge insertion line (no extra hint/overlay); a mismatched outer zone (e.g. top/bottom on a horizontal root) unions with the diamond and creates a new nested pipe. The inner diamond always creates a new nested child pipe even on the same axis (x &gt; x &gt; x adds another strip; Shift hoists into the nearest matching-axis ancestor via the edge line). Same-direction new pipes preserve the original pane width/height (implicit default lengths are materialized), combining keeps the target pane's width, and Ungroup / dragging a pane out of a two-pane group flattens surviving singletons into the parent. Only group mode shows the hint; dropping outside the layout wraps the pane into a new pipe</dd>
+              <dt>Click a group strip chip</dt>
+              <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (manager tab is pinned/not closable)</dd>
+              <dt>Click the pipeName tab</dt>
+              <dd>Open the pipe's manager tab: tick tabs for <strong>Close selected</strong>, or use <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and <strong>Strip</strong> (cycle tab strip edge: bottom → top → left → right). The root pipe's manager also hosts <strong>Keys</strong>, <strong>Import JSON</strong> and <strong>Layers</strong>; Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
+              <dt>Wheel over pipeName · drag pipeName</dt>
+              <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
+              <dt>Empty layout (NO PANES) · add pane / pipe</dt>
+              <dd>Click any empty layout space to insert a pane immediately, or press N. Default new panes are JS shells: N / Shift+N / strip + / manager + Pane create a shell whose default code is a runnable <code>niri.addPane("blank", …)</code> example (other kinds include graph/code/list/diag/log/palette/history/shell/blank; <code>niri.addPipe(kind, opts)</code> adds a column). A <code>blank</code> pane has an empty body for distraction-free screenshots. N creates a vertical group (~50% root width, niri column) when the active pane is on the root or there is none; Shift+N adds another ~50% column. Inside a vertical group, pane heights follow their content. Rebind in the Keys sheet (Mod+/)</dd>
+              <dt>Click the strip “+”</dt>
+              <dd>Insert a new pane into that pipe (<code>onAddPane({ pipeId })</code>) — pinned on the right, its own background</dd>
+              <dt>Drag a strip chip</dt>
+              <dd>Reorder within the group, drop on another pipe/strip to join it, or drag outside the layout to detach a pane into a new pipe (<code>wrap-pane</code>). Works horizontally and vertically: on left/right strips chips stack and drag along the vertical axis. Touch: long-press (~320ms) then drag; swipe along the strip axis to scroll</dd>
+              <dt>Click the strip name tab</dt>
+              <dd>Open the pipe's pinned manager tab (layer roots default to <code>niri</code>, nested pipes to <code>Group N</code>); use its Rename button to rename the pipe</dd>
+              <dt>Hover / drag an edge</dt>
+              <dd>Edges are invisible hit-boxes by default (show with <code>showSplitters</code> / CSS). Active pane always has a thick accent outer border. In <code>resize</code> mode the peer node gets a dashed rounded bbox while the active side stays solid (active border or whole-pipe solid bbox); in <code>extend</code> when the adjusted node is not active, a dashed gradient fades in toward the active pane's side (0–50% transparent → 33% at the near edge). Single-pane pipes also have a trailing edge to resize their height/width</dd>
+              <dt>Click / drag an edge</dt>
+              <dd>First click only <strong>arms</strong> the edge (highlight persists, splitter bar shows); a second click on the same armed edge toggles <code>extend</code> ↔ <code>resize</code>. Any drag movement (≥2px) cancels the click: an unarmed drag just resizes in the current mode without switching. Click elsewhere or press <code>Esc</code> to dismiss the armed edge. Drag behavior: <code>extend</code> grows the previous sibling; <code>resize</code> moves previous +/- and next -/+ keeping their total</dd>
+              <dt>Long-press an edge</dt>
+              <dd>Hold still and <strong>release</strong> after ~500ms to toggle the owning pipe between <code>flow: scroll</code> (default stack/scroll) and <code>flow: tabs</code> (show only the current tab; others switch from the strip); holding then dragging resizes instead</dd>
+              <dt>Double-click a title</dt>
+              <dd>Full niri that pane or pipe (100% of the layout root area, not the whole browser viewport; double-click again or Esc exits). Web fill / Screen are in the manager actions row. Double-click the root pipe's title to call <code>requestFullscreen()</code></dd>
+              <dt>Three-finger touch</dt>
+              <dd>Scroll the horizontal root pipe (enabled by default; native Touch/Pointer events, no third-party gesturing library)</dd>
+              <dt>Wheel / trackpad</dt>
+              <dd>Native scrolling: root pipe horizontally, nested pipes vertically; over a strip, vertical wheel scrolls its chips sideways</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>Model in one screen</h3>
+            <p class="muted">
+              <code>LayoutDoc</code> (version 3) holds a <code>layers</code> z stack (bottom → top). Each
+              layer is an independent niri instance: a <code>rootId</code> pipe, its own
+              <code>activePaneId</code>, a host-owned <code>style</code> and a <code>detached</code> flag
+              while it lives in a pop-out. A <code>pipe</code> is both a tab group and a scroll tunnel:
+              all its children lay out along <code>flowAxis</code>: <code>flow: "scroll"</code> stacks/scrolls them,
+              <code>flow: "tabs"</code> shows only the active tab; they claim space with
+              <code>size: number | "fit" | "fill"</code> (omitted size in a horizontal flow = ~50% width, vertical flow = fit height).
+              Inheritable traits (<code>flow</code>, <code>resizeMode</code>, <code>gap</code>, <code>stripPosition</code>) default to the parent pipe's value;
+              explicit values override and <code>null</code> resets to the default. A non-root pipe with <strong>more than one child</strong> (and the horizontal root pipe always) is a tab group and gets a
+              <strong>group strip</strong> (bottom by default, switchable to top/left/right independently of flowAxis) whose first tab is a pinned <code>pipeName</code> manager tab (layer roots default <code>niri</code>, nested <code>Group N</code>),
+              scrolling member chips (click to focus, drag to reorder/join/detach) and a pinned “+” button.
+              A singleton pane shows no tabs/strip at all until a second member joins. Several groups in one visual column are nested
+              pipes; there is no separate <code>tabs</code> node. Group identity is edited with
+              <code>set-pipe-meta</code>.
+            </p>
+          </section>
+          <section>
+            <h3>Density, theme &amp; camera</h3>
+            <p class="muted">
+              Density is one knob that fans out into typography, spacing and built-in control size:
+              <code>Auto</code> uses <code>touch</code> on coarse pointers and <code>default</code> otherwise;
+              <code>Compact</code> = 11px text / 28px strip / 26px controls, <code>Default</code> = 12px / 34px / 32px,
+              <code>Touch</code> = 14px / 46px / 44px. Override individual CSS variables
+              (<code>--layout-font-size</code>, <code>--layout-control-size</code>, <code>--layout-gap</code>, …) to mix.
+              Spacing uses one gap model: <code>--layout-gap</code> / <code>--layout-padding</code> at the root,
+              <code>--layout-scroll-padding</code> (4px inner breathing room so the active border is not clipped),
+              optional per-pipe <code>Pipe.gap</code> (inherited; <code>null</code> falls back to the root gap). The default
+              <code>Default</code> controls are 32px tall. Camera scroll motion is on by default (CSS vars
+              <code>--layout-camera-duration</code> / <code>--layout-camera-easing</code>); turn it off for instant response.
+            </p>
+          </section>
+          <section>
+            <h3>Pop-outs</h3>
+            <p class="muted">
+              The Layers panel lives inside the niri layout root at the top z layer and is opened from the root
+              manager tab (or <kbd>S</kbd>). The “pop out” toolbar group has four forms for the overlay layer: <strong>Layer</strong>
+              (focus it in-document), <strong>PiP</strong> (Document Picture-in-Picture, a second
+              <code>mountLayout</code> in the same realm), and <strong>Window</strong> / <strong>Tab</strong>
+              (a separate document that loads <code>popout.html</code>). <code>openSurface()</code> marks
+              the layer <code>detached</code>; the main renderer hides it while the pop-out renders
+              <code>filterDocForLayer(doc, layerId)</code>. Main stays the single source of truth: window/tab
+              talk over <code>BroadcastChannel</code> (<code>?channel=…&amp;layer=…</code>), PiP mounts
+              directly. Closing brings the layer back and restores its hidden style. The pop-out entry page
+              calls <code>mountPopoutPage(container, { renderPane, paneClass, options, bounds, interactive,
+              onAddPane })</code>, which mounts one layer, requests the doc, and forwards commands. Popup
+              blocked or PiP unavailable shows the chip and leaves the layer in the main window.
+            </p>
+          </section>
+          <section>
+            <h3>Demo</h3>
+            <p class="muted">
+              Every toolbar action is a <code>LayoutCommand</code> applied to an immutable
+              <code>LayoutDoc</code> through <code>createHistory</code>. The doc persists to
+              <code>localStorage</code> under <code>niri-layout-demo/v3</code> (debounced 200ms, flushed on
+              <code>pagehide</code>) and is restored through <code>deserialize()</code>, with repaired
+              issues listed in the warning chip. A layer stored as <code>detached</code> (e.g. the browser
+              closed while a pop-out was open) is reattached on boot via
+              <code>set-layer-detached: false</code>. The fps meter is the frame-budget evidence: rAF
+              deltas, p50 / p95 of the last 60 frames.
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="shortcuts-sheet" class="overlay" hidden>
+      <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+        <header class="sheet-head">
+          <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+          <button id="shortcuts-close" class="btn btn-icon" type="button" aria-label="Close shortcuts">×</button>
+        </header>
+        <div class="sheet-body shortcuts-body">
+          <div class="shortcuts-toolbar">
+            <input
+              id="shortcuts-search"
+              class="shortcuts-search"
+              type="search"
+              placeholder="Filter commands by name, category or key…"
+              aria-label="Filter shortcuts"
+              spellcheck="false"
+            />
+            <button id="shortcuts-reset" class="btn" type="button">Reset all</button>
+          </div>
+          <p class="muted shortcuts-note">
+            Click a keybinding, then press the new combination. <kbd>Esc</kbd> cancels recording;
+            <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> clears the selected binding. Overrides persist in
+            <code>localStorage</code>; shortcuts are ignored while typing in inputs, textareas and the shell pane.
+          </p>
+          <div id="shortcuts-list" class="shortcuts-list" role="list"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="import-sheet" class="overlay" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="import-title">
+        <header class="sheet-head">
+          <h2 id="import-title">Import layout JSON</h2>
+          <button id="import-close" class="btn btn-icon" type="button" aria-label="Close import">×</button>
+        </header>
+        <div class="sheet-body">
+          <p class="muted">
+            Parsed with <code>deserialize()</code>; invalid parts are repaired by
+            <code>repair()</code> and reported instead of throwing. Only the current schema is accepted.
+          </p>
+          <textarea
+            id="import-text"
+            class="import-text"
+            spellcheck="false"
+            placeholder='{"version":3,"layers":[{"id":"workbench","rootId":"root","activePaneId":null}],"nodes":{"root":{"kind":"pipe","id":"root","flowAxis":"x","children":[]}},"activeLayerId":"workbench"}'
+          ></textarea>
+          <div class="sheet-actions">
+            <button id="import-apply" class="btn btn-primary" type="button">Load layout</button>
+            <button id="import-fill" class="btn" type="button">Fill with current</button>
+            <button id="import-cancel" class="btn" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

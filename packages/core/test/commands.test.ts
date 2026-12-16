@@ -1,0 +1,1194 @@
+import { describe, expect, test } from "bun:test";
+import {
+  DEFAULT_BOUNDS,
+  LAYOUT_VERSION,
+  applyCommand,
+  applyCommands,
+  clampPipeSize,
+  createLayout,
+  currentPane,
+  isFocusCommand,
+  isRuntimeCommand,
+  layerRootPipe,
+  resolveBounds,
+  sameDoc,
+  validateCommand,
+  type CommandBounds,
+  type Layer,
+  type LayerStyle,
+  type LayoutCommand,
+  type LayoutDoc,
+  type LayoutNode,
+  type Pane,
+  type Pipe,
+  type Size,
+} from "../src/index.ts";
+
+function pane(
+  id: string,
+  extra: { title?: string; size?: Size; minWidth?: number; minHeight?: number } = {},
+): Pane {
+  return { kind: "pane", id, ...extra };
+}
+
+function baseDoc(): LayoutDoc {
+  return createLayout({
+    layers: [
+      {
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            { kind: "pipe", id: "p1", flowAxis: "y", children: [{ kind: "pane", id: "a" }, { kind: "pane", id: "b" }] },
+            { kind: "pipe", id: "p2", flowAxis: "y", children: [{ kind: "pane", id: "c" }] },
+            {
+              kind: "pipe",
+              id: "g1",
+              flowAxis: "y",
+              size: 320,
+              label: "Editors",
+              color: "teal",
+              children: [{ kind: "pane", id: "e" }, { kind: "pane", id: "f" }],
+            },
+          ],
+        },
+      },
+    ],
+  });
+}
+
+/** root → outer(y) → inner(x) → [a, b], plus sink(y) → [c]. */
+function nestedDoc(): LayoutDoc {
+  return createLayout({
+    layers: [
+      {
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            {
+              kind: "pipe",
+              id: "outer",
+              flowAxis: "y",
+              children: [{ kind: "pipe", id: "inner", flowAxis: "x", children: [{ kind: "pane", id: "a" }, { kind: "pane", id: "b" }] }],
+            },
+            { kind: "pipe", id: "sink", flowAxis: "y", children: [{ kind: "pane", id: "c" }] },
+          ],
+        },
+      },
+    ],
+  });
+}
+
+const emptyRootDoc: LayoutDoc = {
+  version: LAYOUT_VERSION,
+  layers: [{ id: "L", rootId: "root", activePaneId: null }],
+  nodes: { root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } },
+  activeLayerId: "L",
+};
+
+const singlePaneDoc: LayoutDoc = {
+  version: LAYOUT_VERSION,
+  layers: [{ id: "L", rootId: "root", activePaneId: "a" }],
+  nodes: {
+    root: { kind: "pipe", id: "root", flowAxis: "x", children: ["a"] },
+    a: { kind: "pane", id: "a" },
+  },
+  activeLayerId: "L",
+};
+
+const singleGroupDoc: LayoutDoc = {
+  version: LAYOUT_VERSION,
+  layers: [{ id: "L", rootId: "root", activePaneId: "x" }],
+  nodes: {
+    root: { kind: "pipe", id: "root", flowAxis: "x", children: ["g", "p"] },
+    g: { kind: "pipe", id: "g", flowAxis: "y", label: "Group", children: ["x"] },
+    p: { kind: "pipe", id: "p", flowAxis: "y", children: [] },
+    x: { kind: "pane", id: "x" },
+  },
+  activeLayerId: "L",
+};
+
+function threeLayerDoc(): LayoutDoc {
+  return createLayout({
+    layers: ["l0", "l1", "l2"].map((layerId, index) => ({
+      id: layerId,
+      root: {
+        kind: "pipe" as const,
+        id: `r${index}`,
+        flowAxis: "x" as const,
+        children: [{ kind: "pane" as const, id: `p${index}` }],
+      },
+    })),
+  });
+}
+
+/** Incoming nodes for an `insert-layer` command (root pipe + one pane). */
+function overlayLayer(id = "overlay", paneId = "op"): { layer: Layer; nodes: Record<string, LayoutNode> } {
+  return {
+    layer: { id, rootId: `${id}-root`, activePaneId: paneId, style: { opacity: "0.5" } },
+    nodes: {
+      [`${id}-root`]: { kind: "pipe", id: `${id}-root`, flowAxis: "y", children: [paneId] },
+      [paneId]: pane(paneId),
+    },
+  };
+}
+
+describe("bounds and predicates", () => {
+  test("resolveBounds merges overrides and clampPipeSize clamps", () => {
+    expect(resolveBounds()).toEqual(DEFAULT_BOUNDS);
+    expect(resolveBounds({ minPipeSize: 10 })).toEqual({ ...DEFAULT_BOUNDS, minPipeSize: 10 });
+    expect(clampPipeSize(50, DEFAULT_BOUNDS)).toBe(120);
+    expect(clampPipeSize(5000, DEFAULT_BOUNDS)).toBe(2400);
+    expect(clampPipeSize(Number.NaN, DEFAULT_BOUNDS)).toBe(420);
+    expect(clampPipeSize(300, DEFAULT_BOUNDS)).toBe(300);
+  });
+
+  test("isFocusCommand/isRuntimeCommand/sameDoc", () => {
+    expect(isFocusCommand({ type: "focus-pane", paneId: "a" })).toBe(true);
+    expect(isFocusCommand({ type: "focus-layer", layerId: "L" })).toBe(true);
+    expect(isFocusCommand({ type: "remove-pane", paneId: "a" })).toBe(false);
+
+    expect(isRuntimeCommand({ type: "scroll", pipeId: "root", left: 1, top: 2 })).toBe(true);
+    expect(isRuntimeCommand({ type: "set-pipe-flow", pipeId: "root", flow: "tabs" })).toBe(false);
+
+    const doc = baseDoc();
+    expect(sameDoc(doc, doc)).toBe(true);
+    expect(sameDoc(doc, baseDoc())).toBe(false);
+  });
+
+  test("layerRootPipe/currentPane", () => {
+    const doc = baseDoc();
+    expect(layerRootPipe(doc, "L")?.id).toBe("root");
+    expect(layerRootPipe(doc, "missing")).toBeNull();
+    expect(currentPane(doc)).toBe("a");
+  });
+});
+
+describe("insert-pane", () => {
+  test("inserts into a pipe and clamps the index", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "insert-pane", pane: pane("x"), parentId: "p1", index: 1 });
+    expect(next).not.toBe(doc);
+    expect((next.nodes.p1 as Pipe).children).toEqual(["a", "x", "b"]);
+    expect(next.nodes.x).toEqual({ kind: "pane", id: "x" });
+    // An existing focus is kept.
+    expect(next.layers[0]!.activePaneId).toBe("a");
+
+    expect((applyCommand(doc, { type: "insert-pane", pane: pane("y"), parentId: "p1", index: 99 }).nodes.p1 as Pipe).children).toEqual([
+      "a",
+      "b",
+      "y",
+    ]);
+    expect((applyCommand(doc, { type: "insert-pane", pane: pane("z"), parentId: "p1", index: -5 }).nodes.p1 as Pipe).children).toEqual([
+      "z",
+      "a",
+      "b",
+    ]);
+    expect((applyCommand(doc, { type: "insert-pane", pane: pane("w"), parentId: "p1" }).nodes.p1 as Pipe).children).toEqual([
+      "a",
+      "b",
+      "w",
+    ]);
+  });
+
+  test("takes focus when the layer has none", () => {
+    const next = applyCommand(emptyRootDoc, { type: "insert-pane", pane: pane("x"), parentId: "root" });
+    expect(next.layers[0]!.activePaneId).toBe("x");
+  });
+
+  test("inserts into a labelled pipe group and preserves its metadata", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "insert-pane", pane: pane("x"), parentId: "g1" });
+    const group = next.nodes.g1 as Pipe;
+    expect(group.children).toEqual(["e", "f", "x"]);
+    expect(group.label).toBe("Editors");
+    expect(group.color).toBe("teal");
+    expect(group.size).toBe(320);
+    expect(next.layers[0]!.activePaneId).toBe("a");
+  });
+});
+
+describe("remove-pane", () => {
+  test("removes from a two-pane group and ungroups the remaining sibling into the parent", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "remove-pane", paneId: "a" });
+    expect(next.nodes.a).toBeUndefined();
+    expect(next.nodes.p1).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["b", "p2", "g1"]);
+    expect(next.layers[0]!.activePaneId).toBe("b");
+  });
+
+  test("keeps focus when another pane was active and flattens its singleton source", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "remove-pane", paneId: "b" });
+    expect(next.nodes.p1).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["a", "p2", "g1"]);
+    expect(next.layers[0]!.activePaneId).toBe("a");
+  });
+
+  test("prunes an emptied non-root pipe unless keepEmptyPipes is set", () => {
+    const doc = baseDoc();
+    const pruned = applyCommand(doc, { type: "remove-pane", paneId: "c" });
+    expect((pruned.nodes.root as Pipe).children).toEqual(["p1", "g1"]);
+    expect(pruned.nodes.p2).toBeUndefined();
+
+    const kept = applyCommand(doc, { type: "remove-pane", paneId: "c" }, { keepEmptyPipes: true });
+    expect(kept.nodes.p2).toEqual({ kind: "pipe", id: "p2", flowAxis: "y", children: [], label: "Group 2" });
+    expect((kept.nodes.root as Pipe).children).toEqual(["p1", "p2", "g1"]);
+  });
+
+  test("ungroups a labelled two-pane group when one pane leaves (size propagated)", () => {
+    const doc = baseDoc();
+    const noE = applyCommand(doc, { type: "remove-pane", paneId: "e" });
+    expect(noE.nodes.g1).toBeUndefined();
+    expect((noE.nodes.root as Pipe).children).toEqual(["p1", "p2", "f"]);
+    // Cross-axis promotion keeps the former group's width on the surviving pane.
+    expect((noE.nodes.f as Pane).size).toBe(320);
+
+    const noF = applyCommand(doc, { type: "remove-pane", paneId: "f" });
+    expect(noF.nodes.g1).toBeUndefined();
+    expect((noF.nodes.root as Pipe).children).toEqual(["p1", "p2", "e"]);
+    expect(noF.layers[0]!.activePaneId).toBe("a");
+  });
+
+  test("keeps an emptied labelled pipe only when keepEmptyPipes is set", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              {
+                kind: "pipe",
+                id: "g1",
+                flowAxis: "y",
+                size: 320,
+                label: "Editors",
+                color: "teal",
+                children: [{ kind: "pane", id: "f" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const pruned = applyCommand(doc, { type: "remove-pane", paneId: "f" });
+    expect(pruned.nodes.g1).toBeUndefined();
+    expect((pruned.nodes.root as Pipe).children).toEqual([]);
+    const kept = applyCommand(doc, { type: "remove-pane", paneId: "f" }, { keepEmptyPipes: true });
+    expect(kept.nodes.g1).toEqual({
+      kind: "pipe",
+      id: "g1",
+      flowAxis: "y",
+      children: [],
+      size: 320,
+      label: "Editors",
+      color: "teal",
+    });
+  });
+
+  test("clears layer focus when the last pane is removed", () => {
+    const next = applyCommand(singlePaneDoc, { type: "remove-pane", paneId: "a" });
+    expect((next.nodes.root as Pipe).children).toEqual([]);
+    expect(next.layers[0]!.activePaneId).toBeNull();
+  });
+});
+
+describe("move-pane", () => {
+  test("reorders inside one pipe using post-removal indices", () => {
+    const doc = baseDoc();
+    expect((applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "p1", index: 1 }).nodes.p1 as Pipe).children).toEqual(["b", "a"]);
+    expect((applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "p1", index: 2 }).nodes.p1 as Pipe).children).toEqual(["b", "a"]);
+    expect((applyCommand(doc, { type: "move-pane", paneId: "b", parentId: "p1", index: 0 }).nodes.p1 as Pipe).children).toEqual(["b", "a"]);
+    // index 0 / -1 after removing `a` both land on 0, which is a no-op.
+    expect(applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "p1", index: 0 })).toBe(doc);
+    expect(applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "p1", index: -1 })).toBe(doc);
+    expect(applyCommand(doc, { type: "move-pane", paneId: "b", parentId: "p1", index: 1 })).toBe(doc);
+  });
+
+  test("moves across pipes, ungroups the singleton source and moves focus", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "p2", index: 1 });
+    expect(next.nodes.p1).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["b", "p2", "g1"]);
+    expect((next.nodes.p2 as Pipe).children).toEqual(["c", "a"]);
+    expect(next.layers[0]!.activePaneId).toBe("a");
+  });
+
+  test("honours keepEmptyPipes when the source pipe empties", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "move-pane", paneId: "c", parentId: "p1", index: 0 }, { keepEmptyPipes: true });
+    expect(next.nodes.p2).toEqual({ kind: "pipe", id: "p2", flowAxis: "y", children: [], label: "Group 2" });
+    expect((next.nodes.root as Pipe).children).toEqual(["p1", "p2", "g1"]);
+  });
+
+  test("prunes the source pipe when the last pane leaves", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "move-pane", paneId: "c", parentId: "p1", index: 0 });
+    expect(next.nodes.p2).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["p1", "g1"]);
+    expect((next.nodes.p1 as Pipe).children).toEqual(["c", "a", "b"]);
+  });
+
+  test("moves a pane into a labelled pipe group and flattens the source", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "g1" });
+    expect((next.nodes.g1 as Pipe).children).toEqual(["e", "f", "a"]);
+    expect(next.nodes.p1).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["b", "p2", "g1"]);
+    expect(next.layers[0]!.activePaneId).toBe("a");
+
+    const grouped = applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "g1", index: 0 });
+    expect((grouped.nodes.g1 as Pipe).children).toEqual(["a", "e", "f"]);
+  });
+
+  test("moves panes between nested pipes and groups", () => {
+    const doc = baseDoc();
+    const toPipe = applyCommand(doc, { type: "move-pane", paneId: "e", parentId: "p2", index: 0 });
+    expect((toPipe.nodes.p2 as Pipe).children).toEqual(["e", "c"]);
+    expect(toPipe.nodes.g1).toBeUndefined();
+    expect((toPipe.nodes.root as Pipe).children).toEqual(["p1", "p2", "f"]);
+    expect((toPipe.nodes.f as Pane).size).toBe(320);
+    expect(toPipe.layers[0]!.activePaneId).toBe("e");
+
+    const toGroup = applyCommand(doc, { type: "move-pane", paneId: "e", parentId: "g1", index: 1 });
+    expect((toGroup.nodes.g1 as Pipe).children).toEqual(["f", "e"]);
+    expect(toGroup.layers[0]!.activePaneId).toBe("e");
+  });
+
+  test("removes the source pipe when its last pane moves out", () => {
+    const next = applyCommand(singleGroupDoc, { type: "move-pane", paneId: "x", parentId: "p", index: 0 });
+    expect(next.nodes.g).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["p"]);
+    expect((next.nodes.p as Pipe).children).toEqual(["x"]);
+    expect(next.layers[0]!.activePaneId).toBe("x");
+  });
+});
+
+describe("focus-pane", () => {
+  test("sets layer focus, the active layer and leaves nodes untouched", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "focus-pane", paneId: "e" });
+    expect(next.layers[0]!.activePaneId).toBe("e");
+    expect(next.activeLayerId).toBe("L");
+    expect(next.nodes).toBe(doc.nodes);
+  });
+
+  test("is a no-op when the pane is already focused and active", () => {
+    const doc = baseDoc();
+    expect(applyCommand(doc, { type: "focus-pane", paneId: "a" })).toBe(doc);
+    expect(applyCommand(doc, { type: "focus-pane", paneId: "a" })).toBe(doc);
+  });
+});
+
+describe("resize-node / set-node-size", () => {
+  test("resize-node clamps through the command bounds", () => {
+    const doc = baseDoc();
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 500 }).nodes.p1 as Pipe).size).toBe(500);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5000 }).nodes.p1 as Pipe).size).toBe(2400);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5 }).nodes.p1 as Pipe).size).toBe(120);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5 }, { minPipeSize: 200 }).nodes.p1 as Pipe).size).toBe(200);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 0 }).nodes.p1 as Pipe).size).toBe(120);
+    // Non-finite sizes are rejected before clamping (see invalid commands).
+    expect(applyCommand(doc, { type: "resize-node", nodeId: "p1", size: Number.NaN })).toBe(doc);
+    // Panes are resized through the same clamp (unit = the command's bounds).
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "a", size: 300 }).nodes.a as Pane).size).toBe(300);
+  });
+
+  test("set-node-size accepts fit/fill and returns the same doc for no-ops", () => {
+    const doc = baseDoc();
+    expect((applyCommand(doc, { type: "set-node-size", nodeId: "a", size: "fit" }).nodes.a as Pane).size).toBe("fit");
+    expect((applyCommand(doc, { type: "set-node-size", nodeId: "p1", size: "fill" }).nodes.p1 as Pipe).size).toBe("fill");
+    expect((applyCommand(doc, { type: "set-node-size", nodeId: "g1", size: 300 }).nodes.g1 as Pipe).size).toBe(300);
+
+    const withSize = applyCommand(doc, { type: "set-node-size", nodeId: "a", size: 200 });
+    expect(applyCommand(withSize, { type: "set-node-size", nodeId: "a", size: 200 })).toBe(withSize);
+  });
+});
+
+describe("set-pipe-flow", () => {
+  test("sets and clears the fill flag", () => {
+    const doc = baseDoc();
+    const filled = applyCommand(doc, { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" });
+    expect((filled.nodes.p1 as Pipe).flow).toBe("tabs");
+    const scrolled = applyCommand(filled, { type: "set-pipe-flow", pipeId: "p1", flow: "scroll" });
+    expect((scrolled.nodes.p1 as Pipe).flow).toBe("scroll");
+    expect(applyCommand(doc, { type: "set-pipe-flow", pipeId: "p1", flow: "scroll" })).toBe(doc);
+    const reset = applyCommand(filled, { type: "set-pipe-flow", pipeId: "p1", flow: null });
+    expect((reset.nodes.p1 as Pipe).flow).toBeNull();
+  });
+});
+
+describe("set-pipe-meta", () => {
+  test("sets, updates and clears label and colour", () => {
+    const doc = baseDoc();
+    const labelled = applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: "Files", color: "blue" });
+    const p1 = labelled.nodes.p1 as Pipe;
+    expect(p1.label).toBe("Files");
+    expect(p1.color).toBe("blue");
+    expect(p1.children).toEqual(["a", "b"]);
+    expect(p1.flowAxis).toBe("y");
+
+    const relabelled = applyCommand(labelled, { type: "set-pipe-meta", pipeId: "p1", label: "Sources" });
+    expect((relabelled.nodes.p1 as Pipe).label).toBe("Sources");
+    expect((relabelled.nodes.p1 as Pipe).color).toBe("blue");
+
+    const cleared = applyCommand(relabelled, { type: "set-pipe-meta", pipeId: "p1", label: null, color: null });
+    // label: null resets to a fresh default pipeName; a pipe is never nameless.
+    expect((cleared.nodes.p1 as Pipe).label).toBe("Group 3");
+    expect((cleared.nodes.p1 as Pipe).color).toBeUndefined();
+    expect("color" in (cleared.nodes.p1 as Pipe)).toBe(false);
+    expect(applyCommand(cleared, { type: "set-pipe-meta", pipeId: "p1", label: null, color: null })).toBe(cleared);
+  });
+
+  test("is a no-op when values do not change", () => {
+    const doc = baseDoc();
+    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "g1", label: "Editors", color: "teal" })).toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: "Group 1" })).toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: null })).not.toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1" })).toBe(doc);
+  });
+});
+
+describe("insert-pipe", () => {
+  test("registers panes atomically and inserts at the clamped index", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "y", flow: "tabs", label: "New", color: "red", children: ["x", "y"] },
+      parentId: "root",
+      index: 1,
+      panes: [pane("x"), pane("y", { title: "Y" })],
+    });
+
+    expect((next.nodes.root as Pipe).children).toEqual(["p1", "np", "p2", "g1"]);
+    expect(next.nodes.np).toEqual({
+      kind: "pipe",
+      id: "np",
+      flowAxis: "y",
+      flow: "tabs",
+      label: "New",
+      color: "red",
+      children: ["x", "y"],
+    });
+    expect(next.nodes.x).toEqual({ kind: "pane", id: "x" });
+    expect(next.nodes.y).toEqual({ kind: "pane", id: "y", title: "Y" });
+    expect(next.layers[0]!.activePaneId).toBe("a");
+
+    const appended = applyCommand(emptyRootDoc, {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x"] },
+      parentId: "root",
+      panes: [pane("x")],
+    });
+    expect((appended.nodes.root as Pipe).children).toEqual(["np"]);
+    expect(appended.layers[0]!.activePaneId).toBe("x");
+  });
+});
+
+describe("insert-nodes", () => {
+  test("inserts a pane root atomically", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "insert-nodes",
+      nodes: { nx: pane("nx", { title: "NX" }) },
+      rootId: "nx",
+      parentId: "p1",
+      index: 1,
+    });
+    expect((next.nodes.p1 as Pipe).children).toEqual(["a", "nx", "b"]);
+    expect(next.nodes.nx).toEqual({ kind: "pane", id: "nx", title: "NX" });
+    expect(next.layers[0]!.activePaneId).toBe("a");
+  });
+
+  test("inserts a nested subtree into a pipe and targets nested pipes", () => {
+    const doc = baseDoc();
+    const subtree: Record<string, LayoutNode> = {
+      root2: { kind: "pipe", id: "root2", flowAxis: "y", flow: "tabs", children: ["n1", "n2"] },
+      n1: pane("n1"),
+      n2: pane("n2"),
+    };
+    const inPipe = applyCommand(doc, { type: "insert-nodes", nodes: subtree, rootId: "root2", parentId: "root", index: 0 });
+    expect((inPipe.nodes.root as Pipe).children).toEqual(["root2", "p1", "p2", "g1"]);
+    expect((inPipe.nodes.root2 as Pipe).children).toEqual(["n1", "n2"]);
+
+    const inGroup = applyCommand(doc, {
+      type: "insert-nodes",
+      nodes: { tx: pane("tx") },
+      rootId: "tx",
+      parentId: "g1",
+      index: 0,
+    });
+    expect((inGroup.nodes.g1 as Pipe).children).toEqual(["tx", "e", "f"]);
+    expect(inGroup.nodes.tx).toEqual({ kind: "pane", id: "tx" });
+    expect((inGroup.nodes.g1 as Pipe).label).toBe("Editors");
+  });
+
+  test("takes layer focus when the layer has none", () => {
+    const next = applyCommand(emptyRootDoc, {
+      type: "insert-nodes",
+      nodes: { root2: { kind: "pipe", id: "root2", flowAxis: "x", children: ["n1"] }, n1: pane("n1") },
+      rootId: "root2",
+      parentId: "root",
+    });
+    expect(next.layers[0]!.activePaneId).toBe("n1");
+  });
+});
+
+describe("remove-pipe", () => {
+  test("removes the whole subtree and repairs layer focus", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "remove-pipe", pipeId: "p1" });
+    expect(next.nodes.p1).toBeUndefined();
+    expect(next.nodes.a).toBeUndefined();
+    expect(next.nodes.b).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["p2", "g1"]);
+    expect(next.layers[0]!.activePaneId).toBe("c");
+  });
+
+  test("removes a labelled pipe group with its metadata and children", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, { type: "remove-pipe", pipeId: "g1" });
+    expect(next.nodes.g1).toBeUndefined();
+    expect(next.nodes.e).toBeUndefined();
+    expect(next.nodes.f).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["p1", "p2"]);
+  });
+
+  test("honours keepEmptyPipes for the parent chain", () => {
+    const next = applyCommand(nestedDoc(), { type: "remove-pipe", pipeId: "inner" }, { keepEmptyPipes: true });
+    expect(next.nodes.inner).toBeUndefined();
+    expect(next.nodes.outer).toEqual({ kind: "pipe", id: "outer", flowAxis: "y", children: [], label: "Group 1" });
+    expect((next.nodes.root as Pipe).children).toEqual(["outer", "sink"]);
+  });
+
+  test("prunes the parent chain when it becomes empty", () => {
+    const next = applyCommand(nestedDoc(), { type: "remove-pipe", pipeId: "inner" });
+    expect(next.nodes.inner).toBeUndefined();
+    expect(next.nodes.outer).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["sink"]);
+    expect(next.layers[0]!.activePaneId).toBe("c");
+  });
+
+  test("clears focus when the layer becomes empty", () => {
+    const next = applyCommand(nestedDoc(), { type: "remove-pipe", pipeId: "outer" });
+    expect((next.nodes.root as Pipe).children).toEqual(["sink"]);
+    // sink/c still exist, so focus falls back to c.
+    expect(next.layers[0]!.activePaneId).toBe("c");
+
+    const empty = applyCommand(next, { type: "remove-pipe", pipeId: "sink" });
+    expect((empty.nodes.root as Pipe).children).toEqual([]);
+    expect(empty.layers[0]!.activePaneId).toBeNull();
+  });
+});
+
+describe("move-pipe", () => {
+  test("reindexes inside the parent", () => {
+    const doc = baseDoc();
+    expect((applyCommand(doc, { type: "move-pipe", pipeId: "p1", parentId: "root", index: 2 }).nodes.root as Pipe).children).toEqual([
+      "p2",
+      "g1",
+      "p1",
+    ]);
+    expect((applyCommand(doc, { type: "move-pipe", pipeId: "p2", parentId: "root", index: 0 }).nodes.root as Pipe).children).toEqual([
+      "p2",
+      "p1",
+      "g1",
+    ]);
+    expect((applyCommand(doc, { type: "move-pipe", pipeId: "p1", parentId: "root", index: 99 }).nodes.root as Pipe).children).toEqual([
+      "p2",
+      "g1",
+      "p1",
+    ]);
+    expect(applyCommand(doc, { type: "move-pipe", pipeId: "p1", parentId: "root", index: 0 })).toBe(doc);
+  });
+
+  test("moves a pipe to another parent and prunes the emptied source", () => {
+    const next = applyCommand(nestedDoc(), { type: "move-pipe", pipeId: "inner", parentId: "root", index: 1 });
+    expect(next.nodes.outer).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["inner", "sink"]);
+  });
+
+  test("rejects moves into the pipe's own subtree", () => {
+    const doc = nestedDoc();
+    expect(validateCommand(doc, { type: "move-pipe", pipeId: "outer", parentId: "inner" })).toContain("itself");
+    expect(applyCommand(doc, { type: "move-pipe", pipeId: "outer", parentId: "inner" })).toBe(doc);
+  });
+});
+
+describe("layers", () => {
+  test("insert-layer registers nodes, becomes active and can repair focus", () => {
+    const doc = baseDoc();
+    const { layer, nodes } = overlayLayer();
+    const next = applyCommand(doc, { type: "insert-layer", layer, nodes });
+
+    expect(next.layers.map((item) => item.id)).toEqual(["L", "overlay"]);
+    expect(next.activeLayerId).toBe("overlay");
+    expect(next.layers[1]!.activePaneId).toBe("op");
+    expect(next.layers[1]!.style).toEqual({ opacity: "0.5" });
+    expect(next.nodes.op).toEqual({ kind: "pane", id: "op" });
+    expect((next.nodes["overlay-root"] as Pipe).children).toEqual(["op"]);
+  });
+
+  test("insert-layer picks the first pane when activePaneId is null", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "insert-layer",
+      layer: { id: "overlay", rootId: "overlay-root", activePaneId: null },
+      nodes: overlayLayer().nodes,
+    });
+    expect(next.layers[1]!.activePaneId).toBe("op");
+  });
+
+  test("cross-layer pane moves repair the source layer focus", () => {
+    const doc = baseDoc();
+    const { layer, nodes } = overlayLayer();
+    const inserted = applyCommand(doc, { type: "insert-layer", layer, nodes });
+    expect(inserted.activeLayerId).toBe("overlay");
+
+    const moved = applyCommand(inserted, { type: "move-pane", paneId: "op", parentId: "p1", index: 0 });
+    expect((moved.nodes["overlay-root"] as Pipe).children).toEqual([]);
+    // Target layer focus follows the pane, source layer focus is repaired.
+    expect(moved.layers[0]!.activePaneId).toBe("op");
+    expect(moved.layers[1]!.activePaneId).toBeNull();
+    expect(moved.activeLayerId).toBe("L");
+  });
+
+  test("cross-layer pipe moves repair the source layer focus", () => {
+    const doc = baseDoc();
+    const { layer, nodes } = overlayLayer();
+    const inserted = applyCommand(doc, { type: "insert-layer", layer, nodes });
+
+    const moved = applyCommand(inserted, { type: "move-pipe", pipeId: "p1", parentId: "overlay-root", index: 0 });
+    expect((moved.nodes["overlay-root"] as Pipe).children).toEqual(["p1", "op"]);
+    expect((moved.nodes.root as Pipe).children).toEqual(["p2", "g1"]);
+    // `a` moved away with p1, so the base layer falls back to its first pane.
+    expect(moved.layers[0]!.activePaneId).toBe("c");
+    expect(moved.layers[1]!.activePaneId).toBe("op");
+  });
+
+  test("insert-layer rejects focus that belongs to another layer", () => {
+    const doc = baseDoc();
+    const { nodes } = overlayLayer();
+    const command: LayoutCommand = {
+      type: "insert-layer",
+      layer: { id: "overlay", rootId: "overlay-root", activePaneId: "a" },
+      nodes,
+    };
+    expect(validateCommand(doc, command)).toContain("activePaneId must belong");
+    expect(applyCommand(doc, command)).toBe(doc);
+  });
+
+  test("remove-layer removes its nodes and picks a new active layer", () => {
+    const doc = baseDoc();
+    const { layer, nodes } = overlayLayer();
+    const inserted = applyCommand(doc, { type: "insert-layer", layer, nodes });
+    const next = applyCommand(inserted, { type: "remove-layer", layerId: "overlay" });
+    expect(next.layers.map((item) => item.id)).toEqual(["L"]);
+    expect(next.activeLayerId).toBe("L");
+    expect(next.nodes.op).toBeUndefined();
+    expect(next.nodes["overlay-root"]).toBeUndefined();
+  });
+
+  test("move-layer clamps and normalizes indices", () => {
+    const doc = threeLayerDoc();
+    expect(applyCommand(doc, { type: "move-layer", layerId: "l0", index: 2 }).layers.map((l) => l.id)).toEqual(["l1", "l2", "l0"]);
+    expect(applyCommand(doc, { type: "move-layer", layerId: "l2", index: 0 }).layers.map((l) => l.id)).toEqual(["l2", "l0", "l1"]);
+    expect(applyCommand(doc, { type: "move-layer", layerId: "l1", index: 99 }).layers.map((l) => l.id)).toEqual(["l0", "l2", "l1"]);
+    expect(applyCommand(doc, { type: "move-layer", layerId: "l0", index: 0 })).toBe(doc);
+    expect(applyCommand(doc, { type: "move-layer", layerId: "l1", index: 1 })).toBe(doc);
+  });
+
+  test("focus-layer and set-layer-style", () => {
+    const doc = threeLayerDoc();
+    const focused = applyCommand(doc, { type: "focus-layer", layerId: "l0" });
+    expect(focused.activeLayerId).toBe("l0");
+    expect(applyCommand(focused, { type: "focus-layer", layerId: "l0" })).toBe(focused);
+
+    const styled = applyCommand(doc, { type: "set-layer-style", layerId: "l1", style: { opacity: "0.8" } });
+    expect(styled.layers[1]!.style).toEqual({ opacity: "0.8" });
+    const merged = applyCommand(styled, { type: "set-layer-style", layerId: "l1", style: { filter: "blur(2px)" } });
+    expect(merged.layers[1]!.style).toEqual({ opacity: "0.8", filter: "blur(2px)" });
+    expect(applyCommand(merged, { type: "set-layer-style", layerId: "l1", style: { filter: "blur(2px)" } })).toBe(merged);
+  });
+
+  test("set-layer-detached toggles and removes the flag", () => {
+    const doc = threeLayerDoc();
+    const detached = applyCommand(doc, { type: "set-layer-detached", layerId: "l1", detached: true });
+    expect(detached.layers[1]!.detached).toBe(true);
+    expect(detached.layers[0]!.detached).toBeUndefined();
+
+    const restored = applyCommand(detached, { type: "set-layer-detached", layerId: "l1", detached: false });
+    expect(restored.layers[1]!.detached).toBeUndefined();
+    expect("detached" in restored.layers[1]!).toBe(false);
+
+    expect(applyCommand(doc, { type: "set-layer-detached", layerId: "l1", detached: false })).toBe(doc);
+    expect(applyCommand(detached, { type: "set-layer-detached", layerId: "l1", detached: true })).toBe(detached);
+  });
+});
+
+describe("runtime scroll", () => {
+  test("leaves the document untouched but validates the pipe", () => {
+    const doc = baseDoc();
+    const command: LayoutCommand = { type: "scroll", pipeId: "p1", left: 40, top: -10 };
+    expect(validateCommand(doc, command)).toBeNull();
+    expect(applyCommand(doc, command)).toBe(doc);
+  });
+});
+
+describe("invalid commands return the same document", () => {
+  const doc = baseDoc();
+  const nested = nestedDoc();
+  const invalid: LayoutCommand[] = [
+    { type: "insert-pane", pane: pane(""), parentId: "p1" },
+    { type: "insert-pane", pane: pane("a"), parentId: "p1" },
+    { type: "insert-pane", pane: pane("x"), parentId: "nope" },
+    { type: "insert-pane", pane: pane("x"), parentId: "a" },
+    { type: "remove-pane", paneId: "zzz" },
+    { type: "move-pane", paneId: "zzz", parentId: "p1" },
+    { type: "move-pane", paneId: "a", parentId: "a" },
+    { type: "move-pane", paneId: "a", parentId: "nope" },
+    { type: "focus-pane", paneId: "zzz" },
+    { type: "resize-node", nodeId: "zzz", size: 100 },
+    { type: "resize-node", nodeId: "root", size: 100 },
+    { type: "resize-node", nodeId: "p1", size: Number.NaN },
+    { type: "set-node-size", nodeId: "root", size: 300 },
+    { type: "set-node-size", nodeId: "zzz", size: 300 },
+    { type: "set-node-size", nodeId: "a", size: Number.NaN },
+    { type: "set-pipe-flow", pipeId: "zzz", flow: "tabs" },
+    { type: "set-pipe-meta", pipeId: "zzz", label: "x" },
+    { type: "set-pipe-meta", pipeId: "p1", label: 7 as unknown as string },
+    { type: "set-pipe-meta", pipeId: "p1", color: {} as unknown as string },
+    { type: "insert-pipe", pipe: { kind: "pipe", id: "p1", flowAxis: "x", children: [] }, parentId: "root" },
+    { type: "insert-pipe", pipe: { kind: "pipe", id: "", flowAxis: "x", children: [] }, parentId: "root" },
+    { type: "insert-pipe", pipe: { kind: "pipe", id: "np", flowAxis: "x", children: [] }, parentId: "a" },
+    { type: "insert-pipe", pipe: { kind: "pipe", id: "np", flowAxis: "x", children: [] }, parentId: "zzz" },
+    {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x", "y"] },
+      parentId: "root",
+      panes: [pane("x")],
+    },
+    {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x"] },
+      parentId: "root",
+      panes: [pane("x"), pane("x")],
+    },
+    { type: "insert-nodes", nodes: { nx: pane("nx") }, rootId: "nx", parentId: "nope" },
+    { type: "insert-nodes", nodes: { nx: pane("nx") }, rootId: "nx", parentId: "a" },
+    { type: "insert-nodes", nodes: { nx: pane("nx") }, rootId: "ghost", parentId: "root" },
+    { type: "insert-nodes", nodes: { nx: { ...pane("nx"), id: "other" } as Pane }, rootId: "nx", parentId: "root" },
+    { type: "insert-nodes", nodes: { a: pane("a") }, rootId: "a", parentId: "root" },
+    {
+      type: "insert-nodes",
+      nodes: { np: { kind: "pipe", id: "np", flowAxis: "x", children: [] } },
+      rootId: "np",
+      parentId: "a",
+    },
+    {
+      type: "insert-nodes",
+      nodes: { np: { kind: "pipe", id: "np", flowAxis: "x", children: ["ghost"] } },
+      rootId: "np",
+      parentId: "root",
+    },
+    {
+      type: "insert-nodes",
+      nodes: {
+        c1: { kind: "pipe", id: "c1", flowAxis: "x", children: ["c2"] },
+        c2: { kind: "pipe", id: "c2", flowAxis: "y", children: ["c1"] },
+      },
+      rootId: "c1",
+      parentId: "root",
+    },
+    {
+      type: "insert-nodes",
+      nodes: {
+        twice: { kind: "pipe", id: "twice", flowAxis: "x", children: ["only", "only"] },
+        only: pane("only"),
+      },
+      rootId: "twice",
+      parentId: "root",
+    },
+    {
+      type: "insert-nodes",
+      nodes: { weird: { kind: "widget", id: "weird" } as unknown as LayoutNode },
+      rootId: "weird",
+      parentId: "root",
+    },
+    { type: "remove-pipe", pipeId: "root" },
+    { type: "remove-pipe", pipeId: "zzz" },
+    { type: "move-pipe", pipeId: "root", parentId: "p1" },
+    { type: "move-pipe", pipeId: "p1", parentId: "a" },
+    { type: "move-pipe", pipeId: "zzz", parentId: "root" },
+    { type: "insert-layer", layer: { id: "L", rootId: "r", activePaneId: null }, nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", children: [] } } },
+    { type: "insert-layer", layer: { id: "o", rootId: "a", activePaneId: null }, nodes: {} },
+    { type: "insert-layer", layer: { id: "o", rootId: "o-root", activePaneId: "a" }, nodes: { "o-root": { kind: "pipe", id: "o-root", flowAxis: "x", children: [] }, op: pane("op") } },
+    { type: "insert-layer", layer: { id: "o", rootId: "o-root", activePaneId: null }, nodes: { "o-root": { kind: "pipe", id: "o-root", flowAxis: "x", children: [] }, a: pane("a") } },
+    { type: "remove-layer", layerId: "zzz" },
+    { type: "remove-layer", layerId: "L" },
+    { type: "move-layer", layerId: "zzz", index: 0 },
+    { type: "move-layer", layerId: "L", index: Number.NaN },
+    { type: "focus-layer", layerId: "zzz" },
+    { type: "set-layer-style", layerId: "zzz", style: {} },
+    { type: "set-layer-style", layerId: "L", style: null as unknown as LayerStyle },
+    { type: "set-layer-detached", layerId: "zzz", detached: true },
+    { type: "set-layer-detached", layerId: "L", detached: "yes" as unknown as boolean },
+    { type: "scroll", pipeId: "zzz", left: 0, top: 0 },
+  ];
+
+  test.each(invalid.map((command) => [command.type, command] as const))("%s", (_type, command) => {
+    expect(validateCommand(doc, command)).not.toBeNull();
+    expect(applyCommand(doc, command)).toBe(doc);
+  });
+
+  test("moving a pipe into its own subtree is rejected", () => {
+    expect(validateCommand(nested, { type: "move-pipe", pipeId: "outer", parentId: "inner" })).not.toBeNull();
+    expect(applyCommand(nested, { type: "move-pipe", pipeId: "outer", parentId: "inner" })).toBe(nested);
+  });
+
+  test("validating a good command returns null", () => {
+    expect(validateCommand(doc, { type: "insert-pane", pane: pane("x"), parentId: "p1" })).toBeNull();
+    expect(validateCommand(doc, { type: "focus-pane", paneId: "b" })).toBeNull();
+    expect(validateCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: "A", color: null })).toBeNull();
+    expect(validateCommand(doc, { type: "set-layer-detached", layerId: "L", detached: true })).toBeNull();
+  });
+});
+
+describe("applyCommands", () => {
+  test("collects applied and rejected commands", () => {
+    const doc = baseDoc();
+    const commands: LayoutCommand[] = [
+      { type: "focus-pane", paneId: "b" },
+      { type: "remove-pane", paneId: "zzz" },
+      { type: "insert-pane", pane: pane("x"), parentId: "p1", index: 0 },
+      { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" },
+    ];
+    const result = applyCommands(doc, commands);
+
+    expect(result.applied).toEqual([commands[0]!, commands[2]!, commands[3]!]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]!.command).toEqual(commands[1]!);
+    expect(result.rejected[0]!.reason).toContain("remove-pane");
+    expect((result.doc.nodes.p1 as Pipe).children).toEqual(["x", "a", "b"]);
+    expect((result.doc.nodes.p1 as Pipe).flow).toBe("tabs");
+    expect(result.doc.layers[0]!.activePaneId).toBe("b");
+  });
+
+  test("valid no-op commands are neither applied nor rejected", () => {
+    const doc = applyCommand(baseDoc(), { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" });
+    const result = applyCommands(doc, [{ type: "set-pipe-flow", pipeId: "p1", flow: "tabs" }]);
+    expect(result.applied).toEqual([]);
+    expect(result.rejected).toEqual([]);
+    expect(result.doc).toBe(doc);
+  });
+
+  test("passes bounds through to every command", () => {
+    const doc = baseDoc();
+    const result = applyCommands(doc, [{ type: "resize-node", nodeId: "p1", size: 1 }], { minPipeSize: 500 });
+    expect((result.doc.nodes.p1 as Pipe).size).toBe(500);
+    expect(result.applied).toHaveLength(1);
+  });
+
+  test("accepts any iterable", () => {
+    const doc = baseDoc();
+    const result = applyCommands(doc, new Set<LayoutCommand>([{ type: "focus-pane", paneId: "b" }]));
+    expect(result.applied).toHaveLength(1);
+  });
+});
+
+describe("command bounds edge cases", () => {
+  test("custom bounds are resolved once per command", () => {
+    const doc = baseDoc();
+    const bounds: Partial<CommandBounds> = { minPipeSize: 300, maxPipeSize: 350 };
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 1 }, bounds).nodes.p1 as Pipe).size).toBe(300);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 999 }, bounds).nodes.p1 as Pipe).size).toBe(350);
+  });
+});
+
+describe("wrap-pane", () => {
+  const newPipe = (id: string): Pipe => ({ kind: "pipe", id, flowAxis: "y", children: [] });
+
+  test("wraps a pane into a new sibling pipe and keeps the source", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "wrap-pane",
+      paneId: "a",
+      pipe: newPipe("w1"),
+      parentId: "root",
+      index: 1,
+    });
+    expect(next.nodes.p1).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["b", "w1", "p2", "g1"]);
+    expect(next.nodes.w1).toEqual({
+      kind: "pipe",
+      id: "w1",
+      flowAxis: "y",
+      children: ["a"],
+      label: "Group 3",
+    });
+    expect(next.layers[0]!.activePaneId).toBe("a");
+  });
+
+  test("wraps the last pane and prunes the emptied source pipe", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "wrap-pane",
+      paneId: "c",
+      pipe: { ...newPipe("w2"), label: "Fresh" },
+      parentId: "root",
+      index: 1,
+    });
+    expect(next.nodes.p2).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["p1", "w2", "g1"]);
+    expect((next.nodes.w2 as Pipe).children).toEqual(["c"]);
+    expect((next.nodes.w2 as Pipe).label).toBe("Fresh");
+  });
+
+  test("can wrap a pane inside its own source pipe", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "wrap-pane",
+      paneId: "a",
+      pipe: newPipe("inner"),
+      parentId: "p1",
+      index: 0,
+    });
+    expect((next.nodes.p1 as Pipe).children).toEqual(["inner", "b"]);
+    expect((next.nodes.inner as Pipe).children).toEqual(["a"]);
+  });
+
+  test("rejects invalid wrap-pane commands without touching the doc", () => {
+    const doc = baseDoc();
+    expect(
+      applyCommand(doc, { type: "wrap-pane", paneId: "zzz", pipe: newPipe("w"), parentId: "root" }),
+    ).toBe(doc);
+    expect(
+      applyCommand(doc, { type: "wrap-pane", paneId: "a", pipe: newPipe("p1"), parentId: "root" }),
+    ).toBe(doc);
+    expect(
+      validateCommand(doc, { type: "wrap-pane", paneId: "a", pipe: newPipe("w"), parentId: "a" }),
+    ).toBe("wrap-pane: parent must be a pipe");
+    expect(
+      validateCommand(doc, {
+        type: "wrap-pane",
+        paneId: "a",
+        pipe: { ...newPipe("w"), flowAxis: "z" as unknown as "x" },
+        parentId: "root",
+      }),
+    ).toBe('wrap-pane: pipe.flowAxis must be "x" | "y"');
+  });
+});
+
+describe("group-panes", () => {
+  const newPipe = (id: string): Pipe => ({ kind: "pipe", id, flowAxis: "y", children: [] });
+
+  test("combines panes from different parents into a new pipe and prunes empty sources", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "group-panes",
+      paneIds: ["a", "c"],
+      pipe: newPipe("grp"),
+      parentId: "root",
+      index: 0,
+    });
+    expect(next.nodes.p1).toBeUndefined();
+    expect(next.nodes.p2).toBeUndefined();
+    expect((next.nodes.root as Pipe).children).toEqual(["grp", "b", "g1"]);
+    expect(next.nodes.grp).toEqual({
+      kind: "pipe",
+      id: "grp",
+      flowAxis: "y",
+      children: ["a", "c"],
+      label: "Group 3",
+    });
+    expect(next.layers[0]!.activePaneId).toBe(doc.layers[0]!.activePaneId);
+  });
+
+  test("combines two direct root panes at the calculated slot", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pane", id: "a" },
+              { kind: "pipe", id: "side", flowAxis: "y", children: [{ kind: "pane", id: "s" }] },
+              { kind: "pane", id: "b" },
+            ],
+          },
+        },
+      ],
+    });
+    const next = applyCommand(doc, {
+      type: "group-panes",
+      paneIds: ["a", "b"],
+      pipe: { ...newPipe("stack"), label: "Stack" },
+      parentId: "root",
+      index: 0,
+    });
+    expect((next.nodes.root as Pipe).children).toEqual(["stack", "side"]);
+    expect((next.nodes.stack as Pipe).children).toEqual(["a", "b"]);
+    expect((next.nodes.stack as Pipe).label).toBe("Stack");
+  });
+
+  test("rejects invalid group-panes commands", () => {
+    const doc = baseDoc();
+    expect(
+      validateCommand(doc, {
+        type: "group-panes",
+        paneIds: ["a"],
+        pipe: newPipe("g"),
+        parentId: "root",
+      }),
+    ).toBe("group-panes: paneIds must contain at least two panes");
+    expect(
+      validateCommand(doc, {
+        type: "group-panes",
+        paneIds: ["a", "a"],
+        pipe: newPipe("g"),
+        parentId: "root",
+      }),
+    ).toBe("group-panes: duplicate pane a");
+    expect(
+      validateCommand(doc, {
+        type: "group-panes",
+        paneIds: ["a", "zzz"],
+        pipe: newPipe("g"),
+        parentId: "root",
+      }),
+    ).toContain("group-panes: unknown or detached pane zzz");
+    expect(
+      validateCommand(doc, {
+        type: "group-panes",
+        paneIds: ["a", "b"],
+        pipe: newPipe("p1"),
+        parentId: "root",
+      }),
+    ).toBe("group-panes: node p1 already exists");
+    expect(
+      validateCommand(doc, {
+        type: "group-panes",
+        paneIds: ["a", "b"],
+        pipe: { ...newPipe("g"), flowAxis: "z" as unknown as "x" },
+        parentId: "root",
+      }),
+    ).toBe('group-panes: pipe.flowAxis must be "x" | "y"');
+  });
+});
+
+describe("resize-pair", () => {
+  test("resizes two sibling nodes atomically and clamps both", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "resize-pair",
+      firstId: "a",
+      firstSize: 300,
+      secondId: "b",
+      secondSize: 400,
+    });
+    expect((next.nodes.a as Pane).size).toBe(300);
+    expect((next.nodes.b as Pane).size).toBe(400);
+    expect((doc.nodes.a as Pane).size).toBeUndefined();
+
+    const clamped = applyCommand(doc, {
+      type: "resize-pair",
+      firstId: "a",
+      firstSize: 1,
+      secondId: "b",
+      secondSize: 99999,
+    });
+    expect((clamped.nodes.a as Pane).size).toBe(96);
+    expect((clamped.nodes.b as Pane).size).toBe(2400);
+
+    expect(
+      applyCommand(next, {
+        type: "resize-pair",
+        firstId: "a",
+        firstSize: 300,
+        secondId: "b",
+        secondSize: 400,
+      }),
+    ).toBe(next);
+  });
+
+  test("rejects invalid pairs", () => {
+    const doc = baseDoc();
+    expect(
+      validateCommand(doc, { type: "resize-pair", firstId: "zzz", firstSize: 1, secondId: "b", secondSize: 2 }),
+    ).toBe("resize-pair: unknown node zzz");
+    expect(
+      validateCommand(doc, { type: "resize-pair", firstId: "a", firstSize: 1, secondId: "a", secondSize: 2 }),
+    ).toBe("resize-pair: nodes must be distinct");
+    expect(
+      validateCommand(doc, { type: "resize-pair", firstId: "a", firstSize: 1, secondId: "c", secondSize: 2 }),
+    ).toBe("resize-pair: nodes must share a parent pipe");
+    expect(
+      validateCommand(doc, { type: "resize-pair", firstId: "root", firstSize: 1, secondId: "b", secondSize: 2 }),
+    ).toBe("resize-pair: root is not sized by a parent pipe");
+    expect(
+      validateCommand(doc, { type: "resize-pair", firstId: "a", firstSize: Number.NaN, secondId: "b", secondSize: 2 }),
+    ).toBe("resize-pair: firstSize must be finite");
+  });
+});
+
+describe("set-pipe-resize-mode", () => {
+  test("toggles between extend (default, omitted) and resize", () => {
+    const doc = baseDoc();
+    expect(applyCommand(doc, { type: "set-pipe-resize-mode", pipeId: "p1", mode: "extend" })).toBe(doc);
+    const resized = applyCommand(doc, {
+      type: "set-pipe-resize-mode",
+      pipeId: "p1",
+      mode: "resize",
+    });
+    expect((resized.nodes.p1 as Pipe).resizeMode).toBe("resize");
+    expect(
+      applyCommand(resized, { type: "set-pipe-resize-mode", pipeId: "p1", mode: "resize" }),
+    ).toBe(resized);
+    const back = applyCommand(resized, {
+      type: "set-pipe-resize-mode",
+      pipeId: "p1",
+      mode: "extend",
+    });
+    expect((back.nodes.p1 as Pipe).resizeMode).toBe("extend");
+    expect(validateCommand(doc, { type: "set-pipe-resize-mode", pipeId: "zzz", mode: "extend" })).toBe(
+      "set-pipe-resize-mode: unknown pipe zzz",
+    );
+    expect(
+      validateCommand(doc, {
+        type: "set-pipe-resize-mode",
+        pipeId: "p1",
+        mode: "bogus" as unknown as "extend",
+      }),
+    ).toBe('set-pipe-resize-mode: mode must be "extend" | "resize" | null');
+  });
+});
+
+describe("group-panes collapsing a singleton target pipe", () => {
+  test("replaces an emptied non-root target parent instead of nesting a new pipe", () => {
+    const doc = baseDoc();
+    const next = applyCommand(doc, {
+      type: "group-panes",
+      paneIds: ["c", "a"],
+      pipe: { kind: "pipe", id: "split", flowAxis: "x", children: [] },
+      parentId: "p2",
+      index: 0,
+    });
+    expect(next.nodes.p2).toBeUndefined();
+    expect(next.nodes.p1).toBeUndefined();
+    expect(next.nodes.split).toBeTruthy();
+    expect((next.nodes.root as Pipe).children).toEqual(["b", "split", "g1"]);
+    expect((next.nodes.split as Pipe).children).toEqual(["c", "a"]);
+  });
+});

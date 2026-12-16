@@ -1,0 +1,207 @@
+/**
+ * Shell UI styles. Scoped under `.nl-shell` and driven by host-overridable
+ * CSS custom properties (with fallbacks to the layout renderer's variables).
+ * Injected lazily by `ensureShellStyles`, so importing the package has no
+ * module-level side effects.
+ */
+export const SHELL_STYLES = /* css */ `
+.nl-shell {
+  --_nl-shell-bg: var(--nl-shell-bg, var(--layout-pane-bg, #ffffff));
+  --_nl-shell-fg: var(--nl-shell-fg, var(--layout-fg, #1f2933));
+  --_nl-shell-muted: var(--nl-shell-muted, color-mix(in srgb, var(--_nl-shell-fg) 62%, transparent));
+  --_nl-shell-border: var(--nl-shell-border, var(--layout-pane-border, #c9c9c9));
+  --_nl-shell-soft-border: var(--nl-shell-soft-border, color-mix(in srgb, var(--_nl-shell-border) 62%, transparent));
+  --_nl-shell-accent: var(--nl-shell-accent, var(--layout-accent, #2563eb));
+  --_nl-shell-code-bg: var(--nl-shell-code-bg, var(--_nl-shell-bg));
+  --_nl-shell-output-bg: var(--nl-shell-output-bg, color-mix(in srgb, var(--_nl-shell-fg) 6%, var(--_nl-shell-bg)));
+  --_nl-shell-button-bg: var(--nl-shell-button-bg, var(--_nl-shell-bg));
+  --_nl-shell-button-fg: var(--nl-shell-button-fg, var(--_nl-shell-fg));
+  --_nl-shell-font: var(--nl-shell-font, var(--layout-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+  --_nl-shell-mono: var(--nl-shell-mono, var(--_nl-shell-font));
+  --_nl-shell-editor-height: var(--nl-shell-editor-height, 180px);
+  --_nl-shell-syntax-keyword: var(--nl-shell-syntax-keyword, var(--_nl-shell-accent));
+  --_nl-shell-syntax-string: var(--nl-shell-syntax-string, color-mix(in srgb, var(--_nl-shell-accent) 32%, var(--_nl-shell-fg)));
+  --_nl-shell-syntax-number: var(--nl-shell-syntax-number, color-mix(in srgb, var(--_nl-shell-accent) 52%, var(--_nl-shell-fg)));
+  --_nl-shell-syntax-comment: var(--nl-shell-syntax-comment, color-mix(in srgb, var(--_nl-shell-fg) 52%, transparent));
+  --_nl-shell-syntax-invalid: var(--nl-shell-syntax-invalid, #d14343);
+
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px 10px 7px;
+  color: var(--_nl-shell-fg);
+  font: 11px/1.45 var(--_nl-shell-font);
+  box-sizing: border-box;
+}
+
+.nl-shell *,
+.nl-shell *::before,
+.nl-shell *::after {
+  box-sizing: border-box;
+}
+
+.nl-shell-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  font: 9px/1.2 var(--_nl-shell-mono);
+  letter-spacing: .06em;
+  color: var(--_nl-shell-muted);
+  white-space: nowrap;
+}
+
+.nl-shell-tag {
+  color: var(--_nl-shell-accent);
+  border: 1px solid var(--_nl-shell-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: var(--_nl-shell-output-bg);
+  text-transform: uppercase;
+}
+
+.nl-shell-runtime {
+  height: 24px;
+  padding: 0 4px;
+  background: var(--_nl-shell-code-bg);
+  color: var(--_nl-shell-fg);
+  border: 1px solid var(--_nl-shell-border);
+  border-radius: 5px;
+  font: 10px/1.2 var(--_nl-shell-mono);
+}
+
+.nl-shell-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.nl-shell-btn {
+  appearance: none;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--_nl-shell-border);
+  border-radius: 5px;
+  background: var(--_nl-shell-button-bg);
+  color: var(--_nl-shell-button-fg);
+  font: 500 10.5px/1 var(--_nl-shell-mono);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nl-shell-btn:hover:not(:disabled) {
+  border-color: var(--_nl-shell-accent);
+}
+
+.nl-shell-btn:focus-visible {
+  outline: 2px solid var(--_nl-shell-accent);
+  outline-offset: 1px;
+}
+
+.nl-shell-btn:disabled {
+  opacity: .38;
+  cursor: default;
+}
+
+.nl-shell-btn-primary {
+  background: var(--_nl-shell-accent);
+  border-color: var(--_nl-shell-accent);
+  color: var(--_nl-shell-bg);
+}
+
+.nl-shell-status {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--_nl-shell-muted);
+  font: 10px/1.2 var(--_nl-shell-mono);
+}
+
+.nl-shell-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 130px;
+  font: 11px/1.5 var(--_nl-shell-mono);
+}
+
+.nl-shell-code {
+  width: 100%;
+  min-height: 130px;
+  resize: vertical;
+  padding: 8px;
+  background: var(--_nl-shell-code-bg);
+  color: var(--_nl-shell-fg);
+  border: 1px solid var(--_nl-shell-border);
+  border-radius: 6px;
+  font: 11px/1.5 var(--_nl-shell-mono);
+  tab-size: 2;
+}
+
+.nl-shell-code:focus-visible {
+  outline: 2px solid var(--_nl-shell-accent);
+  outline-offset: 1px;
+}
+
+.nl-shell-editor .cm-editor {
+  height: var(--_nl-shell-editor-height);
+  border: 1px solid var(--_nl-shell-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.nl-shell-editor .cm-scroller {
+  font: 11px/1.5 var(--_nl-shell-mono);
+}
+
+.nl-shell-output {
+  margin: 0;
+  min-height: 46px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px;
+  background: var(--_nl-shell-output-bg);
+  color: var(--_nl-shell-fg);
+  border: 1px solid var(--_nl-shell-soft-border);
+  border-radius: 6px;
+  font: 10.5px/1.45 var(--_nl-shell-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nl-shell-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding-top: 4px;
+  border-top: 1px dashed var(--_nl-shell-soft-border);
+  color: var(--_nl-shell-muted);
+  font: 9px/1.2 var(--_nl-shell-mono);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.nl-shell-foot > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nl-shell-foot > span:last-child {
+  max-width: 55%;
+  text-align: right;
+}
+`;
+
+export function ensureShellStyles(doc: Document = document): void {
+  if (doc.getElementById("nl-shell-styles")) return;
+  const style = doc.createElement("style");
+  style.id = "nl-shell-styles";
+  style.textContent = SHELL_STYLES;
+  doc.head.appendChild(style);
+}

@@ -1,0 +1,24 @@
+{
+  "name": "niri-layout",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test packages/core/test packages/shell-web/test packages/shell-codemirror/test",
+    "demo": "bun run --cwd packages/demo dev",
+    "demo:build": "bun run --cwd packages/demo build",
+    "term": "bun run packages/demo/src/term.ts",
+    "e2e": "bun run --cwd packages/demo e2e",
+    "perf": "bun run --cwd packages/demo perf"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "bun-types": "^1.3.0",
+    "fast-check": "^4.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  }
+}

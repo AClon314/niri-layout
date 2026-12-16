@@ -1,0 +1,642 @@
+/**
+ * Layout document model (v3): a z-stack of layers, each layer a tree of Pipes.
+ *
+ * Design in one paragraph: a **Pipe** is a tab group and a scroll tunnel at
+ * once. It sits on one axis (`flowAxis`) where its children flow — scrolling
+ * when they overflow, or showing only the active tab when `flow: "tabs"` — and
+ * fills the perpendicular axis. All children of a pipe are that group's tabs:
+ * panes are stacked (each pane has its own bottom title bar) and a pipe with
+ * more than one child (or a label/colour) shows a **group strip** at its
+ * bottom for navigation. Want several groups in one column? Nest pipes.
+ *
+ * Everything is plain serializable data: no DOM nodes, functions, promises or
+ * AbortSignals.
+ */
+
+/** Schema version of {@link LayoutDoc}. */
+export const LAYOUT_VERSION = 3 as const;
+
+export type NodeId = string;
+export type PaneId = NodeId;
+export type PipeId = NodeId;
+export type LayerId = string;
+
+/** Which axis is free to flow (and scroll) inside a pipe. */
+export type Axis = "x" | "y";
+
+/** Which edge of a pipe hosts its tab strip. */
+export type StripPosition = "bottom" | "top" | "left" | "right";
+
+/**
+ * How a node claims space along its parent's `flowAxis`:
+ * - `number` 固定像素
+ * - `"fit"` 内容自适应（pane 由内容测量，pipe 由子节点累加）
+ * - `"fill"` 平分父 pipe 的剩余空间
+ */
+export type Size = number | "fit" | "fill";
+
+/** A tile / tab. `size` applies along the owner pipe's flow axis. */
+export interface Pane {
+  kind: "pane";
+  id: PaneId;
+  title?: string;
+  minWidth?: number;
+  minHeight?: number;
+  size?: Size;
+}
+
+/**
+ * A tab group AND a scroll tunnel.
+ *
+ * - `children` are the group's tabs (panes and/or nested pipes).
+ * - `flowAxis` is the axis children flow along; the other axis is filled.
+ * - `label` / `color` are the group's identity (shown on its strip).
+ * - A strip is shown when the group has >1 child or a label/colour; the root
+ *   pipe of a layer never shows one (the layer is the window).
+ */
+export interface Pipe {
+  kind: "pipe";
+  id: PipeId;
+  flowAxis: Axis;
+  children: NodeId[];
+  /** Extent along the *parent* pipe's flow axis. */
+  size?: Size;
+  /**
+   * Inherited pipe trait. Omitted = inherit from the nearest ancestor pipe
+   * (`"scroll"` at a layer root); `null` = reset to the schema default
+   * `"scroll"`, stopping inheritance; explicit value overrides descendants.
+   */
+  flow?: "scroll" | "tabs" | null;
+  minSize?: number;
+  /**
+   * Tab-group name (`pipeName`). Always present and non-empty on documents
+   * produced by `createLayout` / commands / `repair`; layer roots default to
+   * `"niri"` (or `"niri N"` when several layers share the default) and nested
+   * groups default to `"Group N"`. Rendered as the clickable label button on
+   * the group strip (manager tab).
+   */
+  label?: string;
+  /** Tab-group colour token (raised as `--group-color` on the strip). */
+  color?: string;
+  /**
+   * How dragging a splitter between two children resizes them.
+   * - `"extend"` (default): only the previous sibling grows/shrinks; the next
+   *   one keeps its size.
+   * - `"resize"`: both adjacent siblings change (`previous +/-`, `next -/+`)
+   *   keeping their combined length constant.
+   *
+   * Inherited the same way as `flow` when omitted; `null` resets to `"extend"`.
+   */
+  resizeMode?: "extend" | "resize" | null;
+  /**
+   * Gap between this pipe's children along its flow axis, in px. Inherited
+   * when omitted; `null` resets to the root layout gap (`--layout-gap` /
+   * `LayoutOptions.gap`). Pane/pipe spacing uses one unified model: every
+   * sibling pair inside a pipe gets this gap.
+   */
+  gap?: number | null;
+  /**
+   * Which edge hosts the group strip. Inherited when omitted; `null` resets to
+   * `"bottom"`. Independent of `flowAxis`: a vertical pipe can host a
+   * left/right strip, a horizontal pipe a top/bottom strip.
+   */
+  stripPosition?: StripPosition | null;
+}
+
+export type LayoutNode = Pipe | Pane;
+
+/** Per-layer presentation owned by the host (opacity, filter, transform…). */
+export type LayerStyle = Record<string, string>;
+
+/** One niri instance in the z stack. */
+export interface Layer {
+  id: LayerId;
+  /** Root pipe of this layer; always a Pipe. */
+  rootId: PipeId;
+  /** Focus inside this layer (may differ from other layers). */
+  activePaneId: PaneId | null;
+  /** Applied to the layer element as inline style. Host-owned, serializable. */
+  style?: LayerStyle;
+  /**
+   * True while the layer lives in a pop-out surface (window / tab / PiP).
+   * The main renderer hides detached layers; the pop-out renders only its own.
+   */
+  detached?: boolean;
+}
+
+/** The complete serializable layout state. */
+export interface LayoutDoc {
+  version: typeof LAYOUT_VERSION;
+  /** Bottom to top (last one is on top). */
+  layers: Layer[];
+  /** Every node in every layer, keyed by id (panes included). */
+  nodes: Record<NodeId, LayoutNode>;
+  /** Which layer receives input. */
+  activeLayerId: LayerId;
+}
+
+// --- construction input ---------------------------------------------------
+
+export interface PaneInput {
+  kind?: "pane";
+  id: PaneId;
+  title?: string;
+  minWidth?: number;
+  minHeight?: number;
+  size?: Size;
+}
+
+export interface PipeInput {
+  kind: "pipe";
+  id?: PipeId;
+  flowAxis: Axis;
+  flow?: "scroll" | "tabs" | null;
+  size?: Size;
+  minSize?: number;
+  label?: string;
+  color?: string;
+  resizeMode?: "extend" | "resize" | null;
+  gap?: number | null;
+  stripPosition?: StripPosition | null;
+  children?: NodeInput[];
+}
+
+export type NodeInput = PaneInput | PipeInput;
+
+export interface LayerInput {
+  id?: LayerId;
+  root: PipeInput;
+  activePaneId?: PaneId | null;
+  style?: LayerStyle;
+  detached?: boolean;
+}
+
+export interface CreateLayoutInput {
+  layers?: LayerInput[];
+  /** Panes referenced by id that you do not want to declare inline. */
+  panes?: Record<PaneId, PaneInput>;
+  activeLayerId?: LayerId;
+}
+
+// --- factories ------------------------------------------------------------
+
+let idCounter = 0;
+
+/** Monotonic id generator. Stable within a session; collisions are the host's problem. */
+export function nextId(prefix = "n"): string {
+  idCounter += 1;
+  return `${prefix}${idCounter.toString(36)}`;
+}
+
+/** Reset the internal counter. Intended for deterministic tests only. */
+export function resetIdCounter(value = 0): void {
+  idCounter = value;
+}
+
+export function createPane(input: PaneInput): Pane {
+  const pane: Pane = { kind: "pane", id: input.id };
+  if (input.title !== undefined) pane.title = input.title;
+  if (isFiniteNumber(input.minWidth)) pane.minWidth = input.minWidth;
+  if (isFiniteNumber(input.minHeight)) pane.minHeight = input.minHeight;
+  if (input.size !== undefined) pane.size = input.size;
+  return pane;
+}
+
+export function createPipe(input: {
+  id?: PipeId;
+  flowAxis: Axis;
+  flow?: "scroll" | "tabs" | null;
+  size?: Size;
+  minSize?: number;
+  label?: string;
+  color?: string;
+  resizeMode?: "extend" | "resize" | null;
+  gap?: number | null;
+  stripPosition?: StripPosition | null;
+  children?: NodeId[];
+}): Pipe {
+  const pipe: Pipe = {
+    kind: "pipe",
+    id: input.id ?? nextId("pipe"),
+    flowAxis: input.flowAxis,
+    children: [...(input.children ?? [])],
+  };
+  if (input.flow !== undefined) pipe.flow = input.flow;
+  if (input.size !== undefined) pipe.size = input.size;
+  if (isFiniteNumber(input.minSize)) pipe.minSize = input.minSize;
+  if (input.label !== undefined) pipe.label = input.label;
+  if (input.color !== undefined) pipe.color = input.color;
+  if (input.resizeMode === "extend" || input.resizeMode === "resize" || input.resizeMode === null) {
+    pipe.resizeMode = input.resizeMode;
+  }
+  if (input.gap === null || isFiniteNumber(input.gap)) pipe.gap = input.gap;
+  if (
+    input.stripPosition === "bottom" ||
+    input.stripPosition === "top" ||
+    input.stripPosition === "left" ||
+    input.stripPosition === "right" ||
+    input.stripPosition === null
+  ) {
+    pipe.stripPosition = input.stripPosition;
+  }
+  return pipe;
+}
+
+/**
+ * Allocate the next unused default tab-group name (`Group 1`, `Group 2`, …).
+ * Scans the given nodes for already-used names, so it is deterministic.
+ */
+export function nextPipeLabel(nodes: Record<NodeId, LayoutNode>): string {
+  const used = new Set<string>();
+  let max = 0;
+  for (const node of Object.values(nodes)) {
+    if (node.kind !== "pipe" || !node.label) continue;
+    used.add(node.label);
+    const match = /^Group (\d+)$/.exec(node.label);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  let n = max + 1;
+  let label = `Group ${n}`;
+  while (used.has(label)) {
+    n += 1;
+    label = `Group ${n}`;
+  }
+  return label;
+}
+
+/**
+ * Default `pipeName` for a layer root: `"niri"` (first root), then `"niri 2"`,
+ * `"niri 3"`, … when several layers need an automatic root name at once.
+ */
+export function nextRootPipeLabel(
+  nodes: Record<NodeId, LayoutNode>,
+  excludeId?: NodeId,
+): string {
+  const used = new Set<string>();
+  for (const [id, node] of Object.entries(nodes)) {
+    if (id === excludeId) continue;
+    if (node.kind !== "pipe" || !node.label) continue;
+    used.add(node.label);
+  }
+  if (!used.has("niri")) return "niri";
+  let n = 2;
+  while (used.has(`niri ${n}`)) n += 1;
+  return `niri ${n}`;
+}
+
+export function emptyLayout(): LayoutDoc {
+  const rootId = nextId("pipe");
+  return {
+    version: LAYOUT_VERSION,
+    layers: [{ id: "layer1", rootId, activePaneId: null }],
+    nodes: { [rootId]: createPipe({ id: rootId, flowAxis: "x", label: "niri" }) },
+    activeLayerId: "layer1",
+  };
+}
+
+/**
+ * Build a document from the ergonomic nested input, flattening everything into
+ * `nodes`. Never throws: unknown references are dropped, duplicate placements
+ * removed, and `activePaneId` repaired.
+ */
+export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
+  const nodes: Record<NodeId, LayoutNode> = {};
+  const placed = new Set<NodeId>();
+  const unlabelledPipes: NodeId[] = [];
+  const layerRoots = new Set<NodeId>();
+
+  for (const [id, paneInput] of Object.entries(input.panes ?? {})) {
+    const pane = createPane({ ...paneInput, id: paneInput.id || id });
+    nodes[pane.id] = pane;
+  }
+
+  const buildNode = (input: NodeInput): NodeId | null => {
+    if (input.kind === "pane" || input.kind === undefined) {
+      const paneInput = input as PaneInput;
+      const id = paneInput.id || nextId("p");
+      const pane = createPane({ ...paneInput, id });
+      nodes[pane.id] = pane;
+      return pane.id;
+    }
+    const node = input as PipeInput;
+    const pipe = createPipe({
+      ...(node.id ? { id: node.id } : {}),
+      flowAxis: node.flowAxis === "y" ? "y" : "x",
+      ...(node.flow !== undefined ? { flow: node.flow } : {}),
+      ...(node.size !== undefined ? { size: node.size } : {}),
+      ...(node.minSize !== undefined ? { minSize: node.minSize } : {}),
+      ...(node.label !== undefined ? { label: node.label } : {}),
+      ...(node.color !== undefined ? { color: node.color } : {}),
+      ...(node.resizeMode !== undefined ? { resizeMode: node.resizeMode } : {}),
+      ...(node.gap !== undefined ? { gap: node.gap } : {}),
+      ...(node.stripPosition !== undefined ? { stripPosition: node.stripPosition } : {}),
+    });
+    nodes[pipe.id] = pipe;
+    if (pipe.label === undefined) unlabelledPipes.push(pipe.id);
+    for (const child of node.children ?? []) {
+      const childId = buildNode(child);
+      if (!childId) continue;
+      if (placed.has(childId) && nodes[childId]?.kind === "pane") continue;
+      placed.add(childId);
+      pipe.children.push(childId);
+    }
+    return pipe.id;
+  };
+
+  const layers: Layer[] = [];
+  const layerInputs =
+    input.layers && input.layers.length > 0
+      ? input.layers
+      : [{ root: { kind: "pipe", flowAxis: "x", children: [] } as PipeInput }];
+  for (const layerInput of layerInputs) {
+    const rootId = buildNode(layerInput.root) ?? nextId("pipe");
+    layerRoots.add(rootId);
+    const layerId = layerInput.id || nextId("layer");
+    const requested = layerInput.activePaneId ?? null;
+    const active =
+      requested && nodes[requested]?.kind === "pane"
+        ? requested
+        : firstPaneInSubtree({ version: LAYOUT_VERSION, layers: [], nodes, activeLayerId: "" }, rootId);
+    const layer: Layer = { id: layerId, rootId, activePaneId: active };
+    if (layerInput.style) layer.style = { ...layerInput.style };
+    if (layerInput.detached) layer.detached = true;
+    layers.push(layer);
+  }
+
+  // Every pipe gets a tab-group name; explicit labels win. Layer roots default
+  // to "niri" ("niri 2" on extra layers); nested groups to "Group N".
+  for (const pipeId of unlabelledPipes) {
+    if (!layerRoots.has(pipeId)) continue;
+    const pipe = nodes[pipeId];
+    if (pipe && pipe.kind === "pipe") pipe.label = nextRootPipeLabel(nodes);
+  }
+  for (const pipeId of unlabelledPipes) {
+    if (layerRoots.has(pipeId)) continue;
+    const pipe = nodes[pipeId];
+    if (pipe && pipe.kind === "pipe") pipe.label = nextPipeLabel(nodes);
+  }
+
+  const preferred = input.activeLayerId;
+  const activeLayerId =
+    preferred && layers.some((layer) => layer.id === preferred)
+      ? preferred
+      : (layers.at(-1)?.id ?? "layer1");
+
+  return { version: LAYOUT_VERSION, layers, nodes, activeLayerId };
+}
+
+// --- queries --------------------------------------------------------------
+
+export function getNode(doc: LayoutDoc, id: NodeId | null | undefined): LayoutNode | null {
+  if (!id) return null;
+  return doc.nodes[id] ?? null;
+}
+
+export function getPane(doc: LayoutDoc, id: NodeId | null | undefined): Pane | null {
+  const node = getNode(doc, id);
+  return node?.kind === "pane" ? node : null;
+}
+
+export function getPipe(doc: LayoutDoc, id: NodeId | null | undefined): Pipe | null {
+  const node = getNode(doc, id);
+  return node?.kind === "pipe" ? node : null;
+}
+
+export function getLayer(doc: LayoutDoc, id: LayerId | null | undefined): Layer | null {
+  if (!id) return null;
+  return doc.layers.find((layer) => layer.id === id) ?? null;
+}
+
+export function activeLayer(doc: LayoutDoc): Layer | null {
+  return getLayer(doc, doc.activeLayerId) ?? doc.layers.at(-1) ?? null;
+}
+
+/** Active pane of the active layer (what a host usually shows in a URL). */
+export function activePaneId(doc: LayoutDoc): PaneId | null {
+  return activeLayer(doc)?.activePaneId ?? null;
+}
+
+/** Whether a node id is a layer's root pipe. */
+export function isRootPipe(doc: LayoutDoc, nodeId: NodeId): boolean {
+  return doc.layers.some((layer) => layer.rootId === nodeId);
+}
+
+/** Layer owning a root pipe, or `null`. */
+export function layerOfRootPipe(doc: LayoutDoc, pipeId: NodeId): Layer | null {
+  return doc.layers.find((layer) => layer.rootId === pipeId) ?? null;
+}
+
+/** Resolved, inherited attributes of a pipe. Never stored on the node. */
+export interface PipeTraits {
+  flow: "scroll" | "tabs";
+  resizeMode: "extend" | "resize";
+  /** Effective gap in px, or `null` to use the layout root default gap. */
+  gap: number | null;
+  /** Effective tab-strip edge. */
+  stripPosition: StripPosition;
+}
+
+interface TraitCache {
+  parents: Map<NodeId, NodeId>;
+  resolved: Map<NodeId, PipeTraits>;
+}
+
+const traitCaches = new WeakMap<LayoutDoc, TraitCache>();
+const DEFAULT_PIPE_TRAITS: PipeTraits = {
+  flow: "scroll",
+  resizeMode: "extend",
+  gap: null,
+  stripPosition: "bottom",
+};
+
+function traitCacheFor(doc: LayoutDoc): TraitCache {
+  let cache = traitCaches.get(doc);
+  if (cache) return cache;
+  const parents = new Map<NodeId, NodeId>();
+  for (const node of Object.values(doc.nodes)) {
+    if (node.kind !== "pipe") continue;
+    for (const childId of node.children) {
+      if (!parents.has(childId)) parents.set(childId, node.id);
+    }
+  }
+  cache = { parents, resolved: new Map() };
+  traitCaches.set(doc, cache);
+  return cache;
+}
+
+/**
+ * Resolve a pipe's inherited traits (`flow`, `resizeMode`, `gap`) by walking
+ * up through ancestors. Omitted fields inherit; `null` resets to the schema /
+ * root default; explicit values override. Results are memoized per document in
+ * a WeakMap — documents are immutable, so no reactive signal graph is needed:
+ * a new document gets a fresh cache and re-renders geometry/decorations once.
+ */
+export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
+  const cache = traitCacheFor(doc);
+  const cached = cache.resolved.get(pipeId);
+  if (cached) return cached;
+  const node = doc.nodes[pipeId];
+  if (!node || node.kind !== "pipe") return DEFAULT_PIPE_TRAITS;
+
+  const stack: Pipe[] = [];
+  const seen = new Set<NodeId>();
+  let cursor: NodeId | null = pipeId;
+  while (cursor !== null) {
+    if (seen.has(cursor)) break;
+    seen.add(cursor);
+    const current: LayoutNode | undefined = doc.nodes[cursor];
+    if (!current || current.kind !== "pipe") break;
+    const known = cache.resolved.get(current.id);
+    if (known) break;
+    stack.push(current);
+    const parentId: NodeId | undefined = cache.parents.get(current.id);
+    cursor = parentId ?? null;
+  }
+
+  let traits: PipeTraits = cursor ? (cache.resolved.get(cursor) ?? DEFAULT_PIPE_TRAITS) : DEFAULT_PIPE_TRAITS;
+  for (let index = stack.length - 1; index >= 0; index -= 1) {
+    const current = stack[index]!;
+    const flow =
+      current.flow === undefined ? traits.flow : current.flow === null ? "scroll" : current.flow;
+    const resizeMode =
+      current.resizeMode === undefined
+        ? traits.resizeMode
+        : current.resizeMode === null
+          ? "extend"
+          : current.resizeMode;
+    const gap =
+      current.gap === undefined ? traits.gap : current.gap === null ? null : current.gap;
+    const stripPosition =
+      current.stripPosition === undefined
+        ? traits.stripPosition
+        : current.stripPosition === null
+          ? "bottom"
+          : current.stripPosition;
+    traits = { flow, resizeMode, gap, stripPosition };
+    cache.resolved.set(current.id, traits);
+  }
+  cache.resolved.set(pipeId, traits);
+  return traits;
+}
+
+export interface NodePosition {
+  /** Owning pipe. */
+  parentId: NodeId;
+  index: number;
+}
+
+/** Where a node sits in the tree. `null` for layer roots or unknown ids. */
+export function findNodePosition(doc: LayoutDoc, nodeId: NodeId): NodePosition | null {
+  for (const node of Object.values(doc.nodes)) {
+    if (node.kind !== "pipe") continue;
+    const index = node.children.indexOf(nodeId);
+    if (index !== -1) return { parentId: node.id, index };
+  }
+  return null;
+}
+
+/** Parent id of a node, or `null` for layer roots / unknown ids. */
+export function parentOf(doc: LayoutDoc, nodeId: NodeId): NodeId | null {
+  for (const node of Object.values(doc.nodes)) {
+    if (node.kind === "pipe" && node.children.includes(nodeId)) return node.id;
+  }
+  return null;
+}
+
+/** Root → node id chain. Empty when the node is not in a tree. */
+export function pathOf(doc: LayoutDoc, nodeId: NodeId): NodeId[] {
+  const path: NodeId[] = [nodeId];
+  const seen = new Set<NodeId>([nodeId]);
+  let current: NodeId | null = nodeId;
+  while (current) {
+    const parent = parentOf(doc, current);
+    if (!parent || seen.has(parent)) break;
+    path.unshift(parent);
+    seen.add(parent);
+    current = parent;
+  }
+  return path;
+}
+
+/** True when `maybeAncestorId` is `nodeId` or one of its ancestors. */
+export function isAncestor(doc: LayoutDoc, maybeAncestorId: NodeId, nodeId: NodeId): boolean {
+  return pathOf(doc, nodeId).includes(maybeAncestorId);
+}
+
+/** All node ids inside a layer's tree, depth first. */
+export function layerNodeIds(doc: LayoutDoc, layerId: LayerId): NodeId[] {
+  const layer = getLayer(doc, layerId);
+  if (!layer) return [];
+  const ids: NodeId[] = [];
+  const visit = (id: NodeId): void => {
+    const node = doc.nodes[id];
+    if (!node) return;
+    ids.push(id);
+    if (node.kind === "pipe") for (const child of node.children) visit(child);
+  };
+  visit(layer.rootId);
+  return ids;
+}
+
+/** Panes of a layer in visual order. */
+export function layerPaneIds(doc: LayoutDoc, layerId: LayerId): PaneId[] {
+  return layerNodeIds(doc, layerId).filter((id) => doc.nodes[id]?.kind === "pane");
+}
+
+export function layerOfNode(doc: LayoutDoc, nodeId: NodeId): Layer | null {
+  for (const layer of doc.layers) {
+    if (layerNodeIds(doc, layer.id).includes(nodeId)) return layer;
+  }
+  return null;
+}
+
+/** Panes not reachable from any layer root. */
+export function detachedPaneIds(doc: LayoutDoc): PaneId[] {
+  const placed = new Set<PaneId>();
+  for (const layer of doc.layers) for (const id of layerPaneIds(doc, layer.id)) placed.add(id);
+  return Object.keys(doc.nodes).filter((id) => doc.nodes[id]?.kind === "pane" && !placed.has(id));
+}
+
+export function allPaneIds(doc: LayoutDoc): PaneId[] {
+  return Object.keys(doc.nodes).filter((id) => doc.nodes[id]?.kind === "pane");
+}
+
+export function paneCount(doc: LayoutDoc): number {
+  return allPaneIds(doc).length;
+}
+
+/** First pane of a subtree in reading order; `nodeId` itself when it is a pane. */
+export function firstPaneInSubtree(doc: LayoutDoc, nodeId: NodeId): PaneId | null {
+  const seen = new Set<NodeId>();
+  const visit = (id: NodeId): PaneId | null => {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const node = doc.nodes[id];
+    if (!node) return null;
+    if (node.kind === "pane") return node.id;
+    for (const child of node.children) {
+      const found = visit(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  return visit(nodeId);
+}
+
+/**
+ * Pane a "tab" click on `childId` should focus: the layer's active pane when it
+ * is inside that subtree, otherwise the subtree's first pane.
+ */
+export function focusTargetInSubtree(
+  doc: LayoutDoc,
+  layer: Layer,
+  childId: NodeId,
+): PaneId | null {
+  const active = layer.activePaneId;
+  if (active && isAncestor(doc, childId, active)) return active;
+  return firstPaneInSubtree(doc, childId);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}

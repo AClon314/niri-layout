@@ -1,0 +1,2319 @@
+/**
+ * `mountLayout(el, options)` — native DOM renderer for the v3 tree.
+ *
+ * Structure: `.nl-root` → `.nl-layer` (z stack / fixed viewport frame; each
+ * layer is a niri instance) → `.nl-pipe` (a tab group + scroll tunnel:
+ * `.nl-pipe-body` scrolls, `.nl-pipe-strip` lists the group's members) →
+ * `.nl-pane` leaves. The horizontal root pipe scrolls in its own body too, so
+ * its bottom strip stays fixed while columns scroll underneath.
+ *
+ * The renderer is a projector: it consumes `LayoutDoc`, asks core for geometry,
+ * writes transforms/sizes, and translates gestures into `LayoutCommand`s. It
+ * never owns layout state.
+ */
+import {
+  activeLayer,
+  clampPipeSize,
+  computeGeometry,
+  findNodePosition,
+  firstPaneInSubtree,
+  focusTargetInSubtree,
+  isAncestor,
+  isRootPipe,
+  layerOfNode,
+  layerOfRootPipe,
+  planPipeExpand,
+  resolveBounds,
+  resolvePipeTraits,
+  scrollPlanForPane,
+  type CommandBounds,
+  type LayoutCommand,
+  type Layer,
+  type LayerId,
+  type LayoutDoc,
+  type LayoutGeometry,
+  type LayoutNode,
+  type LayoutOptions,
+  type NodeBox,
+  type NodeId,
+  type Pane,
+  type PaneId,
+  type Pipe,
+  type ScrollStep,
+} from "@niri-layout/core";
+import { createInteractions, type InteractionConfig, type Interactions } from "./pointer.ts";
+import { createFrameScheduler, createSizeWatcher, type FrameScheduler, type SizeWatcher } from "./resize.ts";
+import {
+  el,
+  prefersReducedMotion,
+  px,
+  readCssString,
+  readTimeVar,
+  readVar,
+  setTranslate,
+  stripAxis,
+} from "./dom.ts";
+import type {
+  ActivateOptions,
+  ActivationEvent,
+  ActivationCamera,
+} from "./activation.ts";
+import { DEFAULT_CAMERA_EASING, parseCssEasing } from "./easing.ts";
+import {
+  ensureStyles,
+  resolveDensity,
+  resolveTheme,
+  type DensityMode,
+  type DensityName,
+  type ThemeMode,
+  type ThemeName,
+} from "./styles.ts";
+
+export interface PaneHeaderContext {
+  paneId: PaneId;
+  pane: Pane;
+  /** The pane's header element (drag handle by default). */
+  header: HTMLElement;
+  /** Additive controls container inside the header (safe for buttons/events). */
+  actions: HTMLElement;
+}
+
+export interface StripChipContext {
+  pipeId: NodeId;
+  childId: NodeId;
+  title: string;
+  active: boolean;
+  kind: "pipe" | "pane";
+  node: LayoutNode;
+}
+
+export interface AfterRenderContext {
+  root: HTMLElement;
+  doc: LayoutDoc;
+  geometry: LayoutGeometry;
+}
+
+/** Host action slot inside the built-in `.nl-pipe-manager` panel. */
+export interface PipeManagerHostContext {
+  pipeId: NodeId;
+  root: boolean;
+}
+
+/** Stable DOM parts of a rendered pane for progressive host customization. */
+export interface PaneParts {
+  root: HTMLElement;
+  body: HTMLElement;
+  content: HTMLElement;
+  header: HTMLElement;
+  title: HTMLElement;
+  actions: HTMLElement;
+  tail: HTMLElement;
+}
+
+/** Stable DOM parts of a rendered pipe for progressive host customization. */
+export interface PipeParts {
+  root: HTMLElement;
+  body: HTMLElement;
+  track: HTMLElement;
+  strip: HTMLElement | null;
+}
+
+export interface MountOptions {
+  doc: LayoutDoc;
+  options?: Partial<LayoutOptions>;
+  bounds?: Partial<CommandBounds>;
+  onCommand?: (command: LayoutCommand) => void;
+  onFocus?: (paneId: PaneId | null, layerId: LayerId) => void;
+  /** Fill a pane body. Called once per pane element; may return a cleanup. */
+  renderPane?: (pane: Pane, slot: HTMLElement) => void | (() => void);
+  /** Custom pane title content. Default renders `pane.title ?? pane.id` as text. */
+  renderPaneTitle?: (pane: Pane, slot: HTMLElement) => void | (() => void);
+  /** Add controls/buttons to the pane header. Buttons are excluded from drags. */
+  renderPaneActions?: (
+    pane: Pane,
+    slot: HTMLElement,
+    context: PaneHeaderContext,
+  ) => void | (() => void);
+  /**
+   * Customize a strip chip's inner content (the library still owns the button,
+   * data attributes, active state and drag/click delegation).
+   */
+  renderStripChip?: (
+    node: LayoutNode,
+    chip: HTMLElement,
+    context: StripChipContext,
+  ) => void | (() => void);
+  /** Post-render pipeline hook: inspect/adjust the rendered DOM after each render. */
+  onAfterRender?: (context: AfterRenderContext) => void;
+  paneClass?: (pane: Pane) => string | undefined;
+  /** Group strip "+" button: host adds a pane to that pipe. */
+  onAddPane?: (context: { pipeId: NodeId }) => void;
+  /** Group strip name tab (pipeName) click: host notification (manager tab opens automatically). */
+  onPipeLabelClick?: (pipeId: NodeId) => void;
+  /** Rename action inside the built-in pipe manager tab. */
+  onPipeRenameRequest?: (pipeId: NodeId) => void;
+  /**
+   * Add host buttons to the built-in pipe manager actions row. The cleanup is
+   * invoked when the panel closes or re-renders.
+   */
+  renderPipeManagerActions?: (
+    pipe: Pipe,
+    slot: HTMLElement,
+    context: PipeManagerHostContext,
+  ) => void | (() => void);
+  interactive?: InteractionConfig | false;
+  className?: string;
+  /** Theme mode: auto (day/night by prefers-color-scheme), night, day, warm. Default auto. */
+  theme?: ThemeMode;
+  /** Called when the resolved theme changes (initial mount included). */
+  onThemeChange?: (theme: ThemeName, mode: ThemeMode) => void;
+  /** Density preset: auto (touch on coarse pointers, default otherwise), compact, default, touch. */
+  density?: DensityMode;
+  /** Called when the resolved density changes (initial mount included). */
+  onDensityChange?: (density: DensityName, mode: DensityMode) => void;
+  /** Called for every activation (pointer, strip, wheel, keyboard, manager, API, …). */
+  onActivate?: (event: ActivationEvent) => void;
+  /**
+   * Camera / layout motion. Default true; false makes focus/scroll changes
+   * instant and disables transform transitions. Respects prefers-reduced-motion.
+   */
+  cameraAnimation?: boolean;
+  /** Camera scroll tween duration in ms (default reads --layout-camera-duration, 180ms). */
+  cameraDuration?: number;
+  /** CSS easing for camera scroll (default reads --layout-camera-easing). */
+  cameraEasing?: string;
+  autoResize?: boolean;
+  injectStyles?: boolean;
+  styleNonce?: string;
+  /** Observe pane content to drive `size: "fit"`. Default true. */
+  measure?: boolean;
+  /**
+   * Pipes with more children than this don't render splitter handles (one DOM
+   * node per gap). Default 12.
+   */
+  maxSplitterChildren?: number;
+  /**
+   * Show the visible splitter bar inside the edge hit-boxes. Default false:
+   * edges are invisible hit-boxes and interaction is indicated by the pane
+   * overlay highlights (active outer border / peer dashed bbox / extend fade). Callers can
+   * also set `data-splitters="visible"` on the root or override
+   * `--layout-splitter-opacity` in CSS.
+   */
+  showSplitters?: boolean;
+}
+
+export type FillMode = "niri" | "web";
+
+export interface FillState {
+  nodeId: NodeId;
+  mode: FillMode;
+  screen: boolean;
+}
+
+export interface CameraAnimationOptions {
+  enabled: boolean;
+  duration: number;
+  easing: string;
+}
+
+export interface LayoutHandle {
+  readonly element: HTMLElement;
+  readonly doc: LayoutDoc;
+  readonly geometry: LayoutGeometry;
+  readonly options: LayoutOptions;
+  update(doc: LayoutDoc): void;
+  setOptions(options: Partial<LayoutOptions>): void;
+  /** Subscribe to applied documents (fires on `update`). Returns unsubscribe. */
+  onUpdate(listener: (doc: LayoutDoc) => void): () => void;
+  getNodeElement(nodeId: NodeId): HTMLElement | null;
+  getPaneElement(paneId: PaneId): HTMLElement | null;
+  getLayerElement(layerId: LayerId): HTMLElement | null;
+  /** Stable DOM parts of a pane (root/body/content/header/title/actions/tail). */
+  getPaneParts(paneId: PaneId): PaneParts | null;
+  /** Stable DOM parts of a pipe (root/body/track/strip). */
+  getPipeParts(pipeId: NodeId): PipeParts | null;
+  /** Toggle the optional visible splitter bars (same as `showSplitters`). */
+  setShowSplitters(visible: boolean): void;
+  /** Switch drag preview between compact label chip and whole-DOM clone. */
+  setDragPreview(mode: "label" | "element"): void;
+  /** Open/close the built-in pipe manager tab (null closes it). */
+  openPipeManager(pipeId: NodeId | null): void;
+  readonly pipeManager: NodeId | null;
+  /** Toggle a fill overlay: "niri" = layout root area, "web" = browser viewport. */
+  toggleFill(nodeId: NodeId, mode?: FillMode): void;
+  exitFill(): boolean;
+  /** Active fill overlay state, or null. */
+  readonly fill: FillState | null;
+  /** Toggle the in-layout Expand action for a non-root pipe (keeps scroll). */
+  togglePipeExpand(pipeId: NodeId): void;
+  readonly expandedPipe: NodeId | null;
+  /** Theme control: auto follows prefers-color-scheme between day/night. */
+  setTheme(mode: ThemeMode): void;
+  readonly themeMode: ThemeMode;
+  readonly theme: ThemeName;
+  /** Density control (typography + spacing + control size preset). */
+  setDensity(mode: DensityMode): void;
+  readonly densityMode: DensityMode;
+  readonly density: DensityName;
+  /** Camera scroll / transform motion control. */
+  setCameraAnimation(next: boolean | Partial<CameraAnimationOptions>): void;
+  readonly cameraAnimation: CameraAnimationOptions;
+  /** Request native Fullscreen API on the layout root. */
+  requestFullscreen(): Promise<void>;
+  /** Current native scroll offsets of every pipe (root pipes report their layer). */
+  scrollOffsets(): Record<NodeId, { left: number; top: number }>;
+  restoreScroll(offsets: Record<NodeId, { left: number; top: number }>): void;
+  scrollToPane(paneId: PaneId, align?: "start" | "nearest" | "center"): void;
+  focusPane(paneId: PaneId | null): void;
+  /**
+   * Unified activation primitive. `target` may be a Pipe or Pane; a Pipe
+   * resolves to the active pane inside it (or its first pane). Defaults:
+   * `by: "api"`, `camera: "none"` (preserve scroll), DOM focus + `focus-pane` on.
+   */
+  activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
+  invalidate(): void;
+  destroy(): void;
+}
+
+interface PipeRecord {
+  kind: "pipe";
+  id: NodeId;
+  el: HTMLElement;
+  body: HTMLElement;
+  track: HTMLElement;
+  strip: HTMLElement | null;
+  stripKey: string;
+  stripActive: NodeId | null;
+  stripCleanups: Array<() => void>;
+  manager: HTMLElement | null;
+  managerKey: string;
+  managerCleanups: Array<() => void>;
+  splitters: Map<NodeId, HTMLElement>;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  contentWidth: number;
+  contentHeight: number;
+  flowAxis: "x" | "y";
+}
+
+interface PaneRecord {
+  kind: "pane";
+  id: NodeId;
+  el: HTMLElement;
+  body: HTMLElement;
+  content: HTMLElement;
+  header: HTMLElement;
+  title: HTMLElement;
+  actions: HTMLElement;
+  tail: HTMLElement;
+  pane: Pane;
+  cleanup?: (() => void) | undefined;
+  titleCleanup?: (() => void) | undefined;
+  actionsCleanup?: (() => void) | undefined;
+  customTitle: boolean;
+  classes: string[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  measuredWidth: number | null;
+  tailText: string;
+}
+
+type NodeRecord = PipeRecord | PaneRecord;
+
+interface LayerRecord {
+  id: LayerId;
+  el: HTMLElement;
+  track: HTMLElement;
+  styleKeys: string[];
+  flowAxis: "x" | "y";
+}
+
+const ROOT_CLASS = "nl-root";
+
+export function mountLayout(container: HTMLElement, mountOptions: MountOptions): LayoutHandle {
+  const doc = container.ownerDocument;
+  const win = doc.defaultView ?? window;
+  if (mountOptions.injectStyles !== false) {
+    ensureStyles(doc, mountOptions.styleNonce ? { nonce: mountOptions.styleNonce } : {});
+  }
+
+  let currentDoc = mountOptions.doc;
+  let userOptions: Partial<LayoutOptions> = { ...(mountOptions.options ?? {}) };
+  const userBounds: Partial<CommandBounds> = { ...(mountOptions.bounds ?? {}) };
+  const measurement: { panes: Record<PaneId, { width?: number; height?: number }> } = { panes: {} };
+  let revealScheduled = false;
+  const pendingReveal = new Set<NodeId>();
+  let managerPipeId: NodeId | null = null;
+  const managerSelection = new Set<NodeId>();
+  let fillNodeId: NodeId | null = null;
+  let fillMode: FillMode = "niri";
+  let fillScreen = false;
+  let fillEl: HTMLElement | null = null;
+  const fillAncestors: HTMLElement[] = [];
+  let expandedPipeId: NodeId | null = null;
+  let themeMode: ThemeMode = mountOptions.theme ?? "auto";
+  let resolvedTheme: ThemeName = "day";
+  let densityMode: DensityMode = mountOptions.density ?? "auto";
+  let resolvedDensity: DensityName = "default";
+  const cameraOverrides: {
+    enabled?: boolean;
+    duration?: number;
+    easing?: string;
+  } = {};
+  if (mountOptions.cameraAnimation !== undefined) cameraOverrides.enabled = mountOptions.cameraAnimation;
+  if (mountOptions.cameraDuration !== undefined) cameraOverrides.duration = mountOptions.cameraDuration;
+  if (mountOptions.cameraEasing !== undefined) cameraOverrides.easing = mountOptions.cameraEasing;
+  let cameraAnimFrame = 0;
+  let cameraTracks: { scroller: HTMLElement; fromLeft: number; fromTop: number; toLeft: number; toTop: number }[] = [];
+
+  let preview: Record<NodeId, number> | null = null;
+  let measure = measureOptions(container, userOptions);
+  let geometry = computeGeometry(currentDoc, measure, measurement);
+  let destroyed = false;
+
+  const scheduler: FrameScheduler = createFrameScheduler();
+  const watcher: SizeWatcher = createSizeWatcher(scheduler);
+  const layers = new Map<LayerId, LayerRecord>();
+  const nodes = new Map<NodeId, NodeRecord>();
+  const observed = new Map<HTMLElement, PaneId>();
+  const measureQueue = new Set<PaneRecord>();
+  const updateListeners = new Set<(doc: LayoutDoc) => void>();
+  const rendered = new Set<NodeId>();
+  let renderQueued = false;
+
+  container.classList.add(ROOT_CLASS);
+  if (mountOptions.className) {
+    container.classList.add(...mountOptions.className.split(/\s+/).filter(Boolean));
+  }
+  if (!container.hasAttribute("tabindex")) container.tabIndex = -1;
+  if (!container.hasAttribute("role")) container.setAttribute("role", "group");
+  if (!container.hasAttribute("aria-label")) container.setAttribute("aria-label", "Layout");
+  if (prefersReducedMotion(win)) container.style.setProperty("--layout-transition", "0ms");
+  const applyShowSplitters = (visible: boolean): void => {
+    if (visible) container.dataset.splitters = "visible";
+    else delete container.dataset.splitters;
+  };
+  applyShowSplitters(mountOptions.showSplitters === true);
+  container.replaceChildren();
+
+  function applyTheme(notify = true): void {
+    resolvedTheme = resolveTheme(themeMode, win);
+    container.dataset.theme = resolvedTheme;
+    container.dataset.themeMode = themeMode;
+    if (notify) mountOptions.onThemeChange?.(resolvedTheme, themeMode);
+  }
+
+  function applyDensity(notify = true): void {
+    resolvedDensity = resolveDensity(densityMode, win);
+    container.dataset.density = resolvedDensity;
+    container.dataset.densityMode = densityMode;
+    if (notify) mountOptions.onDensityChange?.(resolvedDensity, densityMode);
+  }
+
+  function currentCameraOptions(): CameraAnimationOptions {
+    const reduced = prefersReducedMotion(win);
+    return {
+      enabled: (cameraOverrides.enabled ?? true) && !reduced,
+      duration: Math.max(
+        0,
+        cameraOverrides.duration ?? readTimeVar(container, "--layout-camera-duration", 180),
+      ),
+      easing:
+        cameraOverrides.easing ??
+        readCssString(container, "--layout-camera-easing", DEFAULT_CAMERA_EASING),
+    };
+  }
+
+  function applyCameraMotion(): void {
+    container.dataset.cameraMotion = currentCameraOptions().enabled ? "on" : "off";
+  }
+
+  applyTheme();
+  applyDensity();
+  applyCameraMotion();
+
+  // --- measurement --------------------------------------------------------
+
+  function measureOptions(node: HTMLElement, overrides: Partial<LayoutOptions>): LayoutOptions {
+    const width = node.clientWidth || window.innerWidth;
+    const gap = readVar(node, "--layout-gap", 8);
+    const minPipe = readVar(node, "--layout-min-pipe-size", 160);
+    const css: Partial<LayoutOptions> = {
+      gap,
+      padding: readVar(node, "--layout-padding", 8),
+      scrollPadding: readVar(node, "--layout-scroll-padding", 4),
+      headerSize: readVar(node, "--layout-header-size", 34),
+      minPaneWidth: readVar(node, "--layout-min-pane-width", 120),
+      minPaneHeight: readVar(node, "--layout-min-pane-height", 96),
+      minPipeSize: minPipe,
+      maxPipeSize: readVar(node, "--layout-max-pipe-size", 2400),
+      defaultPipeSize: Math.max(minPipe, Math.min(2400, Math.round(width * 0.34) || 420)),
+      defaultPaneExtent: readVar(node, "--layout-min-pane-height", 96),
+      viewportWidth: width,
+      viewportHeight: node.clientHeight || window.innerHeight,
+    };
+    const merged: Partial<LayoutOptions> = { ...css, ...stripUndefined(overrides) };
+    if (overrides.viewportWidth === undefined) merged.viewportWidth = width;
+    if (overrides.viewportHeight === undefined) {
+      merged.viewportHeight = node.clientHeight || window.innerHeight;
+    }
+    return { ...measureDefaults(), ...stripUndefined(merged) };
+  }
+
+  function currentBounds(): CommandBounds {
+    return resolveBounds({
+      minPipeSize: measure.minPipeSize,
+      maxPipeSize: measure.maxPipeSize,
+      defaultPipeSize: measure.defaultPipeSize,
+      minPaneWidth: measure.minPaneWidth,
+      minPaneHeight: measure.minPaneHeight,
+      ...userBounds,
+    });
+  }
+
+  function docForGeometry(): LayoutDoc {
+    if (!preview) return currentDoc;
+    let changed = false;
+    const nodes: Record<NodeId, LayoutDoc["nodes"][NodeId]> = { ...currentDoc.nodes };
+    for (const [id, size] of Object.entries(preview)) {
+      const node = currentDoc.nodes[id];
+      if (!node) continue;
+      nodes[id] = { ...node, size };
+      changed = true;
+    }
+    return changed ? { ...currentDoc, nodes } : currentDoc;
+  }
+
+  function syncFillRect(): void {
+    if (!fillEl) return;
+    if (fillMode === "web") {
+      container.style.setProperty("--nl-fill-left", "0px");
+      container.style.setProperty("--nl-fill-top", "0px");
+      container.style.setProperty("--nl-fill-width", px(win.innerWidth));
+      container.style.setProperty("--nl-fill-height", px(win.innerHeight));
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    container.style.setProperty("--nl-fill-left", px(rect.left));
+    container.style.setProperty("--nl-fill-top", px(rect.top));
+    container.style.setProperty("--nl-fill-width", px(rect.width));
+    container.style.setProperty("--nl-fill-height", px(rect.height));
+  }
+
+  function clearFillRect(): void {
+    for (const key of [
+      "--nl-fill-left",
+      "--nl-fill-top",
+      "--nl-fill-width",
+      "--nl-fill-height",
+    ]) {
+      container.style.removeProperty(key);
+    }
+  }
+
+  function syncFillAncestors(target: HTMLElement | null): void {
+    for (const element of fillAncestors) element.classList.remove("is-fill-ancestor");
+    fillAncestors.length = 0;
+    if (!target) return;
+    let current = target.parentElement;
+    while (current && current !== container) {
+      current.classList.add("is-fill-ancestor");
+      fillAncestors.push(current);
+      current = current.parentElement;
+    }
+  }
+
+  function clearFillAncestors(): void {
+    for (const element of fillAncestors) element.classList.remove("is-fill-ancestor");
+    fillAncestors.length = 0;
+  }
+
+  function computeFillBox(nodeId: NodeId, mode: FillMode): NodeBox | null {
+    const node = currentDoc.nodes[nodeId];
+    if (!node) return null;
+    const viewportWidth = mode === "web" ? win.innerWidth : container.clientWidth || win.innerWidth;
+    const viewportHeight = mode === "web" ? win.innerHeight : container.clientHeight || win.innerHeight;
+    let wrapperId = "__nl_fs_wrapper__";
+    while (currentDoc.nodes[wrapperId]) wrapperId += "_";
+    const wrapper: Pipe = {
+      kind: "pipe",
+      id: wrapperId,
+      flowAxis: "y",
+      children: [nodeId],
+    };
+    const nodesCopy: Record<NodeId, LayoutDoc["nodes"][NodeId]> = { ...currentDoc.nodes };
+    nodesCopy[nodeId] = { ...node, size: viewportHeight };
+    nodesCopy[wrapperId] = wrapper;
+    const layer = layerOfNode(currentDoc, nodeId);
+    const fsDoc: LayoutDoc = {
+      version: currentDoc.version,
+      layers: [
+        {
+          id: "__nl_fs_layer__",
+          rootId: wrapperId,
+          activePaneId: layer?.activePaneId ?? null,
+        },
+      ],
+      nodes: nodesCopy,
+      activeLayerId: "__nl_fs_layer__",
+    };
+    const fsOptions: Partial<LayoutOptions> = {
+      ...measure,
+      // The synthetic wrapper's own scroll inset must not eat into the filled
+      // target box; the target keeps its normal inner inset for its children.
+      viewportWidth: viewportWidth + measure.scrollPadding * 2,
+      viewportHeight: viewportHeight + measure.scrollPadding * 2,
+      padding: 0,
+      minPipeSize: 0,
+      minPaneHeight: 0,
+      maxPipeSize: Math.max(measure.maxPipeSize, viewportWidth, viewportHeight),
+    };
+    const fsGeometry = computeGeometry(fsDoc, fsOptions, measurement);
+    return fsGeometry.byId.get(nodeId) ?? null;
+  }
+
+  // --- render -------------------------------------------------------------
+
+  function render(): void {
+    if (destroyed) return;
+    measure = measureOptions(container, userOptions);
+    let expandedSizes: Record<NodeId, number> | null = null;
+    if (expandedPipeId) {
+      const node = currentDoc.nodes[expandedPipeId];
+      if (!node || node.kind !== "pipe" || isRootPipe(currentDoc, expandedPipeId)) {
+        expandedPipeId = null;
+      } else {
+        const plan = planPipeExpand(currentDoc, expandedPipeId, measure);
+        if (Object.keys(plan).length === 0) expandedPipeId = null;
+        else expandedSizes = plan;
+      }
+    }
+    geometry = computeGeometry(
+      docForGeometry(),
+      measure,
+      measurement,
+      expandedSizes ? { sizes: expandedSizes } : undefined,
+    );
+    if (expandedPipeId) container.dataset.expandedPipe = expandedPipeId;
+    else delete container.dataset.expandedPipe;
+    container.classList.toggle("is-expanded", Boolean(expandedPipeId));
+    const active = activeLayer(currentDoc);
+    const liveLayers = new Set<LayerId>();
+
+    for (const [index, layer] of currentDoc.layers.entries()) {
+      if (layer.detached) continue; // lives in a pop-out surface
+      const layerGeometry = geometry.layerById.get(layer.id);
+      if (!layerGeometry) continue;
+      liveLayers.add(layer.id);
+      const record = ensureLayer(layer);
+      applyLayer(record, layer, layerGeometry.root, active?.id === layer.id, index);
+      renderNode(layerGeometry.root, { x: 0, y: 0, kind: "layer" }, record.track, layer);
+    }
+
+    for (const [id, record] of nodes) {
+      if (rendered.has(id)) continue;
+      disposeRecord(record);
+      nodes.delete(id);
+    }
+    rendered.clear();
+    for (const [id, record] of layers) {
+      if (liveLayers.has(id)) continue;
+      record.el.remove();
+      layers.delete(id);
+    }
+
+    // Fill overlay: render the target subtree again with synthetic viewport
+    // geometry while hiding the rest of the layout via CSS. The target element
+    // keeps its DOM position (no reparenting). Only ancestors are neutralized;
+    // the target itself keeps normal clipping/scroll so its content cannot
+    // bleed outside the layout root.
+    const fsLayer = fillNodeId ? layerOfNode(currentDoc, fillNodeId) : null;
+    if (fillNodeId && (!currentDoc.nodes[fillNodeId] || !fsLayer || fsLayer.detached)) {
+      fillNodeId = null;
+      fillScreen = false;
+    }
+    let fsRendered = false;
+    if (fillNodeId && fsLayer) {
+      const fsBox = computeFillBox(fillNodeId, fillMode);
+      const targetRecord = nodes.get(fillNodeId);
+      const parentTrack = targetRecord?.el.parentElement ?? null;
+      if (fsBox && targetRecord && parentTrack) {
+        fsRendered = true;
+        if (fillEl !== targetRecord.el) {
+          fillEl?.classList.remove("is-fill-target");
+          fillEl = targetRecord.el;
+        }
+        fillEl.classList.add("is-fill-target");
+        container.classList.add("is-fill-active");
+        container.dataset.fillMode = fillMode;
+        if (fillScreen) container.dataset.fillScreen = "true";
+        else delete container.dataset.fillScreen;
+        syncFillAncestors(targetRecord.el);
+        syncFillRect();
+        renderNode(fsBox, { x: 0, y: 0, kind: "layer" }, parentTrack, fsLayer);
+      }
+    }
+    if (!fsRendered) {
+      container.classList.remove("is-fill-active");
+      delete container.dataset.fillMode;
+      delete container.dataset.fillScreen;
+      if (fillEl) {
+        fillEl.classList.remove("is-fill-target");
+        fillEl = null;
+      }
+      syncFillAncestors(null);
+      clearFillRect();
+    }
+
+    const activePane = active && !active.detached ? (active.activePaneId ?? null) : null;
+    if (activePane) ensurePaneActive(activePane);
+    for (const record of nodes.values()) {
+      if (record.kind !== "pane") continue;
+      const isActive = activePane === record.id;
+      if (record.el.classList.contains("is-active") !== isActive) {
+        record.el.classList.toggle("is-active", isActive);
+        record.el.setAttribute("aria-current", isActive ? "true" : "false");
+      }
+      const tabIndex = isActive ? 0 : -1;
+      if (record.el.tabIndex !== tabIndex) record.el.tabIndex = tabIndex;
+    }
+    for (const record of nodes.values()) {
+      if (record.kind === "pipe") syncStrip(record);
+    }
+    mountOptions.onAfterRender?.({ root: container, doc: currentDoc, geometry });
+  }
+
+  function ensureLayer(layer: Layer): LayerRecord {
+    let record = layers.get(layer.id);
+    if (record) return record;
+    const layerEl = el("div", { className: "nl-layer", attrs: { "data-layer-id": layer.id } });
+    const track = el("div", { className: "nl-layer-track" });
+    layerEl.appendChild(track);
+    container.appendChild(layerEl);
+    record = { id: layer.id, el: layerEl, track, styleKeys: [], flowAxis: "x" };
+    layers.set(layer.id, record);
+    return record;
+  }
+
+  function applyLayer(
+    record: LayerRecord,
+    layer: Layer,
+    root: NodeBox,
+    isActive: boolean,
+    depth: number,
+  ): void {
+    record.el.style.zIndex = String(Math.max(0, depth));
+    record.flowAxis = root.flowAxis ?? "x";
+    record.el.dataset.flow = record.flowAxis;
+    record.el.classList.toggle("is-active", isActive);
+    record.el.toggleAttribute("inert", !isActive);
+    record.el.setAttribute("aria-hidden", isActive ? "false" : "true");
+    // The layer is a fixed frame; every pipe (including the root) scrolls
+    // inside its own `.nl-pipe-body`, leaving its strip outside the scroller.
+    record.track.style.width = px(geometry.options.viewportWidth);
+    record.track.style.height = px(geometry.options.viewportHeight);
+    void root;
+
+    // Host style props (opacity, filter, transform, …) are applied inline.
+    const style = layer.style ?? {};
+    for (const key of record.styleKeys) {
+      if (!(key in style)) record.el.style.removeProperty(key);
+    }
+    for (const [key, value] of Object.entries(style)) record.el.style.setProperty(key, value);
+    record.styleKeys = Object.keys(style);
+  }
+
+  function renderNode(
+    box: NodeBox,
+    parent: { x: number; y: number; kind: "layer" | "pipe" },
+    parentTrack: HTMLElement,
+    layer: Layer,
+  ): void {
+    if (box.kind === "pipe") renderPipe(box, parent, parentTrack, layer);
+    else renderPane(box, parent, parentTrack);
+  }
+
+  function renderPipe(
+    box: NodeBox,
+    parent: { x: number; y: number; kind: "layer" | "pipe" },
+    parentTrack: HTMLElement,
+    layer: Layer,
+  ): void {
+    const node = currentDoc.nodes[box.id];
+    if (!node || node.kind !== "pipe") return;
+    rendered.add(box.id);
+    let record = nodes.get(box.id);
+    if (!record || record.kind !== "pipe") {
+      record = createPipeRecord(box.id);
+      nodes.set(box.id, record);
+    }
+    if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
+    const isRoot = parent.kind === "layer";
+    record.el.classList.toggle("is-root", isRoot);
+    if (isRoot) record.el.setAttribute("aria-label", `Layer ${layer.id}`);
+    record.flowAxis = box.flowAxis ?? "x";
+    record.el.dataset.flow = record.flowAxis;
+    record.body.dataset.flow = record.flowAxis;
+    const flowMode = box.flowMode ?? resolvePipeTraits(currentDoc, box.id).flow;
+    record.el.dataset.flowMode = flowMode;
+    const stripPosition = box.stripPosition ?? resolvePipeTraits(currentDoc, box.id).stripPosition;
+    record.el.dataset.stripPosition = stripPosition;
+    record.el.classList.toggle("is-expanded", expandedPipeId === box.id);
+    if (box.hidden) {
+      record.el.classList.add("is-tab-hidden");
+      for (const child of box.children) {
+        renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer);
+      }
+      return;
+    }
+    if (record.el.classList.contains("is-tab-hidden")) record.el.classList.remove("is-tab-hidden");
+    const x = box.x - parent.x;
+    const y = box.y - parent.y;
+    if (record.x !== x || record.y !== y) {
+      setTranslate(record.el, x, y);
+      record.x = x;
+      record.y = y;
+    }
+    if (record.width !== box.width) {
+      record.el.style.width = px(box.width);
+      record.width = box.width;
+    }
+    if (record.height !== box.height) {
+      record.el.style.height = px(box.height);
+      record.height = box.height;
+    }
+    if (record.contentWidth !== box.contentWidth) {
+      record.track.style.width = px(box.contentWidth);
+      record.contentWidth = box.contentWidth;
+    }
+    if (record.contentHeight !== box.contentHeight) {
+      record.track.style.height = px(box.contentHeight);
+      record.contentHeight = box.contentHeight;
+    }
+    const scrollPad = geometry.options.scrollPadding;
+    if (record.track.dataset.scrollPad !== String(scrollPad)) {
+      record.track.style.margin = scrollPad > 0 ? px(scrollPad) : "";
+      record.track.dataset.scrollPad = String(scrollPad);
+    }
+    record.el.classList.toggle("is-overflowing", box.overflowX || box.overflowY);
+
+    // The group strip is only present when the pipe has one; keep the same
+    // label DOM when only its edge changes so dblclick keeps working.
+    if (box.stripRect !== null) {
+      if (!record.strip) {
+        record.strip = el("div", {
+          className: "nl-pipe-strip",
+          attrs: { role: "tablist", "data-pipe-id": box.id },
+        });
+        record.el.appendChild(record.strip);
+      }
+      record.strip.dataset.stripPosition = stripPosition;
+      record.strip.style.setProperty("--group-color", box.color ? cssColor(box.color) : "var(--layout-accent)");
+    } else if (record.strip) {
+      for (const cleanup of record.stripCleanups) cleanup();
+      record.stripCleanups = [];
+      record.strip.remove();
+      record.strip = null;
+      record.stripKey = "";
+    }
+    renderManagerPanel(record);
+
+    for (const child of box.children) {
+      renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer);
+    }
+    syncSplitters(record, box);
+  }
+
+  function createPipeRecord(id: NodeId): PipeRecord {
+    const pipeEl = el("div", { className: "nl-pipe", attrs: { "data-node-id": id, role: "group" } });
+    const body = el("div", { className: "nl-pipe-body" });
+    const track = el("div", { className: "nl-pipe-track" });
+    body.appendChild(track);
+    pipeEl.appendChild(body);
+    return {
+      kind: "pipe",
+      id,
+      el: pipeEl,
+      body,
+      track,
+      strip: null,
+      stripKey: "",
+      stripActive: null,
+      stripCleanups: [],
+      manager: null,
+      managerKey: "",
+      managerCleanups: [],
+      splitters: new Map(),
+      x: Number.NaN,
+      y: Number.NaN,
+      width: -1,
+      height: -1,
+      contentWidth: -1,
+      contentHeight: -1,
+      flowAxis: "x",
+    };
+  }
+
+  /**
+   * The group strip lists this pipe's children (its tabs) with the active one
+   * marked. Layout: `[name button][scrolling chip track][+ button]`; the name
+   * and `+` stay pinned, the chips scroll independently.
+   */
+  function nodeTitle(childId: NodeId): string {
+    const child = currentDoc.nodes[childId];
+    if (!child) return childId;
+    if (child.kind === "pane") return child.title ?? child.id;
+    if (child.kind === "pipe") {
+      if (child.label !== undefined) return child.label;
+      const paneId = firstPaneInSubtree(currentDoc, childId);
+      if (paneId) {
+        const paneNode = currentDoc.nodes[paneId];
+        return paneNode?.kind === "pane" ? (paneNode.title ?? paneId) : paneId;
+      }
+    }
+    return childId;
+  }
+
+  /**
+   * The strip lists the special pinned manager tab (pipeName, not closable)
+   * plus this pipe's child tabs. Layout: `[scrolling tab track][pinned +]`;
+   * the manager tab is sticky at the start of the tab track.
+   */
+  function syncStrip(record: PipeRecord): void {
+    if (!record.strip) return;
+    const pipe = currentDoc.nodes[record.id];
+    if (!pipe || pipe.kind !== "pipe") return;
+    const layer = layerOfNode(currentDoc, record.id);
+    const activePane = layer?.activePaneId ?? null;
+    const managerOpen = managerPipeId === record.id;
+    const entries = pipe.children.map((childId) => {
+      const child = currentDoc.nodes[childId];
+      const title = nodeTitle(childId);
+      const active =
+        activePane !== null &&
+        (childId === activePane || isAncestor(currentDoc, childId, activePane));
+      return { childId, title, active, kind: child?.kind ?? "pane" };
+    });
+    let activeChild = entries.find((entry) => entry.active)?.childId ?? null;
+    if (resolvePipeTraits(currentDoc, record.id).flow === "tabs" && activeChild === null && entries.length > 0) {
+      entries[0]!.active = true;
+      activeChild = entries[0]!.childId;
+    }
+    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${entries
+      .map((entry) => `${entry.childId}:${entry.kind}:${entry.title}`)
+      .join("|")}`;
+    if (record.stripKey === key && record.strip.childElementCount > 0) return;
+    const prevTabs = record.strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
+    const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
+    const scrollLeft = prevTabs ? (vertical ? prevTabs.scrollTop : prevTabs.scrollLeft) : 0;
+    const prevActive = record.stripActive;
+    record.stripKey = key;
+    record.stripActive = activeChild;
+    for (const cleanup of record.stripCleanups) cleanup();
+    record.stripCleanups = [];
+    record.strip.replaceChildren();
+
+    const tabs = el("div", { className: "nl-pipe-strip-tabs" });
+    const labelText = pipe.label ?? pipe.id;
+    const label = el("button", {
+      className: "nl-pipe-strip-label is-manager-tab" + (managerOpen ? " is-active" : ""),
+      text: labelText,
+      attrs: {
+        type: "button",
+        role: "tab",
+        "aria-selected": managerOpen ? "true" : "false",
+        title: `Manage: ${labelText}`,
+        "data-pipe-id": record.id,
+        "data-manager-tab": "true",
+        "aria-label": `Manage group ${labelText}`,
+      },
+    });
+    tabs.appendChild(label);
+    for (const entry of entries) {
+      const tab = el("button", {
+        className: "nl-pipe-strip-tab" + (entry.active ? " is-active" : ""),
+        attrs: {
+          type: "button",
+          role: "tab",
+          "aria-selected": entry.active ? "true" : "false",
+          "data-child-id": entry.childId,
+          "data-child-kind": entry.kind,
+          "data-pipe-id": record.id,
+          title: entry.title,
+        },
+      });
+      const childNode = currentDoc.nodes[entry.childId];
+      if (mountOptions.renderStripChip && childNode) {
+        const cleanup = mountOptions.renderStripChip(childNode, tab, {
+          pipeId: record.id,
+          childId: entry.childId,
+          title: entry.title,
+          active: entry.active,
+          kind: entry.kind,
+          node: childNode,
+        });
+        if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
+      } else {
+        tab.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: entry.title }));
+      }
+      tabs.appendChild(tab);
+    }
+
+    const add = el("button", {
+      className: "nl-pipe-strip-add",
+      text: "+",
+      attrs: {
+        type: "button",
+        title: "Add pane to this group",
+        "data-pipe-id": record.id,
+        "aria-label": "Add pane to this group",
+      },
+    });
+
+    record.strip.append(tabs, add);
+    if (scrollLeft > 0) {
+      if (vertical) tabs.scrollTop = scrollLeft;
+      else tabs.scrollLeft = scrollLeft;
+    }
+
+    // Keep the active chip visible without scrolling the page. Layout reads
+    // are deferred to one rAF (batch read → batched writes) so rendering N
+    // strips never forces N synchronous layouts during mount.
+    if (activeChild && (prevActive !== activeChild || prevTabs === null)) {
+      scheduleReveal(record.id);
+    }
+  }
+
+  // --- pipe manager tab ---------------------------------------------------
+
+  function managerButton(
+    action: string,
+    text: string,
+    extra: Record<string, string> = {},
+  ): HTMLButtonElement {
+    return el("button", {
+      className: "nl-pipe-manager-btn",
+      text,
+      attrs: { type: "button", "data-manager-action": action, ...extra },
+    }) as HTMLButtonElement;
+  }
+
+  function removeManagerChild(pipeId: NodeId, childId: NodeId): void {
+    const docNow = currentDoc;
+    const node = docNow.nodes[childId];
+    if (!node) return;
+    const position = findNodePosition(docNow, childId);
+    if (!position || position.parentId !== pipeId) return;
+    if (node.kind === "pane") mountOptions.onCommand?.({ type: "remove-pane", paneId: childId });
+    else mountOptions.onCommand?.({ type: "remove-pipe", pipeId: childId });
+  }
+
+  function afterManagerMutation(): void {
+    if (managerPipeId !== null && !currentDoc.nodes[managerPipeId]) {
+      managerPipeId = null;
+      managerSelection.clear();
+    }
+    render();
+  }
+
+  function focusManagerChild(pipeId: NodeId, childId: NodeId): void {
+    const docNow = currentDoc;
+    const layer = layerOfNode(docNow, pipeId);
+    if (!layer) return;
+    const paneId = focusTargetInSubtree(docNow, layer, childId);
+    if (!paneId) return;
+    activate(childId, { by: "manager", camera: "nearest", closeManager: true });
+  }
+
+  function onManagerClick(event: MouseEvent, pipeId: NodeId): void {
+    const target = event.target as Element | null;
+    if (!(target instanceof Element)) return;
+    const focusButton = target.closest<HTMLElement>("[data-manager-focus]");
+    if (focusButton?.dataset.managerFocus) {
+      focusManagerChild(pipeId, focusButton.dataset.managerFocus);
+      return;
+    }
+    const closeButton = target.closest<HTMLElement>("[data-manager-close]");
+    if (closeButton?.dataset.managerClose) {
+      const childId = closeButton.dataset.managerClose;
+      managerSelection.delete(childId);
+      removeManagerChild(pipeId, childId);
+      afterManagerMutation();
+      return;
+    }
+    const actionButton = target.closest<HTMLElement>("[data-manager-action]");
+    if (!actionButton) return;
+    const action = actionButton.dataset.managerAction;
+    const pipe = currentDoc.nodes[pipeId];
+    if (!pipe || pipe.kind !== "pipe") return;
+    if (action === "rename") {
+      if (mountOptions.onPipeRenameRequest) mountOptions.onPipeRenameRequest(pipeId);
+      else mountOptions.onPipeLabelClick?.(pipeId);
+      return;
+    }
+    if (action === "add-pane") {
+      mountOptions.onAddPane?.({ pipeId });
+      return;
+    }
+    if (action === "dissolve") {
+      if (isRootPipe(currentDoc, pipeId)) return;
+      managerPipeId = null;
+      managerSelection.clear();
+      mountOptions.onCommand?.({ type: "dissolve-pipe", pipeId });
+      render();
+      return;
+    }
+    if (action === "fill-niri") {
+      toggleFillAction(pipeId, "niri");
+      return;
+    }
+    if (action === "fill-web") {
+      toggleFillAction(pipeId, "web");
+      return;
+    }
+    if (action === "screen") {
+      activateScreenFill(pipeId);
+      return;
+    }
+    if (action === "expand") {
+      togglePipeExpand(pipeId);
+      return;
+    }
+    if (action === "strip-cycle") {
+      const order = ["bottom", "top", "left", "right"] as const;
+      const current = resolvePipeTraits(currentDoc, pipeId).stripPosition;
+      const next = order[(order.indexOf(current) + 1) % order.length]!;
+      mountOptions.onCommand?.({ type: "set-pipe-strip-position", pipeId, position: next });
+      render();
+      return;
+    }
+    const layer = layerOfNode(currentDoc, pipeId);
+    const activePane = layer?.activePaneId ?? null;
+    const activeChild =
+      activePane !== null
+        ? pipe.children.find(
+            (id) => id === activePane || isAncestor(currentDoc, id, activePane),
+          ) ?? null
+        : null;
+    let targets: NodeId[] = [];
+    if (action === "close-selected") {
+      targets = pipe.children.filter((id) => managerSelection.has(id));
+    } else if (action === "close-others") {
+      targets = activeChild ? pipe.children.filter((id) => id !== activeChild) : [];
+    } else if (action === "close-all") {
+      targets = [...pipe.children];
+    }
+    if (targets.length === 0) return;
+    managerSelection.clear();
+    for (const childId of targets) removeManagerChild(pipeId, childId);
+    afterManagerMutation();
+  }
+
+  function onManagerChange(event: Event, pipeId: NodeId): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    const pipe = currentDoc.nodes[pipeId];
+    if (!pipe || pipe.kind !== "pipe") return;
+    if (target.dataset.managerSelectAll !== undefined) {
+      managerSelection.clear();
+      if (target.checked) for (const id of pipe.children) managerSelection.add(id);
+      render();
+      return;
+    }
+    const childId = target.dataset.managerCheck;
+    if (!childId) return;
+    if (target.checked) managerSelection.add(childId);
+    else managerSelection.delete(childId);
+    render();
+  }
+
+  function ensureManagerPanel(record: PipeRecord): void {
+    const open = managerPipeId === record.id;
+    record.el.classList.toggle("is-manager-open", open);
+    record.strip?.classList.toggle("is-manager-open", open);
+    const managerLabel = record.strip?.querySelector<HTMLElement>(".nl-pipe-strip-label");
+    if (managerLabel) {
+      managerLabel.classList.toggle("is-active", open);
+      managerLabel.setAttribute("aria-selected", open ? "true" : "false");
+    }
+    if (!open) {
+      for (const cleanup of record.managerCleanups) cleanup();
+      record.managerCleanups = [];
+      if (record.manager) {
+        record.manager.remove();
+        record.manager = null;
+        record.managerKey = "";
+      }
+      return;
+    }
+    if (record.manager) return;
+    const panel = el("div", {
+      className: "nl-pipe-manager",
+      attrs: { role: "region", "data-pipe-id": record.id, "aria-label": "Pipe manager" },
+    });
+    panel.addEventListener("click", (event) => onManagerClick(event as MouseEvent, record.id));
+    panel.addEventListener("change", (event) => onManagerChange(event, record.id));
+    record.el.appendChild(panel);
+    record.manager = panel;
+    record.managerKey = "";
+  }
+
+  function renderManagerPanel(record: PipeRecord): void {
+    ensureManagerPanel(record);
+    const panel = record.manager;
+    if (!panel) return;
+    const pipe = currentDoc.nodes[record.id];
+    if (!pipe || pipe.kind !== "pipe") return;
+    const layer = layerOfNode(currentDoc, record.id);
+    const activePane = layer?.activePaneId ?? null;
+    const children = pipe.children.filter((id) => currentDoc.nodes[id]);
+    for (const id of [...managerSelection]) {
+      if (!children.includes(id)) managerSelection.delete(id);
+    }
+    const activeChild =
+      activePane !== null
+        ? children.find(
+            (id) => id === activePane || isAncestor(currentDoc, id, activePane),
+          ) ?? null
+        : null;
+    const rootPipe = isRootPipe(currentDoc, record.id);
+    const fillState = fillNodeId === record.id ? `${fillMode}${fillScreen ? ":screen" : ""}` : "";
+    const expanded = expandedPipeId === record.id;
+    const stripPosition = resolvePipeTraits(currentDoc, record.id).stripPosition;
+    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...managerSelection]
+      .sort()
+      .join(",")}|${children
+      .map((id) => {
+        const node = currentDoc.nodes[id]!;
+        return `${id}:${node.kind}:${node.kind === "pane" ? (node.title ?? "") : (node.label ?? "")}`;
+      })
+      .join("|")}`;
+    if (record.managerKey === key && panel.childElementCount > 0) return;
+    record.managerKey = key;
+    for (const cleanup of record.managerCleanups) cleanup();
+    record.managerCleanups = [];
+    panel.replaceChildren();
+
+    const head = el("div", { className: "nl-pipe-manager-head" });
+    const titleWrap = el("div", { className: "nl-pipe-manager-title-wrap" });
+    titleWrap.append(
+      el("strong", { className: "nl-pipe-manager-title", text: pipe.label ?? record.id }),
+      el("span", {
+        className: "nl-pipe-manager-count",
+        text: `${children.length} tab${children.length === 1 ? "" : "s"}`,
+      }),
+    );
+    const headActions = el("div", { className: "nl-pipe-manager-head-actions" });
+    headActions.append(
+      managerButton("rename", "Rename"),
+      managerButton("add-pane", "+ Pane"),
+    );
+    head.append(titleWrap, headActions);
+    panel.appendChild(head);
+
+    const actions = el("div", { className: "nl-pipe-manager-actions" });
+    const fullNiri = managerButton("fill-niri", fillState === "niri" ? "Exit full niri" : "Full niri", {
+      title: "Fill the layout root area (full niri)",
+    });
+    fullNiri.disabled = rootPipe;
+    const webFill = managerButton("fill-web", fillState === "web" ? "Exit web fill" : "Web fill", {
+      title: "Fill the browser viewport (web fullscreen)",
+    });
+    const screen = managerButton(
+      "screen",
+      fillState === "niri:screen" ? "Exit screen" : "Screen",
+      { title: "Native Fullscreen API on the layout root, with this pipe filling it" },
+    );
+    const expand = managerButton("expand", expanded ? "Collapse" : "Expand", {
+      title: "Quickly enlarge to 100% at every level while keeping scroll",
+    });
+    expand.disabled = rootPipe || children.length === 0;
+    const dissolve = managerButton("dissolve", "Ungroup", {
+      title: "Dissolve this group: move its tabs into the parent pipe",
+    });
+    dissolve.disabled = rootPipe;
+    const stripCycle = managerButton(
+      "strip-cycle",
+      `Strip: ${stripPosition[0]!.toUpperCase()}${stripPosition.slice(1)}`,
+      { title: "Cycle tab strip edge: bottom → top → left → right" },
+    );
+    actions.append(fullNiri, webFill, screen, expand, dissolve, stripCycle);
+    const hostCleanup = mountOptions.renderPipeManagerActions?.(pipe, actions, {
+      pipeId: pipe.id,
+      root: rootPipe,
+    });
+    if (typeof hostCleanup === "function") record.managerCleanups.push(hostCleanup);
+    panel.appendChild(actions);
+
+    const list = el("div", { className: "nl-pipe-manager-list" });
+    if (children.length === 0) {
+      list.appendChild(
+        el("div", {
+          className: "nl-pipe-manager-empty",
+          text: "This pipe has no tabs yet. Use + Pane or the group + tab.",
+        }),
+      );
+    }
+    for (const childId of children) {
+      const node = currentDoc.nodes[childId]!;
+      const title = nodeTitle(childId);
+      const row = el("div", {
+        className: "nl-pipe-manager-row" + (childId === activeChild ? " is-active" : ""),
+        attrs: { "data-child-id": childId, "data-child-kind": node.kind },
+      });
+      const check = el("input", {
+        className: "nl-pipe-manager-check",
+        attrs: {
+          type: "checkbox",
+          "data-manager-check": childId,
+          "aria-label": `Select ${title}`,
+        },
+      }) as HTMLInputElement;
+      check.checked = managerSelection.has(childId);
+      const badge = el("span", {
+        className: "nl-pipe-manager-badge",
+        text: node.kind === "pane" ? "pane" : "group",
+      });
+      const name = el("span", { className: "nl-pipe-manager-name", text: title });
+      const focus = el("button", {
+        className: "nl-pipe-manager-focus",
+        text: "Open",
+        attrs: {
+          type: "button",
+          "data-manager-focus": childId,
+          "aria-label": `Open ${title}`,
+        },
+      });
+      const close = el("button", {
+        className: "nl-pipe-manager-close",
+        text: "×",
+        attrs: {
+          type: "button",
+          "data-manager-close": childId,
+          "aria-label": `Close ${title}`,
+          title: `Close ${title}`,
+        },
+      });
+      row.append(check, badge, name, focus, close);
+      list.appendChild(row);
+    }
+    panel.appendChild(list);
+
+    const foot = el("div", { className: "nl-pipe-manager-foot" });
+    const selectAllWrap = el("label", { className: "nl-pipe-manager-select-all" });
+    const selectAll = el("input", {
+      attrs: {
+        type: "checkbox",
+        "data-manager-select-all": "true",
+        "aria-label": "Select all tabs",
+      },
+    }) as HTMLInputElement;
+    selectAll.checked = children.length > 0 && managerSelection.size === children.length;
+    selectAll.indeterminate =
+      managerSelection.size > 0 && managerSelection.size < children.length;
+    selectAllWrap.append(selectAll, el("span", { text: "All" }));
+    foot.appendChild(selectAllWrap);
+
+    const others = activeChild ? children.filter((id) => id !== activeChild) : [];
+    const closeSelected = managerButton("close-selected", "Close selected");
+    closeSelected.disabled = managerSelection.size === 0;
+    const closeOthers = managerButton("close-others", "Close others");
+    closeOthers.disabled = others.length === 0;
+    const closeAll = managerButton("close-all", "Close all");
+    closeAll.disabled = children.length === 0;
+    foot.append(closeSelected, closeOthers, closeAll);
+    panel.appendChild(foot);
+  }
+
+  function scheduleReveal(pipeId: NodeId): void {
+    pendingReveal.add(pipeId);
+    if (revealScheduled) return;
+    revealScheduled = true;
+    scheduler.schedule(() => {
+      revealScheduled = false;
+      revealActiveChips();
+    });
+  }
+
+  function revealActiveChips(): void {
+    if (destroyed) {
+      pendingReveal.clear();
+      return;
+    }
+    const updates: Array<{ tabs: HTMLElement; vertical: boolean; offset: number }> = [];
+    for (const id of pendingReveal) {
+      const record = nodes.get(id);
+      if (!record || record.kind !== "pipe" || !record.stripActive) continue;
+      const tabs = record.strip?.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
+      if (!tabs) continue;
+      const chip = Array.from(tabs.querySelectorAll<HTMLElement>(".nl-pipe-strip-tab")).find(
+        (item) => item.dataset.childId === record.stripActive,
+      );
+      if (!chip) continue;
+      const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
+      const viewport = vertical ? tabs.clientHeight : tabs.clientWidth;
+      const total = vertical ? tabs.scrollHeight : tabs.scrollWidth;
+      const max = Math.max(0, total - viewport);
+      const start = vertical ? chip.offsetTop : chip.offsetLeft;
+      const size = vertical ? chip.offsetHeight : chip.offsetWidth;
+      const centered = viewport > 0 ? start - Math.max(0, (viewport - size) / 2) : Math.max(0, start - 8);
+      updates.push({ tabs, vertical, offset: Math.min(max, Math.max(0, centered)) });
+    }
+    pendingReveal.clear();
+    for (const { tabs, vertical, offset } of updates) {
+      if (vertical) tabs.scrollTop = offset;
+      else tabs.scrollLeft = offset;
+    }
+  }
+
+  /** Splitter handles between consecutive children, plus a trailing handle for singleton pipes. */
+  function syncSplitters(record: PipeRecord, box: NodeBox): void {
+    const axis = box.flowAxis ?? "x";
+    const limit = mountOptions.maxSplitterChildren ?? 12;
+    const resizeMode = box.resizeMode ?? resolvePipeTraits(currentDoc, record.id).resizeMode;
+    const wanted = new Map<
+      NodeId,
+      { left: number; top: number; width: number; height: number; trailing: boolean }
+    >();
+    const visibleChildren = box.children.filter((child) => !child.hidden);
+    if (visibleChildren.length > limit) {
+      for (const handle of record.splitters.values()) handle.remove();
+      record.splitters.clear();
+      return;
+    }
+    const inner = box.inner;
+    if (visibleChildren.length === 1) {
+      // A singleton pipe (or the single visible tab in tabs mode) gets a
+      // trailing edge so its child can still be resized / flow toggled.
+      const child = visibleChildren[0]!;
+      const hit = 8;
+      const x = child.x - inner.x;
+      const y = child.y - inner.y;
+      if (axis === "x") {
+        const maxLeft = Math.max(0, inner.width - hit);
+        wanted.set(child.id, {
+          left: Math.max(0, Math.min(x + child.width - hit / 2, maxLeft)),
+          top: y,
+          width: hit,
+          height: child.height,
+          trailing: true,
+        });
+      } else {
+        const maxTop = Math.max(0, inner.height - hit);
+        wanted.set(child.id, {
+          left: x,
+          top: Math.max(0, Math.min(y + child.height - hit / 2, maxTop)),
+          width: child.width,
+          height: hit,
+          trailing: true,
+        });
+      }
+    } else {
+      const gap = box.gap ?? geometry.options.gap;
+      for (let index = 0; index < visibleChildren.length - 1; index += 1) {
+        const child = visibleChildren[index]!;
+        const next = visibleChildren[index + 1]!;
+        if (axis === "x") {
+          wanted.set(child.id, {
+            left: next.x - inner.x - gap / 2 - 4,
+            top: 0,
+            width: 8,
+            height: Math.max(0, inner.height),
+            trailing: false,
+          });
+        } else {
+          wanted.set(child.id, {
+            left: 0,
+            top: next.y - inner.y - gap / 2 - 4,
+            width: Math.max(0, inner.width),
+            height: 8,
+            trailing: false,
+          });
+        }
+      }
+    }
+    for (const [id, handle] of record.splitters) {
+      if (wanted.has(id)) continue;
+      handle.remove();
+      record.splitters.delete(id);
+    }
+    for (const [childId, placement] of wanted) {
+      let handle = record.splitters.get(childId);
+      if (!handle) {
+        handle = el("div", {
+          className: "nl-splitter",
+          attrs: { "data-node-id": childId, "data-axis": axis },
+        });
+        record.track.appendChild(handle);
+        record.splitters.set(childId, handle);
+      }
+      handle.dataset.axis = axis;
+      handle.dataset.resizeMode = resizeMode;
+      if (placement.trailing) handle.dataset.trailing = "true";
+      else delete handle.dataset.trailing;
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-orientation", axis === "x" ? "vertical" : "horizontal");
+      handle.title =
+        resizeMode === "resize"
+          ? "Edge: resize (drag moves both) · click: arm · click again: extend · long-press: toggle scroll/tabs"
+          : "Edge: extend (drag grows previous) · click: arm · click again: resize · long-press: toggle scroll/tabs";
+      handle.style.left = px(placement.left);
+      handle.style.top = px(placement.top);
+      handle.style.width = px(placement.width);
+      handle.style.height = px(placement.height);
+    }
+  }
+
+  function renderPane(
+    box: NodeBox,
+    parent: { x: number; y: number; kind: "layer" | "pipe" },
+    parentTrack: HTMLElement,
+  ): void {
+    const pane = currentDoc.nodes[box.id];
+    if (!pane || pane.kind !== "pane") return;
+    rendered.add(box.id);
+    let record = nodes.get(box.id);
+    if (!record || record.kind !== "pane") {
+      record = createPaneRecord(box.id, pane);
+      nodes.set(box.id, record);
+    }
+    if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
+    if (box.hidden) {
+      record.el.classList.add("is-tab-hidden");
+      if (observed.has(record.content)) {
+        watcher.unobserve(record.content);
+        observed.delete(record.content);
+        measureQueue.delete(record);
+      }
+      return;
+    }
+    if (record.el.classList.contains("is-tab-hidden")) {
+      record.el.classList.remove("is-tab-hidden");
+      record.measuredWidth = null;
+    }
+    const x = box.x - parent.x;
+    const y = box.y - parent.y;
+    if (record.x !== x || record.y !== y) {
+      setTranslate(record.el, x, y);
+      record.x = x;
+      record.y = y;
+    }
+    if (record.width !== box.width) {
+      record.el.style.width = px(box.width);
+      record.width = box.width;
+    }
+    if (record.height !== box.height) {
+      record.el.style.height = px(box.height);
+      record.height = box.height;
+    }
+    const label = pane.title ?? pane.id;
+    if (!record.customTitle && record.title.textContent !== label) record.title.textContent = label;
+    if (record.el.getAttribute("aria-label") !== label) record.el.setAttribute("aria-label", label);
+    const tailText = box.autoSize
+      ? `fit ${Math.round(box.height)}`
+      : `${Math.round(box.width)}×${Math.round(box.height)}`;
+    if (record.tailText !== tailText) {
+      record.tail.textContent = tailText;
+      record.tailText = tailText;
+    }
+    if (record.pane !== pane) {
+      record.pane = pane;
+      syncPaneChrome(record, pane);
+      const next = normalizeClassList(mountOptions.paneClass?.(pane));
+      if (next.join(" ") !== record.classes.join(" ")) {
+        if (record.classes.length > 0) record.el.classList.remove(...record.classes);
+        if (next.length > 0) record.el.classList.add(...next);
+        record.classes = next;
+      }
+    }
+    observePane(record, box.width);
+  }
+
+  function createPaneRecord(id: NodeId, pane: Pane): PaneRecord {
+    const paneEl = el("div", {
+      className: "nl-pane",
+      attrs: {
+        "data-node-id": id,
+        "data-pane-id": id,
+        role: "group",
+        "aria-roledescription": "panel",
+        tabindex: "-1",
+      },
+    });
+    const body = el("div", { className: "nl-pane-body" });
+    const content = el("div", { className: "nl-pane-content" });
+    body.appendChild(content);
+    const header = el("div", { className: "nl-pane-header" });
+    const title = el("span", { className: "nl-pane-title" });
+    const actions = el("span", { className: "nl-pane-header-actions" });
+    const tail = el("span", { className: "nl-pane-header-tail" });
+    header.append(title, actions, tail);
+    paneEl.append(body, header);
+    const classes = normalizeClassList(mountOptions.paneClass?.(pane));
+    if (classes.length > 0) paneEl.classList.add(...classes);
+    const cleanup = mountOptions.renderPane?.(pane, content);
+    const record: PaneRecord = {
+      kind: "pane",
+      id,
+      el: paneEl,
+      body,
+      content,
+      header,
+      title,
+      actions,
+      tail,
+      pane,
+      cleanup: typeof cleanup === "function" ? cleanup : undefined,
+      classes,
+      x: Number.NaN,
+      y: Number.NaN,
+      width: -1,
+      height: -1,
+      measuredWidth: null,
+      tailText: "",
+      customTitle: false,
+    };
+    syncPaneChrome(record, pane);
+    return record;
+  }
+
+  function syncPaneChrome(record: PaneRecord, pane: Pane): void {
+    record.titleCleanup?.();
+    record.titleCleanup = undefined;
+    record.title.replaceChildren();
+    if (mountOptions.renderPaneTitle) {
+      record.customTitle = true;
+      const cleanup = mountOptions.renderPaneTitle(pane, record.title);
+      if (typeof cleanup === "function") record.titleCleanup = cleanup;
+    } else {
+      record.customTitle = false;
+      record.title.textContent = pane.title ?? pane.id;
+    }
+    record.actionsCleanup?.();
+    record.actionsCleanup = undefined;
+    record.actions.replaceChildren();
+    if (mountOptions.renderPaneActions) {
+      const cleanup = mountOptions.renderPaneActions(pane, record.actions, {
+        paneId: pane.id,
+        pane,
+        header: record.header,
+        actions: record.actions,
+      });
+      if (typeof cleanup === "function") record.actionsCleanup = cleanup;
+    }
+  }
+
+  /** Observe pane content so `size: "fit"` gets real numbers. */
+  function observePane(record: PaneRecord, width: number): void {
+    if (mountOptions.measure === false) return;
+    if (!observed.has(record.content)) {
+      observed.set(record.content, record.id);
+      watcher.observe(record.content, () => {
+        if (destroyed) return;
+        if (measureOne(record)) scheduleRender();
+      });
+      measureQueue.add(record);
+      scheduleMeasureFlush();
+    } else if (record.measuredWidth === null || Math.abs(record.measuredWidth - width) > 0.5) {
+      measureQueue.add(record);
+      scheduleMeasureFlush();
+    }
+    record.measuredWidth = width;
+  }
+
+  function scheduleMeasureFlush(): void {
+    scheduler.schedule(() => {
+      if (destroyed) return;
+      let changed = false;
+      for (const record of measureQueue) {
+        if (!nodes.has(record.id)) continue;
+        if (measureOne(record)) changed = true;
+      }
+      measureQueue.clear();
+      if (changed) render();
+    });
+  }
+
+  function measureOne(record: PaneRecord): boolean {
+    if (record.el.classList.contains("is-tab-hidden")) return false;
+    const rect = record.content.getBoundingClientRect();
+    const previous = measurement.panes[record.id];
+    if (previous && Math.abs((previous.height ?? 0) - rect.height) < 0.5) {
+      return false;
+    }
+    // Only height is intrinsic: `.nl-pane-content` is a block that fills the
+    // pane width, so feeding its measured width back into geometry would shrink
+    // the pane by its border each frame until it hits minPaneWidth.
+    measurement.panes[record.id] = { height: rect.height };
+    return true;
+  }
+
+  function scheduleRender(): void {
+    if (renderQueued || destroyed) return;
+    renderQueued = true;
+    scheduler.schedule(() => {
+      renderQueued = false;
+      render();
+    });
+  }
+
+  function disposeRecord(record: NodeRecord): void {
+    if (record.kind === "pane") {
+      record.cleanup?.();
+      record.titleCleanup?.();
+      record.actionsCleanup?.();
+      watcher.unobserve(record.content);
+      observed.delete(record.content);
+    } else {
+      for (const cleanup of record.stripCleanups) cleanup();
+      record.stripCleanups = [];
+      for (const cleanup of record.managerCleanups) cleanup();
+      record.managerCleanups = [];
+    }
+    record.el.remove();
+  }
+
+  // --- focus / scroll -----------------------------------------------------
+
+  function paneElement(paneId: PaneId): HTMLElement | null {
+    const record = nodes.get(paneId);
+    return record?.kind === "pane" ? record.el : null;
+  }
+
+  function ensurePaneActive(paneId: PaneId): void {
+    const record = nodes.get(paneId);
+    if (record?.kind !== "pane") return;
+    record.el.classList.add("is-active");
+    record.el.setAttribute("aria-current", "true");
+    record.el.tabIndex = 0;
+  }
+
+  /** Every pipe scrolls inside its own body (the root pipe too). */
+  function scrollerOf(pipeId: NodeId): HTMLElement | null {
+    const record = nodes.get(pipeId);
+    if (!record || record.kind !== "pipe") return null;
+    return record.body;
+  }
+
+  function pipeScrollOffsets(): Record<NodeId, { left: number; top: number }> {
+    const offsets: Record<NodeId, { left: number; top: number }> = {};
+    for (const record of nodes.values()) {
+      if (record.kind !== "pipe") continue;
+      const scroller = scrollerOf(record.id);
+      if (!scroller) continue;
+      offsets[record.id] = { left: scroller.scrollLeft, top: scroller.scrollTop };
+    }
+    return offsets;
+  }
+
+  function cancelCameraAnimation(): void {
+    if (cameraAnimFrame !== 0) {
+      win.cancelAnimationFrame?.(cameraAnimFrame);
+      cameraAnimFrame = 0;
+    }
+    cameraTracks = [];
+  }
+
+  function writeScroll(step: ScrollStep): void {
+    const scroller = scrollerOf(step.pipeId);
+    if (!scroller) return;
+    if (Math.abs(scroller.scrollLeft - step.left) > 0.5) scroller.scrollLeft = step.left;
+    if (Math.abs(scroller.scrollTop - step.top) > 0.5) scroller.scrollTop = step.top;
+  }
+
+  function applyScrollPlan(plan: ScrollStep[], animate = true): void {
+    cancelCameraAnimation();
+    if (!animate) {
+      for (const step of plan) writeScroll(step);
+      return;
+    }
+    const config = currentCameraOptions();
+    if (!config.enabled || config.duration <= 0) {
+      for (const step of plan) writeScroll(step);
+      return;
+    }
+    const tracks: typeof cameraTracks = [];
+    for (const step of plan) {
+      const scroller = scrollerOf(step.pipeId);
+      if (!scroller) continue;
+      const fromLeft = scroller.scrollLeft;
+      const fromTop = scroller.scrollTop;
+      if (Math.abs(fromLeft - step.left) <= 0.5 && Math.abs(fromTop - step.top) <= 0.5) continue;
+      tracks.push({ scroller, fromLeft, fromTop, toLeft: step.left, toTop: step.top });
+    }
+    if (tracks.length === 0) return;
+    const easing = parseCssEasing(config.easing);
+    const clock = (): number =>
+      typeof win.performance?.now === "function" ? win.performance.now() : Date.now();
+    const startedAt = clock();
+    cameraTracks = tracks;
+    const tick = (frameTime: number): void => {
+      cameraAnimFrame = 0;
+      if (destroyed) {
+        cameraTracks = [];
+        return;
+      }
+      const elapsed = Math.max(0, frameTime - startedAt);
+      const t = Math.min(1, elapsed / config.duration);
+      const eased = easing(t);
+      for (const track of cameraTracks) {
+        if (!track.scroller.isConnected) continue;
+        track.scroller.scrollLeft = track.fromLeft + (track.toLeft - track.fromLeft) * eased;
+        track.scroller.scrollTop = track.fromTop + (track.toTop - track.fromTop) * eased;
+      }
+      if (t < 1) {
+        cameraAnimFrame = win.requestAnimationFrame(tick);
+      } else {
+        for (const track of cameraTracks) {
+          if (!track.scroller.isConnected) continue;
+          track.scroller.scrollLeft = track.toLeft;
+          track.scroller.scrollTop = track.toTop;
+        }
+        cameraTracks = [];
+      }
+    };
+    cameraAnimFrame = win.requestAnimationFrame(tick);
+  }
+
+  function scrollToPane(paneId: PaneId, align: "start" | "nearest" | "center" = "nearest"): void {
+    applyScrollPlan(scrollPlanForPane(geometry, paneId, align, pipeScrollOffsets()));
+  }
+
+  /** Unified activation primitive: target (Pipe|Pane) → paneId. */
+  function activate(targetId: NodeId, options: ActivateOptions = {}): PaneId | null {
+    const by = options.by ?? "api";
+    const camera: ActivationCamera = options.camera ?? "none";
+    const docNow = currentDoc;
+    const node = docNow.nodes[targetId];
+    if (!node) return null;
+    const layer = layerOfNode(docNow, targetId);
+    if (!layer) return null;
+    const paneId =
+      node.kind === "pane" ? node.id : focusTargetInSubtree(docNow, layer, targetId);
+    if (!paneId || docNow.nodes[paneId]?.kind !== "pane") return null;
+
+    if (options.closeManager) setPipeManager(null);
+    if (options.emitCommand !== false) {
+      mountOptions.onCommand?.({ type: "focus-pane", paneId });
+    }
+    // The host applies commands synchronously during `onCommand`; if the pane
+    // disappeared or the document moved on, stop without touching stale DOM.
+    if (currentDoc.nodes[paneId]?.kind !== "pane") return null;
+    if (camera !== "none") {
+      const plan = scrollPlanForPane(geometry, paneId, camera, pipeScrollOffsets());
+      applyScrollPlan(plan);
+    }
+    if (options.focusDom !== false) {
+      const element = paneElement(paneId);
+      if (element && doc.activeElement !== element) element.focus({ preventScroll: true });
+    }
+    mountOptions.onActivate?.({ targetId, paneId, by, camera });
+    return paneId;
+  }
+
+  // --- doc plumbing -------------------------------------------------------
+
+  function applyDoc(next: LayoutDoc): void {
+    const previous = currentDoc;
+    currentDoc = next;
+    const prevActive = activeLayer(previous)?.activePaneId ?? null;
+    const nextActive = activeLayer(next)?.activePaneId ?? null;
+    const focusChanged =
+      previous.activeLayerId !== next.activeLayerId || prevActive !== nextActive;
+    const focusWasInside = doc.activeElement !== null && container.contains(doc.activeElement);
+    render();
+    // Re-parenting a pane (move) blurs it in Chromium: restore focus when the
+    // gesture/keyboard chain started inside the layout.
+    if (focusWasInside && nextActive) {
+      const element = paneElement(nextActive);
+      if (element && doc.activeElement !== element) element.focus({ preventScroll: true });
+    }
+    if (focusChanged) {
+      // Callers that want to reveal a newly focused pane call `focusPane`
+      // explicitly; auto-revealing here made clicking a partially visible pane
+      // alternate between top/bottom alignment on every click.
+      mountOptions.onFocus?.(nextActive, next.activeLayerId);
+    }
+    for (const listener of updateListeners) listener(next);
+  }
+
+  function togglePipeManager(pipeId: NodeId): void {
+    const node = currentDoc.nodes[pipeId];
+    if (!node || node.kind !== "pipe") return;
+    managerPipeId = managerPipeId === pipeId ? null : pipeId;
+    managerSelection.clear();
+    render();
+  }
+
+  function setPipeManager(pipeId: NodeId | null): void {
+    if (pipeId !== null) {
+      const node = currentDoc.nodes[pipeId];
+      if (!node || node.kind !== "pipe") return;
+      if (managerPipeId !== pipeId) managerSelection.clear();
+    } else {
+      managerSelection.clear();
+    }
+    if (managerPipeId === pipeId) return;
+    managerPipeId = pipeId;
+    render();
+  }
+
+  function closeManagerForViewAction(): void {
+    const active = doc.activeElement;
+    if (active instanceof HTMLElement && active.closest(".nl-pipe-manager")) {
+      container.focus({ preventScroll: true });
+    }
+    managerPipeId = null;
+    managerSelection.clear();
+  }
+
+  function exitNativeIfNeeded(): void {
+    if (doc.fullscreenElement === container && typeof doc.exitFullscreen === "function") {
+      void doc.exitFullscreen().catch(() => {
+        // Fullscreen API may reject if already exited.
+      });
+    }
+  }
+
+  function toggleFillAction(nodeId: NodeId, mode: FillMode): void {
+    if (!currentDoc.nodes[nodeId]) return;
+    if (isRootPipe(currentDoc, nodeId) && mode === "niri") return;
+    const same = fillNodeId === nodeId && fillMode === mode && !fillScreen;
+    const wasScreen = fillScreen && doc.fullscreenElement === container;
+    closeManagerForViewAction();
+    if (same) {
+      fillNodeId = null;
+      fillScreen = false;
+      render();
+      if (wasScreen) exitNativeIfNeeded();
+      return;
+    }
+    fillNodeId = nodeId;
+    fillMode = mode;
+    fillScreen = false;
+    render();
+    if (wasScreen) exitNativeIfNeeded();
+  }
+
+  function activateScreenFill(nodeId: NodeId): void {
+    if (!currentDoc.nodes[nodeId]) return;
+    const same = fillNodeId === nodeId && fillScreen;
+    closeManagerForViewAction();
+    if (same) {
+      fillNodeId = null;
+      fillScreen = false;
+      render();
+      exitNativeIfNeeded();
+      return;
+    }
+    fillNodeId = nodeId;
+    fillMode = "niri";
+    fillScreen = true;
+    render();
+    if (doc.fullscreenElement !== container) {
+      void requestNativeFullscreen().catch(() => {
+        if (fillNodeId === nodeId && fillScreen) {
+          fillNodeId = null;
+          fillScreen = false;
+          render();
+        }
+      });
+    }
+  }
+
+  function exitFill(): boolean {
+    if (fillNodeId === null && !fillScreen) return false;
+    const wasScreen = fillScreen && doc.fullscreenElement === container;
+    fillNodeId = null;
+    fillScreen = false;
+    render();
+    if (wasScreen) exitNativeIfNeeded();
+    return true;
+  }
+
+  function togglePipeExpand(pipeId: NodeId): void {
+    const node = currentDoc.nodes[pipeId];
+    if (!node || node.kind !== "pipe") return;
+    if (isRootPipe(currentDoc, pipeId)) return;
+    expandedPipeId = expandedPipeId === pipeId ? null : pipeId;
+    closeManagerForViewAction();
+    render();
+  }
+
+  function collapseExpanded(): boolean {
+    if (expandedPipeId === null) return false;
+    expandedPipeId = null;
+    render();
+    return true;
+  }
+
+  function requestNativeFullscreen(): Promise<void> {
+    const fullscreenElement = doc.fullscreenElement;
+    if (fullscreenElement === container) {
+      return doc.exitFullscreen ? doc.exitFullscreen() : Promise.resolve();
+    }
+    if (typeof container.requestFullscreen !== "function") {
+      return Promise.reject(new Error("Fullscreen API is not available"));
+    }
+    return container.requestFullscreen();
+  }
+
+  function activateDefaultFill(nodeId: NodeId): void {
+    const node = currentDoc.nodes[nodeId];
+    if (!node) return;
+    if (node.kind === "pipe" && layerOfRootPipe(currentDoc, nodeId)) {
+      void requestNativeFullscreen().catch(() => {
+        // Fullscreen denied / unsupported: stay as-is.
+      });
+      return;
+    }
+    toggleFillAction(nodeId, "niri");
+  }
+
+  // --- interactions -------------------------------------------------------
+
+  const interactionConfig: InteractionConfig | false = mountOptions.interactive ?? {};
+  const interactions: Interactions | false =
+    interactionConfig === false
+      ? false
+      : createInteractions(
+          {
+            root: container,
+            getDoc: () => currentDoc,
+            getGeometry: () => geometry,
+            getBounds: currentBounds,
+            getNodeElement: (nodeId) => nodes.get(nodeId)?.el ?? null,
+            getPaneElement: paneElement,
+            getScrollElement: scrollerOf,
+            getParentScrollChain: (paneId) => {
+              const chain: HTMLElement[] = [];
+              let box = geometry.byId.get(paneId);
+              while (box?.parentId) {
+                const parent = geometry.byId.get(box.parentId);
+                if (!parent || parent.kind !== "pipe") break;
+                const scroller = scrollerOf(parent.id);
+                if (scroller) chain.push(scroller);
+                box = parent;
+              }
+              return chain;
+            },
+            emit: (command) => mountOptions.onCommand?.(command),
+            activate,
+            setDragging: (value) => container.classList.toggle("is-dragging", value),
+            setResizing: (value) => container.classList.toggle("is-resizing", value),
+            previewSizes: (entries) => {
+              if (entries === null || entries.length === 0) {
+                preview = null;
+              } else {
+                const next: Record<NodeId, number> = {};
+                for (const entry of entries) next[entry.nodeId] = entry.size;
+                preview = next;
+              }
+              render();
+            },
+            addPaneToPipe: (pipeId) => mountOptions.onAddPane?.({ pipeId }),
+            pipeLabelClick: (pipeId) => {
+              togglePipeManager(pipeId);
+              mountOptions.onPipeLabelClick?.(pipeId);
+            },
+            setPipeManager,
+            activateDefaultFill,
+            exitFill,
+            collapseExpanded,
+            clampSize: (value) => clampPipeSize(value, currentBounds()),
+          },
+          interactionConfig,
+        );
+
+  if (mountOptions.autoResize !== false) {
+    watcher.observe(container, () => {
+      if (destroyed) return;
+      scheduleRender();
+    });
+  }
+  const colorSchemeQuery = win.matchMedia?.("(prefers-color-scheme: dark)") ?? null;
+  const onColorSchemeChange = (): void => {
+    if (themeMode === "auto") applyTheme();
+  };
+  colorSchemeQuery?.addEventListener?.("change", onColorSchemeChange);
+  const pointerQuery = win.matchMedia?.("(pointer: coarse)") ?? null;
+  const onPointerDensityChange = (): void => {
+    if (densityMode !== "auto") return;
+    applyDensity();
+    render();
+  };
+  pointerQuery?.addEventListener?.("change", onPointerDensityChange);
+  const cancelCameraOnInput = (): void => cancelCameraAnimation();
+  const cancelCameraOnWheel = (event: WheelEvent): void => {
+    // A wheel consumed by the layout (e.g. cycling pipeName tabs) may start a
+    // new camera tween in the pointer handler above; do not cancel that one.
+    if (!event.defaultPrevented) cancelCameraAnimation();
+  };
+  container.addEventListener("wheel", cancelCameraOnWheel, { passive: true });
+  container.addEventListener("pointerdown", cancelCameraOnInput, { passive: true });
+  container.addEventListener("touchstart", cancelCameraOnInput, { passive: true });
+
+  const onFillViewportChange = (): void => {
+    if (fillEl) syncFillRect();
+  };
+  const onNativeFullscreenChange = (): void => {
+    if (fillNodeId !== null && fillScreen && doc.fullscreenElement !== container) {
+      fillNodeId = null;
+      fillScreen = false;
+      render();
+      return;
+    }
+    if (fillEl) {
+      syncFillRect();
+      scheduleRender();
+    }
+  };
+  win.addEventListener("resize", onFillViewportChange);
+  win.addEventListener("scroll", onFillViewportChange, true);
+  doc.addEventListener("fullscreenchange", onNativeFullscreenChange);
+
+  render();
+
+  const handle: LayoutHandle = {
+    element: container,
+    get doc() {
+      return currentDoc;
+    },
+    get geometry() {
+      return geometry;
+    },
+    get options() {
+      return measure;
+    },
+    update(next) {
+      if (destroyed || next === currentDoc) return;
+      preview = null;
+      applyDoc(next);
+    },
+    setOptions(next) {
+      userOptions = { ...userOptions, ...stripUndefined(next) };
+      render();
+    },
+    onUpdate(listener) {
+      updateListeners.add(listener);
+      return () => updateListeners.delete(listener);
+    },
+    getNodeElement(nodeId) {
+      return nodes.get(nodeId)?.el ?? null;
+    },
+    getPaneElement(paneId) {
+      return paneElement(paneId);
+    },
+    getLayerElement(layerId) {
+      return layers.get(layerId)?.el ?? null;
+    },
+    getPaneParts(paneId) {
+      const record = nodes.get(paneId);
+      if (!record || record.kind !== "pane") return null;
+      return {
+        root: record.el,
+        body: record.body,
+        content: record.content,
+        header: record.header,
+        title: record.title,
+        actions: record.actions,
+        tail: record.tail,
+      };
+    },
+    getPipeParts(pipeId) {
+      const record = nodes.get(pipeId);
+      if (!record || record.kind !== "pipe") return null;
+      return { root: record.el, body: record.body, track: record.track, strip: record.strip };
+    },
+    setShowSplitters(visible) {
+      applyShowSplitters(visible);
+    },
+    setDragPreview(mode) {
+      if (interactions) interactions.setDragPreview(mode);
+    },
+    openPipeManager(pipeId) {
+      setPipeManager(pipeId);
+    },
+    get pipeManager() {
+      return managerPipeId;
+    },
+    toggleFill(nodeId, mode = "niri") {
+      toggleFillAction(nodeId, mode);
+    },
+    exitFill() {
+      return exitFill();
+    },
+    get fill() {
+      return fillNodeId === null ? null : { nodeId: fillNodeId, mode: fillMode, screen: fillScreen };
+    },
+    togglePipeExpand(pipeId) {
+      togglePipeExpand(pipeId);
+    },
+    get expandedPipe() {
+      return expandedPipeId;
+    },
+    setTheme(mode) {
+      if (themeMode === mode) return;
+      themeMode = mode;
+      applyTheme();
+    },
+    get themeMode() {
+      return themeMode;
+    },
+    get theme() {
+      return resolvedTheme;
+    },
+    setDensity(mode) {
+      if (densityMode === mode) return;
+      densityMode = mode;
+      applyDensity();
+      render();
+    },
+    get densityMode() {
+      return densityMode;
+    },
+    get density() {
+      return resolvedDensity;
+    },
+    setCameraAnimation(next) {
+      if (typeof next === "boolean") {
+        cameraOverrides.enabled = next;
+      } else {
+        if ("enabled" in next) {
+          if (next.enabled === undefined) delete cameraOverrides.enabled;
+          else cameraOverrides.enabled = next.enabled;
+        }
+        if ("duration" in next) {
+          if (next.duration === undefined) delete cameraOverrides.duration;
+          else cameraOverrides.duration = Math.max(0, next.duration);
+        }
+        if ("easing" in next) {
+          if (next.easing === undefined) delete cameraOverrides.easing;
+          else cameraOverrides.easing = next.easing;
+        }
+      }
+      applyCameraMotion();
+      if (!currentCameraOptions().enabled) cancelCameraAnimation();
+    },
+    get cameraAnimation() {
+      return currentCameraOptions();
+    },
+    requestFullscreen() {
+      return requestNativeFullscreen();
+    },
+    scrollOffsets: pipeScrollOffsets,
+    restoreScroll(offsets) {
+      cancelCameraAnimation();
+      for (const [pipeId, value] of Object.entries(offsets)) {
+        const scroller = scrollerOf(pipeId);
+        if (!scroller) continue;
+        scroller.scrollLeft = value.left;
+        scroller.scrollTop = value.top;
+      }
+    },
+    scrollToPane,
+    focusPane(paneId) {
+      if (!paneId) return;
+      // Handle-level focus only focuses the DOM element; scrolling is explicit
+      // via `scrollToPane`, `activate(..., { camera })` or keyboard/pointer paths.
+      activate(paneId, { by: "api", camera: "none", focusDom: true, emitCommand: false });
+    },
+    activate(targetId, options) {
+      return activate(targetId, options);
+    },
+    invalidate() {
+      scheduler.cancel();
+      render();
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      interactions && interactions.destroy();
+      win.removeEventListener("resize", onFillViewportChange);
+      win.removeEventListener("scroll", onFillViewportChange, true);
+      colorSchemeQuery?.removeEventListener?.("change", onColorSchemeChange);
+      pointerQuery?.removeEventListener?.("change", onPointerDensityChange);
+      container.removeEventListener("wheel", cancelCameraOnWheel);
+      container.removeEventListener("pointerdown", cancelCameraOnInput);
+      container.removeEventListener("touchstart", cancelCameraOnInput);
+      cancelCameraAnimation();
+      doc.removeEventListener("fullscreenchange", onNativeFullscreenChange);
+      clearFillRect();
+      clearFillAncestors();
+      watcher.disconnect();
+      scheduler.cancel();
+      pendingReveal.clear();
+      revealScheduled = false;
+      for (const record of nodes.values()) disposeRecord(record);
+      nodes.clear();
+      observed.clear();
+      updateListeners.clear();
+      for (const record of layers.values()) record.el.remove();
+      layers.clear();
+      if (fillEl) fillEl.classList.remove("is-fill-target");
+      fillEl = null;
+      fillNodeId = null;
+      fillScreen = false;
+      expandedPipeId = null;
+      managerPipeId = null;
+      managerSelection.clear();
+      container.classList.remove(
+        ROOT_CLASS,
+        "is-dragging",
+        "is-resizing",
+        "is-edge-active",
+        "is-fill-active",
+        "is-manager-open",
+      );
+      delete container.dataset.splitters;
+      delete container.dataset.edgeMode;
+      delete container.dataset.fillMode;
+      delete container.dataset.expandedPipe;
+      delete container.dataset.theme;
+      delete container.dataset.themeMode;
+      delete container.dataset.density;
+      delete container.dataset.densityMode;
+      delete container.dataset.cameraMotion;
+    },
+  };
+  return handle;
+}
+
+// --- helpers --------------------------------------------------------------
+
+function normalizeClassList(value: string | undefined): string[] {
+  return value ? value.split(/\s+/).filter(Boolean) : [];
+}
+
+function stripUndefined<T extends object>(value: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined) (out as Record<string, unknown>)[key] = item;
+  }
+  return out;
+}
+
+function measureDefaults(): LayoutOptions {
+  return {
+    gap: 8,
+    padding: 8,
+    scrollPadding: 0,
+    viewportWidth: 1280,
+    viewportHeight: 720,
+    minPaneWidth: 120,
+    minPaneHeight: 96,
+    headerSize: 34,
+    defaultPaneExtent: 160,
+    defaultPipeSize: 420,
+    minPipeSize: 160,
+    maxPipeSize: 2400,
+  };
+}
+
+function cssColor(value: string): string {
+  return /^[a-zA-Z]+$/.test(value) ? `var(--${value}-color, ${value})` : value;
+}

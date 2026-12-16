@@ -1,0 +1,137 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Three themes:
+ * - night: OLED pure black surfaces
+ * - day: ink-screen pure white / ink black
+ * - warm: pale yellow eye-care
+ * Default mode is auto (follows prefers-color-scheme between night and day).
+ */
+
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.waitForSelector(".nl-pane");
+  await page.waitForTimeout(300);
+}
+
+async function themeState(page: Page) {
+  return page.evaluate(() => {
+    const root = document.querySelector(".nl-root") as HTMLElement;
+    const pane = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
+    const css = (element: Element, prop: string) => getComputedStyle(element).getPropertyValue(prop);
+    return {
+      htmlTheme: document.documentElement.dataset.theme,
+      htmlMode: document.documentElement.dataset.themeMode,
+      rootTheme: root.dataset.theme,
+      rootMode: root.dataset.themeMode,
+      rootBg: getComputedStyle(root).backgroundColor,
+      rootFg: getComputedStyle(root).color,
+      paneBg: getComputedStyle(pane).backgroundColor,
+      paneBorder: getComputedStyle(pane).borderColor,
+      button: document.querySelector('.actions button[data-action="theme"]')?.textContent ?? "",
+      accent: css(root, "--layout-accent").trim(),
+      stored: window.localStorage.getItem("niri-layout-demo/theme"),
+    };
+  });
+}
+
+test("default auto switches between Day ink and Night OLED with prefers-color-scheme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page);
+  let state = await themeState(page);
+  expect(state.htmlTheme).toBe("day");
+  expect(state.htmlMode).toBe("auto");
+  expect(state.rootTheme).toBe("day");
+  expect(state.rootMode).toBe("auto");
+  expect(state.rootBg).toBe("rgb(255, 255, 255)");
+  expect(state.paneBg).toBe("rgb(255, 255, 255)");
+  expect(state.rootFg).toBe("rgb(17, 17, 17)");
+  expect(state.button).toBe("Theme: Auto · Day");
+
+  // Live media change flips auto to night without reloading.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(async () => (await themeState(page)).rootTheme).toBe("night");
+  state = await themeState(page);
+  expect(state.htmlTheme).toBe("night");
+  expect(state.rootMode).toBe("auto");
+  expect(state.rootBg).toBe("rgb(0, 0, 0)");
+  expect(state.paneBg).toBe("rgb(0, 0, 0)");
+  expect(state.rootFg).toBe("rgb(242, 245, 248)");
+  expect(state.button).toBe("Theme: Auto · Night");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(async () => (await themeState(page)).rootTheme).toBe("day");
+});
+
+test("theme button cycles Day ink / Night OLED / Warm eye-care and persists explicitly", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page);
+  const button = page.locator('.actions button[data-action="theme"]');
+  await expect(button).toHaveText("Theme: Auto · Day");
+
+  // auto → day ink
+  await button.click();
+  await expect(button).toHaveText("Theme: Day ink");
+  let state = await themeState(page);
+  expect(state.rootMode).toBe("day");
+  expect(state.rootTheme).toBe("day");
+  expect(state.rootBg).toBe("rgb(255, 255, 255)");
+  expect(state.stored).toBe("day");
+
+  // day → night OLED
+  await button.click();
+  await expect(button).toHaveText("Theme: Night OLED");
+  state = await themeState(page);
+  expect(state.rootMode).toBe("night");
+  expect(state.rootTheme).toBe("night");
+  expect(state.rootBg).toBe("rgb(0, 0, 0)");
+  expect(state.paneBg).toBe("rgb(0, 0, 0)");
+  await expect.poll(async () => (await themeState(page)).paneBorder).toBe("rgb(38, 38, 38)");
+  expect(state.accent).toBe("#63b3ff");
+  expect(state.stored).toBe("night");
+
+  // night → warm eye-care
+  await button.click();
+  await expect(button).toHaveText("Theme: Warm");
+  state = await themeState(page);
+  expect(state.rootMode).toBe("warm");
+  expect(state.rootTheme).toBe("warm");
+  expect(state.rootBg).toBe("rgb(245, 237, 217)");
+  expect(state.paneBg).toBe("rgb(251, 245, 231)");
+  await expect.poll(async () => (await themeState(page)).paneBorder).toBe("rgb(216, 200, 166)");
+  expect(state.rootFg).toBe("rgb(59, 51, 34)");
+  expect(state.accent).toBe("#9a651f");
+  expect(state.stored).toBe("warm");
+
+  // Explicit warm survives reload even when the page is light/dark.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.reload();
+  await page.waitForSelector(".nl-pane");
+  await page.waitForTimeout(300);
+  state = await themeState(page);
+  expect(state.rootTheme).toBe("warm");
+  expect(state.rootMode).toBe("warm");
+  expect(state.rootBg).toBe("rgb(245, 237, 217)");
+
+  // warm → auto (now follows the dark media emulation)
+  await button.click();
+  await expect(button).toHaveText("Theme: Auto · Night");
+  state = await themeState(page);
+  expect(state.rootMode).toBe("auto");
+  expect(state.rootTheme).toBe("night");
+  expect(state.rootBg).toBe("rgb(0, 0, 0)");
+  expect(state.stored).toBe("auto");
+});
+
+test("keyboard T cycles theme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page);
+  await page.keyboard.press("t");
+  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Day ink");
+  await page.keyboard.press("t");
+  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Night OLED");
+  await page.keyboard.press("t");
+  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Warm");
+  await page.keyboard.press("t");
+  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Auto · Day");
+});

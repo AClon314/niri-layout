@@ -1,0 +1,170 @@
+# 交互 / 视觉模型审计（UX model）
+
+本文记录 DOM 适配器的视觉语言、手势语义、主从对抗审计和用户旅程（Mermaid）。
+目标不是堆功能，而是让**状态可区分、主动作可预测、布局记忆一致**。
+
+## 视觉语言（简化后）
+
+| 概念 | 视觉编码 | DOM / CSS | 说明 |
+| --- | --- | --- | --- |
+| 当前激活 pane | accent **粗外 border**（默认 3px）+ 标题 accent | `.nl-pane.is-active`（`--layout-active-border-width`） | niri 核心视觉；不再有 L 角标或琥珀色相 |
+| 滚动区呼吸间隙 | 每个 pipe body 四周内圈 inset（默认 4px，由 `NodeBox.inner` 扣除） | `--layout-scroll-padding` / `LayoutOptions.scrollPadding` | 保证激活 pane 粗 border 与 resize bbox 不被滚动容器裁切；空 niri pipe 新增 pane 也能看到完整四边 |
+| pipeName 显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-manager-title` | 用户输入 `MixedCase` 就显示 `MixedCase` |
+| extend resize | 激活 pane 在调整节点内 → 直接复用 active 粗 border / pipe 实线 bbox；否则调整节点画朝向 active 侧的**虚线渐变**（0–50% 透明，50–100% 渐显到 33%，近 active 侧边 33% 虚线） | `.nl-resize-fade[data-dir="left|right|up|down"]` | 方向随 active 相对位置翻转；只调整前一个节点 |
+| resize pair（两 pane / 两 pipe） | 配对 peer 节点 = **虚线圆角 bbox**；含 active pane 的一侧 = **实线**（pane 用 active 粗 border，pipe 用实线 bbox） | `.nl-resize-bbox.is-peer/.is-active[data-kind][data-role]` | 虚线=临时与 active 配对，实线=active 语义；整节点/整 pipe 包裹 |
+| edge 已激活（armed） | splitter 条出现（`.is-edge-armed`），高亮保持到点击别处/Esc/失焦 | `.nl-splitter.is-edge-armed` | 第一次点击仅 arm；第二次点击才切 `extend↔resize` |
+| pane 外层 X（outer） | 命中区保留但**视觉隐藏**（楔形/对角线隐藏）；匹配父轴 direction 时用管道 edge 插入线重排/加入，不匹配方向与菱形 union 新建嵌套 pipe | `.nl-pane-drop-zone`（display:none）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；但不额外显示 X、分界线、overlay 或 hint |
+| pane 内层菱形（inner） | 唯一可见的 pane 拖拽视觉：中央菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段，只高亮悬浮段；统用主体色 accent | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-zone="inner"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
+| 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |
+| 展开模式 Expand | 虚线 accent 外框 | `.nl-pipe.is-expanded` | 临时、非 undo 状态有可见反馈 |
+| 条带位置 | `bottom | top | left | right`，独立于 `flowAxis` | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；manager 的 `Strip: …` 按钮循环切换 |
+
+拖拽视觉统一用主体色 accent；reorder/join/hoist 用管道 edge 插入线且不显示增强提示，只有 group 显示菱形 + `.nl-drop-hint`。
+
+## Pane X 区几何与参考
+
+### 三分区
+
+目标 pane 只分**两层**（命中与绘制共用）：
+
+- `nx = dx/(w/2)`、`ny = dy/(h/2)`；`|nx| + |ny| <= 0.75` 为**内层菱形**（菱形宽高 = pane 的 75%，
+  面积约 28%）；菱形外为**外层 X 四楔形**（按两条对角线分上/右/下/左）。
+- 内层菱形再分上/右/下/左 4 个 kite 小段，只高亮当前段；方向决定 `flowAxis`（上/下 y，左/右 x）并新建嵌套子 pipe。
+- 外层 X（不可见）：落点方向轴 == 目标父 pipe.flowAxis 时在当前父 pipe 内 `move-pane` 插到目标前/后
+  （上/左在前、下/右在后），不显示额外 hint/overlay，改用管道已有 edge 插入线指示目标槽位；
+  方向轴 != 父 pipe.flowAxis 时（如横向 root 的上/下）与内层菱形 union，按 group 新建嵌套 pipe（显示菱形 + hint）。
+  视觉上只看到统一的 accent 色内层菱形，X 分界线隐藏。
+- 面积理由：早期中心菱形仅 44% 宽高（面积 ~10%）难命中，ring+inner+center 三层又增加理解成本；75% 宽高/28% 面积
+  的内菱形较易瞄准，同时外层仍保留约 72% 面积给重排/加入。
+
+### 参考研究与取舍
+
+- **Dockview DnD Compass**（<https://dockview.dev/docs/core/dnd/dndCompass/>）：显式十字/网格 drop cell，只渲染合法落点，避免隐式象限“死区/重入区”。
+- **VS Code `EditorDropTarget`**（<https://deepwiki.com/microsoft/vscode/4.6-drag-and-drop-system>）：中心 merge + 边缘 split；社区报告边缘 10–20% 太窄（<https://github.com/microsoft/vscode/issues/198603>），因此本库给 ring 设最小 8px、最大 56px、按短边 18% 过渡。
+- **Atlassian pragmatic-drag-and-drop Hitbox**（<https://atlassian.design/components/pragmatic-drag-and-drop/optional-packages/hitbox/about>）：25/50/25 列表三分区、只在合法时显示区域、`reorder-before/after` 与 `combine` 分开；本库收敛为外层 X 表示 reorder/join、内层菱形表示“新建嵌套”。
+- **GridStack nested grids**（<https://gridstackjs.com/demo/nested_advanced.html>）：完全覆盖=嵌套、部分覆盖=推挤，需要停顿区分；本库不用 pause/dwell，而用显式内外环 + `data-zone` + hint 去掉时间依赖。
+- **dnd-kit nested sortable**（<https://github.com/clauderic/dnd-kit/issues/1780>）：嵌套 drop 要用 `pointerWithin`/同层过滤；本库仍用 `elementFromPoint` + `closest(.nl-pane)` + 祖先关系校验（不把 pipe 放进自己后代）。
+- **Zendesk Garden / SAP Fiori**：同一时刻只显示一个明确指示（line 或 border，不叠加）；跨容器才给容器框，本库用 hint + semantic color 区分。
+
+## 组合 / 解体时的尺寸记忆
+
+- `size` 永远是沿**当前父 pipe.flowAxis** 的长度 token。
+- `group-panes`：新 pipe 沿父轴的 `size` 继承 **anchor（目标）pane** 原来的 size；跨轴移动的子 pane 清掉旧轴 token；若把非 root 目标父 pipe 变空则新 pipe 替换它并继承父 pipe 的槽位 size。同轴新建 pipe 时，隐式默认尺寸的 pane 由拖拽传 `paneSizes` 把当前几何长度物化，保留原 flowAxis 长度（如 root 里 pane2 拖进 pane1 右侧后仍保持原宽度，而不是缩成新 pipe 的一半）；显式 token 保持语义。
+- `wrap-pane`：同轴包装继承 pane 旧 size；从嵌套列拆出到父 pipe 时继承源列 pipe 的槽位 size；跨轴 pane size 被清除；隐式默认尺寸可用 `paneSize` 物化保留原长度。
+- `dissolve-pipe`（Ungroup）：跨轴解体时把被解 pipe 的槽位 `size` 传给每个被提升的子节点，使「竖列宽度」变成每个子 pane 在横向 root 中的宽度；同轴解体保留各自 size。
+- 跨轴 `move-pane` / `move-pipe` 清掉旧轴 token，避免把旧宽度误读成新高度。
+
+## 原语统一（去重）
+
+- core：`promotePipeIntoParent` + `normalizeTouchedPipes` 统一 `dissolve-pipe` / `remove-pane` / `move-pane` /
+  `wrap-pane` / `group-panes` / `remove-pipe` / `move-pipe` 的 ungroup/prune 行为：非 root pipe 变空清理，剩 1 个子节点
+  自动 Ungroup 到父槽位并传播 size；`pipeStripGeometry` 统一 layout / Expand / intrinsic 的 strip-inner 计算；
+  `isRootPipe` / `layerOfRootPipe` / `describeCommand` 收敛重复查询与命令文案。
+- dom：`nodeContains`→core `isAncestor`、本地 `layerOfNode/containsNode/firstPaneOf`→core helpers、
+  `stripAxis` 统一条带方向、`stripChips` 统一 chip 过滤、`activateAfterDrag` 统一落点激活、
+  `positionGhost` 统一 setTranslate；移除 dead classes（`.is-no-transition` / `.is-pressed` / `is-longpress-ready`）。
+- demo：命令描述改用 core `describeCommand`，不再本地维护 switch。
+
+## 主从对抗：冲突清单与简化决定
+
+| 严重度 | 冲突（主 vs 从） | 现状/决定 |
+| --- | --- | --- |
+| 高 | 激活 pane 与 resize bbox 难以区分 | 已按 niri 核心回归：激活=accent 粗外 border；resize peer=虚线 bbox，active 侧保持实线；extend 对非 active 调整节点用朝向 active 的虚线渐变 |
+| 高 | 拖拽目标 pipe 背景涂在外层盒，含 strip 且超出滚动区 | 已修：`is-drop-target` 只作用 `.nl-pipe-body`（滚动视口）；demo 重复规则同样收窄 |
+| 高 | X 三层语义过于复杂，同轴/异轴只能靠猜 | 已收敛为两层且视觉简化：outer X 仅作命中区（隐藏楔形/对角线），匹配父轴时用 edge 插入线重排/join（无额外 hint/overlay），不匹配时与 inner 菱形 union 新建嵌套 group pipe；inner 菱形四段高亮、统一 accent 色；删除 green/purple drop tokens |
+| 中 | 组合/解体重算宽度不记忆，横竖轴 token 互相误读 | 已统一：anchor 槽位 size 传播 + cross-axis clear + Ungroup 传播 pipe size |
+| 中 | 条带只能在底部，不能纵向靠左/右或横向靠顶 | 已加 `stripPosition`（继承/null 重置）+ inner rect 几何 + 管理器 `Strip:` 循环切换；splitter/indicator/drop 均用 `inner` |
+| 中 | Expand 无视觉状态 | 已加 `.nl-pipe.is-expanded` 虚线框（仍为 runtime/可 Esc） |
+| 中 | Screen 与 Full niri 在 DOM 上相同 | 已加 `.nl-root[data-fill-screen="true"]` 供宿主/样式区分 |
+| 中 | manager tab 一个按钮叠了 click 管理/dblclick 全屏/wheel 切 tab/drag 移 pipe | **保留能力但降低误触建议**：未来可把 drag grip 拆出或把全屏从管理 tab 移走；当前管理器动作/快捷键和文档已明确 |
+| 低 | 竖向 root 无 strip，manager 入口不可达 | 已知限制：兜底用 root manager chip 可后续加；目前文档建议横向 root 作为主布局 |
+
+## Demo 入口迁移（主从收敛）
+
+- demo 顶栏去掉 Group/Clear/Keys/Import JSON/Layers；快捷键、Import JSON、Layers 通过 `renderPipeManagerActions`
+  进入 root niri 的 manager tab（`data-host-manager-action="keys|import|layers"`），Clear 由 root manager **Close all**
+  或 JS shell `niri.close_all()` 取代。
+- Layers 面板本身是 `.nl-root` 的顶层 DOM 子节点（`#layout > #layers`，z-index 15），独立于 `.nl-layer` 栈；
+  Keys / Import JSON 仍是宿主级 modal sheet。
+- 空布局（NO PANES）点击空白区域直接新增 pane；同时 `--layout-scroll-padding` 在 track 内留出 4px 边距，
+  避免激活外 border 被滚动容器上下裁切。
+| 低 | 深层嵌套底部多 strip + pane header 同色叠在一起 | 通过 `stripPosition` 可把组条带上移/侧移；后续可再加 strip 与 pane header 字形差异（分组色 rail、normal-case 等） |
+| 低 | 拖拽 ghost/hint 为硬编码暗色，day/warm 主题下不统一 | 现有 `[data-kind]` 语义色已加；完整主题化 ghost 可后续把 root vars 拷到 body overlay |
+| 低 | 悬停/拖拽 edge 与长按 flow 的反馈 | `.is-edge-armed`/`.is-resizing` 已可见；长按进度条尚未做（仍靠延时判定） |
+
+## 用户旅程（Mermaid）
+
+### 1. Pane 激活 / edge 两段式 / resize
+
+```mermaid
+flowchart TD
+  PD["pointerdown .nl-pane"] --> ACT["activate(paneId, {by:'pointer', camera:'none'})"]
+  PD --> HDR{"header / dragSource?"}
+  HDR -- yes --> DT{"move ≥ 4px?"}
+  DT -- yes --> GHOST["ghost + .is-dragging; resolveTarget each rAF"]
+  DT -- no --> UP0["pointerup: no command"]
+  ACT --> J2["运行中：active pane 粗外 border（accent）"]
+  ED["pointerdown .nl-splitter"] --> ARM{"activeEdge === splitter?"}
+  ARM -- no --> CLICK0["move <2px & release: setActiveEdge → .is-edge-armed（只激活）"]
+  ARM -- yes --> CLICK1["move <2px & release: emit set-pipe-resize-mode toggle"]
+  ED --> DRAG{"move ≥ 4px?"}
+  DRAG -- yes --> PREV["previewSizes; 每帧刷新 .nl-resize-bbox/边框"]
+  PREV --> REL["pointerup: resize-pair（resize+next）或 resize-node（extend/尾边）"]
+  ED --> HOLD["hold ≥500ms 且不移动"]
+  HOLD --> FLOW["松手 emit set-pipe-flow scroll↔tabs"]
+  ARM -. "click elsewhere / Esc / blur" .-> DISARM["clearActiveEdge; 恢复 hover 高亮"]
+```
+
+### 2. Pane / chip 拖拽与 X 分区
+
+```mermaid
+flowchart TD
+  DRAG["拖动 pane 头栏（≥4px）"] --> HIT["elementFromPoint → closest .nl-pane"]
+  HIT -- 是目标 pane --> ZONE["dropZone(rect, pointer)"]
+  ZONE --> OUTER["外层 X 匹配父轴：move-pane 前后插入（edge 插入线指示，无 hint/overlay）"]
+  ZONE --> INNER["内层菱形 4 段 / 外层不匹配轴 union：方向轴 → 新建嵌套 pipe"]
+  INNER --> SHIFT{"Shift 且存在最近同轴祖先?"}
+  SHIFT -- yes --> HOIST["move-pane 插到祖先中目标分支前/后（edge 插入线，无 hint）"]
+  SHIFT -- no --> GROUP["group-panes 在目标槽位新建 flowAxis=axis 子 pipe（同轴也嵌套；保留原 pane 长度；空非 root 父 pipe 折叠）"]
+  OUTER --> EDGE["已有 .nl-drop-indicator[data-axis] 管道 edge 插入线"]
+  HOIST --> EDGE
+  GROUP --> HINT["仅可见内层菱形 accent 4 段（X/分界线隐藏）+ .nl-drop-hint"]
+  DRAG --> CHIP["chip 拖拽"]
+  CHIP --> S1{"落点"}
+  S1 -- strip --> S2["chipIndexFromStrip（横向/纵向按条带方向）→ .nl-drop-line"]
+  S1 -- pipe body --> S3["dropIndexInPipe（inner 坐标）→ .nl-drop-indicator"]
+  S1 -- 出 root --> S4["wrap-pane（pane）/ move-pipe to root（pipe）"]
+```
+
+### 3. Strip 位置 / 管理面板 / fill & expand
+
+```mermaid
+stateDiagram-v2
+  [*] --> Normal
+  Normal --> ManagerOpen: click .nl-pipe-strip-label
+  ManagerOpen --> ManagerOpen: click Strip: … → emit set-pipe-strip-position（bottom→top→left→right）
+  ManagerOpen --> ManagerOpen: select / close selected/others/all / +Pane
+  ManagerOpen --> Normal: click label / Esc / Open
+  Normal --> TopStrip: stripPosition=top（body 向下缩进）
+  TopStrip --> LeftStrip: stripPosition=left（body 向右缩进）
+  LeftStrip --> RightStrip: stripPosition=right（body 向左缩进）
+  RightStrip --> BottomStrip: stripPosition=bottom（body 向上缩进）
+  BottomStrip --> Normal
+  Normal --> Expand: manager Expand → planPipeExpand + .is-expanded
+  Expand --> Normal: Esc / Collapse / target deleted
+  Normal --> FillNiri: manager Full niri
+  FillNiri --> FillWeb: manager Web fill
+  FillWeb --> FillScreen: manager Screen（data-fill-screen=true）
+  FillScreen --> Normal: fullscreenchange / Esc
+  Normal --> FlowTabs: long-press edge scroll↔tabs
+```
+
+### 4. 尺寸记忆 / 历史（一条命令一步 undo）
+
+```mermaid
+flowchart LR
+  A["root(x): pane1 width=W1, pane2 width=W2"] -->|inner diamond bottom + anchor pane1| B["group-panes: new pipe(y) size=W1; pane sizes cleared（跨轴）"]
+  B -->|Ungroup| C["dissolve-pipe: root(x) children pane1,pane2 size=W1 each"]
+  B -->|Undo| A
+  C -->|Undo| B
+```

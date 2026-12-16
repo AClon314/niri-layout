@@ -1,0 +1,1073 @@
+/**
+ * Geometry: pure measurement of the layer/pipe/pane tree.
+ *
+ * Coordinate space is **content space per pipe**: children of a pipe are laid
+ * out inside that pipe's content track, without any scroll offset applied.
+ *
+ * Sizing along a pipe's `flowAxis` (see {@link Size}):
+ * - `number` fixed pixels
+ * - `"fit"` intrinsic: pane = measured content (+ header), pipe = sum of children
+ * - `"fill"` equal share of what is left after fixed/fit siblings
+ * - omitted `size`: along a horizontal flow, children (columns / panes) default
+ *   to ~50% of the parent's visible length (niri-style columns; two fit with
+ *   one gap, more scroll). Along a vertical flow they default to `"fit"`, so a
+ *   pipe respects its children's heights.
+ *
+ * Effective `flow === "tabs"` (resolved through inherited pipe traits) turns a
+ * pipe into a single-tab viewport: only the child containing the layer's active
+ * pane is laid out at full inner size; other children get hidden placeholder
+ * boxes and stay reachable via the strip.
+ *
+ * A pipe with more than one child is a visible tab group and reserves
+ * `headerSize` at its bottom for the **group strip**. A singleton non-root
+ * pipe (one child) behaves as a plain column/pane: no strip, no tabs chrome.
+ * A horizontal root pipe is special: it always shows a strip (its manager tab
+ * + child tabs / launch affordance) even with a single child. Children are
+ * laid out inside the remaining box.
+ */
+import {
+  getLayer,
+  getNode,
+  isAncestor,
+  pathOf,
+  resolvePipeTraits,
+  type Axis,
+  type LayerId,
+  type LayoutDoc,
+  type LayoutNode,
+  type NodeId,
+  type PaneId,
+  type Pipe,
+  type Size,
+  type StripPosition,
+} from "./doc.ts";
+
+export interface LayoutOptions {
+  gap: number;
+  padding: number;
+  /** Inner breathing room reserved inside every pipe's scroll body (px). */
+  scrollPadding: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  minPaneWidth: number;
+  minPaneHeight: number;
+  /** Height of a pane header / group strip, in px. */
+  headerSize: number;
+  defaultPaneExtent: number;
+  defaultPipeSize: number;
+  minPipeSize: number;
+  maxPipeSize: number;
+}
+
+export const DEFAULT_LAYOUT_OPTIONS: LayoutOptions = {
+  gap: 8,
+  padding: 8,
+  scrollPadding: 0,
+  viewportWidth: 1280,
+  viewportHeight: 720,
+  minPaneWidth: 120,
+  minPaneHeight: 96,
+  headerSize: 34,
+  defaultPaneExtent: 160,
+  defaultPipeSize: 420,
+  minPipeSize: 120,
+  maxPipeSize: 2400,
+};
+
+export function defaultLayoutOptions(overrides: Partial<LayoutOptions> = {}): LayoutOptions {
+  const out = { ...DEFAULT_LAYOUT_OPTIONS };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) (out as Record<string, unknown>)[key] = value;
+  }
+  return out;
+}
+
+/** Intrinsic content size measured by an adapter (DOM/TUI). Content box only. */
+export interface PaneMeasurement {
+  width?: number;
+  height?: number;
+}
+
+export type MeasurementMap = Record<PaneId, PaneMeasurement>;
+
+export interface Measurement {
+  panes?: MeasurementMap;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type SizeMode = "root" | "fixed" | "fit" | "fill";
+
+export interface NodeBox {
+  id: NodeId;
+  kind: LayoutNode["kind"];
+  parentId: NodeId | null;
+  layerId: LayerId;
+  depth: number;
+  /** Absolute content-space rect inside the layer. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Only for pipes: which axis flows / scrolls. */
+  flowAxis: Axis | null;
+  /** Content track size (pipes / layer). */
+  contentWidth: number;
+  contentHeight: number;
+  overflowX: boolean;
+  overflowY: boolean;
+  sizeMode: SizeMode;
+  /** Space allocated along the parent's flow axis (equals width or height). */
+  extent: number;
+  children: NodeBox[];
+  /** Pane: content area excluding header. */
+  body?: Rect;
+  /** True when the browser may size this node intrinsically (fit panes). */
+  autoSize: boolean;
+  /** Pipe: height of a top/bottom group strip (0 for left/right or no strip). */
+  stripHeight: number;
+  /** Pipe: thickness of a left/right group strip (0 otherwise). */
+  stripWidth: number;
+  /** Pipe: resolved tab-strip edge; `null` on panes. */
+  stripPosition: StripPosition | null;
+  /** Pipe: absolute layer-space rect of the strip; `null` when no strip is shown. */
+  stripRect: Rect | null;
+  /** Pipe: usable content rect excluding the strip (track origin). */
+  inner: Rect;
+  /** Pipe: resolved inherited flow mode. */
+  flowMode?: "scroll" | "tabs";
+  /** Pipe: resolved inherited splitter resize mode. */
+  resizeMode?: "extend" | "resize";
+  /** Pipe: resolved effective gap between its children in px. */
+  gap?: number;
+  /** Pipe: tab-group identity copied from the node. */
+  label?: string;
+  color?: string;
+  /** True for geometry placeholders of inactive tabs in `flow:"tabs"` pipes. */
+  hidden?: boolean;
+}
+
+export interface LayerGeometry {
+  layerId: LayerId;
+  root: NodeBox;
+  boxes: NodeBox[];
+  panes: NodeBox[];
+  pipes: NodeBox[];
+  contentWidth: number;
+  contentHeight: number;
+  overflowX: boolean;
+  overflowY: boolean;
+}
+
+export interface LayoutGeometry {
+  options: LayoutOptions;
+  layers: LayerGeometry[];
+  byId: Map<NodeId, NodeBox>;
+  layerById: Map<LayerId, LayerGeometry>;
+}
+
+/** Runtime geometry input that never enters the serializable document. */
+export interface GeometryOverrides {
+  /**
+   * Exact extents (px) along each node's parent flow axis. Forced sizes bypass
+   * min/max clamps and `size` resolution; used by temporary expansion.
+   */
+  sizes?: Record<NodeId, number>;
+}
+
+export function computeGeometry(
+  doc: LayoutDoc,
+  optionsInput: Partial<LayoutOptions> = {},
+  measurement: Measurement = {},
+  overrides: GeometryOverrides = {},
+): LayoutGeometry {
+  const options = defaultLayoutOptions(optionsInput);
+  const byId = new Map<NodeId, NodeBox>();
+  const layerById = new Map<LayerId, LayerGeometry>();
+  const layers: LayerGeometry[] = [];
+
+  for (const layer of doc.layers) {
+    const rootPipe = getNode(doc, layer.rootId);
+    if (!rootPipe || rootPipe.kind !== "pipe") continue;
+    const x = options.padding;
+    const y = options.padding;
+    const width = Math.max(0, options.viewportWidth - options.padding * 2);
+    const height = Math.max(0, options.viewportHeight - options.padding * 2);
+    const root = layoutPipe({
+      doc,
+      pipe: rootPipe,
+      box: { x, y, width, height },
+      parentId: null,
+      layerId: layer.id,
+      depth: 0,
+      sizeMode: "root",
+      isRoot: true,
+      options,
+      measurement,
+      byId,
+      overrides,
+    });
+    const boxes: NodeBox[] = [];
+    const collect = (box: NodeBox): void => {
+      boxes.push(box);
+      for (const child of box.children) collect(child);
+    };
+    collect(root);
+    const layerGeometry: LayerGeometry = {
+      layerId: layer.id,
+      root,
+      boxes,
+      panes: boxes.filter((box) => box.kind === "pane" && !box.hidden),
+      pipes: boxes.filter((box) => box.kind === "pipe"),
+      contentWidth: root.contentWidth,
+      contentHeight: root.contentHeight,
+      overflowX: root.flowAxis === "x" ? root.overflowX : false,
+      overflowY: root.flowAxis === "y" ? root.overflowY : false,
+    };
+    layers.push(layerGeometry);
+    layerById.set(layer.id, layerGeometry);
+  }
+
+  return { options, layers, byId, layerById };
+}
+
+/**
+ * True when a pipe renders its bottom group strip (tabs bar).
+ *
+ * - A non-root pipe shows the strip only when it has more than one child: a
+ *   singleton pipe is just a column/pane (its `pipeName`/colour stay stored
+ *   for when another child joins).
+ * - A horizontal root pipe (the layer's scrolling column strip) always shows
+ *   its tab bar — even with 1 or 0 children — because its manager tab + `+`
+ *   are the entry point for launching other pipes/panes. A vertical root pipe
+ *   behaves like a plain stack (no strip).
+ */
+export function pipeHasStrip(pipe: Pipe, isRoot: boolean): boolean {
+  if (isRoot) return pipe.flowAxis === "x";
+  return pipe.children.length > 1;
+}
+
+interface PipeLayoutInput {
+  doc: LayoutDoc;
+  pipe: Pipe;
+  box: Rect;
+  parentId: NodeId | null;
+  layerId: LayerId;
+  depth: number;
+  sizeMode: SizeMode;
+  isRoot: boolean;
+  options: LayoutOptions;
+  measurement: Measurement;
+  byId: Map<NodeId, NodeBox>;
+  overrides: GeometryOverrides;
+}
+
+function activeChildOfPipe(
+  doc: LayoutDoc,
+  pipe: Pipe,
+  layerId: LayerId,
+): NodeId | null {
+  const active = getLayer(doc, layerId)?.activePaneId ?? null;
+  if (active) {
+    for (const childId of pipe.children) {
+      if (doc.nodes[childId] && isAncestor(doc, childId, active)) return childId;
+    }
+  }
+  return pipe.children.find((childId) => Boolean(doc.nodes[childId])) ?? null;
+}
+
+/** Build zero-size placeholder boxes for every hidden tab subtree. */
+function layoutHiddenNode(input: {
+  doc: LayoutDoc;
+  node: LayoutNode;
+  x: number;
+  y: number;
+  parentId: NodeId;
+  layerId: LayerId;
+  depth: number;
+  options: LayoutOptions;
+  byId: Map<NodeId, NodeBox>;
+}): NodeBox {
+  const { doc, node, x, y, parentId, layerId, depth, options, byId } = input;
+  if (node.kind === "pane") {
+    const box: NodeBox = {
+      id: node.id,
+      kind: "pane",
+      parentId,
+      layerId,
+      depth,
+      x,
+      y,
+      width: 0,
+      height: 0,
+      flowAxis: null,
+      contentWidth: 0,
+      contentHeight: 0,
+      overflowX: false,
+      overflowY: false,
+      sizeMode: "fill",
+      extent: 0,
+      children: [],
+      body: { x, y, width: 0, height: 0 },
+      autoSize: false,
+      stripHeight: 0,
+      stripWidth: 0,
+      stripPosition: null,
+      stripRect: null,
+      inner: { x, y, width: 0, height: 0 },
+      hidden: true,
+    };
+    byId.set(node.id, box);
+    return box;
+  }
+  const pipe: Pipe = node;
+  const traits = resolvePipeTraits(doc, pipe.id);
+  const box: NodeBox = {
+    id: pipe.id,
+    kind: "pipe",
+    parentId,
+    layerId,
+    depth,
+    x,
+    y,
+    width: 0,
+    height: 0,
+    flowAxis: pipe.flowAxis,
+    contentWidth: 0,
+    contentHeight: 0,
+    overflowX: false,
+    overflowY: false,
+    sizeMode: "fill",
+    extent: 0,
+    children: [],
+    autoSize: false,
+    stripHeight: 0,
+    stripWidth: 0,
+    stripPosition: traits.stripPosition,
+    stripRect: null,
+    inner: { x, y, width: 0, height: 0 },
+    hidden: true,
+    flowMode: traits.flow,
+    resizeMode: traits.resizeMode,
+    gap: traits.gap ?? options.gap,
+    ...(pipe.label !== undefined ? { label: pipe.label } : {}),
+    ...(pipe.color !== undefined ? { color: pipe.color } : {}),
+  };
+  byId.set(pipe.id, box);
+  for (const childId of pipe.children) {
+    const child = doc.nodes[childId];
+    if (!child) continue;
+    box.children.push(
+      layoutHiddenNode({
+        doc,
+        node: child,
+        x,
+        y,
+        parentId: pipe.id,
+        layerId,
+        depth: depth + 1,
+        options,
+        byId,
+      }),
+    );
+  }
+  return box;
+}
+
+/** Strip geometry primitive shared by layoutPipe / planPipeExpand / intrinsic. */
+function pipeStripGeometry(
+  box: Rect,
+  side: StripPosition,
+  hasStrip: boolean,
+  headerSize: number,
+  scrollPadding = 0,
+): {
+  inner: Rect;
+  stripRect: Rect | null;
+  stripWidth: number;
+  stripHeight: number;
+} {
+  let inner: Rect;
+  let stripRect: Rect | null = null;
+  let stripWidth = 0;
+  let stripHeight = 0;
+  if (!hasStrip) {
+    inner = { x: box.x, y: box.y, width: box.width, height: box.height };
+  } else if (side === "top") {
+    inner = {
+      x: box.x,
+      y: box.y + headerSize,
+      width: box.width,
+      height: Math.max(0, box.height - headerSize),
+    };
+    stripRect = { x: box.x, y: box.y, width: box.width, height: headerSize };
+    stripHeight = headerSize;
+  } else if (side === "left") {
+    inner = {
+      x: box.x + headerSize,
+      y: box.y,
+      width: Math.max(0, box.width - headerSize),
+      height: box.height,
+    };
+    stripRect = { x: box.x, y: box.y, width: headerSize, height: box.height };
+    stripWidth = headerSize;
+  } else if (side === "right") {
+    inner = {
+      x: box.x,
+      y: box.y,
+      width: Math.max(0, box.width - headerSize),
+      height: box.height,
+    };
+    stripRect = {
+      x: box.x + Math.max(0, box.width - headerSize),
+      y: box.y,
+      width: headerSize,
+      height: box.height,
+    };
+    stripWidth = headerSize;
+  } else {
+    inner = {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: Math.max(0, box.height - headerSize),
+    };
+    stripRect = {
+      x: box.x,
+      y: box.y + Math.max(0, box.height - headerSize),
+      width: box.width,
+      height: headerSize,
+    };
+    stripHeight = headerSize;
+  }
+  if (scrollPadding > 0) {
+    const inset = Math.min(scrollPadding, inner.width / 2, inner.height / 2);
+    inner = {
+      x: inner.x + inset,
+      y: inner.y + inset,
+      width: Math.max(0, inner.width - inset * 2),
+      height: Math.max(0, inner.height - inset * 2),
+    };
+  }
+  return { inner, stripRect, stripWidth, stripHeight };
+}
+
+function stripConsumesAxis(side: StripPosition, axis: Axis): boolean {
+  return axis === "x" ? side === "left" || side === "right" : side === "top" || side === "bottom";
+}
+
+function layoutPipe(input: PipeLayoutInput): NodeBox {
+  const { doc, pipe, box, options, measurement, layerId, depth, byId, overrides } = input;
+  const axis = pipe.flowAxis;
+  const traits = resolvePipeTraits(doc, pipe.id);
+  const gap = traits.gap ?? options.gap;
+  const stripPosition = traits.stripPosition;
+  const hasStrip = pipeHasStrip(pipe, input.isRoot);
+  const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
+    box,
+    stripPosition,
+    hasStrip,
+    options.headerSize,
+    options.scrollPadding,
+  );
+  const innerFlow = axis === "x" ? inner.width : inner.height;
+  const flow = traits.flow;
+
+  if (flow === "tabs") {
+    // Tabs mode: exactly one child (the active tab) fills the inner box; all
+    // other children become hidden placeholders carrying their subtree boxes.
+    const activeId = activeChildOfPipe(doc, pipe, layerId);
+    const nodeBox: NodeBox = {
+      id: pipe.id,
+      kind: "pipe",
+      parentId: input.parentId,
+      layerId,
+      depth,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      flowAxis: axis,
+      contentWidth: inner.width,
+      contentHeight: inner.height,
+      overflowX: false,
+      overflowY: false,
+      sizeMode: input.sizeMode,
+      extent: axis === "x" ? box.width : box.height,
+      children: [],
+      autoSize: false,
+      stripHeight,
+      stripWidth,
+      stripPosition,
+      stripRect,
+      inner,
+      flowMode: traits.flow,
+      resizeMode: traits.resizeMode,
+      gap,
+      ...(pipe.label !== undefined ? { label: pipe.label } : {}),
+      ...(pipe.color !== undefined ? { color: pipe.color } : {}),
+    };
+    byId.set(pipe.id, nodeBox);
+    for (const childId of pipe.children) {
+      const child = doc.nodes[childId];
+      if (!child) continue;
+      if (childId === activeId) {
+        const rendered = layoutNode({
+          doc,
+          node: child,
+          box: { ...inner },
+          parentId: pipe.id,
+          layerId,
+          depth: depth + 1,
+          sizeMode: "fill",
+          options,
+          measurement,
+          byId,
+          overrides: input.overrides,
+        });
+        if (rendered) nodeBox.children.push(rendered);
+      } else {
+        nodeBox.children.push(
+          layoutHiddenNode({
+            doc,
+            node: child,
+            x: inner.x,
+            y: inner.y,
+            parentId: pipe.id,
+            layerId,
+            depth: depth + 1,
+            options,
+            byId,
+          }),
+        );
+      }
+    }
+    return nodeBox;
+  }
+
+  type Entry = { node: LayoutNode; mode: SizeMode; fixed: number; intrinsic: number; extent: number };
+  const entries: Entry[] = [];
+  for (const childId of pipe.children) {
+    const node = doc.nodes[childId];
+    if (!node) continue;
+    const forced = overrides.sizes?.[node.id];
+    let mode: SizeMode;
+    let fixed: number;
+    if (typeof forced === "number" && Number.isFinite(forced)) {
+      // Runtime expansion sizes are exact: "100% of parent inner flow" must
+      // not be clamped by minPipeSize/maxPipeSize/minPaneWidth/minPaneHeight.
+      mode = "fixed";
+      fixed = Math.max(0, forced);
+    } else {
+      mode = resolveSizeMode(node);
+      fixed = mode === "fixed" ? clampSize(typeof node.size === "number" ? node.size : 0, node, options) : 0;
+      if (node.size === undefined && axis === "x") {
+        // niri-style default column width: ~50% of the parent viewport, so two
+        // columns + one gap fill the view exactly and more columns scroll.
+        mode = "fixed";
+        fixed = defaultHalfExtent(node, innerFlow, gap, options);
+      }
+    }
+    const intrinsic =
+      mode === "fit" ? intrinsicExtent(doc, node, axis, options, measurement) : 0;
+    entries.push({ node, mode, fixed, intrinsic, extent: 0 });
+  }
+
+  const gapTotal = gap * Math.max(0, entries.length - 1);
+  const fixedAndFit = entries.reduce(
+    (sum, entry) => sum + (entry.mode === "fixed" ? entry.fixed : entry.mode === "fit" ? entry.intrinsic : 0),
+    0,
+  );
+  const fillCount = entries.filter((entry) => entry.mode === "fill").length;
+  const available = innerFlow - gapTotal - fixedAndFit;
+  const fillExtent = fillCount > 0 ? Math.max(0, available / fillCount) : 0;
+
+  for (const entry of entries) {
+    if (entry.mode === "fixed") entry.extent = entry.fixed;
+    else if (entry.mode === "fit") entry.extent = entry.intrinsic;
+    else entry.extent = Math.max(fillExtent, minExtent(entry.node, axis, options));
+  }
+
+  const contentExtent = entries.reduce((sum, entry) => sum + entry.extent, 0) + gapTotal;
+  const contentBox: Rect =
+    axis === "x"
+      ? { x: inner.x, y: inner.y, width: Math.max(inner.width, contentExtent), height: inner.height }
+      : { x: inner.x, y: inner.y, width: inner.width, height: Math.max(inner.height, contentExtent) };
+
+  const nodeBox: NodeBox = {
+    id: pipe.id,
+    kind: "pipe",
+    parentId: input.parentId,
+    layerId,
+    depth,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+    flowAxis: axis,
+    contentWidth: contentBox.width,
+    contentHeight: contentBox.height,
+    overflowX: axis === "x" && contentExtent > inner.width + 0.5,
+    overflowY: axis === "y" && contentExtent > inner.height + 0.5,
+    sizeMode: input.sizeMode,
+    extent: axis === "x" ? box.width : box.height,
+    children: [],
+    autoSize: false,
+    stripHeight,
+    stripWidth,
+    stripPosition,
+    stripRect,
+    inner,
+    flowMode: traits.flow,
+    resizeMode: traits.resizeMode,
+    gap,
+    ...(pipe.label !== undefined ? { label: pipe.label } : {}),
+    ...(pipe.color !== undefined ? { color: pipe.color } : {}),
+  };
+  byId.set(pipe.id, nodeBox);
+
+  const crossSize = axis === "x" ? inner.height : inner.width;
+  let cursor = 0;
+  for (const entry of entries) {
+    const childBox: Rect =
+      axis === "x"
+        ? { x: inner.x + cursor, y: inner.y, width: entry.extent, height: crossSize }
+        : { x: inner.x, y: inner.y + cursor, width: crossSize, height: entry.extent };
+    const child = layoutNode({
+      doc,
+      node: entry.node,
+      box: childBox,
+      parentId: pipe.id,
+      layerId,
+      depth: depth + 1,
+      sizeMode: entry.mode,
+      options,
+      measurement,
+      byId,
+      overrides: input.overrides,
+    });
+    if (child) nodeBox.children.push(child);
+    cursor += entry.extent + gap;
+  }
+
+  return nodeBox;
+}
+
+interface NodeLayoutInput {
+  doc: LayoutDoc;
+  node: LayoutNode;
+  box: Rect;
+  parentId: NodeId | null;
+  layerId: LayerId;
+  depth: number;
+  sizeMode: SizeMode;
+  options: LayoutOptions;
+  measurement: Measurement;
+  byId: Map<NodeId, NodeBox>;
+  overrides: GeometryOverrides;
+}
+
+function layoutNode(input: NodeLayoutInput): NodeBox | null {
+  const { node } = input;
+  if (node.kind === "pipe") {
+    return layoutPipe({
+      doc: input.doc,
+      pipe: node,
+      box: input.box,
+      parentId: input.parentId,
+      layerId: input.layerId,
+      depth: input.depth,
+      sizeMode: input.sizeMode,
+      isRoot: false,
+      options: input.options,
+      measurement: input.measurement,
+      byId: input.byId,
+      overrides: input.overrides,
+    });
+  }
+  return layoutPane(input);
+}
+
+function layoutPane(input: NodeLayoutInput): NodeBox {
+  const { node, box } = input;
+  const pane = node as Extract<LayoutNode, { kind: "pane" }>;
+  const header = input.options.headerSize;
+  const bodyHeight = Math.max(0, box.height - header);
+  const paneBox: NodeBox = {
+    id: pane.id,
+    kind: "pane",
+    parentId: input.parentId,
+    layerId: input.layerId,
+    depth: input.depth,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+    flowAxis: null,
+    contentWidth: box.width,
+    contentHeight: bodyHeight,
+    overflowX: false,
+    overflowY: false,
+    sizeMode: input.sizeMode,
+    extent: box.width,
+    children: [],
+    body: { x: box.x, y: box.y, width: box.width, height: bodyHeight },
+    // A fit pane is sized by its content (the adapter measures content height).
+    autoSize: input.sizeMode === "fit",
+    stripHeight: 0,
+    stripWidth: 0,
+    stripPosition: null,
+    stripRect: null,
+    inner: { x: box.x, y: box.y, width: box.width, height: box.height },
+  };
+  input.byId.set(pane.id, paneBox);
+  return paneBox;
+}
+
+// --- sizing ---------------------------------------------------------------
+
+/** Default extent of an unsized child along a horizontal parent flow (~50%). */
+function defaultHalfExtent(
+  node: LayoutNode,
+  innerFlow: number,
+  gap: number,
+  options: LayoutOptions,
+): number {
+  const half = Math.max(1, Math.round(Math.max(0, innerFlow - gap) * 0.5));
+  if (node.kind === "pipe") {
+    const min = node.minSize ?? options.minPipeSize;
+    return Math.min(options.maxPipeSize, Math.max(min, half));
+  }
+  const min = node.minWidth ?? options.minPaneWidth;
+  return Math.max(min, half);
+}
+
+function resolveSizeMode(node: LayoutNode): SizeMode {
+  const size = node.size;
+  if (typeof size === "number") return "fixed";
+  if (size === "fill") return "fill";
+  return "fit";
+}
+
+function clampSize(value: number, node: LayoutNode, options: LayoutOptions): number {
+  const min = node.kind === "pipe" ? (node.minSize ?? options.minPipeSize) : options.minPaneHeight;
+  const max = node.kind === "pipe" ? options.maxPipeSize : Number.POSITIVE_INFINITY;
+  return Math.min(max, Math.max(min, value));
+}
+
+/** Extent a node needs along `axis` when it is `"fit"`. */
+export function intrinsicExtent(
+  doc: LayoutDoc,
+  node: LayoutNode,
+  axis: Axis,
+  options: LayoutOptions,
+  measurement: Measurement = {},
+): number {
+  if (node.kind === "pane") return paneIntrinsic(node, axis, options, measurement);
+  return pipeIntrinsic(doc, node, axis, options, measurement);
+}
+
+function paneIntrinsic(
+  pane: Extract<LayoutNode, { kind: "pane" }>,
+  axis: Axis,
+  options: LayoutOptions,
+  measurement: Measurement,
+): number {
+  const measured = measurement.panes?.[pane.id];
+  if (axis === "y") {
+    const content = measured?.height ?? pane.minHeight ?? options.defaultPaneExtent;
+    return Math.max(options.minPaneHeight, content + options.headerSize);
+  }
+  const content = measured?.width ?? pane.minWidth ?? options.defaultPaneExtent;
+  return Math.max(options.minPaneWidth, content);
+}
+
+function pipeIntrinsic(
+  doc: LayoutDoc,
+  pipe: Pipe,
+  axis: Axis,
+  options: LayoutOptions,
+  measurement: Measurement,
+): number {
+  const traits = resolvePipeTraits(doc, pipe.id);
+  const gap = traits.gap ?? options.gap;
+  let extent = 0;
+  if (traits.flow === "tabs") {
+    const layer = doc.layers.find((item) => isAncestor(doc, item.rootId, pipe.id));
+    const activeId = activeChildOfPipe(doc, pipe, layer?.id ?? "");
+    const child = activeId ? doc.nodes[activeId] : undefined;
+    extent = child ? intrinsicExtent(doc, child, axis, options, measurement) : 0;
+  } else {
+    let count = 0;
+    for (const childId of pipe.children) {
+      const child = doc.nodes[childId];
+      if (!child) continue;
+      if (pipe.flowAxis === axis) {
+        extent += intrinsicExtent(doc, child, axis, options, measurement);
+        count += 1;
+      } else {
+        extent = Math.max(extent, intrinsicExtent(doc, child, axis, options, measurement));
+      }
+    }
+    if (pipe.flowAxis === axis && count > 1) extent += gap * (count - 1);
+  }
+  // A group strip eats space on its edge (root pipes never have one here);
+  // the scroll body also reserves its inset on both sides.
+  if (
+    pipeHasStrip(pipe, false) &&
+    stripConsumesAxis(resolvePipeTraits(doc, pipe.id).stripPosition, axis)
+  ) {
+    extent += options.headerSize;
+  }
+  extent += options.scrollPadding * 2;
+  return Math.max(pipe.minSize ?? options.minPipeSize, extent);
+}
+
+function minExtent(node: LayoutNode, axis: Axis, options: LayoutOptions): number {
+  if (node.kind === "pipe") return node.minSize ?? options.minPipeSize;
+  if (axis === "y") return Math.max(options.minPaneHeight, (node.minHeight ?? 0) + options.headerSize);
+  return Math.max(options.minPaneWidth, node.minWidth ?? 0);
+}
+
+/**
+ * Pure runtime plan for the pipe-manager "Expand" action: temporarily enlarge a
+ * non-root pipe to 100% of every ancestor's usable flow extent, and recursively
+ * make every node inside that pipe fill its parent's usable extent too.
+ *
+ * For every edge on `root → target` and every edge inside `target`'s subtree,
+ * the child receives a forced size equal to the parent's flow-axis inner
+ * extent (width for x-flow, height minus strip for y-flow). Cross-axis always
+ * fills by construction, so each pipe's strip is subtracted exactly once per
+ * level. Sibling branches outside the target path keep their normal sizes, and
+ * the document is never mutated — geometry consumes the returned overrides via
+ * `computeGeometry(doc, options, measurement, { sizes })`.
+ */
+export function planPipeExpand(
+  doc: LayoutDoc,
+  targetId: NodeId,
+  optionsInput: Partial<LayoutOptions> = {},
+): Record<NodeId, number> {
+  const target = doc.nodes[targetId];
+  if (!target || target.kind !== "pipe") return {};
+  const path = pathOf(doc, targetId);
+  if (path.length < 2) return {}; // root pipe has no parent to expand into
+  const root = doc.nodes[path[0]!];
+  if (!root || root.kind !== "pipe") return {};
+  // Only expand pipes that actually belong to a layer root chain.
+  if (!doc.layers.some((layer) => layer.rootId === root.id)) return {};
+  const options = defaultLayoutOptions(optionsInput);
+  const header = options.headerSize;
+  const sizes: Record<NodeId, number> = {};
+  const rootBox = {
+    width: Math.max(0, options.viewportWidth - options.padding * 2),
+    height: Math.max(0, options.viewportHeight - options.padding * 2),
+  };
+  type BoxRecord = {
+    box: { width: number; height: number };
+    side: StripPosition;
+    hasStrip: boolean;
+  };
+  const innerDims = (record: BoxRecord): { width: number; height: number } => {
+    const { inner } = pipeStripGeometry(
+      { x: 0, y: 0, width: record.box.width, height: record.box.height },
+      record.side,
+      record.hasStrip,
+      header,
+      options.scrollPadding,
+    );
+    return { width: inner.width, height: inner.height };
+  };
+  const rootRecord: BoxRecord = {
+    box: rootBox,
+    side: resolvePipeTraits(doc, root.id).stripPosition,
+    hasStrip: pipeHasStrip(root, true),
+  };
+  // Walk root → target, forcing each path child to fill its parent's inner flow.
+  let parent = root;
+  const boxes = new Map<NodeId, BoxRecord>();
+  boxes.set(root.id, rootRecord);
+  for (let index = 1; index < path.length; index += 1) {
+    const parentRecord = boxes.get(parent.id) ?? rootRecord;
+    const inner = innerDims(parentRecord);
+    const extent = parent.flowAxis === "x" ? inner.width : inner.height;
+    const childId = path[index]!;
+    sizes[childId] = extent;
+    const childBox =
+      parent.flowAxis === "x"
+        ? { width: extent, height: inner.height }
+        : { width: inner.width, height: extent };
+    const child = doc.nodes[childId];
+    if (!child) return {};
+    if (child.kind === "pipe") {
+      const record: BoxRecord = {
+        box: childBox,
+        side: resolvePipeTraits(doc, child.id).stripPosition,
+        hasStrip: pipeHasStrip(child, false),
+      };
+      boxes.set(childId, record);
+      parent = child;
+    }
+  }
+  const targetRecord = boxes.get(targetId);
+  if (!targetRecord) return sizes;
+
+  // Recurse inside the target: every descendant edge fills its own parent.
+  type Visit = { pipe: Pipe; record: BoxRecord; seen: Set<NodeId> };
+  const stack: Visit[] = [
+    { pipe: target as Pipe, record: targetRecord, seen: new Set([targetId]) },
+  ];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const inner = innerDims(current.record);
+    const extent = current.pipe.flowAxis === "x" ? inner.width : inner.height;
+    for (const childId of current.pipe.children) {
+      if (current.seen.has(childId)) continue;
+      const child = doc.nodes[childId];
+      if (!child) continue;
+      sizes[childId] = extent;
+      if (child.kind === "pipe") {
+        const childBox =
+          current.pipe.flowAxis === "x"
+            ? { width: extent, height: inner.height }
+            : { width: inner.width, height: extent };
+        stack.push({
+          pipe: child,
+          record: {
+            box: childBox,
+            side: resolvePipeTraits(doc, child.id).stripPosition,
+            hasStrip: pipeHasStrip(child, false),
+          },
+          seen: new Set([...current.seen, childId]),
+        });
+      }
+    }
+  }
+  return sizes;
+}
+
+/** Extent a node currently occupies along its parent's flow axis. */
+export function nodeExtent(geometry: LayoutGeometry, nodeId: NodeId): number | null {
+  const box = geometry.byId.get(nodeId);
+  if (!box) return null;
+  const parent = box.parentId ? geometry.byId.get(box.parentId) : null;
+  if (!parent || parent.flowAxis === null) return null;
+  return parent.flowAxis === "x" ? box.width : box.height;
+}
+
+// --- interaction helpers --------------------------------------------------
+
+/**
+ * Insertion index for a pointer inside a pipe's content track.
+ * `offset` is the position along the pipe's flow axis, relative to the content
+ * track origin (i.e. already corrected for the pipe's scroll offset).
+ */
+export function dropIndexInPipe(
+  geometry: LayoutGeometry,
+  pipeId: NodeId,
+  offset: number,
+  excludeId?: NodeId,
+): number {
+  const pipe = geometry.byId.get(pipeId);
+  if (!pipe || pipe.flowAxis === null) return 0;
+  const axis = pipe.flowAxis;
+  const boxes = pipe.children.filter((child) => child.id !== excludeId);
+  for (let index = 0; index < boxes.length; index += 1) {
+    const child = boxes[index]!;
+    const start = axis === "x" ? child.x - pipe.inner.x : child.y - pipe.inner.y;
+    const extent = axis === "x" ? child.width : child.height;
+    if (offset < start + extent / 2) return index;
+  }
+  return boxes.length;
+}
+
+/** Offset of a pane's slot inside an ancestor pipe's content track. */
+export function slotOffsetInPipe(
+  geometry: LayoutGeometry,
+  pipeId: NodeId,
+  nodeId: NodeId,
+): number | null {
+  const pipe = geometry.byId.get(pipeId);
+  const node = geometry.byId.get(nodeId);
+  if (!pipe || !node || pipe.flowAxis === null) return null;
+  return pipe.flowAxis === "x" ? node.x - pipe.inner.x : node.y - pipe.inner.y;
+}
+
+export interface ScrollStep {
+  pipeId: NodeId;
+  left: number;
+  top: number;
+}
+
+/**
+ * Scroll offsets needed to reveal `paneId`, from the outermost layer root to
+ * the innermost pipe. Offsets are absolute targets, not deltas.
+ */
+export function scrollPlanForPane(
+  geometry: LayoutGeometry,
+  paneId: PaneId,
+  align: "start" | "nearest" | "center" = "nearest",
+  current: Record<NodeId, { left: number; top: number }> = {},
+): ScrollStep[] {
+  const target = geometry.byId.get(paneId);
+  if (!target) return [];
+  const steps: ScrollStep[] = [];
+  let child = target;
+  while (child.parentId) {
+    const parent = geometry.byId.get(child.parentId);
+    if (!parent || parent.flowAxis === null) break;
+    const axis = parent.flowAxis;
+    const inner = axis === "x" ? parent.inner.width : parent.inner.height;
+    const content = axis === "x" ? parent.contentWidth : parent.contentHeight;
+    const max = Math.max(0, content - inner);
+    const offset = axis === "x" ? child.x - parent.inner.x : child.y - parent.inner.y;
+    const extent = axis === "x" ? child.width : child.height;
+    const currentOffset = axis === "x" ? (current[parent.id]?.left ?? 0) : (current[parent.id]?.top ?? 0);
+    let next = currentOffset;
+    if (align === "start") next = offset - geometry.options.padding;
+    else if (align === "center") next = offset + extent / 2 - inner / 2;
+    else {
+      const visibleStart = currentOffset;
+      const visibleEnd = currentOffset + inner;
+      if (offset < visibleStart) next = offset;
+      else if (offset + extent > visibleEnd) next = offset + extent - inner;
+    }
+    next = Math.max(0, Math.min(max, next));
+    if (axis === "x") steps.unshift({ pipeId: parent.id, left: next, top: current[parent.id]?.top ?? 0 });
+    else steps.unshift({ pipeId: parent.id, left: current[parent.id]?.left ?? 0, top: next });
+    child = parent;
+  }
+  return steps;
+}
+
+/** Every pane box of a layer, in visual order. */
+export function layerPaneBoxes(geometry: LayoutGeometry, layerId: LayerId): NodeBox[] {
+  return geometry.layerById.get(layerId)?.panes ?? [];
+}
+
+/** Layer under the active one, or `null`. */
+export function layerBelow(doc: LayoutDoc, layerId: LayerId): LayerId | null {
+  const index = doc.layers.findIndex((layer) => layer.id === layerId);
+  return index > 0 ? (doc.layers[index - 1]?.id ?? null) : null;
+}
+
+export function layerAbove(doc: LayoutDoc, layerId: LayerId): LayerId | null {
+  const index = doc.layers.findIndex((layer) => layer.id === layerId);
+  return index >= 0 && index < doc.layers.length - 1 ? (doc.layers[index + 1]?.id ?? null) : null;
+}
+
+export function activeLayerGeometry(doc: LayoutDoc, geometry: LayoutGeometry): LayerGeometry | null {
+  const layer = getLayer(doc, doc.activeLayerId);
+  if (!layer) return geometry.layers.at(-1) ?? null;
+  return geometry.layerById.get(layer.id) ?? null;
+}
+
+/** Size value a pipe actually received along its parent's flow axis. */
+export function pipeSizeOf(doc: LayoutDoc, pipeId: NodeId): Size | undefined {
+  const node = getNode(doc, pipeId);
+  return node?.kind === "pipe" ? node.size : undefined;
+}

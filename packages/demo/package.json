@@ -1,0 +1,31 @@
+{
+  "name": "@niri-layout/demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vanilla TS + Vite demo for the niri-style scrolling tiled layout.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "e2e": "bunx playwright test",
+    "perf": "bun run perf.ts"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6",
+    "@codemirror/commands": "^6",
+    "@codemirror/lang-javascript": "^6",
+    "@codemirror/language": "^6",
+    "@codemirror/state": "^6",
+    "@codemirror/view": "^6",
+    "@lezer/highlight": "^1",
+    "@niri-layout/core": "workspace:*",
+    "@niri-layout/dom": "workspace:*",
+    "@niri-layout/shell-codemirror": "workspace:*",
+    "@niri-layout/shell-web": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "vite": "^8.4.2"
+  }
+}

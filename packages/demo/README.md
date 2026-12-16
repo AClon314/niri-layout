@@ -1,0 +1,108 @@
+# @niri-layout/demo
+
+Vanilla TS + Vite acceptance fixture for the layout model (layers → pipes →
+panes): a mock **code-graph workbench**. No framework, no CDN, no CSS framework.
+
+> Internal fixture, not published. Usage docs for the library live in the repo
+> root [`README.md`](../../README.md); development workflow in
+> [`AGENTS.md`](../../AGENTS.md).
+
+```bash
+bun install                                   # repo root, once (links the workspace)
+bun run demo                                  # dev server, http://localhost:5173
+bun run demo:build                            # static build -> packages/demo/dist
+cd packages/demo && bun run preview           # serve dist on :4173
+cd packages/demo && bun run e2e               # playwright: smoke + interaction suites
+bun run perf                                  # baseline: 100/500/2000 panes (p50/p95)
+```
+
+## What the seed shows
+
+Two layers, and every layout concept has a dedicated branch in the bottom layer:
+
+| branch | id | demonstrates |
+| --- | --- | --- |
+| graph + symbols | `pipe-graph` (`flowAxis: "y"`, scroll, `size: "fill"`) | default scroll mode; two fill-sized panes split the height; Flow toggle switches to `flow:"tabs"` |
+| source + diagnostics + imports | `pipe-source` (`flowAxis: "y"`, scroll) | `size: "fit"` panes take only what they need, the pipe scrolls |
+| editors / docs | `pipe-column` → `editors`, `docs` | two nested groups with their own strips in one column |
+| timeline + notes | `pipe-notes` | tall fit panes → the pipe scrolls vertically |
+| outline | `pipe-rail` (`size: 240`) | numeric size → fixed-width rail |
+
+The top layer `overlay` is hidden by a **host-owned `style`** (`opacity: 0`,
+`translateY(12px)`, `pointerEvents: none`) and holds one full-bleed
+`palette` pane. Exactly one layer is active at a time; the renderer sets `inert`
+on the others, so the layer switcher / `overlay` toggle also moves which layer
+receives input.
+
+Pane bodies are deterministic mock material (SVG call graph, syntax-coloured
+code, symbol/import lists, diagnostics, session timeline, overlay palette) derived
+from the pane id + title, so a pane renders identically after reorder, resize,
+undo or reload. Bodies are **intrinsic height** on purpose: `size: "fit"` panes are
+measured by the renderer, and a `height: 100%` body would make that measurement
+circular.
+
+## Toolbar → commands
+
+| control | command(s) |
+| --- | --- |
+| `N` / `Shift+N` (shortcut) | `insert-pane` next to the active pane + `focus-pane` / `insert-pipe` (new y-flow pipe at the active branch); both default to a JS shell pane, other kinds (incl. empty `blank`) via `niri.addPane(kind, opts)` in the shell; default shell code is a runnable `niri.addPane("blank", …)` example; shell code uses the optional CodeMirror 6 adapter (JS highlighting + niri API completion, lazily loaded with textarea fallback) |
+| `X` / `Shift+X` (shortcut) | `remove-pane` / `remove-pipe` |
+| `↶` / `↷` | `createHistory({ recordFocus: false })` |
+| `Reset` | reseed the workbench |
+| `Flow: scroll|tabs` | `set-pipe-flow` on the pipe that owns the active pane |
+| `size: fit/fill/420/240` | `set-node-size` on the active pane |
+| `Layers` (root manager) | toggles the layer switcher panel (`focus-layer`, `set-layer-style`); panel lives at the top of `.nl-root` |
+| `+100 panes` | 100 `insert-pane` commands as one undo step (`applyBatch`) |
+| `Close all` (root manager) / `niri.close_all()` | clears the active root pipe (no demo toolbar Clear button) |
+| `Copy JSON` / `Import JSON` (root manager) | `serialize` / `deserialize` (+ repaired-issue warning) |
+| root manager host buttons | `Keys` (shortcut sheet), `Import JSON`, `Layers` |
+| `Theme` | cycles Auto → Day ink → Night OLED → Warm (persisted separately) |
+| `Density` | cycles Auto → Compact → Default → Touch (typography + spacing + control size; persisted separately) |
+| `Drag: title/whole DOM` | cycles drag preview style (`label` chip ↔ whole pane/pipe DOM clone; persisted separately) |
+| `Keys` (root manager) | opens the VSCode-style shortcut settings sheet (`Mod+/`; search, record, conflict, reset) |
+| empty layout click | NO PANES: clicking blank layout space inserts a pane (`N` also works) |
+| drag pane onto another pane | two hit layers, only the inner diamond is visible (accent color, four highlight segments): matching-axis outer zones reorder/join in the current parent pipe using the existing pipe edge insertion line (no hint/overlay); mismatched outer zones union with the diamond and emit `group-panes`; inner diamond (75% width/height, ~28% area) always creates a nested pipe even same-axis (Shift hoists via edge line). Same-direction new pipes preserve original implicit pane widths/heights (`paneSizes`/`paneSize`); combining inherits target width; Ungroup and dragging a pane out of a two-pane group flatten singletons into the parent |
+
+`window.__niriDemo = { handle, history, doc(), serialize() }` is exposed for the
+e2e suite, which polls document state instead of pixels where possible.
+
+## Keys & gestures
+
+- `←→↑↓` / `hjkl` focus the nearest pane; `Ctrl` + arrows/hjkl move the pane
+  (along its pipe, or into the neighbouring pipe / tab group).
+- `Ctrl+Shift` + arrows/hjkl move the whole pipe; `Alt+←→` resizes the owning
+  slot (`Shift` = 3× step); `Esc` cancels a gesture.
+- `N` add pane · `Shift+N` add pipe · `X` / `Shift+X` close pane/pipe · `Alt+E` history pane · `Alt+J` JS shell pane.
+- In the JS shell CodeMirror 6 editor: `Ctrl/Cmd+Enter` runs, `Ctrl/Cmd+Space` or typing `.` / `("` opens completion (niri API, pane kinds, host actions, options); the editor chunk is loaded on first shell mount and falls back to a textarea if loading fails.
+- `O` overlay layer · `S` layer stack panel · `T` theme cycle · `D` density cycle · `G` drag preview cycle · `?` help · `Mod+Z` / `Mod+Shift+Z` undo/redo · `Mod+/` shortcut settings.
+- Pointer: drag a pane header or tab (4px threshold, ghost, drop indicator, edge auto-scroll; dragging a pane outside the layout wraps it in a new pipe), click a splitter once to arm and again to toggle `extend`/`resize`, drag a splitter, click a tab, click the strip `+`, click the pane header `×` (bottom-right, right of the pane size tail) to close that pane. Manager `Strip:` cycles the tab strip bottom → top → left → right (core command `set-pipe-strip-position`); vertical strips scroll/drag along y.
+
+## Persistence & perf
+
+`localStorage["niri-layout-demo/v3"]`, debounced 200 ms and flushed on
+`pagehide`, restored through `deserialize()` (unparseable payloads fall back to
+the seed; repaired ones are listed in the warning chip). The status bar shows
+doc counts, the active layer/pane, the last command, viewport + root-child
+extents + `scrollOffsets()` of the root, and fps p50/p95 from rAF deltas (last
+60 frames).
+
+`perf.html` (built alongside `index.html`) is the measurement harness:
+`window.runPerf(n)` builds n `size: "fit"` panes across ~√n y-flow pipes, then
+measures pure geometry, mount, a structural update, 900 ms of native root
+scrolling and a 700 ms synthetic pointer drag. `perf.ts` at the package root
+drives it in Chromium and prints the table; `columns` in its result is the number
+of root-level pipes (kept for the driver).
+
+Measured on this machine (1440×900, Chromium 1248), `bun run perf`:
+
+```text
+ panes  cols   dom  geom p50    mount  update p50  scroll p95  drag p95   fps
+   100    10   100    0.10ms     5.6ms      2.90ms      16.8ms    16.8ms 59.52
+   500    22   500    0.30ms    12.5ms     10.60ms      16.8ms    16.8ms 59.52
+  2000    45  2000    0.60ms    32.4ms     45.70ms      33.3ms    16.7ms 30.03
+```
+
+Numbers are machine specific. The 2000-pane p95 is dominated by occasional long
+frames (p50 stays at 16.7 ms); `update` is the renderer's full re-render plus its
+post-update measurement pass over every observed pane, which is the main
+rendering cost at that size.
