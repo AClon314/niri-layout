@@ -419,9 +419,15 @@ test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe"
   });
   const pipeEl = page.locator(`.nl-pipe[data-node-id="${state.id}"]`);
   await expect(pipeEl.locator(":scope > .nl-pipe-strip .nl-pipe-strip-tab")).toHaveCount(2);
-  const p1 = (await page.locator(`.nl-pane[data-pane-id="${pane1Id}"]`).boundingBox())!;
-  const p2 = (await page.locator(`.nl-pane[data-pane-id="${pane2Id}"]`).boundingBox())!;
-  expect(p2.y).toBeGreaterThan(p1.y + p1.height - 4);
+  await expect
+    .poll(() =>
+      page.evaluate(([firstId, secondId]) => {
+        const first = document.querySelector(`.nl-pane[data-pane-id="${firstId}"]`)!.getBoundingClientRect();
+        const second = document.querySelector(`.nl-pane[data-pane-id="${secondId}"]`)!.getBoundingClientRect();
+        return second.top - first.bottom;
+      }, [pane1Id, pane2Id]),
+    )
+    .toBeGreaterThanOrEqual(0);
 });
 
 
