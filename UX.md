@@ -9,15 +9,16 @@
 | --- | --- | --- | --- |
 | 当前激活 pane | accent **粗外 border**（默认 3px）+ 标题 accent | `.nl-pane.is-active`（`--layout-active-border-width`） | niri 核心视觉；不再有 L 角标或琥珀色相 |
 | 滚动区呼吸间隙 | 每个 pipe body 四周内圈 inset（默认 4px，由 `NodeBox.inner` 扣除） | `--layout-scroll-padding` / `LayoutOptions.scrollPadding` | 保证激活 pane 粗 border 与 resize bbox 不被滚动容器裁切；空 niri pipe 新增 pane 也能看到完整四边 |
-| pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-manager-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
+| pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
 | extend resize | 激活 pane 在调整节点内 → 直接复用 active 粗 border / pipe 实线 bbox；否则调整节点画朝向 active 侧的**虚线渐变**（0–50% 透明，50–100% 渐显到 33%，近 active 侧边 33% 虚线） | `.nl-resize-fade[data-dir="left|right|up|down"]` | 方向随 active 相对位置翻转；只调整前一个节点 |
 | resize pair（两 pane / 两 pipe） | 配对 peer 节点 = **虚线圆角 bbox**；含 active pane 的一侧 = **实线**（pane 用 active 粗 border，pipe 用实线 bbox） | `.nl-resize-bbox.is-peer/.is-active[data-kind][data-role]` | 虚线=临时与 active 配对，实线=active 语义；整节点/整 pipe 包裹 |
 | edge 已激活（armed） | splitter 条出现（`.is-edge-armed`），高亮保持到点击别处/Esc/失焦 | `.nl-splitter.is-edge-armed` | 第一次点击仅 arm；第二次点击才切 `extend↔resize` |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |
+| 拖拽 ghost | title / tab / pipeName 共用同一 `.nl-drag-ghost` 尺寸与字体（不再有更小的 chip ghost）；拖出布局虚线 `.is-detach` | `.nl-drag-ghost` / `.nl-drag-ghost.is-detach` | 统一拖拽原语：pane header 可落 tabs 栏，chip 可落上方滚动区 X zones |
 | 展开模式 Expand | 虚线 accent 外框 | `.nl-pipe.is-expanded` | 临时、非 undo 状态有可见反馈 |
-| 条带位置 | `bottom | top | left | right`，独立于 `flowAxis` | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；manager 的 `Strip: …` 按钮循环切换 |
+| 条带位置 | `bottom | top | left | right`，独立于 `flowAxis` | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；settings 面板的 Strip `<select>` 选择边缘 |
 
 拖拽视觉统一用主体色 accent；reorder/join/hoist 用管道 edge 插入线且不显示增强提示。group 显示 `.nl-drop-hint`（位于指针左下方，避免遮挡鼠标）；同向内/外 action 相同 → 整块 X 楔形高亮，否则只亮内菱形 kite 小段（外 X 走 edge 插入线）。
 
@@ -82,16 +83,16 @@
 | 中 | 条带只能在底部，不能纵向靠左/右或横向靠顶 | 已加 `stripPosition`（继承/null 重置）+ inner rect 几何 + 管理器 `Strip:` 循环切换；splitter/indicator/drop 均用 `inner` |
 | 中 | Expand 无视觉状态 | 已加 `.nl-pipe.is-expanded` 虚线框（仍为 runtime/可 Esc） |
 | 中 | Screen 与 Full niri 在 DOM 上相同 | 已加 `.nl-root[data-fill-screen="true"]` 供宿主/样式区分 |
-| 中 | manager tab 一个按钮叠了 click 管理/dblclick 全屏/wheel 切 tab/drag 移 pipe | **保留能力但降低误触建议**：未来可把 drag grip 拆出或把全屏从管理 tab 移走；当前管理器动作/快捷键和文档已明确 |
-| 低 | 竖向 root 无 strip，manager 入口不可达 | 已知限制：兜底用 root manager chip 可后续加；目前文档建议横向 root 作为主布局 |
+| 中 | settings tab 一个按钮叠了 click 管理/dblclick 全屏/wheel 切 tab/drag 移 pipe | **保留能力但降低误触建议**：未来可把 drag grip 拆出或把全屏从设置 tab 移走；当前设置面板动作/快捷键和文档已明确 |
+| 低 | 竖向 root 无 strip，settings 入口不可达 | 已知限制：兜底用 root settings chip 可后续加；目前文档建议横向 root 作为主布局 |
 
 ## Demo 入口迁移（主从收敛）
 
-- demo 顶栏去掉 Group/Clear/Keys/Import JSON/Layers；快捷键、Import JSON、Layers 通过 `renderPipeManagerActions`
-  进入 root niri 的 manager tab（`data-host-manager-action="keys|import|layers"`），Clear 由 root manager **Close all**
-  或 JS shell `niri.close_all()` 取代。
+- demo 顶栏去掉 Group/Clear/Keys/Import JSON/Layers；快捷键、Import JSON、Layers 通过 `renderPipeSettingsActions`
+  进入 root niri 的 settings panel（内嵌竖向 tabs pipe：`tabs` / `keys` / `import json`；`data-host-settings-action="layers"`），
+  Clear 由 root settings **Close all** 或 JS shell `niri.close_all()` 取代。
 - Layers 面板本身是 `.nl-root` 的顶层 DOM 子节点（`#layout > #layers`，z-index 15），独立于 `.nl-layer` 栈；
-  Keys / Import JSON 仍是宿主级 modal sheet。
+  Keys / Import JSON 现在是 settings panel 的内嵌 tabs；settings panel 是 protected runtime 面板，不可解散/拖出。
 - 空布局（NO PANES）点击空白区域直接新增 pane；同时 `--layout-scroll-padding` 在 track 内留出 4px 边距，
   避免激活外 border 被滚动容器上下裁切。
 | 低 | 深层嵌套底部多 strip + pane header 同色叠在一起 | 通过 `stripPosition` 可把组条带上移/侧移；后续可再加 strip 与 pane header 字形差异（分组色 rail、normal-case 等） |
@@ -142,25 +143,25 @@ flowchart TD
   S1 -- 出 root --> S4["wrap-pane（pane）/ move-pipe to root（pipe）"]
 ```
 
-### 3. Strip 位置 / 管理面板 / fill & expand
+### 3. Strip 位置 / 设置面板 (settings panel) / fill & expand
 
 ```mermaid
 stateDiagram-v2
   [*] --> Normal
-  Normal --> ManagerOpen: click .nl-pipe-strip-label
-  ManagerOpen --> ManagerOpen: click Strip: … → emit set-pipe-strip-position（bottom→top→left→right）
-  ManagerOpen --> ManagerOpen: select / close selected/others/all / +Pane
-  ManagerOpen --> Normal: click label / Esc / Open
+  Normal --> SettingsOpen: click .nl-pipe-strip-label
+  SettingsOpen --> SettingsOpen: click Strip: … → emit set-pipe-strip-position（bottom→top→left→right）
+  SettingsOpen --> SettingsOpen: select / close selected/others/all / +Pane
+  SettingsOpen --> Normal: click label / Esc / Open
   Normal --> TopStrip: stripPosition=top（body 向下缩进）
   TopStrip --> LeftStrip: stripPosition=left（body 向右缩进）
   LeftStrip --> RightStrip: stripPosition=right（body 向左缩进）
   RightStrip --> BottomStrip: stripPosition=bottom（body 向上缩进）
   BottomStrip --> Normal
-  Normal --> Expand: manager Expand → planPipeExpand + .is-expanded
+  Normal --> Expand: settings Expand → planPipeExpand + .is-expanded
   Expand --> Normal: Esc / Collapse / target deleted
-  Normal --> FillNiri: manager Full niri
-  FillNiri --> FillWeb: manager Web fill
-  FillWeb --> FillScreen: manager Screen（data-fill-screen=true）
+  Normal --> FillNiri: settings Full niri
+  FillNiri --> FillWeb: settings Web fill
+  FillWeb --> FillScreen: settings Screen（data-fill-screen=true）
   FillScreen --> Normal: fullscreenchange / Esc
   Normal --> FlowTabs: long-press edge scroll↔tabs
 ```

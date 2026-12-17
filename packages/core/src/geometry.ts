@@ -21,7 +21,7 @@
  * A pipe with more than one child is a visible tab group and reserves
  * `headerSize` at its bottom for the **group strip**. A singleton non-root
  * pipe (one child) behaves as a plain column/pane: no strip, no tabs chrome.
- * A horizontal root pipe is special: it always shows a strip (its manager tab
+ * A horizontal root pipe is special: it always shows a strip (its settings tab
  * + child tabs / launch affordance) even with a single child. Children are
  * laid out inside the remaining box.
  */
@@ -243,7 +243,7 @@ export function computeGeometry(
  *   singleton pipe is just a column/pane (its `pipeName`/colour stay stored
  *   for when another child joins).
  * - A horizontal root pipe (the layer's scrolling column strip) always shows
- *   its tab bar — even with 1 or 0 children — because its manager tab + `+`
+ *   its tab bar — even with 1 or 0 children — because its settings tab + `+`
  *   are the entry point for launching other pipes/panes. A vertical root pipe
  *   behaves like a plain stack (no strip).
  */
@@ -835,7 +835,7 @@ function minExtent(node: LayoutNode, axis: Axis, options: LayoutOptions): number
 }
 
 /**
- * Pure runtime plan for the pipe-manager "Expand" action: temporarily enlarge a
+ * Pure runtime plan for the pipe-settings "Expand" action: temporarily enlarge a
  * non-root pipe to 100% of every ancestor's usable flow extent, and recursively
  * make every node inside that pipe fill its parent's usable extent too.
  *

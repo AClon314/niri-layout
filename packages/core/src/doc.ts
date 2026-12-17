@@ -73,7 +73,7 @@ export interface Pipe {
    * produced by `createLayout` / commands / `repair`; layer roots default to
    * `"niri"` (or `"niri N"` when several layers share the default) and nested
    * groups default to `"Group N"`. Rendered as the clickable label button on
-   * the group strip (manager tab).
+   * the group strip (settings tab).
    */
   label?: string;
   /** Tab-group colour token (raised as `--group-color` on the strip). */

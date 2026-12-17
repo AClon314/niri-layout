@@ -3,6 +3,7 @@ import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { createI18n, zh_CN } from "@niri-layout/i18n";
 import { createNiriCompletionSource } from "../src/completions.ts";
+import { matchesEditorKeybinding } from "../src/index.ts";
 
 function complete(doc: string, host: Parameters<typeof createNiriCompletionSource>[0]) {
   const state = EditorState.create({ doc });
@@ -78,5 +79,29 @@ describe("shell completion i18n", () => {
       new CompletionContext(kindsState, kindsDoc.length, false),
     );
     expect(kinds?.options.find((option) => option.label === "iframe")?.detail).toBe("窗格类型");
+  });
+});
+
+describe("CodeMirror default editor keybindings", () => {
+  const key = (
+    eventKey: string,
+    modifiers: Partial<Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey">> = {},
+  ) => ({
+    key: eventKey,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...modifiers,
+  });
+
+  test("matches Shift+Backspace, Alt+Space and Mod+Enter", () => {
+    expect(matchesEditorKeybinding(key("Backspace", { shiftKey: true }), "Shift+Backspace")).toBe(true);
+    expect(matchesEditorKeybinding(key("Backspace"), "Shift+Backspace")).toBe(false);
+    expect(matchesEditorKeybinding(key(" ", { altKey: true }), "Alt+Space")).toBe(true);
+    expect(matchesEditorKeybinding(key(" ", { ctrlKey: true }), "Alt+Space")).toBe(false);
+    expect(matchesEditorKeybinding(key("Enter", { ctrlKey: true }), "Mod+Enter")).toBe(true);
+    expect(matchesEditorKeybinding(key("Enter", { metaKey: true }), "Mod+Enter")).toBe(true);
+    expect(matchesEditorKeybinding(key("Enter"), "Mod+Enter")).toBe(false);
   });
 });

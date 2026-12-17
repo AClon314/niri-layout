@@ -100,7 +100,7 @@ describe("catalogs", () => {
     const zhFlat = flatten(zh_CN);
     for (const key of [
       "dom.splitter.tooltip.extend",
-      "dom.manager.actions.fullNiri.title",
+      "dom.settings.actions.fullNiri.title",
       "dom.drop.hoist",
       "shell.toolbar.run",
       "shell.status.finished",

@@ -80,10 +80,10 @@ test("element drag preview clones the whole pane and pipe DOM", async ({ page })
 test("global shortcut settings sheet rebinds, persists and runs actions", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+/");
-  const manager = page.locator(".nl-pipe.is-manager-open .nl-pipe-manager");
-  const sheet = manager.locator('[data-manager-panel="keys"]');
+  const settings = page.locator(".nl-pipe.is-settings-open .nl-pipe-settings");
+  const sheet = settings.locator('[data-settings-panel="keys"]');
   await expect(sheet).toBeVisible();
-  await expect(manager.locator('[data-manager-embed-tab="keys"]')).toHaveClass(/is-active/);
+  await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveClass(/is-active/);
   const rows = sheet.locator(".shortcut-row");
   expect(await rows.count()).toBeGreaterThan(10);
   await page.locator("#shortcuts-search").fill("History pane");
@@ -96,7 +96,7 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
   await page.keyboard.press("Escape");
-  await expect(manager).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
   const before = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
   await page.keyboard.press("Control+Alt+n");
   await expect
@@ -104,11 +104,11 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
     .toBe(before + 1);
   // Opening again and Reset all restores default Alt+T.
   await page.keyboard.press("Alt+/");
-  await expect(manager).toBeVisible();
+  await expect(settings).toBeVisible();
   await page.locator("#shortcuts-reset").click();
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toBeNull();
   await page.keyboard.press("Escape");
-  await expect(manager).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
   await page.keyboard.press("Alt+t");
   await expect
     .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))
@@ -224,6 +224,51 @@ test("CodeMirror shell highlights JS, completes niri API and loads lazily", asyn
   await expect(tooltip).toBeVisible();
   await expect(tooltip.locator(".cm-completionLabel").first()).toBeVisible();
   await expect(tooltip).toContainText("blank");
+});
+
+test("CodeMirror default shortcuts: Shift+Backspace deletes line, Alt+Space completes; keys settings has CodeMirror section", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+E");
+  const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  const editor = shell.locator(".nl-shell-editor .cm-content");
+  await expect(editor).toBeVisible();
+  await replaceShellCode(page, shell, "const a = 1;\nconst b = 2;\nconst c = 3;");
+  await editor.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Backspace");
+  await expect.poll(() => shell.locator(".cm-line").allTextContents()).toEqual([
+    "const a = 1;",
+    "const c = 3;",
+  ]);
+
+  await replaceShellCode(page, shell, "niri.");
+  const tooltip = page.locator(".cm-tooltip-autocomplete");
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+  await page.keyboard.press("Alt+Space");
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText("addPane");
+
+  // The Keys settings panel has a dedicated CodeMirror section/rows bound to
+  // the editor commands (and editable through the same shortcut registry).
+  await page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label').click();
+  const settings = page.locator(".nl-pipe[data-node-id='root'] > .nl-pipe-settings");
+  await expect(settings).toBeVisible();
+  await settings.locator('[data-settings-embed-tab="keys"]').click();
+  for (const [id, combo] of [
+    ["cm-run", /Ctrl\+Enter|⌘\+Enter/],
+    ["cm-delete-line", /Shift\+Backspace/],
+    ["cm-complete", /Alt\+Space/],
+  ] as const) {
+    const row = page.locator(`.shortcut-row[data-shortcut-id="${id}"]`);
+    await expect(row.locator(".shortcut-category")).toHaveText("CodeMirror");
+    await expect(row.locator(".shortcut-key-btn")).toContainText(combo);
+  }
 });
 
 test("handle exposes stable pane/pipe parts and header action slot", async ({ page }) => {
@@ -930,10 +975,10 @@ test("combining panes remembers the target width; Ungroup restores it", async ({
   expect(grouped.size).toBe(before.size);
   expect(grouped.width).toBeCloseTo(before.width, 0);
 
-  // Ungroup from its manager: promoted children get the remembered width.
+  // Ungroup from its settings: promoted children get the remembered width.
   const pipeEl = page.locator(`.nl-pipe[data-node-id="${grouped.pipeId}"]`);
   await pipeEl.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
-  await page.locator('.nl-pipe.is-manager-open .nl-pipe-manager [data-manager-action="dissolve"]').click();
+  await page.locator('.nl-pipe.is-settings-open .nl-pipe-settings [data-settings-action="dissolve"]').click();
   await page.waitForTimeout(250);
   const ungrouped = await page.evaluate((ids) => {
     const doc = window.__niriDemo.doc();

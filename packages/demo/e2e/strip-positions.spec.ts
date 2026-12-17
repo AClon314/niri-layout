@@ -12,11 +12,11 @@ async function cycleStrip(page: Page, pipeId: string): Promise<void> {
   const label = page.locator(
     `${WORKBENCH} .nl-pipe[data-node-id="${pipeId}"] > .nl-pipe-strip .nl-pipe-strip-label`,
   );
-  const manager = page.locator(`.nl-pipe.is-manager-open[data-node-id="${pipeId}"]`);
-  const alreadyOpen = (await manager.count()) > 0;
+  const settings = page.locator(`.nl-pipe.is-settings-open[data-node-id="${pipeId}"]`);
+  const alreadyOpen = (await settings.count()) > 0;
   if (!alreadyOpen) await label.click();
   const select = page.locator(
-    `.nl-pipe.is-manager-open .nl-pipe-manager select[data-manager-strip]`,
+    `.nl-pipe.is-settings-open .nl-pipe-settings select[data-settings-strip]`,
   );
   const order = ["bottom", "top", "left", "right"] as const;
   const current = (await select.inputValue()) as (typeof order)[number];

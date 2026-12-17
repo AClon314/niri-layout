@@ -94,17 +94,17 @@ export interface AfterRenderContext {
   geometry: LayoutGeometry;
 }
 
-/** Host action slot inside the built-in `.nl-pipe-manager` panel. */
-export interface PipeManagerHostContext {
+/** Host action slot inside the built-in `.nl-pipe-settings` panel. */
+export interface PipeSettingsHostContext {
   pipeId: NodeId;
   root: boolean;
 }
 
-/** Extra tab rendered inside the pipe manager's embedded vertical tabs pipe. */
-export interface PipeManagerTab {
+/** Extra tab rendered inside the pipe settings's embedded vertical tabs pipe. */
+export interface PipeSettingsTab {
   id: string;
   label: string;
-  render: (slot: HTMLElement, context: PipeManagerHostContext) => void | (() => void);
+  render: (slot: HTMLElement, context: PipeSettingsHostContext) => void | (() => void);
 }
 
 /** Stable DOM parts of a rendered pane for progressive host customization. */
@@ -156,28 +156,28 @@ export interface MountOptions {
   paneClass?: (pane: Pane) => string | undefined;
   /** Group strip "+" button: host adds a pane to that pipe. */
   onAddPane?: (context: { pipeId: NodeId }) => void;
-  /** Group strip name tab (pipeName) click: host notification (manager tab opens automatically). */
+  /** Group strip name tab (pipeName) click: host notification (settings tab opens automatically). */
   onPipeLabelClick?: (pipeId: NodeId) => void;
-  /** Rename action inside the built-in pipe manager tab. */
+  /** Rename action inside the built-in pipe settings tab. */
   onPipeRenameRequest?: (pipeId: NodeId) => void;
   /**
-   * Add host buttons to the built-in pipe manager actions row. The cleanup is
+   * Add host buttons to the built-in pipe settings actions row. The cleanup is
    * invoked when the panel closes or re-renders.
    */
-  renderPipeManagerActions?: (
+  renderPipeSettingsActions?: (
     pipe: Pipe,
     slot: HTMLElement,
-    context: PipeManagerHostContext,
+    context: PipeSettingsHostContext,
   ) => void | (() => void);
   /**
-   * Extra manager tabs appended after the built-in `tabs` section inside the
-   * pipe manager's embedded vertical tabs pipe. Labels are re-read whenever
-   * the manager re-renders (including locale invalidation).
+   * Extra settings tabs appended after the built-in `tabs` section inside the
+   * pipe settings's embedded vertical tabs pipe. Labels are re-read whenever
+   * the settings re-renders (including locale invalidation).
    */
-  pipeManagerTabs?: (
+  pipeSettingsTabs?: (
     pipe: Pipe,
-    context: PipeManagerHostContext,
-  ) => readonly PipeManagerTab[];
+    context: PipeSettingsHostContext,
+  ) => readonly PipeSettingsTab[];
   interactive?: InteractionConfig | false;
   /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
   i18n?: LayoutI18n;
@@ -190,7 +190,7 @@ export interface MountOptions {
   density?: DensityMode;
   /** Called when the resolved density changes (initial mount included). */
   onDensityChange?: (density: DensityName, mode: DensityMode) => void;
-  /** Called for every activation (pointer, strip, wheel, keyboard, manager, API, …). */
+  /** Called for every activation (pointer, strip, wheel, keyboard, settings, API, …). */
   onActivate?: (event: ActivationEvent) => void;
   /**
    * Camera / layout motion. Default true; false makes focus/scroll changes
@@ -255,9 +255,9 @@ export interface LayoutHandle {
   setShowSplitters(visible: boolean): void;
   /** Switch drag preview between compact label chip and whole-DOM clone. */
   setDragPreview(mode: "label" | "element"): void;
-  /** Open/close the built-in pipe manager tab (null closes it). */
-  openPipeManager(pipeId: NodeId | null, tabId?: string): void;
-  readonly pipeManager: NodeId | null;
+  /** Open/close the built-in pipe settings tab (null closes it). */
+  openPipeSettings(pipeId: NodeId | null, tabId?: string): void;
+  readonly pipeSettings: NodeId | null;
   /** Toggle a fill overlay: "niri" = layout root area, "web" = browser viewport. */
   toggleFill(nodeId: NodeId, mode?: FillMode): void;
   exitFill(): boolean;
@@ -304,9 +304,9 @@ interface PipeRecord {
   stripKey: string;
   stripActive: NodeId | null;
   stripCleanups: Array<() => void>;
-  manager: HTMLElement | null;
-  managerKey: string;
-  managerCleanups: Array<() => void>;
+  settings: HTMLElement | null;
+  settingsKey: string;
+  settingsCleanups: Array<() => void>;
   splitters: Map<NodeId, HTMLElement>;
   x: number;
   y: number;
@@ -368,9 +368,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const pendingReveal = new Set<NodeId>();
   let stripOverflowScheduled = false;
   const pendingStripOverflow = new Set<NodeId>();
-  let managerPipeId: NodeId | null = null;
-  const managerSelection = new Set<NodeId>();
-  const managerActiveTab = new Map<NodeId, string>();
+  let settingsPipeId: NodeId | null = null;
+  const settingsSelection = new Set<NodeId>();
+  const settingsActiveTab = new Map<NodeId, string>();
   let fillNodeId: NodeId | null = null;
   let fillMode: FillMode = "niri";
   let fillScreen = false;
@@ -851,7 +851,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       record.strip = null;
       record.stripKey = "";
     }
-    renderManagerPanel(record);
+    renderSettingsPanel(record);
 
     for (const child of box.children) {
       renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer);
@@ -881,9 +881,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       stripKey: "",
       stripActive: null,
       stripCleanups: [],
-      manager: null,
-      managerKey: "",
-      managerCleanups: [],
+      settings: null,
+      settingsKey: "",
+      settingsCleanups: [],
       splitters: new Map(),
       x: Number.NaN,
       y: Number.NaN,
@@ -924,9 +924,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   /**
-   * The strip lists the special pinned manager tab (pipeName, not closable)
+   * The strip lists the special pinned settings tab (pipeName, not closable)
    * plus this pipe's child tabs. Layout: `[scrolling tab track][pinned +]`;
-   * the manager tab is sticky at the start of the tab track.
+   * the settings tab is sticky at the start of the tab track.
    */
   function syncStrip(record: PipeRecord): void {
     if (!record.strip) return;
@@ -934,7 +934,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (!pipe || pipe.kind !== "pipe") return;
     const layer = layerOfNode(currentDoc, record.id);
     const activePane = layer?.activePaneId ?? null;
-    const managerOpen = managerPipeId === record.id;
+    const settingsOpen = settingsPipeId === record.id;
     const entries = pipe.children.map((childId) => {
       const child = currentDoc.nodes[childId];
       const title = nodeTitle(childId);
@@ -965,16 +965,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const tabs = el("div", { className: "nl-pipe-strip-tabs" });
     const labelText = pipe.label ?? pipe.id;
     const label = el("button", {
-      className: "nl-pipe-strip-label is-manager-tab" + (managerOpen ? " is-active" : ""),
+      className: "nl-pipe-strip-label is-settings-tab" + (settingsOpen ? " is-active" : ""),
       text: labelText,
       attrs: {
         type: "button",
         role: "tab",
-        "aria-selected": managerOpen ? "true" : "false",
-        title: t("dom.strip.managerTab.title", { label: labelText }),
+        "aria-selected": settingsOpen ? "true" : "false",
+        title: t("dom.strip.settingsTab.title", { label: labelText }),
         "data-pipe-id": record.id,
-        "data-manager-tab": "true",
-        "aria-label": t("dom.strip.managerTab.ariaLabel", { label: labelText }),
+        "data-settings-tab": "true",
+        "aria-label": t("dom.strip.settingsTab.ariaLabel", { label: labelText }),
       },
     });
     tabs.appendChild(label);
@@ -1069,21 +1069,21 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
   }
 
-  // --- pipe manager tab ---------------------------------------------------
+  // --- pipe settings tab ---------------------------------------------------
 
-  function managerButton(
+  function settingsButton(
     action: string,
     text: string,
     extra: Record<string, string> = {},
   ): HTMLButtonElement {
     return el("button", {
-      className: "nl-pipe-manager-btn",
+      className: "nl-pipe-settings-btn",
       text,
-      attrs: { type: "button", "data-manager-action": action, ...extra },
+      attrs: { type: "button", "data-settings-action": action, ...extra },
     }) as HTMLButtonElement;
   }
 
-  function removeManagerChild(pipeId: NodeId, childId: NodeId): void {
+  function removeSettingsChild(pipeId: NodeId, childId: NodeId): void {
     const docNow = currentDoc;
     const node = docNow.nodes[childId];
     if (!node) return;
@@ -1093,58 +1093,58 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     else mountOptions.onCommand?.({ type: "remove-pipe", pipeId: childId });
   }
 
-  function afterManagerMutation(): void {
-    if (managerPipeId !== null && !currentDoc.nodes[managerPipeId]) {
-      managerPipeId = null;
-      managerSelection.clear();
+  function afterSettingsMutation(): void {
+    if (settingsPipeId !== null && !currentDoc.nodes[settingsPipeId]) {
+      settingsPipeId = null;
+      settingsSelection.clear();
     }
     render();
   }
 
-  function focusManagerChild(pipeId: NodeId, childId: NodeId): void {
+  function focusSettingsChild(pipeId: NodeId, childId: NodeId): void {
     const docNow = currentDoc;
     const layer = layerOfNode(docNow, pipeId);
     if (!layer) return;
     const paneId = focusTargetInSubtree(docNow, layer, childId);
     if (!paneId) return;
-    activate(childId, { by: "manager", camera: "nearest", closeManager: true });
+    activate(childId, { by: "settings", camera: "nearest", closeSettings: true });
   }
 
-  function onManagerClick(event: MouseEvent, pipeId: NodeId): void {
+  function onSettingsClick(event: MouseEvent, pipeId: NodeId): void {
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
-    const embedTab = target.closest<HTMLElement>("[data-manager-embed-tab]");
-    if (embedTab?.dataset.managerEmbedTab) {
-      const nextTab = embedTab.dataset.managerEmbedTab;
-      if (managerActiveTab.get(pipeId) !== nextTab) {
-        managerActiveTab.set(pipeId, nextTab);
+    const embedTab = target.closest<HTMLElement>("[data-settings-embed-tab]");
+    if (embedTab?.dataset.settingsEmbedTab) {
+      const nextTab = embedTab.dataset.settingsEmbedTab;
+      if (settingsActiveTab.get(pipeId) !== nextTab) {
+        settingsActiveTab.set(pipeId, nextTab);
         const record = nodes.get(pipeId);
         if (record?.kind === "pipe") {
-          record.managerKey = "";
-          renderManagerPanel(record);
-          record.manager
-            ?.querySelector<HTMLElement>(`[data-manager-embed-tab="${nextTab}"]`)
+          record.settingsKey = "";
+          renderSettingsPanel(record);
+          record.settings
+            ?.querySelector<HTMLElement>(`[data-settings-embed-tab="${nextTab}"]`)
             ?.focus({ preventScroll: true });
         }
       }
       return;
     }
-    const focusButton = target.closest<HTMLElement>("[data-manager-focus]");
-    if (focusButton?.dataset.managerFocus) {
-      focusManagerChild(pipeId, focusButton.dataset.managerFocus);
+    const focusButton = target.closest<HTMLElement>("[data-settings-focus]");
+    if (focusButton?.dataset.settingsFocus) {
+      focusSettingsChild(pipeId, focusButton.dataset.settingsFocus);
       return;
     }
-    const closeButton = target.closest<HTMLElement>("[data-manager-close]");
-    if (closeButton?.dataset.managerClose) {
-      const childId = closeButton.dataset.managerClose;
-      managerSelection.delete(childId);
-      removeManagerChild(pipeId, childId);
-      afterManagerMutation();
+    const closeButton = target.closest<HTMLElement>("[data-settings-close]");
+    if (closeButton?.dataset.settingsClose) {
+      const childId = closeButton.dataset.settingsClose;
+      settingsSelection.delete(childId);
+      removeSettingsChild(pipeId, childId);
+      afterSettingsMutation();
       return;
     }
-    const actionButton = target.closest<HTMLElement>("[data-manager-action]");
+    const actionButton = target.closest<HTMLElement>("[data-settings-action]");
     if (!actionButton) return;
-    const action = actionButton.dataset.managerAction;
+    const action = actionButton.dataset.settingsAction;
     const pipe = currentDoc.nodes[pipeId];
     if (!pipe || pipe.kind !== "pipe") return;
     if (action === "rename") {
@@ -1158,8 +1158,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     if (action === "dissolve") {
       if (isRootPipe(currentDoc, pipeId)) return;
-      managerPipeId = null;
-      managerSelection.clear();
+      settingsPipeId = null;
+      settingsSelection.clear();
       mountOptions.onCommand?.({ type: "dissolve-pipe", pipeId });
       render();
       return;
@@ -1198,23 +1198,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         : null;
     let targets: NodeId[] = [];
     if (action === "close-selected") {
-      targets = pipe.children.filter((id) => managerSelection.has(id));
+      targets = pipe.children.filter((id) => settingsSelection.has(id));
     } else if (action === "close-others") {
       targets = activeChild ? pipe.children.filter((id) => id !== activeChild) : [];
     } else if (action === "close-all") {
       targets = [...pipe.children];
     }
     if (targets.length === 0) return;
-    managerSelection.clear();
-    for (const childId of targets) removeManagerChild(pipeId, childId);
-    afterManagerMutation();
+    settingsSelection.clear();
+    for (const childId of targets) removeSettingsChild(pipeId, childId);
+    afterSettingsMutation();
   }
 
-  function onManagerChange(event: Event, pipeId: NodeId): void {
+  function onSettingsChange(event: Event, pipeId: NodeId): void {
     const target = event.target;
     const pipe = currentDoc.nodes[pipeId];
     if (!pipe || pipe.kind !== "pipe") return;
-    if (target instanceof HTMLSelectElement && target.dataset.managerStrip !== undefined) {
+    if (target instanceof HTMLSelectElement && target.dataset.settingsStrip !== undefined) {
       const position = target.value;
       if (
         position === "bottom" ||
@@ -1228,62 +1228,62 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       return;
     }
     if (!(target instanceof HTMLInputElement)) return;
-    if (target.dataset.managerSelectAll !== undefined) {
-      managerSelection.clear();
-      if (target.checked) for (const id of pipe.children) managerSelection.add(id);
+    if (target.dataset.settingsSelectAll !== undefined) {
+      settingsSelection.clear();
+      if (target.checked) for (const id of pipe.children) settingsSelection.add(id);
       render();
       return;
     }
-    const childId = target.dataset.managerCheck;
+    const childId = target.dataset.settingsCheck;
     if (!childId) return;
-    if (target.checked) managerSelection.add(childId);
-    else managerSelection.delete(childId);
+    if (target.checked) settingsSelection.add(childId);
+    else settingsSelection.delete(childId);
     render();
   }
 
-  function ensureManagerPanel(record: PipeRecord): void {
-    const open = managerPipeId === record.id;
-    record.el.classList.toggle("is-manager-open", open);
-    record.strip?.classList.toggle("is-manager-open", open);
-    const managerLabel = record.strip?.querySelector<HTMLElement>(".nl-pipe-strip-label");
-    if (managerLabel) {
-      managerLabel.classList.toggle("is-active", open);
-      managerLabel.setAttribute("aria-selected", open ? "true" : "false");
+  function ensureSettingsPanel(record: PipeRecord): void {
+    const open = settingsPipeId === record.id;
+    record.el.classList.toggle("is-settings-open", open);
+    record.strip?.classList.toggle("is-settings-open", open);
+    const settingsLabel = record.strip?.querySelector<HTMLElement>(".nl-pipe-strip-label");
+    if (settingsLabel) {
+      settingsLabel.classList.toggle("is-active", open);
+      settingsLabel.setAttribute("aria-selected", open ? "true" : "false");
     }
     if (!open) {
-      managerActiveTab.delete(record.id);
-      for (const cleanup of record.managerCleanups) cleanup();
-      record.managerCleanups = [];
-      if (record.manager) {
-        record.manager.remove();
-        record.manager = null;
-        record.managerKey = "";
+      settingsActiveTab.delete(record.id);
+      for (const cleanup of record.settingsCleanups) cleanup();
+      record.settingsCleanups = [];
+      if (record.settings) {
+        record.settings.remove();
+        record.settings = null;
+        record.settingsKey = "";
       }
       return;
     }
-    if (record.manager) return;
+    if (record.settings) return;
     const panel = el("div", {
-      className: "nl-pipe-manager",
-      attrs: { role: "region", "data-pipe-id": record.id, "aria-label": t("dom.manager.ariaLabel") },
+      className: "nl-pipe-settings",
+      attrs: { role: "region", "data-pipe-id": record.id, "aria-label": t("dom.settings.ariaLabel") },
     });
-    panel.addEventListener("click", (event) => onManagerClick(event as MouseEvent, record.id));
-    panel.addEventListener("change", (event) => onManagerChange(event, record.id));
+    panel.addEventListener("click", (event) => onSettingsClick(event as MouseEvent, record.id));
+    panel.addEventListener("change", (event) => onSettingsChange(event, record.id));
     record.el.appendChild(panel);
-    record.manager = panel;
-    record.managerKey = "";
+    record.settings = panel;
+    record.settingsKey = "";
   }
 
-  function renderManagerPanel(record: PipeRecord): void {
-    ensureManagerPanel(record);
-    const panel = record.manager;
+  function renderSettingsPanel(record: PipeRecord): void {
+    ensureSettingsPanel(record);
+    const panel = record.settings;
     if (!panel) return;
     const pipe = currentDoc.nodes[record.id];
     if (!pipe || pipe.kind !== "pipe") return;
     const layer = layerOfNode(currentDoc, record.id);
     const activePane = layer?.activePaneId ?? null;
     const children = pipe.children.filter((id) => currentDoc.nodes[id]);
-    for (const id of [...managerSelection]) {
-      if (!children.includes(id)) managerSelection.delete(id);
+    for (const id of [...settingsSelection]) {
+      if (!children.includes(id)) settingsSelection.delete(id);
     }
     const activeChild =
       activePane !== null
@@ -1296,18 +1296,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const expanded = expandedPipeId === record.id;
     const stripPosition = resolvePipeTraits(currentDoc, record.id).stripPosition;
     const hostTabs = (
-      mountOptions.pipeManagerTabs?.(pipe, { pipeId: record.id, root: rootPipe }) ?? []
+      mountOptions.pipeSettingsTabs?.(pipe, { pipeId: record.id, root: rootPipe }) ?? []
     ).filter((tab) => tab && tab.id && tab.id !== "tabs");
     const allTabs = [
-      { id: "tabs", label: t("dom.manager.tabs.list") },
+      { id: "tabs", label: t("dom.settings.tabs.list") },
       ...hostTabs.map((tab) => ({ id: tab.id, label: tab.label })),
     ];
-    let activeTab = managerActiveTab.get(record.id) ?? "tabs";
+    let activeTab = settingsActiveTab.get(record.id) ?? "tabs";
     if (!allTabs.some((tab) => tab.id === activeTab)) activeTab = "tabs";
-    managerActiveTab.set(record.id, activeTab);
+    settingsActiveTab.set(record.id, activeTab);
     const key = `i18n:${i18nRevision()}|tab:${activeTab}|tabs:${allTabs
       .map((tab) => `${tab.id}:${tab.label}`)
-      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...managerSelection]
+      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...settingsSelection]
       .sort()
       .join(",")}|${children
       .map((id) => {
@@ -1315,23 +1315,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         return `${id}:${node.kind}:${node.kind === "pane" ? (node.title ?? "") : (node.label ?? "")}`;
       })
       .join("|")}`;
-    if (record.managerKey === key && panel.childElementCount > 0) return;
-    record.managerKey = key;
-    for (const cleanup of record.managerCleanups) cleanup();
-    record.managerCleanups = [];
+    if (record.settingsKey === key && panel.childElementCount > 0) return;
+    record.settingsKey = key;
+    for (const cleanup of record.settingsCleanups) cleanup();
+    record.settingsCleanups = [];
     panel.replaceChildren();
 
-    // The manager is an embedded vertical (flowAxis: "y") tabs pipe: its
+    // The settings is an embedded vertical (flowAxis: "y") tabs pipe: its
     // strip switches between the built-in "tabs" section and host tabs such
     // as keys / import JSON.
     const embed = el("div", {
-      className: "nl-pipe nl-pipe-manager-embed",
+      className: "nl-pipe nl-pipe-settings-embed",
       attrs: {
         role: "group",
         "data-flow": "y",
         "data-flow-mode": "tabs",
         "data-strip-position": "bottom",
-        "data-manager-embed": "true",
+        "data-settings-embed": "true",
         "data-protected": "true",
       },
     });
@@ -1341,8 +1341,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     });
     const embedTrack = el("div", { className: "nl-pipe-track" });
     const content = el("div", {
-      className: "nl-pipe-manager-panel",
-      attrs: { role: "tabpanel", "data-manager-panel": activeTab },
+      className: "nl-pipe-settings-panel",
+      attrs: { role: "tabpanel", "data-settings-panel": activeTab },
     });
     embedTrack.appendChild(content);
     embedBody.appendChild(embedTrack);
@@ -1351,19 +1351,19 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       attrs: {
         role: "tablist",
         "data-strip-position": "bottom",
-        "aria-label": t("dom.manager.tabsAriaLabel"),
+        "aria-label": t("dom.settings.tabsAriaLabel"),
       },
     });
     const embedTabs = el("div", { className: "nl-pipe-strip-tabs" });
     for (const tab of allTabs) {
       const selected = tab.id === activeTab;
       const button = el("button", {
-        className: "nl-pipe-strip-tab nl-manager-embed-tab" + (selected ? " is-active" : ""),
+        className: "nl-pipe-strip-tab nl-settings-embed-tab" + (selected ? " is-active" : ""),
         attrs: {
           type: "button",
           role: "tab",
           "aria-selected": selected ? "true" : "false",
-          "data-manager-embed-tab": tab.id,
+          "data-settings-embed-tab": tab.id,
           "data-protected": "true",
           title: tab.label,
         },
@@ -1379,81 +1379,81 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const hostTab = hostTabs.find((tab) => tab.id === activeTab);
       if (hostTab) {
         const cleanup = hostTab.render(content, { pipeId: record.id, root: rootPipe });
-        if (typeof cleanup === "function") record.managerCleanups.push(cleanup);
+        if (typeof cleanup === "function") record.settingsCleanups.push(cleanup);
       }
       return;
     }
 
-    const head = el("div", { className: "nl-pipe-manager-head" });
-    const titleWrap = el("div", { className: "nl-pipe-manager-title-wrap" });
+    const head = el("div", { className: "nl-pipe-settings-head" });
+    const titleWrap = el("div", { className: "nl-pipe-settings-title-wrap" });
     titleWrap.append(
-      el("strong", { className: "nl-pipe-manager-title", text: pipe.label ?? record.id }),
+      el("strong", { className: "nl-pipe-settings-title", text: pipe.label ?? record.id }),
       el("span", {
-        className: "nl-pipe-manager-count",
-        text: t("dom.manager.tabCount", { count: children.length }),
+        className: "nl-pipe-settings-count",
+        text: t("dom.settings.tabCount", { count: children.length }),
       }),
     );
-    const headActions = el("div", { className: "nl-pipe-manager-head-actions" });
+    const headActions = el("div", { className: "nl-pipe-settings-head-actions" });
     headActions.append(
-      managerButton("rename", t("dom.manager.actions.rename")),
-      managerButton("add-pane", t("dom.manager.actions.addPane")),
+      settingsButton("rename", t("dom.settings.actions.rename")),
+      settingsButton("add-pane", t("dom.settings.actions.addPane")),
     );
     head.append(titleWrap, headActions);
     content.appendChild(head);
 
-    const actions = el("div", { className: "nl-pipe-manager-actions" });
-    const fullNiri = managerButton(
+    const actions = el("div", { className: "nl-pipe-settings-actions" });
+    const fullNiri = settingsButton(
       "fill-niri",
-      t(fillState === "niri" ? "dom.manager.actions.fullNiri.exitLabel" : "dom.manager.actions.fullNiri.label"),
-      { title: t("dom.manager.actions.fullNiri.title") },
+      t(fillState === "niri" ? "dom.settings.actions.fullNiri.exitLabel" : "dom.settings.actions.fullNiri.label"),
+      { title: t("dom.settings.actions.fullNiri.title") },
     );
     fullNiri.disabled = rootPipe;
-    const webFill = managerButton(
+    const webFill = settingsButton(
       "fill-web",
-      t(fillState === "web" ? "dom.manager.actions.webFill.exitLabel" : "dom.manager.actions.webFill.label"),
-      { title: t("dom.manager.actions.webFill.title") },
+      t(fillState === "web" ? "dom.settings.actions.webFill.exitLabel" : "dom.settings.actions.webFill.label"),
+      { title: t("dom.settings.actions.webFill.title") },
     );
-    const screen = managerButton(
+    const screen = settingsButton(
       "screen",
-      t(fillState === "niri:screen" ? "dom.manager.actions.screen.exitLabel" : "dom.manager.actions.screen.label"),
-      { title: t("dom.manager.actions.screen.title") },
+      t(fillState === "niri:screen" ? "dom.settings.actions.screen.exitLabel" : "dom.settings.actions.screen.label"),
+      { title: t("dom.settings.actions.screen.title") },
     );
-    const expand = managerButton(
+    const expand = settingsButton(
       "expand",
-      t(expanded ? "dom.manager.actions.expand.collapseLabel" : "dom.manager.actions.expand.label"),
-      { title: t("dom.manager.actions.expand.title") },
+      t(expanded ? "dom.settings.actions.expand.collapseLabel" : "dom.settings.actions.expand.label"),
+      { title: t("dom.settings.actions.expand.title") },
     );
     expand.disabled = rootPipe || children.length === 0;
-    const dissolve = managerButton("dissolve", t("dom.manager.actions.dissolve.label"), {
-      title: t("dom.manager.actions.dissolve.title"),
+    const dissolve = settingsButton("dissolve", t("dom.settings.actions.dissolve.label"), {
+      title: t("dom.settings.actions.dissolve.title"),
     });
     dissolve.disabled = rootPipe;
     const stripSelect = document.createElement("select");
-    stripSelect.className = "nl-pipe-manager-select";
-    stripSelect.dataset.managerStrip = "true";
-    stripSelect.title = t("dom.manager.actions.stripCycle.title");
-    stripSelect.setAttribute("aria-label", t("dom.manager.actions.stripSelectAria"));
+    stripSelect.className = "nl-pipe-settings-select";
+    stripSelect.dataset.settingsStrip = "true";
+    stripSelect.title = t("dom.settings.actions.stripCycle.title");
+    stripSelect.setAttribute("aria-label", t("dom.settings.actions.stripSelectAria"));
     for (const position of ["bottom", "top", "left", "right"] as const) {
       const option = document.createElement("option");
       option.value = position;
-      option.textContent = t(`dom.manager.stripPositions.${position}`);
+      option.textContent = t(`dom.settings.stripPositions.${position}`);
       stripSelect.appendChild(option);
     }
     stripSelect.value = stripPosition;
     actions.append(fullNiri, webFill, screen, expand, dissolve, stripSelect);
-    const hostCleanup = mountOptions.renderPipeManagerActions?.(pipe, actions, {
+    const hostCleanup = mountOptions.renderPipeSettingsActions?.(pipe, actions, {
       pipeId: pipe.id,
       root: rootPipe,
     });
-    if (typeof hostCleanup === "function") record.managerCleanups.push(hostCleanup);
+    if (typeof hostCleanup === "function") record.settingsCleanups.push(hostCleanup);
     content.appendChild(actions);
 
-    const list = el("div", { className: "nl-pipe-manager-list" });
+    const list = el("div", { className: "nl-pipe-settings-list" });
     if (children.length === 0) {
       list.appendChild(
         el("div", {
-          className: "nl-pipe-manager-empty",
-          text: t("dom.manager.empty"),
+          className: "nl-pipe-settings-empty",
+          text: t("dom.settings.empty"),
         }),
       );
     }
@@ -1461,40 +1461,40 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const node = currentDoc.nodes[childId]!;
       const title = nodeTitle(childId);
       const row = el("div", {
-        className: "nl-pipe-manager-row" + (childId === activeChild ? " is-active" : ""),
+        className: "nl-pipe-settings-row" + (childId === activeChild ? " is-active" : ""),
         attrs: { "data-child-id": childId, "data-child-kind": node.kind },
       });
       const check = el("input", {
-        className: "nl-pipe-manager-check",
+        className: "nl-pipe-settings-check",
         attrs: {
           type: "checkbox",
-          "data-manager-check": childId,
-          "aria-label": t("dom.manager.rows.selectAria", { title }),
+          "data-settings-check": childId,
+          "aria-label": t("dom.settings.rows.selectAria", { title }),
         },
       }) as HTMLInputElement;
-      check.checked = managerSelection.has(childId);
+      check.checked = settingsSelection.has(childId);
       const badge = el("span", {
-        className: "nl-pipe-manager-badge",
-        text: t(node.kind === "pane" ? "dom.manager.rows.badgePane" : "dom.manager.rows.badgeGroup"),
+        className: "nl-pipe-settings-badge",
+        text: t(node.kind === "pane" ? "dom.settings.rows.badgePane" : "dom.settings.rows.badgeGroup"),
       });
-      const name = el("span", { className: "nl-pipe-manager-name", text: title });
+      const name = el("span", { className: "nl-pipe-settings-name", text: title });
       const focus = el("button", {
-        className: "nl-pipe-manager-focus",
-        text: t("dom.manager.rows.open"),
+        className: "nl-pipe-settings-focus",
+        text: t("dom.settings.rows.open"),
         attrs: {
           type: "button",
-          "data-manager-focus": childId,
-          "aria-label": t("dom.manager.rows.openAria", { title }),
+          "data-settings-focus": childId,
+          "aria-label": t("dom.settings.rows.openAria", { title }),
         },
       });
       const close = el("button", {
-        className: "nl-pipe-manager-close",
-        text: t("dom.manager.rows.closeGlyph"),
+        className: "nl-pipe-settings-close",
+        text: t("dom.settings.rows.closeGlyph"),
         attrs: {
           type: "button",
-          "data-manager-close": childId,
-          "aria-label": t("dom.manager.rows.closeAria", { title }),
-          title: t("dom.manager.rows.closeTitle", { title }),
+          "data-settings-close": childId,
+          "aria-label": t("dom.settings.rows.closeAria", { title }),
+          title: t("dom.settings.rows.closeTitle", { title }),
         },
       });
       row.append(check, badge, name, focus, close);
@@ -1502,27 +1502,27 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     content.appendChild(list);
 
-    const foot = el("div", { className: "nl-pipe-manager-foot" });
-    const selectAllWrap = el("label", { className: "nl-pipe-manager-select-all" });
+    const foot = el("div", { className: "nl-pipe-settings-foot" });
+    const selectAllWrap = el("label", { className: "nl-pipe-settings-select-all" });
     const selectAll = el("input", {
       attrs: {
         type: "checkbox",
-        "data-manager-select-all": "true",
-        "aria-label": t("dom.manager.footer.selectAllAria"),
+        "data-settings-select-all": "true",
+        "aria-label": t("dom.settings.footer.selectAllAria"),
       },
     }) as HTMLInputElement;
-    selectAll.checked = children.length > 0 && managerSelection.size === children.length;
+    selectAll.checked = children.length > 0 && settingsSelection.size === children.length;
     selectAll.indeterminate =
-      managerSelection.size > 0 && managerSelection.size < children.length;
-    selectAllWrap.append(selectAll, el("span", { text: t("dom.manager.footer.all") }));
+      settingsSelection.size > 0 && settingsSelection.size < children.length;
+    selectAllWrap.append(selectAll, el("span", { text: t("dom.settings.footer.all") }));
     foot.appendChild(selectAllWrap);
 
     const others = activeChild ? children.filter((id) => id !== activeChild) : [];
-    const closeSelected = managerButton("close-selected", t("dom.manager.footer.closeSelected"));
-    closeSelected.disabled = managerSelection.size === 0;
-    const closeOthers = managerButton("close-others", t("dom.manager.footer.closeOthers"));
+    const closeSelected = settingsButton("close-selected", t("dom.settings.footer.closeSelected"));
+    closeSelected.disabled = settingsSelection.size === 0;
+    const closeOthers = settingsButton("close-others", t("dom.settings.footer.closeOthers"));
     closeOthers.disabled = others.length === 0;
-    const closeAll = managerButton("close-all", t("dom.manager.footer.closeAll"));
+    const closeAll = settingsButton("close-all", t("dom.settings.footer.closeAll"));
     closeAll.disabled = children.length === 0;
     foot.append(closeSelected, closeOthers, closeAll);
     content.appendChild(foot);
@@ -1880,8 +1880,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     } else {
       for (const cleanup of record.stripCleanups) cleanup();
       record.stripCleanups = [];
-      for (const cleanup of record.managerCleanups) cleanup();
-      record.managerCleanups = [];
+      for (const cleanup of record.settingsCleanups) cleanup();
+      record.settingsCleanups = [];
     }
     record.el.remove();
   }
@@ -2005,7 +2005,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       node.kind === "pane" ? node.id : focusTargetInSubtree(docNow, layer, targetId);
     if (!paneId || docNow.nodes[paneId]?.kind !== "pane") return null;
 
-    if (options.closeManager) setPipeManager(null);
+    if (options.closeSettings) setPipeSettings(null);
     if (options.emitCommand !== false) {
       mountOptions.onCommand?.({ type: "focus-pane", paneId });
     }
@@ -2050,35 +2050,35 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     for (const listener of updateListeners) listener(next);
   }
 
-  function togglePipeManager(pipeId: NodeId): void {
+  function togglePipeSettings(pipeId: NodeId): void {
     const node = currentDoc.nodes[pipeId];
     if (!node || node.kind !== "pipe") return;
-    managerPipeId = managerPipeId === pipeId ? null : pipeId;
-    managerSelection.clear();
+    settingsPipeId = settingsPipeId === pipeId ? null : pipeId;
+    settingsSelection.clear();
     render();
   }
 
-  function setPipeManager(pipeId: NodeId | null): void {
+  function setPipeSettings(pipeId: NodeId | null): void {
     if (pipeId !== null) {
       const node = currentDoc.nodes[pipeId];
       if (!node || node.kind !== "pipe") return;
-      if (managerPipeId !== pipeId) managerSelection.clear();
+      if (settingsPipeId !== pipeId) settingsSelection.clear();
     } else {
-      managerSelection.clear();
+      settingsSelection.clear();
     }
-    if (managerPipeId === pipeId) return;
-    managerPipeId = pipeId;
+    if (settingsPipeId === pipeId) return;
+    settingsPipeId = pipeId;
     render();
   }
 
-  function closeManagerForViewAction(): void {
+  function closeSettingsForViewAction(): void {
     const active = doc.activeElement;
-    if (active instanceof HTMLElement && active.closest(".nl-pipe-manager")) {
+    if (active instanceof HTMLElement && active.closest(".nl-pipe-settings")) {
       container.focus({ preventScroll: true });
     }
-    managerPipeId = null;
-    managerSelection.clear();
-    managerActiveTab.clear();
+    settingsPipeId = null;
+    settingsSelection.clear();
+    settingsActiveTab.clear();
   }
 
   function exitNativeIfNeeded(): void {
@@ -2094,7 +2094,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (isRootPipe(currentDoc, nodeId) && mode === "niri") return;
     const same = fillNodeId === nodeId && fillMode === mode && !fillScreen;
     const wasScreen = fillScreen && doc.fullscreenElement === container;
-    closeManagerForViewAction();
+    closeSettingsForViewAction();
     if (same) {
       fillNodeId = null;
       fillScreen = false;
@@ -2112,7 +2112,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   function activateScreenFill(nodeId: NodeId): void {
     if (!currentDoc.nodes[nodeId]) return;
     const same = fillNodeId === nodeId && fillScreen;
-    closeManagerForViewAction();
+    closeSettingsForViewAction();
     if (same) {
       fillNodeId = null;
       fillScreen = false;
@@ -2150,7 +2150,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (!node || node.kind !== "pipe") return;
     if (isRootPipe(currentDoc, pipeId)) return;
     expandedPipeId = expandedPipeId === pipeId ? null : pipeId;
-    closeManagerForViewAction();
+    closeSettingsForViewAction();
     render();
   }
 
@@ -2227,10 +2227,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             },
             addPaneToPipe: (pipeId) => mountOptions.onAddPane?.({ pipeId }),
             pipeLabelClick: (pipeId) => {
-              togglePipeManager(pipeId);
+              togglePipeSettings(pipeId);
               mountOptions.onPipeLabelClick?.(pipeId);
             },
-            setPipeManager,
+            setPipeSettings,
             activateDefaultFill,
             exitFill,
             collapseExpanded,
@@ -2345,12 +2345,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     setDragPreview(mode) {
       if (interactions) interactions.setDragPreview(mode);
     },
-    openPipeManager(pipeId, tabId) {
-      if (pipeId !== null && tabId !== undefined) managerActiveTab.set(pipeId, tabId);
-      setPipeManager(pipeId);
+    openPipeSettings(pipeId, tabId) {
+      if (pipeId !== null && tabId !== undefined) settingsActiveTab.set(pipeId, tabId);
+      setPipeSettings(pipeId);
     },
-    get pipeManager() {
-      return managerPipeId;
+    get pipeSettings() {
+      return settingsPipeId;
     },
     toggleFill(nodeId, mode = "niri") {
       toggleFillAction(nodeId, mode);
@@ -2472,16 +2472,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       fillNodeId = null;
       fillScreen = false;
       expandedPipeId = null;
-      managerPipeId = null;
-      managerSelection.clear();
-      managerActiveTab.clear();
+      settingsPipeId = null;
+      settingsSelection.clear();
+      settingsActiveTab.clear();
       container.classList.remove(
         ROOT_CLASS,
         "is-dragging",
         "is-resizing",
         "is-edge-active",
         "is-fill-active",
-        "is-manager-open",
+        "is-settings-open",
       );
       delete container.dataset.splitters;
       delete container.dataset.edgeMode;

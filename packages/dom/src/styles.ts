@@ -19,8 +19,8 @@
  * Rounded-rectangle controls (all convenience aliases of --layout-radius):
  * --layout-root-radius --layout-pipe-radius --layout-pane-radius
  * --layout-strip-radius --layout-tab-radius --layout-control-radius
- * --layout-manager-row-radius --layout-fill-radius
- * --layout-manager-tab-active-bg
+ * --layout-settings-row-radius --layout-fill-radius
+ * --layout-settings-tab-active-bg
  * ```
  */
 export const THEME_NAMES = ["night", "day", "warm"] as const;
@@ -60,7 +60,7 @@ const NIGHT_THEME = `
   --layout-pane-header-fg: #aab3bf;
   --layout-tab-bg: #080808;
   --layout-tab-active: color-mix(in srgb, var(--layout-accent) 26%, #000000);
-  --layout-manager-tab-active-bg: color-mix(in srgb, var(--layout-accent) 26%, #000000);
+  --layout-settings-tab-active-bg: color-mix(in srgb, var(--layout-accent) 26%, #000000);
   --layout-accent: #63b3ff;
   --layout-splitter-color: color-mix(in srgb, currentColor 22%, transparent);
   --layout-splitter-active-color: color-mix(in srgb, var(--layout-accent) 70%, transparent);
@@ -81,7 +81,7 @@ const WARM_THEME = `
   --layout-pane-header-fg: #78694f;
   --layout-tab-bg: #eee1c5;
   --layout-tab-active: #e6d0a4;
-  --layout-manager-tab-active-bg: #ddc186;
+  --layout-settings-tab-active-bg: #ddc186;
   --layout-accent: #9a651f;
   --layout-splitter-color: color-mix(in srgb, #9a651f 24%, transparent);
   --layout-splitter-active-color: color-mix(in srgb, #9a651f 70%, transparent);
@@ -122,7 +122,7 @@ export const LAYOUT_STYLES = `
   --layout-strip-radius: var(--layout-radius);
   --layout-tab-radius: 6px;
   --layout-control-radius: 5px;
-  --layout-manager-row-radius: 6px;
+  --layout-settings-row-radius: 6px;
   --layout-fill-radius: 0px;
   --layout-transition: 150ms;
   --layout-camera-duration: 180ms;
@@ -155,7 +155,7 @@ export const LAYOUT_STYLES = `
   --layout-pane-header-fg: #444444;
   --layout-tab-bg: #eeeeee;
   --layout-tab-active: #e3e3e3;
-  --layout-manager-tab-active-bg: #d7d7d7;
+  --layout-settings-tab-active-bg: #d7d7d7;
   --layout-accent: #111111;
   --layout-splitter-color: color-mix(in srgb, #111111 22%, transparent);
   --layout-splitter-active-color: #111111;
@@ -285,7 +285,7 @@ export const LAYOUT_STYLES = `
   border-radius: var(--layout-strip-radius) var(--layout-strip-radius) 0 0;
 }
 .nl-root .nl-pipe[data-strip-position="top"] > .nl-pipe-body,
-.nl-root .nl-pipe[data-strip-position="top"] > .nl-pipe-manager { order: 2; }
+.nl-root .nl-pipe[data-strip-position="top"] > .nl-pipe-settings { order: 2; }
 .nl-root .nl-pipe[data-strip-position="left"],
 .nl-root .nl-pipe[data-strip-position="right"] { flex-direction: row; }
 .nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-strip,
@@ -306,9 +306,9 @@ export const LAYOUT_STYLES = `
   border-radius: 0 var(--layout-strip-radius) var(--layout-strip-radius) 0;
 }
 .nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-body,
-.nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-manager { order: 2; }
+.nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-settings { order: 2; }
 .nl-root .nl-pipe[data-strip-position="right"] > .nl-pipe-body,
-.nl-root .nl-pipe[data-strip-position="right"] > .nl-pipe-manager { order: 1; }
+.nl-root .nl-pipe[data-strip-position="right"] > .nl-pipe-settings { order: 1; }
 .nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-strip-tabs,
 .nl-root .nl-pipe[data-strip-position="right"] > .nl-pipe-strip-tabs { flex-direction: column; }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-tabs,
@@ -370,7 +370,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-add {
   width: 100%;
   min-width: 0;
-  height: var(--layout-control-size);
+  height: calc(var(--layout-control-size) + 8px);
   border-left: 0;
   border-top: 1px solid var(--layout-pane-border);
   box-shadow: none;
@@ -426,10 +426,10 @@ export const LAYOUT_STYLES = `
   border-bottom-color: var(--group-color, var(--layout-accent));
   box-shadow: 4px 0 8px -6px rgb(0 0 0 / .55);
 }
-/* The manager tab floats above scrolling chips, so its active pill must be
+/* The settings tab floats above scrolling chips, so its active pill must be
    opaque (otherwise underlying labels bleed through). */
-.nl-root .nl-pipe-strip-label.is-manager-tab.is-active {
-  background: var(--layout-manager-tab-active-bg);
+.nl-root .nl-pipe-strip-label.is-settings-tab.is-active {
+  background: var(--layout-settings-tab-active-bg);
 }
 .nl-root .nl-pipe-strip-label:focus-visible {
   outline: 2px solid var(--layout-accent);
@@ -495,14 +495,14 @@ export const LAYOUT_STYLES = `
   background: var(--layout-pane-header-bg);
   color: inherit;
   opacity: .72;
-  width: var(--layout-control-size);
-  min-width: var(--layout-control-size);
+  width: calc(var(--layout-control-size) + 8px);
+  min-width: calc(var(--layout-control-size) + 8px);
   height: 100%;
   flex: 0 0 auto;
   cursor: pointer;
   position: relative;
   z-index: 2;
-  font: 600 var(--layout-font-size)/1 var(--layout-font-family);
+  font: 500 calc(var(--layout-font-size) + 4px)/1 var(--layout-font-family);
   box-shadow: none;
   touch-action: manipulation;
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
@@ -744,16 +744,16 @@ export const LAYOUT_STYLES = `
 .nl-root[data-splitters="visible"] .nl-splitter.is-resizing::after,
 .nl-root[data-splitters="visible"] .nl-splitter:hover::after { opacity: 1; }
 
-/* --- pipe manager tab --------------------------------------------------- */
+/* --- pipe settings tab --------------------------------------------------- */
 
-.nl-root .nl-pipe.is-manager-open > .nl-pipe-body { display: none; }
-.nl-root .nl-pipe-strip.is-manager-open .nl-pipe-strip-tab.is-active {
+.nl-root .nl-pipe.is-settings-open > .nl-pipe-body { display: none; }
+.nl-root .nl-pipe-strip.is-settings-open .nl-pipe-strip-tab.is-active {
   color: inherit;
   background: var(--layout-tab-bg);
   border-bottom-color: transparent;
   opacity: .64;
 }
-.nl-root .nl-pipe-manager {
+.nl-root .nl-pipe-settings {
   order: 1;
   flex: 1 1 auto;
   min-width: 0;
@@ -766,9 +766,9 @@ export const LAYOUT_STYLES = `
   font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   touch-action: pan-y;
 }
-/* Manager content is an embedded vertical (flowAxis: "y") tabs pipe: body
-   hosts one manager section, the strip switches tabs / keys / import JSON. */
-.nl-root .nl-pipe.nl-pipe-manager-embed {
+/* Settings content is an embedded vertical (flowAxis: "y") tabs pipe: body
+   hosts one settings section, the strip switches tabs / keys / import JSON. */
+.nl-root .nl-pipe.nl-pipe-settings-embed {
   position: relative;
   inset: auto;
   top: auto;
@@ -784,18 +784,18 @@ export const LAYOUT_STYLES = `
   border-radius: 0;
   background: transparent;
 }
-.nl-root .nl-pipe-manager-embed > .nl-pipe-body {
+.nl-root .nl-pipe-settings-embed > .nl-pipe-body {
   flex: 1 1 auto;
   min-height: 0;
   overscroll-behavior: contain;
   background: var(--layout-pane-bg);
 }
-.nl-root .nl-pipe-manager-embed > .nl-pipe-body > .nl-pipe-track {
+.nl-root .nl-pipe-settings-embed > .nl-pipe-body > .nl-pipe-track {
   min-height: 100%;
   box-sizing: border-box;
   margin: var(--layout-scroll-padding, 4px);
 }
-.nl-root .nl-pipe-manager-panel {
+.nl-root .nl-pipe-settings-panel {
   display: flex;
   flex-direction: column;
   gap: calc(var(--layout-ui-gap) * .8);
@@ -803,11 +803,11 @@ export const LAYOUT_STYLES = `
   box-sizing: border-box;
   padding: calc(var(--layout-ui-gap) + 2px);
 }
-.nl-root .nl-pipe-manager-embed > .nl-pipe-strip {
+.nl-root .nl-pipe-settings-embed > .nl-pipe-strip {
   flex: 0 0 auto;
 }
-.nl-root .nl-manager-embed-tab { cursor: pointer; }
-.nl-root .nl-pipe-manager-select {
+.nl-root .nl-settings-embed-tab { cursor: pointer; }
+.nl-root .nl-pipe-settings-select {
   appearance: auto;
   border: 1px solid var(--layout-pane-border);
   border-radius: var(--layout-control-radius);
@@ -818,21 +818,21 @@ export const LAYOUT_STYLES = `
   font: 500 var(--layout-font-size-sm)/1.2 var(--layout-font-family);
   cursor: pointer;
 }
-.nl-root .nl-pipe-manager-select:hover,
-.nl-root .nl-pipe-manager-select:focus-visible {
+.nl-root .nl-pipe-settings-select:hover,
+.nl-root .nl-pipe-settings-select:focus-visible {
   border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
   background: var(--layout-tab-active);
   outline: none;
 }
-.nl-root .nl-pipe-manager-head {
+.nl-root .nl-pipe-settings-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
-.nl-root .nl-pipe-manager-title-wrap { display: flex; align-items: baseline; gap: var(--layout-ui-gap); min-width: 0; }
-.nl-root .nl-pipe-manager-title {
+.nl-root .nl-pipe-settings-title-wrap { display: flex; align-items: baseline; gap: var(--layout-ui-gap); min-width: 0; }
+.nl-root .nl-pipe-settings-title {
   font-size: var(--layout-font-size);
   letter-spacing: .02em;
   color: var(--group-color, var(--layout-accent));
@@ -840,22 +840,22 @@ export const LAYOUT_STYLES = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nl-root .nl-pipe-manager-count { opacity: .55; font-size: var(--layout-font-size-xs); white-space: nowrap; }
-.nl-root .nl-pipe-manager-head-actions { display: flex; flex-wrap: wrap; gap: calc(var(--layout-ui-gap) * .65); }
-.nl-root .nl-pipe-manager-actions {
+.nl-root .nl-pipe-settings-count { opacity: .55; font-size: var(--layout-font-size-xs); white-space: nowrap; }
+.nl-root .nl-pipe-settings-head-actions { display: flex; flex-wrap: wrap; gap: calc(var(--layout-ui-gap) * .65); }
+.nl-root .nl-pipe-settings-actions {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--layout-ui-gap) * .65);
   padding-bottom: calc(var(--layout-ui-gap) * .8);
   border-bottom: 1px solid var(--layout-pane-border);
 }
-.nl-root .nl-pipe-manager-actions .nl-pipe-manager-btn {
+.nl-root .nl-pipe-settings-actions .nl-pipe-settings-btn {
   font-size: var(--layout-font-size-sm);
   letter-spacing: .02em;
 }
-.nl-root .nl-pipe-manager-btn,
-.nl-root .nl-pipe-manager-focus,
-.nl-root .nl-pipe-manager-close {
+.nl-root .nl-pipe-settings-btn,
+.nl-root .nl-pipe-settings-focus,
+.nl-root .nl-pipe-settings-close {
   appearance: none;
   border: 1px solid var(--layout-pane-border);
   border-radius: var(--layout-control-radius);
@@ -870,35 +870,35 @@ export const LAYOUT_STYLES = `
   align-items: center;
   justify-content: center;
 }
-.nl-root .nl-pipe-manager-btn:hover:not(:disabled),
-.nl-root .nl-pipe-manager-focus:hover,
-.nl-root .nl-pipe-manager-close:hover {
+.nl-root .nl-pipe-settings-btn:hover:not(:disabled),
+.nl-root .nl-pipe-settings-focus:hover,
+.nl-root .nl-pipe-settings-close:hover {
   border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
   background: var(--layout-tab-active);
 }
-.nl-root .nl-pipe-manager-btn:disabled { opacity: .35; cursor: default; }
-.nl-root .nl-pipe-manager-list {
+.nl-root .nl-pipe-settings-btn:disabled { opacity: .35; cursor: default; }
+.nl-root .nl-pipe-settings-list {
   display: flex;
   flex-direction: column;
   gap: calc(var(--layout-ui-gap) * .5);
   min-height: 0;
 }
-.nl-root .nl-pipe-manager-row {
+.nl-root .nl-pipe-settings-row {
   display: flex;
   align-items: center;
   min-height: var(--layout-control-size);
   gap: var(--layout-ui-gap);
   padding: 0 calc(var(--layout-ui-gap) * .75);
-  border-radius: var(--layout-manager-row-radius);
+  border-radius: var(--layout-settings-row-radius);
   background: color-mix(in srgb, currentColor 4%, transparent);
   border: 1px solid transparent;
 }
-.nl-root .nl-pipe-manager-row.is-active {
+.nl-root .nl-pipe-settings-row.is-active {
   border-color: color-mix(in srgb, var(--layout-accent) 45%, transparent);
   background: color-mix(in srgb, var(--layout-accent) 10%, transparent);
 }
-.nl-root .nl-pipe-manager-check { flex: 0 0 auto; margin: 0; accent-color: var(--layout-accent); }
-.nl-root .nl-pipe-manager-badge {
+.nl-root .nl-pipe-settings-check { flex: 0 0 auto; margin: 0; accent-color: var(--layout-accent); }
+.nl-root .nl-pipe-settings-badge {
   flex: 0 0 auto;
   padding: 1px 4px;
   border-radius: 4px;
@@ -908,21 +908,21 @@ export const LAYOUT_STYLES = `
   text-transform: uppercase;
   opacity: .65;
 }
-.nl-root .nl-pipe-manager-name {
+.nl-root .nl-pipe-settings-name {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nl-root .nl-pipe-manager-close {
+.nl-root .nl-pipe-settings-close {
   min-width: var(--layout-control-size);
   padding: 0;
   font-size: var(--layout-font-size);
   line-height: 1;
 }
-.nl-root .nl-pipe-manager-empty { opacity: .55; padding: calc(var(--layout-ui-gap) + 4px) 4px; }
-.nl-root .nl-pipe-manager-foot {
+.nl-root .nl-pipe-settings-empty { opacity: .55; padding: calc(var(--layout-ui-gap) + 4px) 4px; }
+.nl-root .nl-pipe-settings-foot {
   display: flex;
   align-items: center;
   gap: calc(var(--layout-ui-gap) * .8);
@@ -930,7 +930,7 @@ export const LAYOUT_STYLES = `
   padding-top: calc(var(--layout-ui-gap) * .5);
   border-top: 1px solid var(--layout-pane-border);
 }
-.nl-root .nl-pipe-manager-select-all {
+.nl-root .nl-pipe-settings-select-all {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -938,7 +938,7 @@ export const LAYOUT_STYLES = `
   opacity: .75;
   cursor: pointer;
 }
-.nl-root .nl-pipe-manager-select-all input { accent-color: var(--layout-accent); margin: 0; }
+.nl-root .nl-pipe-settings-select-all input { accent-color: var(--layout-accent); margin: 0; }
 
 /* --- fill overlays (full niri / web fill / screen) --------------------- */
 
@@ -1166,15 +1166,7 @@ export const LAYOUT_STYLES = `
   box-shadow: 0 14px 32px rgb(0 0 0 / .32);
   pointer-events: none;
 }
-.nl-drag-ghost.is-chip {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 6px 6px 4px 4px;
-  font-size: 11px;
-  text-transform: none;
-  letter-spacing: .02em;
-}
-.nl-drag-ghost.is-chip.is-detach {
+.nl-drag-ghost.is-detach {
   border-style: dashed;
   border-color: #5eead4;
   background: color-mix(in srgb, #5eead4 18%, #0b1117);

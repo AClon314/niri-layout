@@ -18,9 +18,9 @@
       "dimensions": "{width}×{height}"
     },
     "strip": {
-      "managerTab": {
-        "title": "Manage: {label}",
-        "ariaLabel": "Manage group {label}"
+      "settingsTab": {
+        "title": "Settings: {label}",
+        "ariaLabel": "Open settings for group {label}"
       },
       "addPane": {
         "label": "Add pane to this group",
@@ -34,8 +34,8 @@
         "trailing": "Edge: extend only (drag resizes the last child) · long-press: toggle scroll/tabs"
       }
     },
-    "manager": {
-      "ariaLabel": "Pipe manager",
+    "settings": {
+      "ariaLabel": "Pipe settings panel",
       "tabCount": {
         "one": "{count} tab",
         "other": "{count} tabs"
@@ -101,7 +101,7 @@
       "tabs": {
         "list": "tabs"
       },
-      "tabsAriaLabel": "Manager sections"
+      "tabsAriaLabel": "Settings sections"
     },
     "drop": {
       "hoist": "Hoist into {pipe}",
@@ -505,7 +505,7 @@
         "ariaLabel": "Interface language"
       }
     },
-    "hostManagerActions": {
+    "hostSettingsActions": {
       "layers": {
         "label": "Layers",
         "title": "Show/hide the layer z stack (Alt+Shift+O)"
@@ -598,6 +598,23 @@
       "titles": {
         "undo": "Undo",
         "redo": "Redo"
+      },
+      "categories": {
+        "codeMirror": "CodeMirror"
+      },
+      "editor": {
+        "cm-run": {
+          "title": "Run CodeMirror code",
+          "hint": "Run the JS shell code from the CodeMirror editor"
+        },
+        "cm-delete-line": {
+          "title": "Delete current line",
+          "hint": "Delete the cursor's line including its newline in CodeMirror"
+        },
+        "cm-complete": {
+          "title": "Show completions",
+          "hint": "Open the CodeMirror autocomplete list at the cursor"
+        }
       }
     },
     "importSheet": {
@@ -622,13 +639,14 @@
           "toggles": "Alt+O overlay · Alt+Shift+O layers · Alt+Y theme · Alt+D density · Alt+G drag preview · Alt+? help",
           "addClose": "Alt+T add pane · Alt+Shift+T add pipe · Alt+Q close pane · Alt+Shift+Q close pipe",
           "panes": "Alt+E history pane · Alt+Shift+E JS eval shell pane (CodeMirror 6, lazily loaded; Ctrl/Cmd+Enter runs)",
-          "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings sheet"
+          "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings panel",
+          "editor": "CodeMirror shell editor: Ctrl/Cmd+Enter runs the code; Shift+Backspace deletes the cursor line including its newline; Alt+Space opens the completion list (Ctrl/Cmd+Space remains available). These live-editable commands are listed under the CodeMirror section in Keys (Alt+/)."
         },
         "pointer": {
           "title": "Pointer",
           "dragPane": "Drag a pane header to move the pane into any pipe or nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers: the outer X reorders/joins on the matching axis, while the inner diamond always creates a new nested child pipe; Shift hoists into the nearest matching-axis ancestor. Dropping outside the layout wraps the pane into a new pipe.",
-          "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the manager tab is pinned and not closable).",
-          "managerTab": "Click the pipeName tab to open the manager pane, an embedded vertical tabs pipe with sections tabs / keys / import json. tabs selects members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
+          "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the settings tab is pinned and not closable).",
+          "settingsTab": "Click the pipeName tab to open the settings panell, an embedded vertical tabs pipe with sections tabs / keys / import json. tabs selects members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
           "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe. Wheel over non-interactive background (gaps, padding, empty panes) scrolls the nearest pipe along its flowAxis; the pinned \"+\" separator shadow appears only when chips overflow.",
           "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. Add pane / add pipe default to a JS shell; blank panes have an empty body for distraction-free screenshots.",
           "add": "Click the strip “+” to insert a new pane into that pipe. Drag strip chips to reorder, join another pipe, or drag outside the layout to detach a pane into a new pipe.",
@@ -648,7 +666,7 @@
         },
         "popouts": {
           "title": "Pop-outs",
-          "body": "The Layers panel lives inside the niri layout root and opens from the root manager tab or Alt+Shift+O. Pop out actions offer Layer (focus in-document), PiP (Document Picture-in-Picture, mounted in the same realm), Window and Tab (separate documents over BroadcastChannel, entry page calls mountPopoutPage). openSurface() marks the layer detached while the main renderer hides it; closing brings the layer back and restores its hidden style."
+          "body": "The Layers panel lives inside the niri layout root and opens from the root settings tab or Alt+Shift+O. Pop out actions offer Layer (focus in-document), PiP (Document Picture-in-Picture, mounted in the same realm), Window and Tab (separate documents over BroadcastChannel, entry page calls mountPopoutPage). openSurface() marks the layer detached while the main renderer hides it; closing brings the layer back and restores its hidden style."
         },
         "demo": {
           "title": "Demo",
@@ -760,7 +778,7 @@
       "en_US": "English",
       "zh_CN": "简体中文"
     },
-    "managerTabs": {
+    "settingsTabs": {
       "keys": {
         "label": "keys"
       },

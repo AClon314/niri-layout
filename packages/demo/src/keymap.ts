@@ -56,6 +56,13 @@ export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = 
   help: ["Alt+?", "?"],
 };
 
+/** CodeMirror editor command defaults (consumed via @niri-layout/shell-codemirror). */
+export const EDITOR_KEYBINDINGS = {
+  "cm-run": ["Mod+Enter"],
+  "cm-delete-line": ["Shift+Backspace"],
+  "cm-complete": ["Alt+Space"],
+} as const;
+
 /** TUI keys use the same Alt-modifier vocabulary (raw terminal parser maps ESC+key). */
 export const TERM_KEYBINDINGS = {
   ...LAYOUT_KEYBINDINGS,

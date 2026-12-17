@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickRootManagerHostAction } from "./helpers.ts";
+import { clickRootSettingsHostAction } from "./helpers.ts";
 
 /**
  * v3 smoke coverage: the seed workbench renders (layers → nested pipes/panes
@@ -267,7 +267,7 @@ test("group label/colour control cycles set-pipe-meta on the active pipe", async
 
 test("overlay layer toggles style, inertness and the active layer", async ({ page }) => {
   await page.goto("/");
-  await clickRootManagerHostAction(page, "layers");
+  await clickRootSettingsHostAction(page, "layers");
   await expect(page.locator("#layers")).toBeVisible();
   const toggle = page.locator("#overlay-toggle");
   await expect(toggle).toHaveText("Show overlay");

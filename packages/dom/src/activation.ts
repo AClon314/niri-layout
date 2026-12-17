@@ -18,7 +18,7 @@ export type ActivationBy =
   | "strip"
   | "wheel"
   | "keyboard"
-  | "manager"
+  | "settings"
   | "focus"
   | "drag";
 
@@ -39,8 +39,8 @@ export interface ActivateOptions {
   focusDom?: boolean;
   /** Emit `focus-pane` so the document/layer follows. Default true. */
   emitCommand?: boolean;
-  /** Close the built-in pipe manager panel before activating. Default false. */
-  closeManager?: boolean;
+  /** Close the built-in pipe settings panel before activating. Default false. */
+  closeSettings?: boolean;
 }
 
 export interface ActivationEvent {

@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * Pipe manager actions + styling:
+ * Pipe settings actions + styling:
  * - default root pipe name is "niri";
  * - Full niri fills the layout root area without content bleeding past the strip;
  * - Web fill fills the browser viewport (distinct from full niri);
  * - Screen requests native Fullscreen API with the pipe filling the root;
  * - Expand enlarges via layout geometry while keeping scroll offsets and doc;
  * - Ungroup dissolves a pipe into its parent (root stays protected);
- * - active manager tab has an opaque background;
+ * - active settings tab has an opaque background;
  * - rounded-rectangle CSS variables are easy to override per part.
  */
 
@@ -19,26 +19,26 @@ async function open(page: Page): Promise<void> {
 }
 
 const SOURCE_LABEL = '.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-strip .nl-pipe-strip-label';
-const SOURCE_MANAGER = '.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-manager';
+const SOURCE_SETTINGS = '.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-settings';
 
-async function openSourceManager(page: Page): Promise<void> {
+async function openSourceSettings(page: Page): Promise<void> {
   await page.locator(SOURCE_LABEL).click();
-  await expect(page.locator(SOURCE_MANAGER)).toBeVisible();
+  await expect(page.locator(SOURCE_SETTINGS)).toBeVisible();
 }
 
-test("default root pipeName is niri; root manager protects Ungroup", async ({ page }) => {
+test("default root pipeName is niri; root settings protects Ungroup", async ({ page }) => {
   await open(page);
   const rootLabel = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label');
   await expect(rootLabel).toHaveText("niri");
   await rootLabel.click();
-  const manager = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-manager');
-  await expect(manager).toBeVisible();
-  await expect(manager.locator('[data-manager-action="dissolve"]')).toBeDisabled();
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await expect(settings.locator('[data-settings-action="dissolve"]')).toBeDisabled();
   await page.keyboard.press("Escape");
-  await expect(manager).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
 });
 
-test("active manager tab background is opaque", async ({ page }) => {
+test("active settings tab background is opaque", async ({ page }) => {
   await open(page);
   const label = page.locator(SOURCE_LABEL);
   await label.click();
@@ -56,8 +56,8 @@ test("active manager tab background is opaque", async ({ page }) => {
 test("Full niri fills the layout root and never lets content bleed over the strip", async ({ page }) => {
   await open(page);
   const rootRect = (await page.locator(".nl-root").boundingBox())!;
-  await openSourceManager(page);
-  await page.locator(`${SOURCE_MANAGER} [data-manager-action="fill-niri"]`).click();
+  await openSourceSettings(page);
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fill-niri"]`).click();
   await page.waitForTimeout(300);
 
   await expect(page.locator(".nl-root")).toHaveClass(/is-fill-active/);
@@ -127,11 +127,11 @@ test("Full niri fills the layout root and never lets content bleed over the stri
   expect(afterScroll.stripBottom).toBeLessThanOrEqual(report.root.bottom + 0.5);
   expect(afterScroll.scrollTop).toBeGreaterThan(100);
 
-  // Reopen manager from the fixed pipe and exit via the action toggle.
+  // Reopen settings from the fixed pipe and exit via the action toggle.
   await page.locator(SOURCE_LABEL).click();
-  const manager = page.locator(SOURCE_MANAGER);
-  await expect(manager.locator('[data-manager-action="fill-niri"]')).toHaveText("Exit full niri");
-  await manager.locator('[data-manager-action="fill-niri"]').click();
+  const settings = page.locator(SOURCE_SETTINGS);
+  await expect(settings.locator('[data-settings-action="fill-niri"]')).toHaveText("Exit full niri");
+  await settings.locator('[data-settings-action="fill-niri"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
   expect(await page.evaluate(() => window.__niriDemo.handle.fill)).toBeNull();
 });
@@ -140,8 +140,8 @@ test("Web fill covers the browser viewport, distinct from Full niri", async ({ p
   await open(page);
   const rootRect = (await page.locator(".nl-root").boundingBox())!;
   const viewport = page.viewportSize()!;
-  await openSourceManager(page);
-  await page.locator(`${SOURCE_MANAGER} [data-manager-action="fill-web"]`).click();
+  await openSourceSettings(page);
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fill-web"]`).click();
   await page.waitForTimeout(300);
 
   expect(await page.evaluate(() => window.__niriDemo.handle.fill?.mode)).toBe("web");
@@ -162,9 +162,9 @@ test("Web fill covers the browser viewport, distinct from Full niri", async ({ p
   expect(paneWidth).toBeCloseTo(viewport.width - scrollPad * 2, 0);
 
   await page.locator(SOURCE_LABEL).click();
-  const manager = page.locator(SOURCE_MANAGER);
-  await expect(manager.locator('[data-manager-action="fill-web"]')).toHaveText("Exit web fill");
-  await manager.locator('[data-manager-action="fill-web"]').click();
+  const settings = page.locator(SOURCE_SETTINGS);
+  await expect(settings.locator('[data-settings-action="fill-web"]')).toHaveText("Exit web fill");
+  await settings.locator('[data-settings-action="fill-web"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
 });
 
@@ -181,8 +181,8 @@ test("Screen action requests native Fullscreen API and toggles off", async ({ pa
       return Promise.resolve();
     };
   });
-  await openSourceManager(page);
-  await page.locator(`${SOURCE_MANAGER} [data-manager-action="screen"]`).click();
+  await openSourceSettings(page);
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="screen"]`).click();
   await page.waitForTimeout(220);
   expect(await page.evaluate(() => (window as unknown as { __fsCalls: number }).__fsCalls)).toBe(1);
   expect(await page.evaluate(() => window.__niriDemo.handle.fill?.nodeId)).toBe("pipe-source");
@@ -193,9 +193,9 @@ test("Screen action requests native Fullscreen API and toggles off", async ({ pa
   expect(rect.height).toBeCloseTo(rootRect.height, 0);
 
   await page.locator(SOURCE_LABEL).click();
-  const manager = page.locator(SOURCE_MANAGER);
-  await expect(manager.locator('[data-manager-action="screen"]')).toHaveText("Exit screen");
-  await manager.locator('[data-manager-action="screen"]').click();
+  const settings = page.locator(SOURCE_SETTINGS);
+  await expect(settings.locator('[data-settings-action="screen"]')).toHaveText("Exit screen");
+  await settings.locator('[data-settings-action="screen"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
   expect(await page.evaluate(() => window.__niriDemo.handle.fill)).toBeNull();
 });
@@ -227,11 +227,11 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
   expect(before.scrollLeft).toBe(120);
   expect(before.scrollTop).toBe(60);
 
-  await openSourceManager(page);
-  await page.locator(`${SOURCE_MANAGER} [data-manager-action="expand"]`).click();
+  await openSourceSettings(page);
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="expand"]`).click();
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__niriDemo.handle.expandedPipe)).toBe("pipe-source");
-  await expect(page.locator(SOURCE_MANAGER)).toHaveCount(0);
+  await expect(page.locator(SOURCE_SETTINGS)).toHaveCount(0);
 
   const expanded = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
@@ -352,10 +352,10 @@ test("Expand state machine is single-target and toggles cleanly", async ({ page 
 
 test("Ungroup dissolves a pipe into its parent and undo restores it", async ({ page }) => {
   await open(page);
-  await openSourceManager(page);
-  await page.locator(`${SOURCE_MANAGER} [data-manager-action="dissolve"]`).click();
+  await openSourceSettings(page);
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="dissolve"]`).click();
   await page.waitForTimeout(240);
-  await expect(page.locator(SOURCE_MANAGER)).toHaveCount(0);
+  await expect(page.locator(SOURCE_SETTINGS)).toHaveCount(0);
   const state = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
     const root = doc.nodes.root as { children: string[]; label: string };
@@ -508,7 +508,7 @@ test("rounded rectangle CSS variables can be overridden per part", async ({ page
     root.style.setProperty("--layout-pane-radius", "6px");
     root.style.setProperty("--layout-tab-radius", "3px");
     root.style.setProperty("--layout-control-radius", "9px");
-    root.style.setProperty("--layout-manager-row-radius", "7px");
+    root.style.setProperty("--layout-settings-row-radius", "7px");
   });
   const radii = await page.evaluate(() => {
     const col = document.querySelector('.nl-pipe[data-node-id="pipe-source"]') as HTMLElement;
@@ -524,10 +524,10 @@ test("rounded rectangle CSS variables can be overridden per part", async ({ page
   expect(radii.pane).toBe("6px");
   expect(radii.label).toBe("3px 3px 0px 0px");
 
-  await openSourceManager(page);
+  await openSourceSettings(page);
   const controlRadii = await page.evaluate(() => {
-    const button = document.querySelector(`${'.nl-pipe[data-node-id="pipe-source"]'} [data-manager-action="rename"]`) as HTMLElement;
-    const row = document.querySelector('.nl-pipe[data-node-id="pipe-source"] .nl-pipe-manager-row') as HTMLElement;
+    const button = document.querySelector(`${'.nl-pipe[data-node-id="pipe-source"]'} [data-settings-action="rename"]`) as HTMLElement;
+    const row = document.querySelector('.nl-pipe[data-node-id="pipe-source"] .nl-pipe-settings-row') as HTMLElement;
     return {
       button: getComputedStyle(button).borderRadius,
       row: getComputedStyle(row).borderRadius,

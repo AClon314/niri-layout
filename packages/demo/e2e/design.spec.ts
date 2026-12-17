@@ -37,10 +37,10 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       toolbarHeight: 32,
     });
 
-    // Built-in manager buttons use the 32px control size by default.
+    // Built-in settings buttons use the 32px control size by default.
     await page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-strip .nl-pipe-strip-label').click();
-    const managerBtn = page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-pipe-manager-btn').first();
-    const btnBox = (await managerBtn.boundingBox())!;
+    const settingsBtn = page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-pipe-settings-btn').first();
+    const btnBox = (await settingsBtn.boundingBox())!;
     expect(btnBox.height).toBeGreaterThanOrEqual(32);
 
     // Individual variables override independently of the density preset.

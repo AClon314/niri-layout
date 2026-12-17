@@ -3,7 +3,7 @@
  *
  * Actions are declared once with an id, category and default key combos;
  * users can rebind or clear them, overrides persist in localStorage, and the
- * manager normalizes keyboard events into canonical combos ("Mod+Shift+Z",
+ * registry normalizes keyboard events into canonical combos ("Mod+Shift+Z",
  * "Alt+H", "?"). Typing guards live in the caller so embedded editors keep
  * their keys.
  */
@@ -76,7 +76,7 @@ export function normalizeCombo(input: string): string {
   const out: string[] = [];
   if (mod) out.push("Mod");
   if (alt) out.push("Alt");
-  if (shift && key.length === 1 && /[A-Z]/.test(key)) out.push("Shift");
+  if (shift && (key.length > 1 || /[A-Z]/.test(key))) out.push("Shift");
   out.push(key);
   return out.join("+");
 }
@@ -90,7 +90,7 @@ export function comboFromEvent(event: KeyboardEvent): string {
   const out: string[] = [];
   if (event.ctrlKey || event.metaKey) out.push("Mod");
   if (event.altKey) out.push("Alt");
-  if (event.shiftKey && key.length === 1 && /[A-Z]/.test(key)) out.push("Shift");
+  if (event.shiftKey && (key.length > 1 || /[A-Z]/.test(key))) out.push("Shift");
   out.push(key);
   return out.join("+");
 }

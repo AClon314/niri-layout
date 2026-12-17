@@ -3,9 +3,9 @@ import { clearLayout } from "./helpers.ts";
 
 /**
  * New interaction layer:
- * - horizontal root pipe always has a tab bar (manager tab + child tabs);
- * - pipeName is a pinned manager tab (click opens manager panel, not closable);
- * - manager panel offers batch close operations;
+ * - horizontal root pipe always has a tab bar (settings tab + child tabs);
+ * - pipeName is a pinned settings tab (click opens settings panel, not closable);
+ * - settings panel offers batch close operations;
  * - wheel over pipeName cycles child tabs;
  * - dragging pipeName moves the whole pipe;
  * - middle mouse button closes a child tab;
@@ -32,7 +32,7 @@ test("horizontal root pipe always shows a tab bar, even with one child", async (
 
   await clearLayout(page);
   await page.waitForTimeout(160);
-  // Empty root still has its manager tab.
+  // Empty root still has its settings tab.
   await expect(rootStrip.locator(".nl-pipe-strip-label")).toBeVisible();
   expect(await rootStrip.locator(".nl-pipe-strip-tab").count()).toBe(0);
 
@@ -45,27 +45,27 @@ test("horizontal root pipe always shows a tab bar, even with one child", async (
     return {
       rootChildren: root.children.length,
       chips: strip.querySelectorAll(".nl-pipe-strip-tab").length,
-      manager: strip.querySelectorAll(".nl-pipe-strip-label.is-manager-tab").length,
+      settings: strip.querySelectorAll(".nl-pipe-strip-label.is-settings-tab").length,
     };
   });
-  expect(state).toEqual({ rootChildren: 1, chips: 1, manager: 1 });
+  expect(state).toEqual({ rootChildren: 1, chips: 1, settings: 1 });
 });
 
-test("pipeName manager tab: batch close selected / others and add pane", async ({ page }) => {
+test("pipeName settings tab: batch close selected / others and add pane", async ({ page }) => {
   await open(page);
   const strip = page.locator(SOURCE_STRIP);
   const label = strip.locator(".nl-pipe-strip-label");
   await label.click();
-  const manager = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-manager');
-  await expect(manager).toBeVisible();
+  const settings = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
   await expect(label).toHaveClass(/is-active/);
-  await expect(manager.locator(".nl-pipe-manager-row")).toHaveCount(3);
-  const closeSelected = manager.locator('[data-manager-action="close-selected"]');
+  await expect(settings.locator(".nl-pipe-settings-row")).toHaveCount(3);
+  const closeSelected = settings.locator('[data-settings-action="close-selected"]');
   await expect(closeSelected).toBeDisabled();
 
   // Select diagnostics + imports → Close selected removes both in one action.
-  await manager.locator('[data-manager-check="diagnostics"]').check();
-  await manager.locator('[data-manager-check="imports"]').check();
+  await settings.locator('[data-settings-check="diagnostics"]').check();
+  await settings.locator('[data-settings-check="imports"]').check();
   await expect(closeSelected).toBeEnabled();
   await closeSelected.click();
   await page.waitForTimeout(220);
@@ -84,14 +84,14 @@ test("pipeName manager tab: batch close selected / others and add pane", async (
   expect(afterSelected.rootChildren).toContain("source");
   expect(afterSelected.hasDiagnostics).toBe(false);
   expect(afterSelected.hasImports).toBe(false);
-  await expect(manager).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
 
   // Reset to the seed to test Close others + Add pane.
   await page.locator('#actions button[data-action="reset"]').click();
   await page.waitForTimeout(320);
-  // Focus diagnostics via the manager "Open" button.
+  // Focus diagnostics via the settings "Open" button.
   await page.locator(SOURCE_STRIP + " .nl-pipe-strip-label").click();
-  await page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-manager [data-manager-focus="diagnostics"]').click();
+  await page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-settings [data-settings-focus="diagnostics"]').click();
   await page.waitForTimeout(220);
   expect(await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -99,13 +99,13 @@ test("pipeName manager tab: batch close selected / others and add pane", async (
   })).toBe("diagnostics");
 
   await page.locator(SOURCE_STRIP + " .nl-pipe-strip-label").click();
-  const manager2 = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-manager');
-  // Add pane from the manager panel appends a new child to this pipe.
+  const settings2 = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-settings');
+  // Add pane from the settings panel appends a new child to this pipe.
   const beforeCount = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
     return (doc.nodes["pipe-source"] as { children: string[] }).children.length;
   });
-  await manager2.locator('[data-manager-action="add-pane"]').click();
+  await settings2.locator('[data-settings-action="add-pane"]').click();
   await page.waitForTimeout(220);
   const added = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -119,7 +119,7 @@ test("pipeName manager tab: batch close selected / others and add pane", async (
   expect(added.activePaneId).toBeTruthy();
   // Close others keeps the newly added active pane; source becomes a singleton
   // group and is automatically ungrouped into root.
-  await manager2.locator('[data-manager-action="close-others"]').click();
+  await settings2.locator('[data-settings-action="close-others"]').click();
   await page.waitForTimeout(220);
   expect(await page.evaluate((activeId) => {
     const doc = window.__niriDemo.doc();
@@ -181,16 +181,16 @@ test("dragging pipeName moves the whole pipe", async ({ page }) => {
     return {
       rootHasSource: root.children.includes("pipe-source"),
       graphChildren: graph.children,
-      manager: Boolean(document.querySelector(".nl-pipe[data-node-id='pipe-source'] > .nl-pipe-manager")),
+      settings: Boolean(document.querySelector(".nl-pipe[data-node-id='pipe-source'] > .nl-pipe-settings")),
     };
   });
   expect(state.rootHasSource).toBe(false);
   expect(state.graphChildren).toContain("pipe-source");
-  // The drag must suppress the click that would open the manager.
-  expect(state.manager).toBe(false);
+  // The drag must suppress the click that would open the settings.
+  expect(state.settings).toBe(false);
 });
 
-test("middle mouse button closes a child tab (never the manager tab)", async ({ page }) => {
+test("middle mouse button closes a child tab (never the settings tab)", async ({ page }) => {
   await open(page);
   // Pane tab inside a group.
   await page
@@ -216,7 +216,7 @@ test("middle mouse button closes a child tab (never the manager tab)", async ({ 
     return { rootHasRail: root.children.includes("pipe-rail"), exists: Boolean(doc.nodes["pipe-rail"]) };
   })).toEqual({ rootHasRail: false, exists: false });
 
-  // Manager tab is pinned / not closable.
+  // Settings tab is pinned / not closable.
   const label = page.locator(SOURCE_STRIP + " .nl-pipe-strip-label");
   await label.click({ button: "middle" });
   await page.waitForTimeout(160);
@@ -253,7 +253,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
   expect((await source.boundingBox())!.width).toBeCloseTo(before.width, 0);
 
-  // Pipe title (pipeName manager tab) → web fullscreen the whole pipe.
+  // Pipe title (pipeName settings tab) → web fullscreen the whole pipe.
   const pipe = page.locator('.nl-pipe[data-node-id="pipe-source"]');
   await page.locator(SOURCE_STRIP + " .nl-pipe-strip-label").dblclick();
   await page.waitForTimeout(220);

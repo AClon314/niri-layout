@@ -47,20 +47,20 @@ describe("lookup and interpolation", () => {
   test("reads nested dotted keys from en_US", () => {
     const i18n = createI18n({ locale: "en-US" });
     expect(i18n.locale).toBe("en_US");
-    expect(i18n.t("dom.manager.actions.rename")).toBe("Rename");
-    expect(i18n.t("dom.manager.rows.selectAria", { title: "Graph" })).toBe("Select Graph");
+    expect(i18n.t("dom.settings.actions.rename")).toBe("Rename");
+    expect(i18n.t("dom.settings.rows.selectAria", { title: "Graph" })).toBe("Select Graph");
     expect(i18n.t("demo.themes.button", { label: "Auto" })).toBe("Theme: Auto");
-    expect(i18n.has("dom.manager.actions.rename")).toBe(true);
-    expect(i18n.has("dom.manager.actions")).toBe(false);
+    expect(i18n.has("dom.settings.actions.rename")).toBe(true);
+    expect(i18n.has("dom.settings.actions")).toBe(false);
   });
 
   test("switches locale with zh-CN normalization", () => {
     const i18n = createI18n({ locale: "en_US" });
-    expect(i18n.t("dom.manager.actions.rename")).toBe("Rename");
+    expect(i18n.t("dom.settings.actions.rename")).toBe("Rename");
     i18n.setLocale("zh-CN");
     expect(i18n.locale).toBe("zh_CN");
-    expect(i18n.t("dom.manager.actions.rename")).toBe("重命名");
-    expect(i18n.t("dom.manager.rows.selectAria", { title: "Graph" })).toContain("Graph");
+    expect(i18n.t("dom.settings.actions.rename")).toBe("重命名");
+    expect(i18n.t("dom.settings.rows.selectAria", { title: "Graph" })).toContain("Graph");
   });
 
   test("uses fallback locale then en_US then the key", () => {
@@ -76,7 +76,7 @@ describe("lookup and interpolation", () => {
     });
     expect(i18n.t("greeting", { name: "Ada" })).toBe("Bonjour Ada");
     // Missing in fr_FR → configured fallback zh_CN.
-    expect(i18n.t("dom.manager.actions.rename")).toBe("重命名");
+    expect(i18n.t("dom.settings.actions.rename")).toBe("重命名");
 
     const missing: string[] = [];
     const withMissing = createI18n({
@@ -86,7 +86,7 @@ describe("lookup and interpolation", () => {
     });
     expect(withMissing.t("no.such.key")).toBe("no.such.key");
     // Missing in fr_FR falls through to en_US.
-    expect(withMissing.t("dom.manager.actions.rename")).toBe("Rename");
+    expect(withMissing.t("dom.settings.actions.rename")).toBe("Rename");
     expect(missing).toEqual(["fr_FR:no.such.key"]);
   });
 
@@ -94,12 +94,12 @@ describe("lookup and interpolation", () => {
     const i18n = createI18n({
       locale: "fr-FR",
       messages: {
-        dom: { manager: { actions: { rename: "Renommer" } } },
+        dom: { settings: { actions: { rename: "Renommer" } } },
       },
     });
-    expect(i18n.t("dom.manager.actions.rename")).toBe("Renommer");
+    expect(i18n.t("dom.settings.actions.rename")).toBe("Renommer");
     // Built-in fallback still resolves the rest.
-    expect(i18n.t("dom.manager.footer.closeAll")).toBe("Close all");
+    expect(i18n.t("dom.settings.footer.closeAll")).toBe("Close all");
   });
 
   test("supports custom catalogs and locale message maps", () => {
@@ -132,8 +132,8 @@ describe("plurals", () => {
     });
     expect(i18n.t("items", { count: 1 })).toBe("1 item");
     expect(i18n.t("items", { count: 2 })).toBe("2 items");
-    expect(i18n.t("dom.manager.tabCount", { count: 1 })).toBe("1 tab");
-    expect(i18n.t("dom.manager.tabCount", { count: 3 })).toBe("3 tabs");
+    expect(i18n.t("dom.settings.tabCount", { count: 1 })).toBe("1 tab");
+    expect(i18n.t("dom.settings.tabCount", { count: 3 })).toBe("3 tabs");
   });
 
   test("uses the found catalog locale for plural rules", () => {
@@ -157,18 +157,18 @@ describe("extend and revision", () => {
     expect(i18n.revision).toBe(0);
     i18n.setLocale("zh-CN");
     expect(i18n.revision).toBe(1);
-    i18n.extend({ dom: { manager: { actions: { rename: "改名" } } } });
+    i18n.extend({ dom: { settings: { actions: { rename: "改名" } } } });
     expect(i18n.revision).toBe(2);
-    expect(i18n.t("dom.manager.actions.rename")).toBe("改名");
+    expect(i18n.t("dom.settings.actions.rename")).toBe("改名");
   });
 
   test("does not mutate imported catalogs or existing instances", () => {
     const beforeEn = en_US.dom;
     const i18n = createI18n({ locale: "en_US" });
-    i18n.extend({ dom: { manager: { actions: { rename: "Changed" } } } });
-    expect(i18n.t("dom.manager.actions.rename")).toBe("Changed");
+    i18n.extend({ dom: { settings: { actions: { rename: "Changed" } } } });
+    expect(i18n.t("dom.settings.actions.rename")).toBe("Changed");
     expect(en_US.dom).toBe(beforeEn);
-    expect(createI18n({ locale: "en_US" }).t("dom.manager.actions.rename")).toBe("Rename");
+    expect(createI18n({ locale: "en_US" }).t("dom.settings.actions.rename")).toBe("Rename");
     expect(zh_CN.meta.locale).toBe("zh_CN");
   });
 

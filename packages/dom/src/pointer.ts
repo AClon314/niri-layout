@@ -66,8 +66,8 @@ export interface InteractionHost {
   addPaneToPipe(pipeId: NodeId): void;
   /** Group strip name tab (`pipeName`) was activated. */
   pipeLabelClick(pipeId: NodeId): void;
-  /** Open / close the built-in pipe manager tab (null closes it). */
-  setPipeManager(pipeId: NodeId | null): void;
+  /** Open / close the built-in pipe settings tab (null closes it). */
+  setPipeSettings(pipeId: NodeId | null): void;
   /** Double-click title: toggle the default fill overlay (full niri); root pipe requests native fullscreen. */
   activateDefaultFill(nodeId: NodeId): void;
   /** Exit the fill overlay if active; returns whether it exited. */
@@ -120,6 +120,8 @@ type PaneDropZone = "inner" | "outer";
 
 type DropTarget =
   | { kind: "pipe"; parentId: NodeId; index: number }
+  | { kind: "strip"; parentId: NodeId; index: number }
+  | { kind: "detach" }
   | {
       kind: "pane";
       mode: "move" | "group";
@@ -131,23 +133,39 @@ type DropTarget =
       hoist: boolean;
     };
 
-interface DragState {
+type DragSource = "pane" | "chip" | "label";
+type DragMode = "mouse" | "pending" | "scroll" | "ignore" | "drag";
+
+interface NodeDragState {
   pointerId: number;
-  paneId: PaneId;
+  pointerType: string;
+  source: DragSource;
+  nodeId: NodeId;
+  isPipe: boolean;
+  sourcePipeId: NodeId;
   grabEl: HTMLElement;
+  label: string;
   startClientX: number;
   startClientY: number;
+  lastClientX: number;
+  lastClientY: number;
   started: boolean;
+  mode: DragMode;
+  dragEnabled: boolean;
+  scrollEl: HTMLElement | null;
+  scrollAxis: "x" | "y";
+  startScroll: number;
+  longPressTimer: number | null;
   ghost: HTMLElement | null;
   ghostOffsetX: number;
   ghostOffsetY: number;
+  dropLine: HTMLElement | null;
+  dropLineParent: HTMLElement | null;
   indicator: HTMLElement | null;
   indicatorParent: HTMLElement | null;
   highlighted: HTMLElement | null;
   hint: HTMLElement | null;
   target: DropTarget | null;
-  lastClientX: number;
-  lastClientY: number;
   hoist: boolean;
 }
 
@@ -175,42 +193,6 @@ interface ResizeState {
   scroller: HTMLElement | null;
   lastClientX: number;
   lastClientY: number;
-}
-
-type ChipTarget =
-  | { kind: "pipe"; parentId: NodeId; index: number }
-  | { kind: "detach" };
-
-type ChipMode = "mouse" | "pending" | "scroll" | "ignore" | "drag";
-
-interface ChipDragState {
-  pointerId: number;
-  pointerType: string;
-  grabEl: HTMLElement;
-  chipLabel: string;
-  sourcePipeId: NodeId;
-  nodeId: NodeId;
-  isPipe: boolean;
-  startClientX: number;
-  startClientY: number;
-  lastClientX: number;
-  lastClientY: number;
-  started: boolean;
-  mode: ChipMode;
-  dragEnabled: boolean;
-  scrollEl: HTMLElement | null;
-  scrollAxis: "x" | "y";
-  startScroll: number;
-  longPressTimer: number | null;
-  ghost: HTMLElement | null;
-  ghostOffsetX: number;
-  ghostOffsetY: number;
-  dropLine: HTMLElement | null;
-  dropLineParent: HTMLElement | null;
-  indicator: HTMLElement | null;
-  indicatorParent: HTMLElement | null;
-  highlighted: HTMLElement | null;
-  target: ChipTarget | null;
 }
 
 interface StripSwipeState {
@@ -264,9 +246,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       : clientY - rect.top + (scroller?.scrollTop ?? 0);
   }
 
-  let drag: DragState | null = null;
+  let drag: NodeDragState | null = null;
   let resize: ResizeState | null = null;
-  let chipDrag: ChipDragState | null = null;
   let stripSwipe: StripSwipeState | null = null;
   let suppressClick = false;
   let suppressTimer: number | null = null;
@@ -315,19 +296,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     label: string,
     pointerX: number,
     pointerY: number,
-    variant: "pane" | "chip",
   ): { ghost: HTMLElement; offsetX: number; offsetY: number } {
     const useElement = dragPreview === "element" && sourceEl;
     if (!useElement) {
       const ghost = doc.createElement("div");
-      ghost.className = variant === "chip" ? "nl-drag-ghost is-chip" : "nl-drag-ghost";
+      ghost.className = "nl-drag-ghost";
       ghost.textContent = label;
       doc.body.appendChild(ghost);
-      return {
-        ghost,
-        offsetX: variant === "chip" ? 34 : 24,
-        offsetY: variant === "chip" ? 14 : 16,
-      };
+      return { ghost, offsetX: 24, offsetY: 16 };
     }
     const source = sourceEl!;
     const rect = source.getBoundingClientRect();
@@ -378,7 +354,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       frameQueued = false;
       if (drag?.started) updateDrag();
       else if (resize) updateResize();
-      else if (chipDrag?.started) updateChipDrag(chipDrag);
     });
   }
 
@@ -391,7 +366,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         scroller = createAutoScroller(element, autoScrollConfig);
         scrollers.set(element, scroller);
       }
-      scroller.update(drag?.lastClientX ?? resize?.lastClientX ?? chipDrag?.lastClientX ?? 0, drag?.lastClientY ?? resize?.lastClientY ?? chipDrag?.lastClientY ?? 0);
+      scroller.update(
+        drag?.lastClientX ?? resize?.lastClientX ?? 0,
+        drag?.lastClientY ?? resize?.lastClientY ?? 0,
+      );
     }
   }
 
@@ -612,7 +590,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const childId = pipe.children[index]!;
     const paneId = focusTargetInSubtree(docNow, layer, childId);
     if (!paneId) return false;
-    host.activate(paneId, { by: "wheel", camera: "nearest", closeManager: true });
+    host.activate(paneId, { by: "wheel", camera: "nearest", closeSettings: true });
     return true;
   }
 
@@ -631,7 +609,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (earlyTarget instanceof Element && event.button === 1) {
       if (middleClickClose) {
         const chip = earlyTarget.closest<HTMLElement>(CHIPS);
-        if (chip && !chip.classList.contains("is-manager-tab") && chip.dataset.childId) {
+        if (chip && !chip.classList.contains("is-settings-tab") && chip.dataset.childId) {
           event.preventDefault();
           event.stopPropagation();
           closeStripTab(chip.dataset.childId);
@@ -643,7 +621,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
 
-    // pipeName is both a tab (click → manager) and a drag handle (move pipe).
+    // pipeName is both a tab (click → settings) and a drag handle (move pipe).
     const labelEl = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (labelEl) {
       suppressClick = false;
@@ -659,47 +637,23 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         docNow.nodes[position.parentId]?.kind === "pipe"
       ) {
         const pointerType = event.pointerType || "mouse";
-        chipDrag = {
+        createNodeDragState({
           pointerId: event.pointerId,
           pointerType,
-          grabEl: labelEl,
-          chipLabel: pipe.label ?? pipe.id,
-          sourcePipeId: position.parentId,
+          source: "label",
           nodeId: pipeId,
           isPipe: true,
+          sourcePipeId: position.parentId,
+          grabEl: labelEl,
+          label: pipe.label ?? pipe.id,
           startClientX: event.clientX,
           startClientY: event.clientY,
-          lastClientX: event.clientX,
-          lastClientY: event.clientY,
-          started: false,
           mode: pointerType === "mouse" ? "mouse" : "pending",
           dragEnabled,
           scrollEl: null,
           scrollAxis: "x",
           startScroll: 0,
-          longPressTimer: null,
-          ghost: null,
-          ghostOffsetX: 34,
-          ghostOffsetY: 14,
-          dropLine: null,
-          dropLineParent: null,
-          indicator: null,
-          indicatorParent: null,
-          highlighted: null,
-          target: null,
-        };
-        if (pointerType !== "mouse") {
-          chipDrag.longPressTimer = win.setTimeout(() => {
-            const state = chipDrag;
-            if (!state || state.started || state.mode !== "pending") return;
-            state.longPressTimer = null;
-            if (!state.dragEnabled) {
-              state.mode = "ignore";
-              return;
-            }
-            beginChipDrag(state);
-          }, longPressMs);
-        }
+        });
       }
       return;
     }
@@ -708,8 +662,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const chip = target.closest<HTMLElement>(CHIPS);
     if (chip) {
       suppressClick = false;
-      // Embedded manager tabs are runtime/保护 tabs, never draggable doc chips.
-      if (chip.closest(".nl-pipe-manager")) return;
+      // Embedded settings-panel tabs are protected runtime tabs, never doc chips.
+      if (chip.closest(".nl-pipe-settings") || chip.closest(".nl-settings-panel")) return;
       const pipeId = chip.dataset.pipeId;
       const childId = chip.dataset.childId;
       if (!pipeId || !childId) return;
@@ -717,47 +671,23 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const pointerType = event.pointerType || "mouse";
       const node = host.getDoc().nodes[childId];
       const scrollAxis = stripScrollAxis(tabs);
-      chipDrag = {
+      createNodeDragState({
         pointerId: event.pointerId,
         pointerType,
-        grabEl: chip,
-        chipLabel: chip.textContent ?? childId,
-        sourcePipeId: pipeId,
+        source: "chip",
         nodeId: childId,
         isPipe: node?.kind === "pipe",
+        sourcePipeId: pipeId,
+        grabEl: chip,
+        label: chip.textContent ?? childId,
         startClientX: event.clientX,
         startClientY: event.clientY,
-        lastClientX: event.clientX,
-        lastClientY: event.clientY,
-        started: false,
         mode: pointerType === "mouse" ? "mouse" : "pending",
         dragEnabled,
         scrollEl: tabs,
         scrollAxis,
         startScroll: tabs ? (scrollAxis === "x" ? tabs.scrollLeft : tabs.scrollTop) : 0,
-        longPressTimer: null,
-        ghost: null,
-        ghostOffsetX: 34,
-        ghostOffsetY: 14,
-        dropLine: null,
-        dropLineParent: null,
-        indicator: null,
-        indicatorParent: null,
-        highlighted: null,
-        target: null,
-      };
-      if (pointerType !== "mouse") {
-        chipDrag.longPressTimer = win.setTimeout(() => {
-          const state = chipDrag;
-          if (!state || state.started || state.mode !== "pending") return;
-          state.longPressTimer = null;
-          if (!state.dragEnabled) {
-            state.mode = "ignore";
-            return;
-          }
-          beginChipDrag(state);
-        }, longPressMs);
-      }
+      });
       return;
     }
 
@@ -813,58 +743,80 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const canStart = dragSource === "pane" || inHeader;
     if (!canStart) return;
 
-    drag = {
+    const docNow = host.getDoc();
+    const paneNode = docNow.nodes[paneId];
+    const panePosition = findNodePosition(docNow, paneId);
+    createNodeDragState({
       pointerId: event.pointerId,
-      paneId,
+      pointerType: event.pointerType || "mouse",
+      source: "pane",
+      nodeId: paneId,
+      isPipe: false,
+      sourcePipeId: panePosition?.parentId ?? paneId,
       grabEl: paneEl,
+      label: paneNode?.kind === "pane" ? (paneNode.title ?? paneNode.id) : paneId,
       startClientX: event.clientX,
       startClientY: event.clientY,
-      started: false,
-      ghost: null,
-      ghostOffsetX: 24,
-      ghostOffsetY: 16,
-      indicator: null,
-      indicatorParent: null,
-      highlighted: null,
-      hint: null,
-      target: null,
-      lastClientX: event.clientX,
-      lastClientY: event.clientY,
-      hoist: false,
-    };
+      mode: "mouse",
+      dragEnabled,
+      scrollEl: null,
+      scrollAxis: "x",
+      startScroll: 0,
+    });
   };
 
   const onPointerMove = (event: PointerEvent): void => {
-    if (chipDrag && event.pointerId === chipDrag.pointerId) {
-      onChipPointerMove(event);
-      return;
-    }
-    if (stripSwipe && event.pointerId === stripSwipe.pointerId) {
-      const delta =
-        stripSwipe.axis === "x"
-          ? event.clientX - stripSwipe.startClientX
-          : event.clientY - stripSwipe.startClientY;
-      if (Math.abs(delta) > 4) {
-        stripSwipe.moved = true;
-        if (stripSwipe.axis === "x") {
-          stripSwipe.scroller.scrollLeft = stripSwipe.startScroll - delta;
-        } else {
-          stripSwipe.scroller.scrollTop = stripSwipe.startScroll - delta;
+    if (drag && event.pointerId === drag.pointerId) {
+      const state = drag;
+      state.lastClientX = event.clientX;
+      state.lastClientY = event.clientY;
+      state.hoist = event.shiftKey;
+      const dx = event.clientX - state.startClientX;
+      const dy = event.clientY - state.startClientY;
+      if (!state.started) {
+        if (state.mode === "mouse") {
+          if (Math.hypot(dx, dy) < threshold) return;
+          if (!state.dragEnabled) {
+            state.mode = "ignore";
+            return;
+          }
+          beginNodeDrag(state);
+        } else if (state.mode === "pending") {
+          if (Math.hypot(dx, dy) < 6) return;
+          if (state.longPressTimer !== null) {
+            win.clearTimeout(state.longPressTimer);
+            state.longPressTimer = null;
+          }
+          suppressNextClick();
+          const axisAligned =
+            state.scrollAxis === "y" ? Math.abs(dy) > Math.abs(dx) : Math.abs(dx) > Math.abs(dy);
+          if (axisAligned && state.scrollEl) {
+            state.mode = "scroll";
+            if (state.scrollAxis === "y") {
+              state.scrollEl.scrollTop = state.startScroll - dy;
+            } else {
+              state.scrollEl.scrollLeft = state.startScroll - dx;
+            }
+            event.preventDefault();
+          } else {
+            state.mode = "ignore";
+          }
+          return;
+        }
+      }
+      if (state.mode === "scroll") {
+        if (state.scrollEl) {
+          if (state.scrollAxis === "y") state.scrollEl.scrollTop = state.startScroll - dy;
+          else state.scrollEl.scrollLeft = state.startScroll - dx;
         }
         event.preventDefault();
+        return;
       }
-      return;
-    }
-    if (drag && event.pointerId === drag.pointerId) {
-      drag.lastClientX = event.clientX;
-      drag.lastClientY = event.clientY;
-      drag.hoist = event.shiftKey;
-      if (!drag.started) {
-        if (Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) < threshold) return;
-        beginDrag();
+      if (state.mode === "drag" && state.started) {
+        event.preventDefault();
+        scheduleFrame();
+        return;
       }
-      event.preventDefault();
-      scheduleFrame();
       return;
     }
     if (resize && event.pointerId === resize.pointerId) {
@@ -872,138 +824,219 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
   };
 
-  // --- pane drag ----------------------------------------------------------
+  // --- unified node drag: pane header / strip chip / pipe label -----------
 
-  function beginDrag(): void {
-    if (!drag) return;
-    drag.started = true;
+  function createNodeDragState(input: {
+    pointerId: number;
+    pointerType: string;
+    source: DragSource;
+    nodeId: NodeId;
+    isPipe: boolean;
+    sourcePipeId: NodeId;
+    grabEl: HTMLElement;
+    label: string;
+    startClientX: number;
+    startClientY: number;
+    mode: DragMode;
+    dragEnabled: boolean;
+    scrollEl: HTMLElement | null;
+    scrollAxis: "x" | "y";
+    startScroll: number;
+  }): NodeDragState {
+    const state: NodeDragState = {
+      ...input,
+      lastClientX: input.startClientX,
+      lastClientY: input.startClientY,
+      started: false,
+      longPressTimer: null,
+      ghost: null,
+      ghostOffsetX: 24,
+      ghostOffsetY: 16,
+      dropLine: null,
+      dropLineParent: null,
+      indicator: null,
+      indicatorParent: null,
+      highlighted: null,
+      hint: null,
+      target: null,
+      hoist: false,
+    };
+    drag = state;
+    if (state.mode === "pending") {
+      state.longPressTimer = win.setTimeout(() => {
+        if (drag !== state || state.started || state.mode !== "pending") return;
+        state.longPressTimer = null;
+        if (!state.dragEnabled) {
+          state.mode = "ignore";
+          return;
+        }
+        beginNodeDrag(state);
+      }, longPressMs);
+    }
+    return state;
+  }
+
+  function beginNodeDrag(state: NodeDragState): void {
+    if (drag !== state || state.started) return;
+    state.started = true;
+    state.mode = "drag";
+    if (state.source !== "pane") suppressNextClick();
     try {
-      drag.grabEl.setPointerCapture(drag.pointerId);
+      state.grabEl.setPointerCapture(state.pointerId);
     } catch {
       // capture is best effort; window listeners still finish the gesture
     }
-    const pane = host.getDoc().nodes[drag.paneId];
-    const label = pane && pane.kind === "pane" ? (pane.title ?? pane.id) : drag.paneId;
+    state.grabEl.classList.add("is-drag-source");
+    const sourceEl =
+      state.source === "pane"
+        ? (host.getPaneElement(state.nodeId) ?? state.grabEl)
+        : (host.getNodeElement(state.nodeId) ?? state.grabEl);
     const preview = createElementGhost(
-      host.getPaneElement(drag.paneId) ?? drag.grabEl,
-      label,
-      drag.startClientX,
-      drag.startClientY,
-      "pane",
+      sourceEl,
+      state.label,
+      state.lastClientX,
+      state.lastClientY,
     );
-    drag.ghost = preview.ghost;
-    drag.ghostOffsetX = preview.offsetX;
-    drag.ghostOffsetY = preview.offsetY;
-    drag.grabEl.classList.add("is-drag-source");
+    state.ghost = preview.ghost;
+    state.ghostOffsetX = preview.offsetX;
+    state.ghostOffsetY = preview.offsetY;
     host.setDragging(true);
     updateDrag();
   }
 
-  function updateDrag(): void {
-    if (!drag?.started) return;
-    const pointerX = drag.lastClientX;
-    const pointerY = drag.lastClientY;
-    positionGhost(drag.ghost, drag.ghostOffsetX, drag.ghostOffsetY, pointerX, pointerY);
-
-    const target = resolveTarget(pointerX, pointerY, drag.paneId, drag.hoist);
-    drag.target = target;
-    const geometry = host.getGeometry();
-    const docNow = host.getDoc();
-
-    if (!target) {
-      hideIndicator();
-      hideHint();
-      highlight(null);
-      stopAutoScroll();
-      return;
-    }
-
-    if (target.kind === "pane") {
-      if (target.mode === "move") {
-        // Reorder/join/hoist has no extra pane overlay or hint: reuse the
-        // existing pipe insertion line at the target edge slot.
-        const destBox = geometry.byId.get(target.parentId);
-        const pipeEl = host.getNodeElement(target.parentId);
-        const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
-        if (!destBox || !track) {
-          hideIndicator();
-          hideHint();
-          return;
-        }
-        highlight(pipeEl);
-        const indicator = ensureIndicator(track);
-        placePipeIndicator(indicator, destBox, target.index, drag.paneId, geometry);
-        hideHint();
-        autoScrollInto([
-          host.getScrollElement(target.parentId),
-          ...host.getParentScrollChain(drag.paneId),
-        ]);
-        return;
-      }
-      const targetPosition = findNodePosition(docNow, target.targetPaneId);
-      const visualParentId = targetPosition?.parentId ?? target.parentId;
-      const visualParentBox = geometry.byId.get(visualParentId);
-      const targetPaneBox = geometry.byId.get(target.targetPaneId);
-      const pipeEl = host.getNodeElement(visualParentId);
-      const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
-      if (!visualParentBox || !targetPaneBox || !track) {
-        hideIndicator();
-        hideHint();
-        return;
-      }
-      highlight(pipeEl);
-      const indicator = ensureIndicator(track);
-      placePaneZoneIndicator(indicator, visualParentBox, targetPaneBox, target);
-      showHint(target, docNow);
-      if (drag.hint) {
-        // Keep the hint in the lower-left quadrant of the pointer focus.
-        drag.hint.style.transform = `translate3d(${pointerX - 18}px, ${pointerY + 18}px, 0) translateX(-100%)`;
-      }
-      autoScrollInto([
-        host.getScrollElement(visualParentId),
-        ...host.getParentScrollChain(drag.paneId),
-      ]);
-      return;
-    }
-
-    const targetBox = geometry.byId.get(target.parentId);
-    if (!targetBox) return;
-
-    const pipeEl = host.getNodeElement(target.parentId);
-    const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
-    if (!track) return;
-    highlight(pipeEl);
-
-    const indicator = ensureIndicator(track);
-    placePipeIndicator(indicator, targetBox, target.index, drag.paneId, geometry);
-    hideHint();
-
-    autoScrollInto([
-      host.getScrollElement(target.parentId),
-      ...host.getParentScrollChain(drag.paneId),
-    ]);
+  function dragValidParent(
+    docNow: LayoutDoc,
+    pipeId: NodeId,
+    nodeId: NodeId,
+    isPipe: boolean,
+  ): boolean {
+    const pipe = docNow.nodes[pipeId];
+    if (!pipe || pipe.kind !== "pipe") return false;
+    if (!isPipe) return true;
+    return pipeId !== nodeId && !isAncestor(docNow, nodeId, pipeId);
   }
 
-  function hideHint(): void {
-    drag?.hint?.remove();
-    if (drag) drag.hint = null;
+  function stripChips(tabs: HTMLElement, draggedId: NodeId): HTMLElement[] {
+    return Array.from(tabs.querySelectorAll<HTMLElement>(CHIPS)).filter(
+      (item) => item.dataset.childId !== draggedId,
+    );
   }
 
-  function showHint(target: Extract<DropTarget, { kind: "pane" }>, docNow: LayoutDoc): void {
-    if (!drag) return;
-    if (!drag.hint) {
+  function chipIndexFromStrip(
+    tabs: HTMLElement | null,
+    clientX: number,
+    clientY: number,
+    draggedId: NodeId,
+  ): number {
+    if (!tabs) return 0;
+    const vertical = stripScrollAxis(tabs) === "y";
+    const chips = stripChips(tabs, draggedId);
+    for (let index = 0; index < chips.length; index += 1) {
+      const rect = chips[index]!.getBoundingClientRect();
+      const midpoint = vertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
+      if ((vertical ? clientY : clientX) < midpoint) return index;
+    }
+    return chips.length;
+  }
+
+  function setDragGhostDetach(state: NodeDragState, detach: boolean): void {
+    const ghost = state.ghost;
+    if (!ghost) return;
+    ghost.classList.toggle("is-detach", detach);
+    if (ghost.classList.contains("is-element")) return;
+    const detachLabel = t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
+    ghost.textContent = detach ? `${state.label} · ${detachLabel}` : state.label;
+  }
+
+  function ensureDragDropLine(state: NodeDragState, tabs: HTMLElement): HTMLElement {
+    if (state.dropLine && state.dropLineParent === tabs) return state.dropLine;
+    state.dropLine?.remove();
+    const line = doc.createElement("div");
+    line.className = "nl-drop-line";
+    tabs.appendChild(line);
+    state.dropLine = line;
+    state.dropLineParent = tabs;
+    return line;
+  }
+
+  function positionDragDropLine(
+    line: HTMLElement,
+    tabs: HTMLElement,
+    index: number,
+    draggedId: NodeId,
+  ): void {
+    const chips = stripChips(tabs, draggedId);
+    const vertical = stripScrollAxis(tabs) === "y";
+    let offset = 2;
+    if (chips.length > 0) {
+      if (index >= chips.length) {
+        const last = chips.at(-1)!;
+        offset = vertical
+          ? last.offsetTop + last.offsetHeight + 1
+          : last.offsetLeft + last.offsetWidth + 1;
+      } else {
+        const next = chips[Math.max(0, index)]!;
+        offset = (vertical ? next.offsetTop : next.offsetLeft) - 1;
+      }
+    }
+    line.style.transform = vertical ? `translateY(${offset}px)` : `translateX(${offset}px)`;
+  }
+
+  function removeDragDropLine(state: NodeDragState): void {
+    state.dropLine?.remove();
+    state.dropLine = null;
+    state.dropLineParent = null;
+  }
+
+  function ensureDragIndicator(state: NodeDragState, track: HTMLElement): HTMLElement {
+    if (state.indicator && state.indicatorParent === track) return state.indicator;
+    state.indicator?.remove();
+    const indicator = doc.createElement("div");
+    indicator.className = "nl-drop-indicator";
+    track.appendChild(indicator);
+    state.indicator = indicator;
+    state.indicatorParent = track;
+    return indicator;
+  }
+
+  function removeDragIndicator(state: NodeDragState): void {
+    state.indicator?.remove();
+    state.indicator = null;
+    state.indicatorParent = null;
+  }
+
+  function highlightDrag(state: NodeDragState, element: HTMLElement | null): void {
+    if (state.highlighted === element) return;
+    state.highlighted?.classList.remove("is-drop-target");
+    element?.classList.add("is-drop-target");
+    state.highlighted = element;
+  }
+
+  function hideDragHint(state: NodeDragState): void {
+    state.hint?.remove();
+    state.hint = null;
+  }
+
+  function showDragHint(
+    state: NodeDragState,
+    target: Extract<DropTarget, { kind: "pane" }>,
+    docNow: LayoutDoc,
+    pointerX: number,
+    pointerY: number,
+  ): void {
+    if (!state.hint) {
       const hint = doc.createElement("div");
       hint.className = "nl-drop-hint";
       doc.body.appendChild(hint);
-      drag.hint = hint;
+      state.hint = hint;
     }
-    const hint = drag.hint;
+    const hint = state.hint;
     hint.dataset.zone = target.zone;
     hint.dataset.kind = target.hoist ? "hoist" : target.mode;
     const targetPipe = docNow.nodes[target.parentId];
     const pipeName =
       targetPipe?.kind === "pipe" ? (targetPipe.label ?? targetPipe.id) : target.parentId;
-    const sourcePos = findNodePosition(docNow, drag.paneId);
+    const sourcePos = findNodePosition(docNow, state.nodeId);
     const sameParent = sourcePos?.parentId === target.parentId;
     let text: string;
     if (target.hoist) {
@@ -1022,6 +1055,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         : t("dom.drop.join", { pipe: pipeName, position });
     }
     hint.textContent = text;
+    // Keep the hint in the pointer's lower-left quadrant, out of the cursor.
+    hint.style.transform = `translate3d(${pointerX - 18}px, ${pointerY + 18}px, 0) translateX(-100%)`;
   }
 
   function resetIndicator(indicator: HTMLElement): void {
@@ -1037,12 +1072,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   /** Central diamond threshold in normalized pane coords (nx,ny in -1..1). */
   const PANE_DIAMOND_THRESHOLD = 0.75;
 
-  /**
-   * Two-layer bed: outer X wedges reorder/join within the target's current
-   * parent pipe; the inner diamond (75% width/height, ~28% area) creates a new
-   * nested pipe (orientation from the pointer's dominant axis inside the
-   * diamond). Shift + diamond hoists into the nearest matching-axis ancestor.
-   */
   function placePaneZoneIndicator(
     indicator: HTMLElement,
     parentBox: NodeBox,
@@ -1077,11 +1106,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     indicator.dataset.direction = target.direction;
     indicator.dataset.zone = target.zone;
     indicator.dataset.kind = target.hoist ? "hoist" : target.mode;
-    // If the inner diamond and the outer X wedge in this direction resolve to
-    // the same action (e.g. both group/new-pipe on a mismatched axis), the
-    // whole corresponding X wedge is the visual target. When they differ (inner
-    // new-pipe vs outer reorder on the parent axis), only the inner diamond kite
-    // highlights; outer X is left to the pipe edge insertion line.
     const directionAxis = target.direction === "top" || target.direction === "bottom" ? "y" : "x";
     const outerAction = directionAxis === parentBox.flowAxis ? "move" : "group";
     indicator.dataset.highlight = outerAction === target.mode ? "wedge" : "kite";
@@ -1127,8 +1151,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       offset = (axis === "x" ? next.x - inner.x : next.y - inner.y) - gap / 2;
     }
     indicator.dataset.axis = axis;
-    // `axis` is the pipe's flow axis, i.e. where the cut goes: a cut along x is
-    // a vertical bar at `offset`, a cut along y is a horizontal bar at `offset`.
     if (axis === "x") {
       indicator.style.width = "3px";
       indicator.style.height = `${Math.max(0, inner.height)}px`;
@@ -1166,48 +1188,56 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     return { zone, direction };
   }
 
-  function resolveTarget(
-    clientX: number,
-    clientY: number,
-    draggedId: PaneId,
-    hoist: boolean,
-  ): DropTarget | null {
-    const geometry = host.getGeometry();
+  function resolveDragTarget(state: NodeDragState, clientX: number, clientY: number): DropTarget | null {
+    const rect = host.root.getBoundingClientRect();
+    if (
+      clientX < rect.left ||
+      clientX > rect.right ||
+      clientY < rect.top ||
+      clientY > rect.bottom
+    ) {
+      return { kind: "detach" };
+    }
     const docNow = host.getDoc();
+    const geometry = host.getGeometry();
     const under = doc.elementFromPoint(clientX, clientY);
-    if (!(under instanceof Element)) return null;
+    if (!(under instanceof Element) || !host.root.contains(under)) return null;
+    if (under.closest(".nl-pipe-settings") || under.closest(".nl-settings-panel")) return null;
+
+    // Tabs bar / strip: both title drags and chip drags insert at the strip index.
+    const stripEl = under.closest<HTMLElement>(".nl-pipe-strip");
+    if (stripEl) {
+      const pipeId = stripEl.dataset.pipeId;
+      if (!pipeId || !dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
+      const tabs = stripEl.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
+      return {
+        kind: "strip",
+        parentId: pipeId,
+        index: chipIndexFromStrip(tabs, clientX, clientY, state.nodeId),
+      };
+    }
 
     const pipeEl = under.closest<HTMLElement>(".nl-pipe");
-    if (!pipeEl) return null;
-    const pipeId = pipeEl.dataset.nodeId;
-    if (!pipeId) return null;
+    const pipeId = pipeEl?.dataset.nodeId;
+    if (!pipeEl || !pipeId) return null;
     const box = geometry.byId.get(pipeId);
     if (!box || box.flowAxis === null) return null;
+    if (!dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
 
-    // Two-layer pane X:
-    // - inner diamond: create a new nested child pipe at target's slot
-    //   (direction from pointer inside the diamond; same-axis nesting allowed);
-    //   Shift hoists into nearest matching-axis ancestor when possible.
-    // - outer X wedges: reorder/join before/after target in its current parent
-    //   pipe (never creates a pipe, even across axes).
     const paneEl = under.closest<HTMLElement>(".nl-pane");
-    if (paneEl) {
+    if (!state.isPipe && paneEl) {
       const targetPaneId = paneEl.dataset.nodeId ?? paneEl.dataset.paneId;
-      if (targetPaneId && targetPaneId !== draggedId) {
+      if (targetPaneId && targetPaneId !== state.nodeId) {
         const position = findNodePosition(docNow, targetPaneId);
         const targetPipe = docNow.nodes[pipeId];
         if (position && position.parentId === pipeId && targetPipe?.kind === "pipe") {
           const paneRect = paneEl.getBoundingClientRect();
           const { zone, direction } = dropZone(clientX, clientY, paneRect);
-          const remaining = targetPipe.children.filter((childId) => childId !== draggedId);
+          const remaining = targetPipe.children.filter((childId) => childId !== state.nodeId);
           const targetIndex = remaining.indexOf(targetPaneId);
           if (targetIndex >= 0) {
             const after = direction === "bottom" || direction === "right";
             const axis = direction === "top" || direction === "bottom" ? "y" : "x";
-            // Outer X only reorders when its direction matches the parent
-            // pipe's flowAxis. A mismatched outer wedge (e.g. top/bottom on a
-            // horizontal root) unions with the inner diamond to create a new
-            // nested pipe — no invalid "reorder top/bottom" outcome.
             const wantsGroup = zone === "inner" || axis !== targetPipe.flowAxis;
             if (!wantsGroup) {
               return {
@@ -1221,7 +1251,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
                 hoist: false,
               };
             }
-            if (hoist) {
+            if (state.hoist) {
               let currentId: NodeId | null = pipeId;
               let branchId: NodeId | null = null;
               let ancestor: Pipe | null = null;
@@ -1241,7 +1271,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
               }
               if (ancestor && branchId) {
                 const ancestorRemaining = ancestor.children.filter(
-                  (childId) => childId !== draggedId,
+                  (childId) => childId !== state.nodeId,
                 );
                 const branchIndex = ancestorRemaining.indexOf(branchId);
                 if (branchIndex >= 0) {
@@ -1258,7 +1288,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
                 }
               }
             }
-            const grouped = new Set<NodeId>([draggedId, targetPaneId]);
+            const grouped = new Set<NodeId>([state.nodeId, targetPaneId]);
             const targetIndexAll = targetPipe.children.indexOf(targetPaneId);
             const index = targetPipe.children
               .slice(0, targetIndexAll)
@@ -1279,36 +1309,99 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
 
     const offset = dropOffsetInPipe(pipeId, box, clientX, clientY);
-    const index = dropIndexInPipe(geometry, pipeId, offset, draggedId);
+    const index = dropIndexInPipe(geometry, pipeId, offset, state.nodeId);
     return { kind: "pipe", parentId: pipeId, index };
   }
 
-  function ensureIndicator(track: HTMLElement): HTMLElement {
-    if (!drag) throw new Error("no drag");
-    if (drag.indicator && drag.indicatorParent === track) return drag.indicator;
-    drag.indicator?.remove();
-    const indicator = doc.createElement("div");
-    indicator.className = "nl-drop-indicator";
-    track.appendChild(indicator);
-    drag.indicator = indicator;
-    drag.indicatorParent = track;
-    return indicator;
-  }
+  function updateDrag(): void {
+    const state = drag;
+    if (!state?.started) return;
+    const pointerX = state.lastClientX;
+    const pointerY = state.lastClientY;
+    positionGhost(state.ghost, state.ghostOffsetX, state.ghostOffsetY, pointerX, pointerY);
 
-  function hideIndicator(): void {
-    drag?.indicator?.remove();
-    if (drag) {
-      drag.indicator = null;
-      drag.indicatorParent = null;
+    const target = resolveDragTarget(state, pointerX, pointerY);
+    state.target = target;
+    host.root.classList.remove("is-detaching");
+    setDragGhostDetach(state, false);
+    highlightDrag(state, null);
+    removeDragDropLine(state);
+    removeDragIndicator(state);
+    hideDragHint(state);
+
+    if (!target) {
+      stopAutoScroll();
+      return;
     }
-  }
+    if (target.kind === "detach") {
+      host.root.classList.add("is-detaching");
+      setDragGhostDetach(state, true);
+      stopAutoScroll();
+      return;
+    }
 
-  function highlight(element: HTMLElement | null): void {
-    if (!drag) return;
-    if (drag.highlighted === element) return;
-    drag.highlighted?.classList.remove("is-drop-target");
-    element?.classList.add("is-drop-target");
-    drag.highlighted = element;
+    const geometry = host.getGeometry();
+    const docNow = host.getDoc();
+
+    if (target.kind === "strip") {
+      const pipeEl = host.getNodeElement(target.parentId);
+      const stripEl = pipeEl?.querySelector<HTMLElement>(":scope > .nl-pipe-strip") ?? null;
+      const tabs = stripEl?.querySelector<HTMLElement>(".nl-pipe-strip-tabs") ?? null;
+      if (!stripEl || !tabs) return;
+      highlightDrag(state, stripEl);
+      const line = ensureDragDropLine(state, tabs);
+      positionDragDropLine(line, tabs, target.index, state.nodeId);
+      autoScrollInto([tabs, host.getScrollElement(target.parentId)]);
+      return;
+    }
+
+    if (target.kind === "pipe") {
+      const box = geometry.byId.get(target.parentId);
+      const pipeEl = host.getNodeElement(target.parentId);
+      const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
+      if (!box || !pipeEl || !track) return;
+      highlightDrag(state, pipeEl);
+      const indicator = ensureDragIndicator(state, track);
+      placePipeIndicator(indicator, box, target.index, state.nodeId, geometry);
+      autoScrollInto([
+        host.getScrollElement(target.parentId),
+        ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
+      ]);
+      return;
+    }
+
+    if (target.mode === "move") {
+      // Move/reorder/hoist uses the destination pipe's own edge insertion line.
+      const destBox = geometry.byId.get(target.parentId);
+      const pipeEl = host.getNodeElement(target.parentId);
+      const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
+      if (!destBox || !pipeEl || !track) return;
+      highlightDrag(state, pipeEl);
+      const indicator = ensureDragIndicator(state, track);
+      placePipeIndicator(indicator, destBox, target.index, state.nodeId, geometry);
+      hideDragHint(state);
+      autoScrollInto([
+        host.getScrollElement(target.parentId),
+        ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
+      ]);
+      return;
+    }
+
+    const targetPosition = findNodePosition(docNow, target.targetPaneId);
+    const visualParentId = targetPosition?.parentId ?? target.parentId;
+    const visualParentBox = geometry.byId.get(visualParentId);
+    const targetPaneBox = geometry.byId.get(target.targetPaneId);
+    const pipeEl = host.getNodeElement(visualParentId);
+    const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
+    if (!visualParentBox || !targetPaneBox || !pipeEl || !track) return;
+    highlightDrag(state, pipeEl);
+    const indicator = ensureDragIndicator(state, track);
+    placePaneZoneIndicator(indicator, visualParentBox, targetPaneBox, target);
+    showDragHint(state, target, docNow, pointerX, pointerY);
+    autoScrollInto([
+      host.getScrollElement(visualParentId),
+      ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
+    ]);
   }
 
   function makeFreshPipe(docNow: LayoutDoc, flowAxis: "x" | "y"): Pipe {
@@ -1316,8 +1409,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     do {
       id = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     } while (docNow.nodes[id]);
-    // Slot size is derived by the core reducer from the anchor/source node so
-    // a new column remembers the target pane's width.
     return { kind: "pipe", id, flowAxis, children: [] };
   }
 
@@ -1334,7 +1425,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       parentId = sourcePos.parentId;
       index = sourcePos.index + (sourcePipe.children.length > 1 ? 1 : 0);
     } else if (isRootPipe(docNow, sourcePipe.id)) {
-      // The root has no parent: the fresh pipe takes the pane's slot in root.
       parentId = sourcePipe.id;
       index = panePos.index;
     } else {
@@ -1344,8 +1434,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (sourcePipe.color) pipe.color = sourcePipe.color;
     const paneNode = docNow.nodes[paneId];
     const paneBox = host.getGeometry().byId.get(paneId);
-    // Only materialize implicit/default lengths; explicit fit/fill/number
-    // tokens already preserve their own semantics inside the wrapper.
     const paneSize =
       !paneNode || paneNode.kind !== "pane" || paneNode.size !== undefined || paneBox === undefined
         ? undefined
@@ -1373,410 +1461,38 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   function finishDrag(commit: boolean): void {
-    if (!drag) return;
     const state = drag;
-    drag = null;
-    scheduler.cancel();
-    frameQueued = false;
-    stopAutoScroll();
-    try {
-      if (state.grabEl.hasPointerCapture(state.pointerId)) state.grabEl.releasePointerCapture(state.pointerId);
-    } catch {
-      // already released
-    }
-    state.ghost?.remove();
-    state.hint?.remove();
-    state.grabEl.classList.remove("is-drag-source");
-    state.indicator?.remove();
-    state.highlighted?.classList.remove("is-drop-target");
-    host.setDragging(false);
-    if (commit && state.started && state.target) {
-      const target = state.target;
-      if (target.kind === "pane" && target.mode === "group") {
-        const docNow = host.getDoc();
-        const geometry = host.getGeometry();
-        const vertical = target.direction === "top" || target.direction === "bottom";
-        const flowAxis = vertical ? "y" : "x";
-        const draggedFirst = target.direction === "top" || target.direction === "left";
-        const paneIds = draggedFirst
-          ? [state.paneId, target.targetPaneId]
-          : [target.targetPaneId, state.paneId];
-        // Same-axis grouping: materialize each grouped pane's current length
-        // along the new pipe's flowAxis so implicit/default sizes keep their
-        // width/height instead of shrinking to half of the new wrapper.
-        const paneSizes: Record<PaneId, Size> = {};
-        for (const paneId of paneIds) {
-          const position = findNodePosition(docNow, paneId);
-          const source = position ? docNow.nodes[position.parentId] : undefined;
-          const paneNode = docNow.nodes[paneId];
-          if (!source || source.kind !== "pipe" || source.flowAxis !== flowAxis) continue;
-          // Explicit fit/fill/number tokens keep their semantics; only resolve
-          // implicit/default lengths that would otherwise shrink in the wrapper.
-          if (!paneNode || paneNode.kind !== "pane" || paneNode.size !== undefined) continue;
-          const box = geometry.byId.get(paneId);
-          if (!box) continue;
-          const extent = flowAxis === "x" ? box.width : box.height;
-          if (Number.isFinite(extent) && extent >= 0) paneSizes[paneId] = extent;
-        }
-        host.emit({
-          type: "group-panes",
-          paneIds,
-          pipe: makeFreshPipe(docNow, flowAxis),
-          parentId: target.parentId,
-          index: target.index,
-          anchorPaneId: target.targetPaneId,
-          ...(Object.keys(paneSizes).length > 0 ? { paneSizes } : {}),
-        });
-      } else {
-        host.emit({
-          type: "move-pane",
-          paneId: state.paneId,
-          parentId: target.parentId,
-          index: target.index,
-        });
-      }
-      activateAfterDrag(state.paneId);
-      return;
-    }
-    if (commit && state.started) {
-      const rect = host.root.getBoundingClientRect();
-      const outside =
-        state.lastClientX < rect.left ||
-        state.lastClientX > rect.right ||
-        state.lastClientY < rect.top ||
-        state.lastClientY > rect.bottom;
-      if (outside && detachPaneIntoNewPipe(state.paneId)) {
-        activateAfterDrag(state.paneId);
-      }
-    }
-  }
-
-  // --- strip chip drag ----------------------------------------------------
-
-  function chipValidParent(docNow: LayoutDoc, pipeId: NodeId, nodeId: NodeId, isPipe: boolean): boolean {
-    const pipe = docNow.nodes[pipeId];
-    if (!pipe || pipe.kind !== "pipe") return false;
-    if (!isPipe) return true;
-    return pipeId !== nodeId && !isAncestor(docNow, nodeId, pipeId);
-  }
-
-  function stripChips(tabs: HTMLElement, draggedId: NodeId): HTMLElement[] {
-    return Array.from(tabs.querySelectorAll<HTMLElement>(CHIPS)).filter(
-      (item) => item.dataset.childId !== draggedId,
-    );
-  }
-
-  function chipIndexFromStrip(
-    tabs: HTMLElement | null,
-    clientX: number,
-    clientY: number,
-    draggedId: NodeId,
-  ): number {
-    if (!tabs) return 0;
-    const vertical = stripScrollAxis(tabs) === "y";
-    const chips = stripChips(tabs, draggedId);
-    for (let index = 0; index < chips.length; index += 1) {
-      const rect = chips[index]!.getBoundingClientRect();
-      const midpoint = vertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
-      if ((vertical ? clientY : clientX) < midpoint) return index;
-    }
-    return chips.length;
-  }
-
-  function beginChipDrag(state: ChipDragState): void {
-    state.started = true;
-    state.mode = "drag";
-    suppressNextClick();
-    try {
-      state.grabEl.setPointerCapture(state.pointerId);
-    } catch {
-      // implicit touch capture / window listeners still work
-    }
-    state.grabEl.classList.add("is-drag-source");
-    const preview = createElementGhost(
-      host.getNodeElement(state.nodeId),
-      state.chipLabel,
-      state.lastClientX,
-      state.lastClientY,
-      "chip",
-    );
-    state.ghost = preview.ghost;
-    state.ghostOffsetX = preview.offsetX;
-    state.ghostOffsetY = preview.offsetY;
-    host.setDragging(true);
-    updateChipDrag(state);
-  }
-
-  function onChipPointerMove(event: PointerEvent): void {
-    const state = chipDrag;
     if (!state) return;
-    state.lastClientX = event.clientX;
-    state.lastClientY = event.clientY;
-    const dx = event.clientX - state.startClientX;
-    const dy = event.clientY - state.startClientY;
-
-    if (state.mode === "mouse") {
-      if (!state.started) {
-        if (Math.hypot(dx, dy) < threshold) return;
-        if (!state.dragEnabled) {
-          state.mode = "ignore";
-          return;
-        }
-        beginChipDrag(state);
-      }
-      event.preventDefault();
-      scheduleFrame();
-      return;
-    }
-
-    if (state.mode === "pending") {
-      if (Math.hypot(dx, dy) < 6) return;
-      if (state.longPressTimer !== null) {
-        win.clearTimeout(state.longPressTimer);
-        state.longPressTimer = null;
-      }
-      suppressNextClick();
-      const axisAligned =
-        state.scrollAxis === "y"
-          ? Math.abs(dy) > Math.abs(dx)
-          : Math.abs(dx) > Math.abs(dy);
-      if (axisAligned && state.scrollEl) {
-        state.mode = "scroll";
-        if (state.scrollAxis === "y") {
-          state.scrollEl.scrollTop = state.startScroll - dy;
-        } else {
-          state.scrollEl.scrollLeft = state.startScroll - dx;
-        }
-        event.preventDefault();
-      } else {
-        state.mode = "ignore";
-      }
-      return;
-    }
-
-    if (state.mode === "scroll") {
-      if (state.scrollEl) {
-        if (state.scrollAxis === "y") state.scrollEl.scrollTop = state.startScroll - dy;
-        else state.scrollEl.scrollLeft = state.startScroll - dx;
-      }
-      event.preventDefault();
-      return;
-    }
-
-    if (state.mode === "drag" && state.started) {
-      event.preventDefault();
-      scheduleFrame();
-    }
-  }
-
-  function updateChipDrag(state: ChipDragState): void {
-    if (!state.started) return;
-    const x = state.lastClientX;
-    const y = state.lastClientY;
-    positionGhost(state.ghost, state.ghostOffsetX, state.ghostOffsetY, x, y);
-
-    const docNow = host.getDoc();
-    const geometry = host.getGeometry();
-    const rootRect = host.root.getBoundingClientRect();
-    const outside =
-      x < rootRect.left || x > rootRect.right || y < rootRect.top || y > rootRect.bottom;
-    const under = outside ? null : doc.elementFromPoint(x, y);
-
-    let target: ChipTarget | null = null;
-    let stripEl: HTMLElement | null = null;
-    let pipeEl: HTMLElement | null = null;
-
-    if (outside || !(under instanceof Element) || !host.root.contains(under)) {
-      target = { kind: "detach" };
-    } else if (under.closest(".nl-pipe-manager")) {
-      // The runtime manager panel is not a drop target for doc nodes.
-      target = null;
-    } else {
-      const strip = under.closest<HTMLElement>(".nl-pipe-strip");
-      if (strip?.dataset.pipeId) {
-        const pipeId = strip.dataset.pipeId;
-        if (chipValidParent(docNow, pipeId, state.nodeId, state.isPipe)) {
-          const tabs = strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
-          target = {
-            kind: "pipe",
-            parentId: pipeId,
-            index: chipIndexFromStrip(tabs, x, y, state.nodeId),
-          };
-          stripEl = strip;
-          pipeEl = host.getNodeElement(pipeId);
-        }
-      } else {
-        const pipe = under.closest<HTMLElement>(".nl-pipe");
-        const pipeId = pipe?.dataset.nodeId;
-        if (pipe && pipeId && chipValidParent(docNow, pipeId, state.nodeId, state.isPipe)) {
-          const box = geometry.byId.get(pipeId);
-          if (box && box.flowAxis) {
-            const offset = dropOffsetInPipe(pipeId, box, x, y);
-            target = {
-              kind: "pipe",
-              parentId: pipeId,
-              index: dropIndexInPipe(geometry, pipeId, offset, state.nodeId),
-            };
-            pipeEl = pipe;
-          }
-        }
-      }
-    }
-
-    state.target = target;
-    setChipGhostDetach(state, false);
-
-    if (!target) {
-      clearChipDropLine(state);
-      clearChipIndicator(state);
-      highlightChip(state, null);
-      host.root.classList.remove("is-detaching");
-      stopAutoScroll();
-      return;
-    }
-
-    if (target.kind === "detach") {
-      clearChipDropLine(state);
-      clearChipIndicator(state);
-      highlightChip(state, null);
-      host.root.classList.add("is-detaching");
-      setChipGhostDetach(state, true);
-      stopAutoScroll();
-      return;
-    }
-
-    host.root.classList.remove("is-detaching");
-    if (stripEl) {
-      clearChipIndicator(state);
-      highlightChip(state, stripEl);
-      const tabs = stripEl.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
-      if (tabs) {
-        const line = ensureChipDropLine(state, tabs);
-        positionChipDropLine(line, tabs, target.index, state.nodeId);
-        autoScrollInto([tabs]);
-      }
-    } else if (pipeEl) {
-      clearChipDropLine(state);
-      highlightChip(state, pipeEl);
-      const box = geometry.byId.get(target.parentId);
-      const track = pipeEl.querySelector<HTMLElement>(".nl-pipe-track");
-      if (box && track) {
-        const indicator = ensureChipIndicator(state, track);
-        placePipeIndicator(indicator, box, target.index, state.nodeId, geometry);
-      }
-      const scroller = host.getScrollElement(target.parentId);
-      autoScrollInto([scroller]);
-    }
-  }
-
-  function setChipGhostDetach(state: ChipDragState, detach: boolean): void {
-    const ghost = state.ghost;
-    if (!ghost) return;
-    const isDetach = ghost.classList.contains("is-detach");
-    if (isDetach === detach) return;
-    ghost.classList.toggle("is-detach", detach);
-    if (ghost.classList.contains("is-element")) return;
-    const detachLabel = t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
-    ghost.textContent = detach ? `${state.chipLabel} · ${detachLabel}` : state.chipLabel;
-  }
-
-  function ensureChipDropLine(state: ChipDragState, tabs: HTMLElement): HTMLElement {
-    if (state.dropLine && state.dropLineParent === tabs) return state.dropLine;
-    state.dropLine?.remove();
-    const line = doc.createElement("div");
-    line.className = "nl-drop-line";
-    tabs.appendChild(line);
-    state.dropLine = line;
-    state.dropLineParent = tabs;
-    return line;
-  }
-
-  function positionChipDropLine(
-    line: HTMLElement,
-    tabs: HTMLElement,
-    index: number,
-    draggedId: NodeId,
-  ): void {
-    const chips = stripChips(tabs, draggedId);
-    const vertical = stripScrollAxis(tabs) === "y";
-    let offset = 2;
-    if (chips.length > 0) {
-      if (index >= chips.length) {
-        const last = chips.at(-1)!;
-        offset = vertical
-          ? last.offsetTop + last.offsetHeight + 1
-          : last.offsetLeft + last.offsetWidth + 1;
-      } else {
-        const next = chips[Math.max(0, index)]!;
-        offset = (vertical ? next.offsetTop : next.offsetLeft) - 1;
-      }
-    }
-    line.style.transform = vertical ? `translateY(${offset}px)` : `translateX(${offset}px)`;
-  }
-
-  function clearChipDropLine(state: ChipDragState): void {
-    state.dropLine?.remove();
-    state.dropLine = null;
-    state.dropLineParent = null;
-  }
-
-  function ensureChipIndicator(state: ChipDragState, track: HTMLElement): HTMLElement {
-    if (state.indicator && state.indicatorParent === track) return state.indicator;
-    state.indicator?.remove();
-    const indicator = doc.createElement("div");
-    indicator.className = "nl-drop-indicator";
-    track.appendChild(indicator);
-    state.indicator = indicator;
-    state.indicatorParent = track;
-    return indicator;
-  }
-
-  function clearChipIndicator(state: ChipDragState): void {
-    state.indicator?.remove();
-    state.indicator = null;
-    state.indicatorParent = null;
-  }
-
-  function highlightChip(state: ChipDragState, element: HTMLElement | null): void {
-    if (state.highlighted === element) return;
-    state.highlighted?.classList.remove("is-drop-target");
-    element?.classList.add("is-drop-target");
-    state.highlighted = element;
-  }
-
-  function finishChipDrag(state: ChipDragState, commit: boolean): void {
-    if (chipDrag === state) chipDrag = null;
+    drag = null;
     if (state.longPressTimer !== null) {
       win.clearTimeout(state.longPressTimer);
       state.longPressTimer = null;
     }
-    state.grabEl.classList.remove("is-drag-source");
-    if (!state.started) return;
-
     scheduler.cancel();
     frameQueued = false;
     stopAutoScroll();
     try {
-      if (state.grabEl.hasPointerCapture(state.pointerId)) state.grabEl.releasePointerCapture(state.pointerId);
+      if (state.grabEl.hasPointerCapture(state.pointerId)) {
+        state.grabEl.releasePointerCapture(state.pointerId);
+      }
     } catch {
       // already released
     }
     state.ghost?.remove();
-    clearChipDropLine(state);
-    clearChipIndicator(state);
+    removeDragDropLine(state);
+    removeDragIndicator(state);
+    hideDragHint(state);
     state.highlighted?.classList.remove("is-drop-target");
     host.root.classList.remove("is-detaching");
+    state.grabEl.classList.remove("is-drag-source");
     host.setDragging(false);
-    suppressNextClick();
+    if (!state.started) return;
+    if (state.source !== "pane") suppressNextClick();
     if (!commit || !state.target) return;
-
     const target = state.target;
     if (target.kind === "detach") {
-      const docNow = host.getDoc();
       if (state.isPipe) {
-        // A nested pipe chip dropped outside the layout tears the whole group
-        // out of its parent pipe and parks it beside its former parent at the
-        // layer root.
+        const docNow = host.getDoc();
         const geometry = host.getGeometry();
         const layerGeo = geometry.layers.find((layer) =>
           layer.boxes.some((box) => box.id === state.nodeId),
@@ -1791,17 +1507,57 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         host.emit({ type: "move-pipe", pipeId: state.nodeId, parentId: rootId, index });
         return;
       }
-      if (!detachPaneIntoNewPipe(state.nodeId)) return;
-      activateAfterDrag(state.nodeId);
+      if (detachPaneIntoNewPipe(state.nodeId)) activateAfterDrag(state.nodeId);
       return;
     }
-
-    if (state.isPipe) {
-      host.emit({ type: "move-pipe", pipeId: state.nodeId, parentId: target.parentId, index: target.index });
-    } else {
-      host.emit({ type: "move-pane", paneId: state.nodeId, parentId: target.parentId, index: target.index });
-      activateAfterDrag(state.nodeId);
+    if (target.kind === "pane" && target.mode === "group") {
+      const docNow = host.getDoc();
+      const geometry = host.getGeometry();
+      const vertical = target.direction === "top" || target.direction === "bottom";
+      const flowAxis = vertical ? "y" : "x";
+      const draggedFirst = target.direction === "top" || target.direction === "left";
+      const paneIds = draggedFirst
+        ? [state.nodeId, target.targetPaneId]
+        : [target.targetPaneId, state.nodeId];
+      const paneSizes: Record<PaneId, Size> = {};
+      for (const paneId of paneIds) {
+        const position = findNodePosition(docNow, paneId);
+        const source = position ? docNow.nodes[position.parentId] : undefined;
+        const paneNode = docNow.nodes[paneId];
+        if (!source || source.kind !== "pipe" || source.flowAxis !== flowAxis) continue;
+        if (!paneNode || paneNode.kind !== "pane" || paneNode.size !== undefined) continue;
+        const box = geometry.byId.get(paneId);
+        if (!box) continue;
+        const extent = flowAxis === "x" ? box.width : box.height;
+        if (Number.isFinite(extent) && extent >= 0) paneSizes[paneId] = extent;
+      }
+      host.emit({
+        type: "group-panes",
+        paneIds,
+        pipe: makeFreshPipe(docNow, flowAxis),
+        parentId: target.parentId,
+        index: target.index,
+        anchorPaneId: target.targetPaneId,
+        ...(Object.keys(paneSizes).length > 0 ? { paneSizes } : {}),
+      });
+      return;
     }
+    if (state.isPipe) {
+      host.emit({
+        type: "move-pipe",
+        pipeId: state.nodeId,
+        parentId: target.parentId,
+        index: target.index,
+      });
+      return;
+    }
+    host.emit({
+      type: "move-pane",
+      paneId: state.nodeId,
+      parentId: target.parentId,
+      index: target.index,
+    });
+    activateAfterDrag(state.nodeId);
   }
 
   // --- resize -------------------------------------------------------------
@@ -1997,27 +1753,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- pointer lifecycle --------------------------------------------------
 
   const onPointerUp = (event: PointerEvent): void => {
-    if (chipDrag && event.pointerId === chipDrag.pointerId) {
-      const state = chipDrag;
-      if (state.started) finishChipDrag(state, true);
-      else finishChipDrag(state, false);
+    if (drag && event.pointerId === drag.pointerId) {
+      finishDrag(true);
       return;
     }
     if (stripSwipe && event.pointerId === stripSwipe.pointerId) {
       stripSwipe = null;
       return;
     }
-    if (drag && event.pointerId === drag.pointerId) {
-      finishDrag(true);
-      return;
-    }
     if (resize && event.pointerId === resize.pointerId) finishResize(true);
   };
 
   const onPointerCancel = (event: PointerEvent): void => {
-    if (chipDrag && event.pointerId === chipDrag.pointerId) finishChipDrag(chipDrag, false);
-    if (stripSwipe && event.pointerId === stripSwipe.pointerId) stripSwipe = null;
     if (drag && event.pointerId === drag.pointerId) finishDrag(false);
+    if (stripSwipe && event.pointerId === stripSwipe.pointerId) stripSwipe = null;
     if (resize && event.pointerId === resize.pointerId) finishResize(false);
   };
 
@@ -2026,9 +1775,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     // (e.g. the pane header). When the gesture starts we move capture to the
     // grab element; that releases the old implicit capture and fires a
     // `lostpointercapture` on the header — ignore that, it is not a cancel.
-    if (chipDrag && event.pointerId === chipDrag.pointerId && event.target === chipDrag.grabEl) {
-      finishChipDrag(chipDrag, false);
-    } else if (drag && event.pointerId === drag.pointerId && event.target === drag.grabEl) {
+    if (drag && event.pointerId === drag.pointerId && event.target === drag.grabEl) {
       finishDrag(false);
     } else if (resize && event.pointerId === resize.pointerId && event.target === resize.grabEl) {
       finishResize(false);
@@ -2063,7 +1810,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (!layer) return;
       const paneId = focusTargetInSubtree(docNow, layer, childId);
       if (!paneId) return;
-      host.activate(paneId, { by: "strip", camera: "nearest", closeManager: true });
+      host.activate(paneId, { by: "strip", camera: "nearest", closeSettings: true });
       return;
     }
     const add = target.closest<HTMLElement>(".nl-pipe-strip-add");
@@ -2102,7 +1849,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (event.defaultPrevented) return;
     if (
       target.closest(
-        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pipe-manager, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
+        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
       )
     ) {
       return;
@@ -2191,8 +1938,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       event.preventDefault();
       return;
     }
-    // Manager body scrolling stays native (pipe-body[data-flow="y"]).
-    if (target.closest(".nl-pipe-manager")) return;
+    // Settings body scrolling stays native (pipe-body[data-flow="y"]).
+    if (target.closest(".nl-pipe-settings")) return;
     scrollFlowAxisFromBackground(event, target);
   };
 
@@ -2200,10 +1947,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
-      if (drag || resize || chipDrag?.started) {
+      if (drag?.started || resize || drag) {
         finishDrag(false);
         finishResize(false);
-        if (chipDrag) finishChipDrag(chipDrag, false);
         event.preventDefault();
         return;
       }
@@ -2217,8 +1963,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         event.preventDefault();
         return;
       }
-      if (host.root.querySelector(".nl-pipe-manager")) {
-        host.setPipeManager(null);
+      if (host.root.querySelector(".nl-pipe-settings")) {
+        host.setPipeSettings(null);
         event.preventDefault();
         return;
       }
@@ -2344,7 +2090,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     finishDrag(false);
     finishResize(false);
-    if (chipDrag) finishChipDrag(chipDrag, false);
     stripSwipe = null;
     const docNow = host.getDoc();
     const layer = activeLayer(docNow);
@@ -2406,7 +2151,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function onWindowBlur(): void {
     finishDrag(false);
     finishResize(false);
-    if (chipDrag) finishChipDrag(chipDrag, false);
     stripSwipe = null;
     hoveredEdge = null;
     clearActiveEdge();
@@ -2415,23 +2159,21 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   return {
     get dragging() {
-      return Boolean(drag?.started || chipDrag?.started);
+      return Boolean(drag?.started);
     },
     get resizing() {
       return resize !== null;
     },
     cancel() {
-      const had = Boolean(drag || resize || chipDrag?.started);
+      const had = Boolean(drag || resize);
       finishDrag(false);
       finishResize(false);
-      if (chipDrag) finishChipDrag(chipDrag, false);
       stripSwipe = null;
       return had;
     },
     destroy() {
       finishDrag(false);
       finishResize(false);
-      if (chipDrag) finishChipDrag(chipDrag, false);
       stripSwipe = null;
       if (suppressTimer !== null) win.clearTimeout(suppressTimer);
       scheduler.cancel();

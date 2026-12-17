@@ -56,20 +56,20 @@ test("every pipe has a default pipeName and its label button renames it", async 
   await expect(label).toHaveJSProperty("tagName", "BUTTON");
   await expect(label).toHaveAttribute("data-pipe-id", "pipe-graph");
 
-  // pipeName is now a manager tab: clicking it opens the pipe manager.
+  // pipeName is now a settings tab: clicking it opens the pipe settings.
   await label.click();
-  const manager = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-manager');
-  await expect(manager).toBeVisible();
+  const settings = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
   await expect(label).toHaveClass(/is-active/);
-  await expect(manager.locator(".nl-pipe-manager-row")).toHaveCount(2);
+  await expect(settings.locator(".nl-pipe-settings-row")).toHaveCount(2);
   page.once("dialog", (dialog) => void dialog.accept("Renamed Group"));
-  await manager.locator('[data-manager-action="rename"]').click();
+  await settings.locator('[data-settings-action="rename"]').click();
   await expect(label).toHaveText("Renamed Group");
   expect((await shape(page)).labels["pipe-graph"]).toBe("Renamed Group");
-  // The toolbar Group button was removed; pipeName is managed in the strip.
+  // The toolbar Group button was removed; pipeName is configured in the strip.
   await expect(page.locator('#actions button[data-action="group-meta"]')).toHaveCount(0);
   await label.click();
-  await expect(manager).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
 });
 
 test("pinned + is never covered by chips while the strip scrolls", async ({ page }) => {
@@ -176,7 +176,7 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
   await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
   await page.mouse.down();
   await page.mouse.move(60, 40, { steps: 12 });
-  await expect(page.locator(".nl-drag-ghost.is-chip.is-detach")).toHaveCount(1);
+  await expect(page.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
   await expect(page.locator(".nl-drag-ghost")).toContainText("new group");
   await page.mouse.up();
 
@@ -198,6 +198,66 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
     "graph",
     "diagnostics",
   ]);
+});
+
+test("title drag and tab drag share the same targets, ghost style and strip/body drops", async ({
+  page,
+}) => {
+  await open(page);
+  const ghostMetrics = async () =>
+    page.locator(".nl-drag-ghost").evaluate((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return { height: rect.height, fontSize: style.fontSize, padding: style.padding };
+    });
+
+  // Title drag onto another pipe's tabs bar shows the strip insertion line.
+  const sourceHeader = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  const graphTabs = (await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-tabs').boundingBox())!;
+  await page.mouse.move(sourceHeader.x + 40, sourceHeader.y + sourceHeader.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceHeader.x + 60, sourceHeader.y + sourceHeader.height / 2 + 8, { steps: 3 });
+  await page.mouse.move(graphTabs.x + 18, graphTabs.y + graphTabs.height / 2, { steps: 12 });
+  const titleGhost = await ghostMetrics();
+  await expect(page.locator(".nl-drag-ghost")).not.toHaveClass(/is-chip/);
+  await expect(page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-drop-line')).toHaveCount(1);
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveCount(0);
+  await page.mouse.up();
+  await expect
+    .poll(() => page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const graph = doc.nodes["pipe-graph"] as { children: string[] };
+      const source = doc.nodes["pipe-source"] as { children: string[] };
+      return { graph: graph.children, source: source.children };
+    }))
+    .toEqual({ graph: ["source", "graph", "symbols"], source: ["diagnostics", "imports"] });
+  await page.waitForTimeout(260);
+
+  // Tab(chip) drag onto another pane's upper scroll area uses the same X zones.
+  const diagnosticsChip = (await page.locator('.nl-pipe-strip-tab[data-child-id="diagnostics"]').boundingBox())!;
+  const graphPane = (await page.locator('.nl-pane[data-pane-id="graph"]').boundingBox())!;
+  await page.mouse.move(diagnosticsChip.x + diagnosticsChip.width / 2, diagnosticsChip.y + diagnosticsChip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(diagnosticsChip.x + diagnosticsChip.width / 2 + 16, diagnosticsChip.y + 4, { steps: 4 });
+  await page.mouse.move(graphPane.x + graphPane.width / 2, graphPane.y + graphPane.height * 0.5, { steps: 12 });
+  const chipGhost = await ghostMetrics();
+  expect(chipGhost).toEqual(titleGhost);
+  await expect(page.locator(".nl-drag-ghost")).not.toHaveClass(/is-chip/);
+  await expect(page.locator(".nl-drop-indicator.is-pane-zone")).toHaveCount(1);
+  await page.mouse.up();
+  await expect
+    .poll(() => page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const panes = new Set(Object.values(doc.nodes).filter((n) => n.kind === "pane").map((n) => n.id));
+      const grouped = Object.values(doc.nodes).filter(
+        (node) =>
+          node.kind === "pipe" &&
+          node.children.includes("graph") &&
+          node.children.includes("diagnostics"),
+      ).length;
+      return { grouped, panes: panes.has("diagnostics") };
+    }))
+    .toEqual({ grouped: 1, panes: true });
 });
 
 test("strip + separator shadow appears only when the tabs actually overflow", async ({ page }) => {
@@ -478,7 +538,7 @@ test("touch: tap, swipe, long-press drag, pane header drag and splitter resize",
   const hsy = s.y + s.height / 2;
   await touch2("touchStart", hsx, hsy);
   await page2.waitForTimeout(420);
-  await expect(page2.locator(".nl-drag-ghost.is-chip")).toHaveText("list · symbols");
+  await expect(page2.locator(".nl-drag-ghost")).toHaveText("list · symbols");
   for (let i = 1; i <= 6; i += 1) {
     await touch2("touchMove", hsx + (g.x + 8 - hsx) * (i / 6), hsy);
     await page2.waitForTimeout(20);

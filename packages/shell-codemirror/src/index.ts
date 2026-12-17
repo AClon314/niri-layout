@@ -15,6 +15,58 @@ export interface CodeMirrorEditorOptions extends ShellEditorOptions {
   extensions?: readonly Extension[];
   /** Override dark/light base selection; auto-detected from `.nl-root[data-theme]`. */
   dark?: boolean;
+  /**
+   * Live editor command keybindings: command id -> canonical combos such as
+   * "Mod+Enter", "Shift+Backspace", "Alt+Space". Supported ids:
+   * `cm-run`, `cm-delete-line`, `cm-complete`. Called on each keydown so
+   * host rebinding takes effect immediately.
+   */
+  keybindings?: () => Readonly<Record<string, readonly string[]>>;
+}
+
+type KeyEventLike = Pick<
+  KeyboardEvent,
+  "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
+>;
+
+function canonicalKeyName(raw: string): string {
+  if (raw === " ") return "Space";
+  const key = raw.trim();
+  if (!key) return "";
+  if (key === "Esc" || key === "Escape") return "Escape";
+  if (key.length === 1) return key.toUpperCase();
+  return key;
+}
+
+/** Match a canonical host shortcut combo (Mod/Alt/Shift + key) against a keydown. */
+export function matchesEditorKeybinding(event: KeyEventLike, combo: string): boolean {
+  const parts = combo
+    .split("+")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  let key = "";
+  let mod = false;
+  let alt = false;
+  let shift = false;
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (lower === "mod" || lower === "ctrl" || lower === "control" || lower === "cmd" || lower === "meta" || lower === "command") {
+      mod = true;
+    } else if (lower === "alt" || lower === "option") {
+      alt = true;
+    } else if (lower === "shift") {
+      shift = true;
+    } else {
+      key = canonicalKeyName(part);
+    }
+  }
+  if (!key) return false;
+  if (canonicalKeyName(event.key) !== key) return false;
+  if (Boolean(event.ctrlKey || event.metaKey) !== mod) return false;
+  if (Boolean(event.altKey) !== alt) return false;
+  if (Boolean(event.shiftKey) !== shift) return false;
+  return true;
 }
 
 export interface MountShellPaneWithCodeMirrorOptions {
@@ -58,11 +110,12 @@ export async function createCodeMirrorEditor(
     indentOnInput,
     syntaxHighlighting,
   } = languageMod;
-  const { defaultKeymap, history, historyKeymap } = commandsMod;
+  const { defaultKeymap, history, historyKeymap, deleteLine } = commandsMod;
   const {
     autocompletion,
     closeBrackets,
     closeBracketsKeymap,
+    startCompletion,
   } = autocompleteMod;
   const { javascript, javascriptLanguage } = jsMod;
   const { tags } = highlightMod;
@@ -197,15 +250,39 @@ export async function createCodeMirrorEditor(
       theme,
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap]),
       Prec.highest(
-        keymap.of([
-          {
-            key: "Mod-Enter",
-            run: () => {
-              options.onRun();
-              return true;
-            },
+        EditorView.domEventHandlers({
+          keydown(event, view) {
+            if (event.isComposing || event.defaultPrevented) return false;
+            const defaults: Record<string, readonly string[]> = {
+              "cm-run": ["Mod+Enter"],
+              "cm-delete-line": ["Shift+Backspace"],
+              "cm-complete": ["Alt+Space"],
+            };
+            const custom = options.keybindings?.();
+            const bindingsFor = (id: string): readonly string[] =>
+              custom && Object.prototype.hasOwnProperty.call(custom, id)
+                ? (custom[id] ?? [])
+                : (defaults[id] ?? []);
+            const commands: Record<string, (target: typeof view) => boolean> = {
+              "cm-run": () => {
+                options.onRun();
+                return true;
+              },
+              "cm-delete-line": (target) => deleteLine(target),
+              "cm-complete": (target) => startCompletion(target),
+            };
+            for (const [id, run] of Object.entries(commands)) {
+              const combos = bindingsFor(id);
+              if (combos.length === 0) continue;
+              if (!combos.some((combo) => matchesEditorKeybinding(event, combo))) continue;
+              if (run(view)) {
+                event.preventDefault();
+                return true;
+              }
+            }
+            return false;
           },
-        ]),
+        }),
       ),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) options.onChange(update.state.doc.toString());

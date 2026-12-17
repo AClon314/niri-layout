@@ -1582,20 +1582,20 @@ kbd {
   gap: 10px;
 }
 
-.manager-tab-panel {
+.settings-tab-panel {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-height: 100%;
   min-width: 0;
 }
-.manager-tab-panel .shortcuts-list {
+.settings-tab-panel .shortcuts-list {
   flex: 0 0 auto;
   min-height: 0;
   max-height: none;
   overflow: visible;
 }
-.manager-tab-panel .import-text {
+.settings-tab-panel .import-text {
   flex: 1 1 auto;
   min-height: 160px;
 }

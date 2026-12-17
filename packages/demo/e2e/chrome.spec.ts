@@ -8,43 +8,43 @@ async function open(page: Page): Promise<void> {
   await page.waitForTimeout(250);
 }
 
-async function openRootManager(page: Page) {
+async function openRootSettings(page: Page) {
   const label = page.locator(
     '.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label',
   );
   await label.click();
-  const manager = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-manager');
-  await expect(manager).toBeVisible();
-  return manager;
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  return settings;
 }
 
-test("root manager is an embedded vertical tabs pipe (tabs / keys / import json) and hosts Layers inside the layout", async ({
+test("root settings is an embedded vertical tabs pipe (tabs / keys / import json) and hosts Layers inside the layout", async ({
   page,
 }) => {
   await open(page);
-  const manager = await openRootManager(page);
-  const embed = manager.locator(".nl-pipe-manager-embed");
+  const settings = await openRootSettings(page);
+  const embed = settings.locator(".nl-pipe-settings-embed");
   await expect(embed).toHaveAttribute("data-flow", "y");
   await expect(embed).toHaveAttribute("data-flow-mode", "tabs");
   await expect(embed).toHaveAttribute("data-protected", "true");
   await expect(embed).not.toHaveAttribute("data-node-id");
-  await expect(manager.locator("[data-manager-embed-tab]")).toHaveText([
+  await expect(settings.locator("[data-settings-embed-tab]")).toHaveText([
     "tabs",
     "keys",
     "import json",
   ]);
-  await expect(manager.locator('[data-manager-action="close-all"]')).toHaveCount(1);
+  await expect(settings.locator('[data-settings-action="close-all"]')).toHaveCount(1);
 
-  // Runtime manager tabs cannot be dragged out / into another pipe, and the
-  // embedded manager pipe is not a doc node that can be dissolved.
+  // Runtime settings tabs cannot be dragged out / into another pipe, and the
+  // embedded settings pipe is not a doc node that can be dissolved.
   const beforeDrag = await page.evaluate(() => window.__niriDemo.serialize());
-  const keyTab = manager.locator('[data-manager-embed-tab="keys"]');
+  const keyTab = settings.locator('[data-settings-embed-tab="keys"]');
   const keyBox = (await keyTab.boundingBox())!;
   await page.mouse.move(keyBox.x + keyBox.width / 2, keyBox.y + keyBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(keyBox.x + 110, keyBox.y + 140, { steps: 6 });
   await page.mouse.up();
-  await expect(manager).toBeVisible();
+  await expect(settings).toBeVisible();
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDrag);
   expect(
     await page.evaluate(() =>
@@ -56,30 +56,30 @@ test("root manager is an embedded vertical tabs pipe (tabs / keys / import json)
   ).toBe(false);
 
   await keyTab.click();
-  await expect(manager.locator('[data-manager-panel="keys"]')).toBeVisible();
-  await expect(manager.locator("#shortcuts-list .shortcut-row").first()).toBeVisible();
-  await expect(manager.locator("#shortcuts-search")).toBeVisible();
-  const embedBody = manager.locator(".nl-pipe-manager-embed > .nl-pipe-body");
+  await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
+  await expect(settings.locator("#shortcuts-list .shortcut-row").first()).toBeVisible();
+  await expect(settings.locator("#shortcuts-search")).toBeVisible();
+  const embedBody = settings.locator(".nl-pipe-settings-embed > .nl-pipe-body");
   await expect(embedBody).toHaveAttribute("data-flow", "y");
   await expect
     .poll(() => embedBody.evaluate((element) => element.scrollHeight - element.clientHeight))
     .toBeGreaterThan(120);
-  const rowBox = (await manager.locator(".shortcut-row").first().boundingBox())!;
+  const rowBox = (await settings.locator(".shortcut-row").first().boundingBox())!;
   await page.mouse.move(rowBox.x + 60, rowBox.y + rowBox.height / 2);
   await page.mouse.wheel(0, 260);
   await expect.poll(() => embedBody.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
   // The embedded strip stays fixed while its body scrolls (same pipe layout).
-  await expect(manager.locator(".nl-pipe-manager-embed > .nl-pipe-strip")).toBeVisible();
+  await expect(settings.locator(".nl-pipe-settings-embed > .nl-pipe-strip")).toBeVisible();
 
-  await manager.locator('[data-manager-embed-tab="import"]').click();
-  await expect(manager.locator("#import-text")).toBeVisible();
+  await settings.locator('[data-settings-embed-tab="import"]').click();
+  await expect(settings.locator("#import-text")).toBeVisible();
   await page.locator("#import-cancel").click();
-  await expect(manager).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
 
-  const reopened = await openRootManager(page);
-  await expect(reopened.locator('[data-manager-embed-tab="tabs"]')).toHaveClass(/is-active/);
-  await expect(reopened.locator('[data-host-manager-action="layers"]')).toHaveText("Layers");
-  await reopened.locator('[data-host-manager-action="layers"]').click();
+  const reopened = await openRootSettings(page);
+  await expect(reopened.locator('[data-settings-embed-tab="tabs"]')).toHaveClass(/is-active/);
+  await expect(reopened.locator('[data-host-settings-action="layers"]')).toHaveText("Layers");
+  await reopened.locator('[data-host-settings-action="layers"]').click();
   const layers = page.locator("#layers");
   await expect(layers).toBeVisible();
   expect(await page.evaluate(() => {
@@ -157,13 +157,13 @@ test("pipe names and pane titles preserve their case and JS shell close_all clea
   );
   page.once("dialog", (dialog) => void dialog.accept("MixedCase"));
   await label.click();
-  const manager = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-manager');
-  await manager.locator('[data-manager-action="rename"]').click();
+  const settings = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings');
+  await settings.locator('[data-settings-action="rename"]').click();
   await expect(label).toHaveText("MixedCase");
-  await expect(manager.locator(".nl-pipe-manager-title")).toHaveText("MixedCase");
+  await expect(settings.locator(".nl-pipe-settings-title")).toHaveText("MixedCase");
   expect(await label.evaluate((node) => getComputedStyle(node).textTransform)).toBe("none");
   expect(
-    await manager.locator(".nl-pipe-manager-title").evaluate((node) => getComputedStyle(node).textTransform),
+    await settings.locator(".nl-pipe-settings-title").evaluate((node) => getComputedStyle(node).textTransform),
   ).toBe("none");
   await label.click();
 

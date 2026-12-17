@@ -78,7 +78,7 @@ import {
   formatCombo,
   type ShortcutDefinition,
 } from "./shortcuts.ts";
-import { DEFAULT_ACTION_KEYS } from "./keymap.ts";
+import { DEFAULT_ACTION_KEYS, EDITOR_KEYBINDINGS } from "./keymap.ts";
 import {
   APP_LOCALES,
   createAppI18n,
@@ -278,8 +278,8 @@ function refreshHelpLocalized(): void {
     return;
   }
   const sections: ReadonlyArray<{ id: string; fields: readonly string[] }> = [
-    { id: "keyboard", fields: ["focus", "move", "movePipe", "resize", "escape", "toggles", "addClose", "panes", "undo"] },
-    { id: "pointer", fields: ["dragPane", "clickChip", "managerTab", "wheel", "empty", "add", "edges", "clickEdge", "longPress", "doubleClick", "touch"] },
+    { id: "keyboard", fields: ["focus", "move", "movePipe", "resize", "escape", "toggles", "addClose", "panes", "undo", "editor"] },
+    { id: "pointer", fields: ["dragPane", "clickChip", "settingsTab", "wheel", "empty", "add", "edges", "clickEdge", "longPress", "doubleClick", "touch"] },
     { id: "model", fields: ["body"] },
     { id: "theme", fields: ["body"] },
     { id: "popouts", fields: ["body"] },
@@ -903,7 +903,7 @@ function resetDemo(): void {
   notify(t("demo.notifications.scenarioRestored", { scenario: scenarioId }), "info");
 }
 
-/** Close all children of the active layer's root (root manager Close all / JS shell close_all). */
+/** Close all children of the active layer's root (root settings Close all / JS shell close_all). */
 function closeAllRoot(): void {
   const doc = history.doc;
   const layer = activeLayerOf(doc);
@@ -1001,7 +1001,7 @@ function applyImport(rawInput: string): void {
   renderLayers();
   scheduleSave();
   importDraft = "";
-  handle.openPipeManager(null);
+  handle.openPipeSettings(null);
   focusActivePane();
   if (errors.length > 0) {
     notify(t("demo.notifications.importedWithIssues", { count: errors.length, first: errors[0] ?? "" }), "warn");
@@ -1522,15 +1522,52 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
 ];
 
-const shortcutDefinitions: ShortcutDefinition[] = ACTIONS.map((action) => ({
-  id: action.id,
-  title: action.label === "↶" ? "Undo" : action.label === "↷" ? "Redo" : action.label,
-  category: action.category,
-  defaultKeys: action.defaultKeys,
-  hint: action.hint,
-}));
+const editorKey = (id: keyof typeof EDITOR_KEYBINDINGS): string[] => [...EDITOR_KEYBINDINGS[id]];
+
+const EDITOR_SHORTCUTS: readonly ShortcutDefinition[] = [
+  {
+    id: "cm-run",
+    title: "Run CodeMirror code",
+    category: "CodeMirror",
+    defaultKeys: editorKey("cm-run"),
+    hint: "Run the JS shell code from the CodeMirror editor",
+  },
+  {
+    id: "cm-delete-line",
+    title: "Delete current line",
+    category: "CodeMirror",
+    defaultKeys: editorKey("cm-delete-line"),
+    hint: "Delete the cursor's line including its newline in CodeMirror",
+  },
+  {
+    id: "cm-complete",
+    title: "Show completions",
+    category: "CodeMirror",
+    defaultKeys: editorKey("cm-complete"),
+    hint: "Open the CodeMirror autocomplete list at the cursor",
+  },
+];
+
+const shortcutDefinitions: ShortcutDefinition[] = [
+  ...ACTIONS.map((action) => ({
+    id: action.id,
+    title: action.label === "↶" ? "Undo" : action.label === "↷" ? "Redo" : action.label,
+    category: action.category,
+    defaultKeys: action.defaultKeys,
+    hint: action.hint,
+  })),
+  ...EDITOR_SHORTCUTS,
+];
 
 const shortcuts = createShortcutManager(shortcutDefinitions);
+
+function currentEditorKeybindings(): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const id of Object.keys(EDITOR_KEYBINDINGS)) {
+    out[id] = [...(shortcuts.get(id)?.keys ?? [])];
+  }
+  return out;
+}
 
 const actionById = new Map<string, ToolbarAction>(ACTIONS.map((action) => [action.id, action]));
 const actionButtons = new Map<string, HTMLButtonElement>();
@@ -1935,19 +1972,19 @@ function toggleHelp(): void {
   openSheet(helpEl);
 }
 
-function openRootManagerTab(tabId: string): void {
+function openRootSettingsTab(tabId: string): void {
   const root = rootPipeOf(history.doc);
   if (!root) return;
-  handle.openPipeManager(root.id, tabId);
+  handle.openPipeSettings(root.id, tabId);
 }
 
 function openImportTab(draft?: string): void {
   if (draft !== undefined) importDraft = draft;
-  openRootManagerTab("import");
+  openRootSettingsTab("import");
 }
 
 function renderImportPanel(slot: HTMLElement): () => void {
-  const wrap = div("manager-tab-panel import-panel");
+  const wrap = div("settings-tab-panel import-panel");
   const note = document.createElement("p");
   note.className = "muted";
   note.innerHTML = t("demo.importSheet.note");
@@ -1987,7 +2024,7 @@ function renderImportPanel(slot: HTMLElement): () => void {
     importDraft = textarea.value;
   };
   const onCancel = (): void => {
-    handle.openPipeManager(null);
+    handle.openPipeSettings(null);
     focusActivePane();
   };
   apply.addEventListener("click", onApply);
@@ -2012,7 +2049,10 @@ function renderImportPanel(slot: HTMLElement): () => void {
 const shellStateStore = createMemoryShellStateStore();
 const loadCodeMirrorEditor: ShellEditorLoader = async (options) => {
   const { createCodeMirrorEditor } = await import("@niri-layout/shell-codemirror");
-  return createCodeMirrorEditor(options);
+  return createCodeMirrorEditor({
+    ...options,
+    keybindings: () => currentEditorKeybindings(),
+  });
 };
 
 // --- pane rendering -------------------------------------------------------
@@ -2090,21 +2130,21 @@ handle = mountLayout(layoutEl, {
   onPipeRenameRequest(pipeId) {
     renamePipe(pipeId);
   },
-  pipeManagerTabs(_pipe, _context) {
+  pipeSettingsTabs(_pipe, _context) {
     return [
       {
         id: "keys",
-        label: t("demo.managerTabs.keys.label"),
+        label: t("demo.settingsTabs.keys.label"),
         render: (slot) => renderShortcutsPanel(slot),
       },
       {
         id: "import",
-        label: t("demo.managerTabs.import.label"),
+        label: t("demo.settingsTabs.import.label"),
         render: (slot) => renderImportPanel(slot),
       },
     ];
   },
-  renderPipeManagerActions(pipe, slot, context) {
+  renderPipeSettingsActions(pipe, slot, context) {
     if (!context.root) return;
     const addHostButton = (
       action: string,
@@ -2114,8 +2154,8 @@ handle = mountLayout(layoutEl, {
     ): HTMLButtonElement => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "nl-pipe-manager-btn nl-pipe-manager-host-btn";
-      button.dataset.hostManagerAction = action;
+      button.className = "nl-pipe-settings-btn nl-pipe-settings-host-btn";
+      button.dataset.hostSettingsAction = action;
       button.textContent = label;
       button.title = title;
       button.addEventListener("click", (event) => {
@@ -2127,8 +2167,8 @@ handle = mountLayout(layoutEl, {
     };
     const layersBtn = addHostButton(
       "layers",
-      t("demo.hostManagerActions.layers.label"),
-      t("demo.hostManagerActions.layers.title"),
+      t("demo.hostSettingsActions.layers.label"),
+      t("demo.hostSettingsActions.layers.title"),
       toggleLayersPanel,
     );
     layersButton = layersBtn;
@@ -2174,13 +2214,13 @@ layoutEl.addEventListener("click", (event) => {
   if (
     target instanceof Element &&
     target.closest(
-      "#layers, .nl-pipe-manager, [data-manager-tab], [data-manager-action], .nl-pipe-strip-add, .nl-pipe-strip-tab, button, a, input, select, textarea, [contenteditable], [data-no-drag]",
+      "#layers, .nl-pipe-settings, [data-settings-tab], [data-settings-action], .nl-pipe-strip-add, .nl-pipe-strip-tab, button, a, input, select, textarea, [contenteditable], [data-no-drag]",
     )
   ) {
     return;
   }
   event.preventDefault();
-  handle.openPipeManager(null);
+  handle.openPipeSettings(null);
   addPane();
 });
 
@@ -2219,7 +2259,7 @@ helpEl.addEventListener("pointerdown", (event) => {
 let recordingShortcut: string | null = null;
 
 function renderShortcutsPanel(slot: HTMLElement): () => void {
-  const wrap = div("manager-tab-panel shortcuts-panel");
+  const wrap = div("settings-tab-panel shortcuts-panel");
   const toolbar = div("shortcuts-toolbar");
   const search = document.createElement("input");
   search.id = "shortcuts-search";
@@ -2262,12 +2302,12 @@ function renderShortcutsPanel(slot: HTMLElement): () => void {
 function toggleShortcuts(): void {
   const root = rootPipeOf(history.doc);
   if (!root) return;
-  if (handle.pipeManager === root.id) {
-    handle.openPipeManager(null);
+  if (handle.pipeSettings === root.id) {
+    handle.openPipeSettings(null);
     focusActivePane();
     return;
   }
-  handle.openPipeManager(root.id, "keys");
+  handle.openPipeSettings(root.id, "keys");
 }
 
 function localizedShortcut(record: { id: string; title: string; category: string; hint?: string }): {
@@ -2276,7 +2316,16 @@ function localizedShortcut(record: { id: string; title: string; category: string
   hint: string;
 } {
   const action = actionById.get(record.id);
-  if (!action) return { title: record.title, category: record.category, hint: record.hint ?? "" };
+  if (!action) {
+    if (record.id.startsWith("cm-")) {
+      return {
+        title: tx(`demo.shortcuts.editor.${record.id}.title`, record.title),
+        category: tx("demo.shortcuts.categories.codeMirror", record.category),
+        hint: tx(`demo.shortcuts.editor.${record.id}.hint`, record.hint ?? ""),
+      };
+    }
+    return { title: record.title, category: record.category, hint: record.hint ?? "" };
+  }
   const title =
     record.id === "undo" || record.id === "redo"
       ? tx(`demo.shortcuts.titles.${record.id}`, record.title)
@@ -2414,8 +2463,8 @@ window.addEventListener("keydown", (event) => {
       closeSheet(openOverlay);
       focusActivePane();
       event.preventDefault();
-    } else if (handle && handle.pipeManager !== null) {
-      handle.openPipeManager(null);
+    } else if (handle && handle.pipeSettings !== null) {
+      handle.openPipeSettings(null);
       focusActivePane();
       event.preventDefault();
     }

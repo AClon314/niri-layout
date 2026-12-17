@@ -95,7 +95,7 @@ test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", asyn
   expect(errors).toEqual([]);
 });
 
-test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, manager, shell and help", async ({ page }) => {
+test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and help", async ({ page }) => {
   await open(page);
   const locale = page.locator("#locale-select");
   await expect(locale).toHaveValue("en_US");
@@ -111,17 +111,17 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, manager, shell and hel
   // Stored document titles stay data, not translated.
   await expect(page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-title')).toHaveText("graph · call graph");
 
-  // DOM chrome injected translator: manager + strip + splitter titles.
+  // DOM chrome injected translator: settings + strip + splitter titles.
   const rootLabel = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label');
   await rootLabel.click();
-  const manager = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-manager');
-  await expect(manager).toBeVisible();
-  await expect(manager.locator('[data-manager-action="rename"]')).toHaveText("重命名");
-  await expect(manager.locator('[data-manager-action="close-all"]')).toHaveText("全部关闭");
-  await expect(manager.locator(".nl-pipe-manager-count")).toHaveText(/个标签页/);
-  await expect(manager.locator('[data-manager-embed-tab="tabs"]')).toHaveText("标签页");
-  await expect(manager.locator('[data-manager-embed-tab="keys"]')).toHaveText("快捷键");
-  await expect(manager.locator('[data-manager-embed-tab="import"]')).toHaveText("导入 JSON");
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await expect(settings.locator('[data-settings-action="rename"]')).toHaveText("重命名");
+  await expect(settings.locator('[data-settings-action="close-all"]')).toHaveText("全部关闭");
+  await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签页/);
+  await expect(settings.locator('[data-settings-embed-tab="tabs"]')).toHaveText("标签页");
+  await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
+  await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveText("导入 JSON");
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
   ).toHaveAttribute("title", "向此分组添加窗格");
@@ -161,7 +161,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, manager, shell and hel
 test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+/");
-  const keyPanel = page.locator('.nl-pipe-manager [data-manager-panel="keys"]');
+  const keyPanel = page.locator('.nl-pipe-settings [data-settings-panel="keys"]');
   await expect(keyPanel).toBeVisible();
   const keyText = async (id: string) =>
     (await page.locator(`.shortcut-row[data-shortcut-id="${id}"] .shortcut-key-btn`).textContent()) ?? "";

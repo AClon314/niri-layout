@@ -86,9 +86,9 @@
               <dt><kbd>Alt</kbd>+<kbd>R</kbd> · <kbd>Alt</kbd>+<kbd>S</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>W</kbd> · <kbd>Alt</kbd>+<kbd>U</kbd>/<kbd>I</kbd></dt>
               <dd>Cycle group meta · cycle strip edge · toggle pipe flow scroll/tabs · focus next/previous layer (niri workspace down/up)</dd>
               <dt><kbd>Alt</kbd>+<kbd>E</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>E</kbd></dt>
-              <dd>Insert a live operation-history pane · a JS eval shell pane (CodeMirror 6 JavaScript highlighting + niri API completion, lazily loaded; <kbd>Ctrl/Cmd+Enter</kbd> runs, <kbd>Ctrl/Cmd+Space</kbd> completes)</dd>
+              <dd>Insert a live operation-history pane · a JS eval shell pane (CodeMirror 6 JavaScript highlighting + niri API completion, lazily loaded; <kbd>Ctrl/Cmd+Enter</kbd> runs, <kbd>Shift+Backspace</kbd> deletes the current line including its newline, <kbd>Alt+Space</kbd> opens completions (rebindable under the CodeMirror section in Keys)</dd>
               <dt><kbd>Alt</kbd>+<kbd>Z</kbd> / <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>Alt</kbd>+<kbd>/</kbd></dt>
-              <dd>Undo / redo (focus changes are not undo steps) · open the shortcut settings sheet</dd>
+              <dd>Undo / redo (focus changes are not undo steps) · open the shortcut settings panel</dd>
             </dl>
           </section>
           <section>
@@ -97,19 +97,19 @@
               <dt>Drag a pane header</dt>
               <dd>Move the pane into any pipe / nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers but only the inner diamond is visible (75% width/height, ~28% area, split into top/right/bottom/left highlight segments, drawn in the primary accent color; outer X wedges and X divider lines are hidden). Matching-axis outer zones reorder/join before/after the target using the existing pipe edge insertion line (no extra hint/overlay); a mismatched outer zone (e.g. top/bottom on a horizontal root) unions with the diamond and creates a new nested pipe. The inner diamond always creates a new nested child pipe even on the same axis (x &gt; x &gt; x adds another strip; Shift hoists into the nearest matching-axis ancestor via the edge line). Same-direction new pipes preserve the original pane width/height (implicit default lengths are materialized), combining keeps the target pane's width, and Ungroup / dragging a pane out of a two-pane group flattens surviving singletons into the parent. Only group mode shows the hint; dropping outside the layout wraps the pane into a new pipe</dd>
               <dt>Click a group strip chip</dt>
-              <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (manager tab is pinned/not closable)</dd>
+              <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (settings tab is pinned/not closable)</dd>
               <dt>Click the pipeName tab</dt>
-              <dd>Open the manager pane: an embedded vertical tabs pipe with sections <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong>. The <strong>tabs</strong> section ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
+              <dd>Open the settings pane: an embedded vertical tabs pipe with sections <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong>. The <strong>tabs</strong> section ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
               <dt>Wheel over pipeName · drag pipeName</dt>
               <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
               <dt>Empty layout (NO PANES) · add pane / pipe</dt>
-              <dd>Click any empty layout space to insert a pane immediately, or press Alt+T. Default new panes are JS shells: Alt+T / Alt+Shift+T / strip + / manager + Pane create a shell whose default code is a runnable <code>niri.addPane("blank", …)</code> example (other kinds include graph/code/list/diag/log/viewport/outliner/properties/timeline/toolbar/iframe/palette/history/shell/blank; <code>niri.addPipe(kind, opts)</code> adds a column). A <code>blank</code> pane has an empty body for distraction-free screenshots. Alt+T creates a vertical group (~50% root width, niri column) when the active pane is on the root or there is none; Alt+Shift+T adds another ~50% column. Inside a vertical group, pane heights follow their content. Rebind in the Keys sheet (Alt+/)</dd>
+              <dd>Click any empty layout space to insert a pane immediately, or press Alt+T. Default new panes are JS shells: Alt+T / Alt+Shift+T / strip + / settings + Pane create a shell whose default code is a runnable <code>niri.addPane("blank", …)</code> example (other kinds include graph/code/list/diag/log/viewport/outliner/properties/timeline/toolbar/iframe/palette/history/shell/blank; <code>niri.addPipe(kind, opts)</code> adds a column). A <code>blank</code> pane has an empty body for distraction-free screenshots. Alt+T creates a vertical group (~50% root width, niri column) when the active pane is on the root or there is none; Alt+Shift+T adds another ~50% column. Inside a vertical group, pane heights follow their content. Rebind in the Keys settings panel (Alt+/)</dd>
               <dt>Click the strip “+”</dt>
               <dd>Insert a new pane into that pipe (<code>onAddPane({ pipeId })</code>) — pinned on the right, its own background and a separator shadow that appears only when the chips actually overflow</dd>
               <dt>Drag a strip chip</dt>
               <dd>Reorder within the group, drop on another pipe/strip to join it, or drag outside the layout to detach a pane into a new pipe (<code>wrap-pane</code>). Works horizontally and vertically: on left/right strips chips stack and drag along the vertical axis. Touch: long-press (~320ms) then drag; swipe along the strip axis to scroll</dd>
               <dt>Click the strip name tab</dt>
-              <dd>Open the pipe's pinned manager tab (layer roots default to <code>niri</code>, nested pipes to <code>Group N</code>); use its Rename button to rename the pipe</dd>
+              <dd>Open the pipe's pinned settings tab (layer roots default to <code>niri</code>, nested pipes to <code>Group N</code>); use its Rename button to rename the pipe</dd>
               <dt>Hover / drag an edge</dt>
               <dd>Edges are invisible hit-boxes by default (show with <code>showSplitters</code> / CSS). Active pane always has a thick accent outer border. In <code>resize</code> mode the peer node gets a dashed rounded bbox while the active side stays solid (active border or whole-pipe solid bbox); in <code>extend</code> when the adjusted node is not active, a dashed gradient fades in toward the active pane's side (0–50% transparent → 33% at the near edge). Every pipe's last child has a trailing edge for resizing along <code>flowAxis</code>, always extend-only (cannot arm/toggle mode)</dd>
               <dt>Click / drag an edge</dt>
@@ -117,7 +117,7 @@
               <dt>Long-press an edge</dt>
               <dd>Hold still and <strong>release</strong> after ~500ms to toggle the owning pipe between <code>flow: scroll</code> (default stack/scroll) and <code>flow: tabs</code> (show only the current tab; others switch from the strip); holding then dragging resizes instead</dd>
               <dt>Double-click a title</dt>
-              <dd>Full niri that pane or pipe (100% of the layout root area, not the whole browser viewport; double-click again or Esc exits). Web fill / Screen are in the manager actions row. Double-click the root pipe's title to call <code>requestFullscreen()</code></dd>
+              <dd>Full niri that pane or pipe (100% of the layout root area, not the whole browser viewport; double-click again or Esc exits). Web fill / Screen are in the settings actions row. Double-click the root pipe's title to call <code>requestFullscreen()</code></dd>
               <dt>Three-finger touch</dt>
               <dd>Scroll the horizontal root pipe (enabled by default; native Touch/Pointer events, no third-party gesturing library)</dd>
               <dt>Wheel / trackpad</dt>
@@ -136,7 +136,7 @@
               <code>size: number | "fit" | "fill"</code> (omitted size in a horizontal flow = ~50% width, vertical flow = fit height).
               Inheritable traits (<code>flow</code>, <code>resizeMode</code>, <code>gap</code>, <code>stripPosition</code>) default to the parent pipe's value;
               explicit values override and <code>null</code> resets to the default. A non-root pipe with <strong>more than one child</strong> (and the horizontal root pipe always) is a tab group and gets a
-              <strong>group strip</strong> (bottom by default, switchable to top/left/right independently of flowAxis) whose first tab is a pinned <code>pipeName</code> manager tab (layer roots default <code>niri</code>, nested <code>Group N</code>),
+              <strong>group strip</strong> (bottom by default, switchable to top/left/right independently of flowAxis) whose first tab is a pinned <code>pipeName</code> settings tab (layer roots default <code>niri</code>, nested <code>Group N</code>),
               scrolling member chips (click to focus, drag to reorder/join/detach) and a pinned “+” button.
               A singleton pane shows no tabs/strip at all until a second member joins. Several groups in one visual column are nested
               pipes; there is no separate <code>tabs</code> node. Group identity is edited with
@@ -162,7 +162,7 @@
             <h3>Pop-outs</h3>
             <p class="muted">
               The Layers panel lives inside the niri layout root at the top z layer and is opened from the root
-              manager tab (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>). The “pop out” toolbar group has four forms for the overlay layer: <strong>Layer</strong>
+              settings tab (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>). The “pop out” toolbar group has four forms for the overlay layer: <strong>Layer</strong>
               (focus it in-document), <strong>PiP</strong> (Document Picture-in-Picture, a second
               <code>mountLayout</code> in the same realm), and <strong>Window</strong> / <strong>Tab</strong>
               (a separate document that loads <code>popout.html</code>). <code>openSurface()</code> marks
