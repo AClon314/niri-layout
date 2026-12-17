@@ -99,7 +99,7 @@
               <dt>Click a group strip chip</dt>
               <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (settings tab is pinned/not closable)</dd>
               <dt>Click the pipeName tab</dt>
-              <dd>Open the settings pane: an embedded vertical tabs pipe with sections <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong>. The <strong>tabs</strong> section ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
+              <dd>Open the settings pane: an embedded vertical tabs pipe with sections <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong> (each a protected fit-content pane). The <strong>tabs</strong> section ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
               <dt>Wheel over pipeName · drag pipeName</dt>
               <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
               <dt>Empty layout (NO PANES) · add pane / pipe</dt>
@@ -111,11 +111,11 @@
               <dt>Click the strip name tab</dt>
               <dd>Open the pipe's pinned settings tab (layer roots default to <code>niri</code>, nested pipes to <code>Group N</code>); use its Rename button to rename the pipe</dd>
               <dt>Hover / drag an edge</dt>
-              <dd>Edges are invisible hit-boxes by default (show with <code>showSplitters</code> / CSS). Active pane always has a thick accent outer border. In <code>resize</code> mode the peer node gets a dashed rounded bbox while the active side stays solid (active border or whole-pipe solid bbox); in <code>extend</code> when the adjusted node is not active, a dashed gradient fades in toward the active pane's side (0–50% transparent → 33% at the near edge). Every pipe's last child has a trailing edge for resizing along <code>flowAxis</code>, always extend-only (cannot arm/toggle mode)</dd>
+              <dd>Edges are invisible hit-boxes by default (show with <code>showSplitters</code> / CSS). Active pane normally has a thick accent outer border; while an edge is hovered/dragged, the highlight is drawn in CSS on the real node (rounded dashed peer outline + directional dashed fade toward the active side) and the solid active border is temporarily replaced. Every pipe's last child has an extend-only trailing edge (never toggles mode)</dd>
               <dt>Click / drag an edge</dt>
-              <dd>First click only <strong>arms</strong> the edge (highlight persists, splitter bar shows); a second click on the same armed edge toggles <code>extend</code> ↔ <code>resize</code>. Any drag movement (≥2px) cancels the click: an unarmed drag just resizes in the current mode without switching. Click elsewhere or press <code>Esc</code> to dismiss the armed edge. Drag behavior: <code>extend</code> grows the previous sibling; <code>resize</code> moves previous +/- and next -/+ keeping their total</dd>
+              <dd>A plain click is inert (no arming). Drag resizes in the current mode: <code>extend</code> grows the previous sibling; <code>resize</code> moves previous +/- and next -/+ keeping their total. Double-click an edge to toggle the adjusted child between <code>fit</code> and <code>max-length</code> (no-limit <code>none</code> falls back to 100% parent length)</dd>
               <dt>Long-press an edge</dt>
-              <dd>Hold still and <strong>release</strong> after ~500ms to toggle the owning pipe between <code>flow: scroll</code> (default stack/scroll) and <code>flow: tabs</code> (show only the current tab; others switch from the strip); holding then dragging resizes instead</dd>
+              <dd>Hold still and <strong>release</strong> after ~500ms to toggle the owning pipe directly between <code>extend</code> ↔ <code>resize</code> (no prior click/activation needed); holding then dragging resizes instead</dd>
               <dt>Double-click a title</dt>
               <dd>Full niri that pane or pipe (100% of the layout root area, not the whole browser viewport; double-click again or Esc exits). Web fill / Screen are in the settings actions row. Double-click the root pipe's title to call <code>requestFullscreen()</code></dd>
               <dt>Three-finger touch</dt>
@@ -194,8 +194,9 @@
               Use the <strong>scenario</strong> selector to switch between <strong>code-graph</strong> and a
               mock <strong>Blender</strong> workspace (3D viewport, outliner, properties, timeline, tool rail).
               The <strong>iframe</strong> pane kind embeds sandboxed local <code>srcdoc</code> content, or a
-              real http(s) URL when the pane title carries one; the <strong>+8 iframes</strong> toolbar action
-              adds batches as one undo step for gradual stress testing. The <strong>lang</strong> selector
+              real http(s) URL when the pane title carries one; the toolbar kind <code>&lt;select&gt;</code> +
+              count <code>&lt;input&gt;</code> + <code>+</code> button adds N panes of the chosen kind to the current pipe
+              as one undo step (e.g. blank ×5 or iframe ×8 for gradual stress testing). The <strong>lang</strong> selector
               switches <strong>en_US / zh_CN</strong> from pure JSON catalogs in <code>@niri-layout/i18n</code>;
               any host i18n framework can inject the same catalog or a custom <code>{ t, locale, revision }</code>
               translator into <code>mountLayout</code>, <code>mountShellPane</code> and pop-out mounts.

@@ -377,6 +377,20 @@ function refreshI18nChrome(): void {
   }
   if (scenarioCaptionEl) scenarioCaptionEl.textContent = t("demo.toolbar.scenario.caption");
   if (localeCaptionEl) localeCaptionEl.textContent = t("demo.toolbar.language.caption");
+  if (addKindSelect) {
+    for (const option of Array.from(addKindSelect.options)) {
+      option.textContent = tx(`demo.panes.kinds.${option.value}.label`, option.value);
+    }
+    addKindSelect.setAttribute("aria-label", t("demo.toolbar.addPanes.kindAria"));
+    const field = addKindSelect.closest<HTMLElement>(".add-panes-field");
+    if (field) field.title = t("demo.toolbar.addPanes.title");
+  }
+  if (addCountInput) addCountInput.setAttribute("aria-label", t("demo.toolbar.addPanes.countAria"));
+  const addButton = document.querySelector<HTMLElement>("#add-count-button");
+  if (addButton) {
+    addButton.title = t("demo.toolbar.addPanes.buttonTitle");
+    addButton.setAttribute("aria-label", t("demo.toolbar.addPanes.buttonAria"));
+  }
   applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
   applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
   applyDragPreviewButton();
@@ -935,20 +949,21 @@ function addManyPanes(count = 100): void {
   commit(`insert-pane ×${count}`, commands);
 }
 
-function addManyIframes(count = 8): void {
+function addManyPanesOfKind(kind: PaneKind, count: number): void {
   const doc = history.doc;
   const pipe = ownerPipeOfPane(doc, activePaneIdOf(doc)) ?? rootPipeOf(doc);
   if (!pipe) return;
+  const amount = Math.max(1, Math.min(500, Math.floor(Number.isFinite(count) ? count : 1)));
   const start = pipe.children.length;
   const commands: LayoutCommand[] = [];
   let last: Pane | null = null;
-  for (let index = 0; index < count; index += 1) {
-    const pane = newPaneOfKind("iframe");
+  for (let index = 0; index < amount; index += 1) {
+    const pane = newPaneOfKind(kind);
     last = pane;
     commands.push({ type: "insert-pane", pane, parentId: pipe.id, index: start + index });
   }
   if (last) commands.push({ type: "focus-pane", paneId: last.id });
-  commit(`insert-iframe ×${count}`, commands);
+  commit(`insert-${kind} ×${amount}`, commands);
 }
 
 function switchScenario(next: ScenarioId): void {
@@ -1380,14 +1395,6 @@ const ACTIONS: readonly ToolbarAction[] = [
     run: () => addManyPanes(100),
   },
   {
-    id: "iframe-stress",
-    label: "+8 iframes",
-    hint: "Insert 8 sandboxed iframe panes as one undo step (gradual stress)",
-    category: "Layout",
-    defaultKeys: actionKeys("iframe-stress"),
-    run: () => addManyIframes(8),
-  },
-  {
     id: "copy",
     label: "Copy JSON",
     hint: "Copy serialize(doc) to the clipboard",
@@ -1616,6 +1623,52 @@ function actionCategory(action: ToolbarAction): string {
   return tx(`demo.toolbar.actions.${action.id}.category`, action.category);
 }
 
+let addKindSelect: HTMLSelectElement | null = null;
+let addCountInput: HTMLInputElement | null = null;
+
+function addManyPanesControl(): void {
+  const field = document.createElement("label");
+  field.className = "size-field add-panes-field";
+  field.title = t("demo.toolbar.addPanes.title");
+  const kindSelect = document.createElement("select");
+  kindSelect.id = "add-kind-select";
+  kindSelect.setAttribute("aria-label", t("demo.toolbar.addPanes.kindAria"));
+  for (const kind of ALL_PANE_KINDS) {
+    const option = document.createElement("option");
+    option.value = kind;
+    option.textContent = tx(`demo.panes.kinds.${kind}.label`, kind);
+    kindSelect.append(option);
+  }
+  kindSelect.value = "iframe";
+  const countInput = document.createElement("input");
+  countInput.id = "add-count-input";
+  countInput.type = "number";
+  countInput.min = "1";
+  countInput.max = "500";
+  countInput.step = "1";
+  countInput.value = "1";
+  countInput.inputMode = "numeric";
+  countInput.setAttribute("aria-label", t("demo.toolbar.addPanes.countAria"));
+  const add = document.createElement("button");
+  add.type = "button";
+  add.id = "add-count-button";
+  add.className = "btn add-panes-button";
+  add.textContent = "+";
+  add.title = t("demo.toolbar.addPanes.buttonTitle");
+  add.setAttribute("aria-label", t("demo.toolbar.addPanes.buttonAria"));
+  add.addEventListener("click", () => {
+    if (!addKindSelect || !addCountInput) return;
+    const kind = addKindSelect.value as PaneKind;
+    if (!ALL_PANE_KINDS.includes(kind)) return;
+    const raw = Number(addCountInput.value);
+    addManyPanesOfKind(kind, Number.isFinite(raw) ? raw : 1);
+  });
+  field.append(kindSelect, countInput, add);
+  actionsEl.append(field);
+  addKindSelect = kindSelect;
+  addCountInput = countInput;
+}
+
 function buildToolbar(): void {
   const scenarioField = document.createElement("label");
   scenarioField.className = "size-field scenario-field";
@@ -1698,7 +1751,7 @@ function buildToolbar(): void {
   addButton("drag-preview");
   addDivider();
   addButton("stress");
-  addButton("iframe-stress");
+  addManyPanesControl();
   addDivider();
   addButton("copy");
   addDivider();

@@ -26,15 +26,18 @@
  * laid out inside the remaining box.
  */
 import {
+  DEFAULT_MAX_LENGTH,
   getLayer,
   getNode,
   isAncestor,
+  isMaxLengthValue,
   pathOf,
   resolvePipeTraits,
   type Axis,
   type LayerId,
   type LayoutDoc,
   type LayoutNode,
+  type MaxLength,
   type NodeId,
   type PaneId,
   type Pipe,
@@ -73,6 +76,38 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOptions = {
   minPipeSize: 120,
   maxPipeSize: 2400,
 };
+
+/**
+ * Resolve a `maxLength` token to pixels along a parent's visible flow-axis
+ * extent. `"none"` returns `Infinity`; percentages use `parentExtent`; viewport
+ * units use the layout viewport size. Unknown/omitted values fall back to the
+ * schema default (`100%`).
+ */
+export function resolveMaxLengthPx(
+  value: MaxLength | null | undefined,
+  parentExtent: number,
+  optionsInput: Partial<LayoutOptions> = {},
+): number {
+  const token = typeof value === "string" && isMaxLengthValue(value) ? value : DEFAULT_MAX_LENGTH;
+  if (token === "none") return Number.POSITIVE_INFINITY;
+  const options = defaultLayoutOptions(optionsInput);
+  if (token === "0") return 0;
+  const match = /^(\d+(?:\.\d+)?|\.\d+)([a-z%]+)$/.exec(token);
+  if (!match) return Math.max(0, parentExtent);
+  const amount = Number(match[1]);
+  const unit = match[2];
+  if (unit === "%") return Math.max(0, (parentExtent * amount) / 100);
+  if (unit === "px") return amount;
+  if (unit === "vw" || unit === "dvw" || unit === "svw" || unit === "lvw") {
+    return (options.viewportWidth * amount) / 100;
+  }
+  if (unit === "vh" || unit === "dvh" || unit === "svh" || unit === "lvh") {
+    return (options.viewportHeight * amount) / 100;
+  }
+  if (unit === "vmin") return (Math.min(options.viewportWidth, options.viewportHeight) * amount) / 100;
+  if (unit === "vmax") return (Math.max(options.viewportWidth, options.viewportHeight) * amount) / 100;
+  return Math.max(0, parentExtent);
+}
 
 export function defaultLayoutOptions(overrides: Partial<LayoutOptions> = {}): LayoutOptions {
   const out = { ...DEFAULT_LAYOUT_OPTIONS };
@@ -145,6 +180,8 @@ export interface NodeBox {
   resizeMode?: "extend" | "resize";
   /** Pipe: resolved effective gap between its children in px. */
   gap?: number;
+  /** Pipe: resolved inherited max child length token (CSS length or "none"). */
+  maxLength?: MaxLength;
   /** Pipe: tab-group identity copied from the node. */
   label?: string;
   color?: string;
@@ -355,6 +392,7 @@ function layoutHiddenNode(input: {
     flowMode: traits.flow,
     resizeMode: traits.resizeMode,
     gap: traits.gap ?? options.gap,
+    maxLength: traits.maxLength,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
     ...(pipe.color !== undefined ? { color: pipe.color } : {}),
   };
@@ -388,6 +426,7 @@ function pipeStripGeometry(
   scrollPadding = 0,
 ): {
   inner: Rect;
+  visible: Rect;
   stripRect: Rect | null;
   stripWidth: number;
   stripHeight: number;
@@ -445,6 +484,7 @@ function pipeStripGeometry(
     };
     stripHeight = headerSize;
   }
+  const visible: Rect = { ...inner };
   if (scrollPadding > 0) {
     const inset = Math.min(scrollPadding, inner.width / 2, inner.height / 2);
     inner = {
@@ -454,7 +494,7 @@ function pipeStripGeometry(
       height: Math.max(0, inner.height - inset * 2),
     };
   }
-  return { inner, stripRect, stripWidth, stripHeight };
+  return { inner, visible, stripRect, stripWidth, stripHeight };
 }
 
 function stripConsumesAxis(side: StripPosition, axis: Axis): boolean {
@@ -468,7 +508,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const gap = traits.gap ?? options.gap;
   const stripPosition = traits.stripPosition;
   const hasStrip = pipeHasStrip(pipe, input.isRoot);
-  const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
+  const { inner, visible, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
     box,
     stripPosition,
     hasStrip,
@@ -476,6 +516,9 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     options.scrollPadding,
   );
   const innerFlow = axis === "x" ? inner.width : inner.height;
+  // `100%` is the parent's visible DOM length (the scroll body), which still
+  // includes the scroll-padding margin around the geometry track.
+  const maxLengthReference = axis === "x" ? visible.width : visible.height;
   const flow = traits.flow;
 
   if (flow === "tabs") {
@@ -509,6 +552,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       flowMode: traits.flow,
       resizeMode: traits.resizeMode,
       gap,
+      maxLength: traits.maxLength,
       ...(pipe.label !== undefined ? { label: pipe.label } : {}),
       ...(pipe.color !== undefined ? { color: pipe.color } : {}),
     };
@@ -517,10 +561,19 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       const child = doc.nodes[childId];
       if (!child) continue;
       if (childId === activeId) {
+        const maxExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options);
+        const extent =
+          Number.isFinite(maxExtent) && maxExtent < innerFlow
+            ? Math.max(minExtent(child, axis, options), maxExtent)
+            : innerFlow;
+        const activeBox =
+          axis === "x"
+            ? { ...inner, width: extent }
+            : { ...inner, height: extent };
         const rendered = layoutNode({
           doc,
           node: child,
-          box: { ...inner },
+          box: activeBox,
           parentId: pipe.id,
           layerId,
           depth: depth + 1,
@@ -587,10 +640,15 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const available = innerFlow - gapTotal - fixedAndFit;
   const fillExtent = fillCount > 0 ? Math.max(0, available / fillCount) : 0;
 
+  const maxChildExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options);
   for (const entry of entries) {
     if (entry.mode === "fixed") entry.extent = entry.fixed;
     else if (entry.mode === "fit") entry.extent = entry.intrinsic;
     else entry.extent = Math.max(fillExtent, minExtent(entry.node, axis, options));
+    if (Number.isFinite(maxChildExtent) && entry.extent > maxChildExtent) {
+      // max-length only caps; it never raises a smaller explicit/minimum size.
+      entry.extent = Math.max(minExtent(entry.node, axis, options), maxChildExtent);
+    }
   }
 
   const contentExtent = entries.reduce((sum, entry) => sum + entry.extent, 0) + gapTotal;
@@ -626,6 +684,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     flowMode: traits.flow,
     resizeMode: traits.resizeMode,
     gap,
+    maxLength: traits.maxLength,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
     ...(pipe.color !== undefined ? { color: pipe.color } : {}),
   };

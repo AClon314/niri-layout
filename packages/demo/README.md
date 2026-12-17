@@ -56,7 +56,7 @@ circular.
 | `size: fit/fill/420/240` | `set-node-size` on the active pane |
 | `Layers` (root settings) | toggles the layer switcher panel (`focus-layer`, `set-layer-style`); panel lives at the top of `.nl-root` |
 | `+100 panes` | 100 `insert-pane` commands as one undo step (`applyBatch`) |
-| `+8 iframes` | 8 sandboxed iframe panes as one undo step (`srcdoc` local mock; gradual stress 8→16→undo) |
+| kind + count + `+` | Add N panes of the selected `ALL_PANE_KINDS` type to the current pipe as one undo step (e.g. `blank` ×5 or `iframe` ×8) |
 | `Close all` (root settings) / `niri.close_all()` | clears the active root pipe (no demo toolbar Clear button) |
 | `Copy JSON` / `Import JSON` (settings `import json` tab) | `serialize` / `deserialize` (+ repaired-issue warning) |
 | settings tabs | embedded vertical tabs pipe: `tabs` (current batch settings), `keys` (shortcut editor), `import json` (import doc); root action row injects `Layers`; scrollable body with fixed strip |

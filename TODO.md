@@ -47,6 +47,8 @@
 | M6.30 双场景 / iframe / i18n / Alt 快捷键 / TUI parity / 原语重构 | 完成 | demo 新增 code-graph + mock Blender 双场景（viewport/outliner/properties/timeline/toolbar，scenario 持久化）；新增 iframe pane（真实 URL/本地 srcdoc、sandbox、lazy、非激活 pointer-events:none）与 `+8 iframes` 渐进压测（8→16→undo e2e）；默认快捷键重设计为 Alt ≈ niri Mod（`keymap.ts` 共享，DOM/TUI 同语义，TUI ESC/CSI parser + keymap parity 测试）；TUI 使用 box.inner/stripRect/四边 stripPosition/flowMode，支持增删 pane/pipe、resize、flow/meta/strip、layers/help 面板、隐藏层与可分享 `createTermSession`；`@niri-layout/i18n` 纯 JSON en_US/zh_CN + 零依赖 createI18n，DOM/shell-web/shell-codemirror/demo 支持注入与实时切换（DOM revision 缓存失效，demo lang 选择器）；原语重构：core WeakMap TreeIndex + InNodes/subtree/parentPipeOf 共享原语、mutable helpers 统一 commands/validate/navigate、boundsFromOptions overrides、shell Size/editorOptions 工厂、ALL_PANE_KINDS 单一注册表；对抗评审结论：暂不拆 core/dom 大包，不先做 blanket 性能重写，以渐进 iframe 压测 + TreeIndex 消除线性扫描；字典纯数据校验/tests；bun test 342 pass，e2e 94 pass（新增 scenarios.spec 4 tests）；对抗评审：不先拆 core/dom 包/不做 blanket 重写，采用 TreeIndex + 渐进 iframe 压测；当前机器 perf：2000 pane geom 0.70ms / mount 55.7ms / update p50 14.20ms / scroll-drag p95 33.4ms（需后续针对 2000-pane 做 profile，不阻塞本次） |
 | M6.31 | 交互细节补齐：背景区域滚轮按 flowAxis 滚动；每个 pipe 末尾子节点 trailing edge 仅 extend 不可切模式；singleton pipe 在父 strip/子 chip 显示唯一成员 title、保留 pipeName 待新成员加入恢复；e2e 覆盖 | ✅ | 2026-12-16 |
 | M6.32 | 设置面板升级为内嵌竖向 tabs pipe（`.nl-pipe` / `nl-pipe-body[data-flow=y]` 原生滚动 / `nl-pipe-track` / strip），分区 `tabs` / `keys` / `import json`；runtime-only `data-protected`，不可 dissolve、tabs 不可拖出/加入其它 pipe；Strip 按钮改 `<select>`；strip `+` 仅溢出时显示阴影；空布局 `.nl-root overflow:clip` 不再可滚；Alt+ArrowLeft/Right 接管避免浏览器前进后退；e2e 覆盖 | ✅ | 2026-12-17 |
+| M6.33 | 视觉/交互打磨：primary 按钮对比度、下伸部 line-height、设置 3 tabs 变 protected fit-content panes、长按 edge 直接切 extend↔resize（移除点击预激活）、双击 edge 切 fit↔maxLength、统一 `--layout-radius`、node-local CSS 圆角虚线/渐变 edge 高亮、`maxLength` 可继承 trait（默认100%，none 唯一无限制写法，支持 %/px/vw/vh/vmin/vmax）、demo 顶栏类型+数量+`+` 批量插入 | ✅ | 2026-12-17 |
+| M6.34 | 对抗审计：resize 高亮从 JS overlay div 迁到真实节点 CSS `::after`（滚动/过渡/预览自动跟随）；移除 `.nl-pane-drop-x` 死几何/三角计算；drop indicator/line/hint 跨帧复用；CSS 半径单一 token；其余 splitter hitbox/drop hit-test/camera 保留 JS 的证据与边界 | ✅ | 2026-12-17 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 
@@ -65,7 +67,7 @@
 - [x] 只有 active 层可交互（其它层 `inert` + `pointer-events:none`）。
 - [x] **Pipe** 取代 column：`flowAxis` 畅通（可滚动）、交叉轴固定（子节点铺满）。
 - [x] `Pipe.flow: "scroll" | "tabs"`：默认 `scroll` 按 size 堆叠滚动；`tabs` 只呈现一个当前 tab（activePane 所在子节点，否则第一个）并填满 inner（扣 strip），其他 tab 隐藏但保留 DOM，通过 strip 切换。`size:"fill"` 仍表示平分剩余空间（与 flow 无关）。
-- [x] **继承 traits**：`flow` / `resizeMode` / `gap` 省略=继承父 pipe，显式覆盖，`null` 重置默认；`resolvePipeTraits` 用 WeakMap(不可变 doc) 缓存；新插入子 pipe 默认继承。
+- [x] **继承 traits**：`flow` / `resizeMode` / `gap` / `stripPosition` / `maxLength` 省略=继承父 pipe，显式覆盖，`null` 重置默认；`resolvePipeTraits` 用 WeakMap(不可变 doc) 缓存；新插入子 pipe 默认继承；`maxLength` 默认 `"100%"`，`"none"` 是唯一无限制写法（`%` 相对父可见 DOM 长度，支持 px/vw/vh/vmin/vmax 等）。
 - [x] **Size**：`number | "fit" | "fill"`；省略 size 时：沿 x 轴默认 ~50% 可见长度（横向滚动列），沿 y 轴默认 `"fit"`（内容高度）。
 - [x] `"fit"` 由 DOM 测量回填（`.nl-pane-content` 自然高度 + header），无测量环境用 min/default 兜底。
 - [x] **Pipe = TabGroup**：一个 Pipe 独占一个标签组，`label`/`color` 是组身份；scroll 模式子节点沿
@@ -123,7 +125,7 @@ Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 - [x] 原生滚动：每个 pipe（含 root）都在自己的 `.nl-pipe-body` 滚，strip 固定在外；不接管 wheel/trackpad。
 - [x] transform 定位；几何唯一来源；只允许回填 pane 内容测量。
 - [x] 一个 `ResizeObserver` 观察容器 + 所有 pane content；rAF 合帧。
-- [x] CSS 变量：gap/padding/radius/transition/header-size/accent/bg/min-max 等；圆角可按 pipe/pane/strip/tab/control/row/root/fill 分部件覆盖，设置 tab 激活不透明背景可覆盖。
+- [x] CSS 变量：gap/padding/radius/transition/header-size/accent/bg/min-max 等；圆角统一单一 `--layout-radius` token（不再按部件拆分），设置 tab 激活不透明背景可覆盖。
 - [x] 密度与视觉：density compact/default/touch（auto coarse pointer），文字/间距/控件尺寸公开变量可独立覆盖；默认控件 32px；统一 gap + 每 pipe 继承 gap；三套主题 + 数据属性 theme/density。
 - [x] 相机动画：默认开启、CSS easing/duration 可配、可关闭、输入抢占取消、reduced-motion 禁用。
 - [x] 统一激活原语 `activate(target, { by, camera, focusDom, emitCommand, closeSettings })`：Pipe/Pane 解析、相机策略显式化、来源 `by` 透传 `onActivate`；pipeName 滚轮切 tab 后相机 nearest 跟随。
@@ -134,7 +136,7 @@ Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 - [x] 统一 ungroup 原语：非 root pipe 去除子节点后剩 1 子自动提升到父槽位并传播 size，空 pipe 清理；core 结构命令共用 promote/normalize。
 - [x] 组合/解体尺寸记忆：group/wrap 继承槽位宽度（anchor pane / 源列），跨轴 move 清旧 token，dissolve 跨轴传播 pipe 宽度。
 - [x] 条带位置 `stripPosition: bottom|top|left|right`（继承/null 重置）+ 命令 + settings 循环 + 纵向滚动/拖拽；NodeBox `inner/stripRect` 统一几何。
-- [x] 视觉状态区分：active pane = accent 粗外 border；resize pair = peer 虚线 bbox + active 实线/border；extend 非 active 调整节点 = 朝 active 方向 0–50% 透明→33% 的虚线渐变；drop target 只涂 body；Expand/Screen 状态属性；UX 审计与 Mermaid 在 `UX.md`。
+- [x] 视觉状态区分：正常 active pane = accent 粗外 border；edge 悬停/拖动时用真实节点本地 CSS `::after` 圆角虚线（peer）/方向渐变（active 或调整侧），`.is-edge-active` 期间临时隐藏实线 active border；无 `.nl-resize-bbox`/`.nl-resize-fade` overlay；drop target 只涂 body；Expand/Screen 状态属性；UX 审计与 Mermaid 在 `UX.md`。
 - [x] X 视觉精简：外圈 X/分界线隐藏、仅 accent 内圈菱形 4 段可见；reorder/hoist 改用已有 edge 插入线（无 hint/overlay）；同向新建 pipe 保留 pane 原 flowAxis 长度（group `paneSizes` / wrap `paneSize`）。
 - [x] Demo 顶栏去掉品牌与 Pane/Pipe +/-，undo/redo 用 ↶/↷；全局快捷键设置（VSCode 式，`Mod+/`）；历史 pane；browser JS shell + bridge 契约；pane 头栏 × 按钮。
 - [x] Demo 顶栏继续收敛：去掉 Group/Clear/Keys/Import/Layers，入口迁入 root settings（`renderPipeSettingsActions`）；Layers 面板嵌入 `.nl-root` 顶层；NO PANES 点击空白新增 pane；`scrollPadding`/`--layout-scroll-padding` 滚动间隙；pipeName 保留大小写；shell `close_all()`。

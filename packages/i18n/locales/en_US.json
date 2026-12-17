@@ -487,11 +487,6 @@
           "label": "Layer +",
           "hint": "Focus the layer above (niri workspace down)",
           "category": "View"
-        },
-        "iframe-stress": {
-          "label": "+8 iframes",
-          "hint": "Insert 8 sandboxed iframe panes as one undo step (gradual stress)",
-          "category": "Layout"
         }
       },
       "scenario": {
@@ -503,6 +498,13 @@
         "caption": "lang",
         "title": "Interface language",
         "ariaLabel": "Interface language"
+      },
+      "addPanes": {
+        "title": "Add panes of one kind to the current pipe in one undo step",
+        "kindAria": "Pane kind to add",
+        "countAria": "Number of panes to add",
+        "buttonAria": "Add panes to the current pipe",
+        "buttonTitle": "Add the selected count of panes"
       }
     },
     "hostSettingsActions": {
@@ -646,19 +648,19 @@
           "title": "Pointer",
           "dragPane": "Drag a pane header to move the pane into any pipe or nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers: the outer X reorders/joins on the matching axis, while the inner diamond always creates a new nested child pipe; Shift hoists into the nearest matching-axis ancestor. Dropping outside the layout wraps the pane into a new pipe.",
           "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the settings tab is pinned and not closable).",
-          "settingsTab": "Click the pipeName tab to open the settings panell, an embedded vertical tabs pipe with sections tabs / keys / import json. tabs selects members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
+          "settingsTab": "Click the pipeName tab to open the settings panell, an embedded vertical tabs pipe whose sections are protected fit-content panes: tabs / keys / import json. tabs selects members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
           "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe. Wheel over non-interactive background (gaps, padding, empty panes) scrolls the nearest pipe along its flowAxis; the pinned \"+\" separator shadow appears only when chips overflow.",
-          "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. Add pane / add pipe default to a JS shell; blank panes have an empty body for distraction-free screenshots.",
+          "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. The toolbar kind + count + button adds N panes of the chosen kind to the current pipe in one undo step (e.g. blank ×5). Add pane / add pipe default to a JS shell; blank panes have an empty body for distraction-free screenshots.",
           "add": "Click the strip “+” to insert a new pane into that pipe. Drag strip chips to reorder, join another pipe, or drag outside the layout to detach a pane into a new pipe.",
-          "edges": "Hover or drag an edge: active panes always show a thick accent border; resize mode marks the peer with a dashed bbox, extend fades toward the active side. Every pipe's last child has a trailing edge that is extend-only (never arms/toggles resizeMode).",
-          "clickEdge": "First click arms the edge; a second click toggles extend ↔ resize. Any drag movement cancels the click and resizes in the current mode; Esc dismisses the armed edge.",
-          "longPress": "Hold still and release after ~500ms to toggle the owning pipe between flow: scroll and flow: tabs; holding then dragging resizes instead.",
-          "doubleClick": "Double-click a title to Full niri that pane or pipe. Double-click the root pipe's title to request native fullscreen.",
+          "edges": "Hover or drag an edge: the highlight is drawn with CSS on the real node (rounded dashed outline for the peer, directional dashed fade toward the active pane) so it follows scroll, resize previews and transitions. While an edge is active the solid active border is temporarily replaced by that fade. Every pipe's last child has an extend-only trailing edge (never toggles mode). Unify radii with --layout-radius.",
+          "clickEdge": "A plain click on an edge is inert (no arming). Dragging resizes in the current mode (extend or resize).",
+          "longPress": "Hold still and release after ~500ms to toggle the owning pipe directly between extend ↔ resize — no prior click or edge activation is needed. Holding then dragging resizes instead; trailing edges never toggle mode.",
+          "doubleClick": "Double-click a title to Full niri that pane or pipe (root title: native fullscreen). Double-click an edge to toggle the adjusted child between fit-content and max-length (maxLength none falls back to 100% of the parent length).",
           "touch": "Three-finger touch scrolls the horizontal root pipe. Wheel over a strip scrolls its chips sideways."
         },
         "model": {
           "title": "Model in one screen",
-          "body": "LayoutDoc (version 3) holds a layers z stack. Each layer is an independent niri instance with a rootId pipe, activePaneId, host style and detached flag. A pipe is both a tab group and a scroll tunnel: flow: scroll stacks/scrolls children, flow: tabs shows only the active tab. Sizes are number | fit | fill. Inheritable traits (flow, resizeMode, gap, stripPosition) default to the parent pipe; explicit values override and null resets. A non-root pipe with more than one child, and the horizontal root pipe, gets a group strip with a pinned pipeName tab, scrolling chips and a pinned + button. Use set-pipe-meta to rename/recolour."
+          "body": "LayoutDoc (version 3) holds a layers z stack. Each layer is an independent niri instance with a rootId pipe, activePaneId, host style and detached flag. A pipe is both a tab group and a scroll tunnel: flow: scroll stacks/scrolls children, flow: tabs shows only the active tab. Sizes are number | fit | fill. Inheritable traits (flow, resizeMode, gap, stripPosition, maxLength) default to the parent pipe; explicit values override and null resets. maxLength is a CSS length cap along the parent flow axis (default 100% of the parent's visible length; the only no-limit spelling is none; viewport units like 100vw/100vh work). A non-root pipe with more than one child, and the horizontal root pipe, gets a group strip with a pinned pipeName tab, scrolling chips and a pinned + button. Use set-pipe-meta to rename/recolour."
         },
         "theme": {
           "title": "Density, theme & camera",

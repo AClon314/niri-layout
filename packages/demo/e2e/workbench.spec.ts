@@ -563,14 +563,13 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
           Number.parseFloat(getComputedStyle(el).opacity),
         ]),
       );
-      const diagonal = root.querySelector(".nl-pane-drop-x.is-a") as HTMLElement;
       const style = getComputedStyle(root);
       return {
         highlight: root.dataset.highlight,
         rootWidth: root.getBoundingClientRect().width,
         zones,
         diamonds,
-        diagonalDisplay: getComputedStyle(diagonal).display,
+        diagonalCount: root.querySelectorAll(".nl-pane-drop-x").length,
         dropNewVar: style.getPropertyValue("--layout-drop-new-color").trim(),
         dropHoistVar: style.getPropertyValue("--layout-drop-hoist-color").trim(),
       };
@@ -635,7 +634,7 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
   expect(outerTop.zones.left!.display).toBe("none");
   expect(outerTop.diamonds.top).toBeLessThan(0.5);
   expect(outerTop.diamonds.top).toBeCloseTo(outerTop.diamonds.left!, 5);
-  expect(outerTop.diagonalDisplay).toBe("none");
+  expect(outerTop.diagonalCount).toBe(0);
   expect(outerTop.dropNewVar).toBe("");
   expect(outerTop.dropHoistVar).toBe("");
   await page.mouse.up();

@@ -53,11 +53,14 @@ test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", asyn
   page.on("pageerror", (error) => errors.push(String(error)));
   await open(page);
   const before = await paneCount(page);
-  const stress = page.locator('#actions button[data-action="iframe-stress"]');
-  await expect(stress).toHaveText("+8 iframes");
+  const kindSelect = page.locator("#add-kind-select");
+  const countInput = page.locator("#add-count-input");
+  const addButton = page.locator("#add-count-button");
+  await expect(kindSelect).toHaveValue("iframe");
+  await countInput.fill("8");
 
   const start8 = Date.now();
-  await stress.click();
+  await addButton.click();
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
   await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(8);
   expect(await paneCount(page)).toBe(before + 8);
@@ -78,7 +81,7 @@ test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", asyn
 
   // Second batch: 16 iframes total; one history entry per batch.
   const start16 = Date.now();
-  await stress.click();
+  await addButton.click();
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(16);
   expect(await paneCount(page)).toBe(before + 16);
   expect(Date.now() - start16).toBeLessThan(6000);
@@ -93,6 +96,52 @@ test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", asyn
   await page.locator('#actions button[data-action="redo"]').click();
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
   expect(errors).toEqual([]);
+});
+
+test("toolbar add control: kind select + count adds blank ×5 to the current pipe in one undo step", async ({
+  page,
+}) => {
+  await open(page);
+  const pipeId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const pane = (doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId ?? null) as string | null;
+    if (!pane) return null;
+    for (const node of Object.values(doc.nodes)) {
+      if (node.kind === "pipe" && node.children.includes(pane)) return node.id;
+    }
+    return null;
+  });
+  expect(pipeId).not.toBeNull();
+  const before = await page.evaluate((id) => {
+    const node = window.__niriDemo.doc().nodes[id!] as { kind: "pipe"; children: string[] };
+    return node.children.length;
+  }, pipeId);
+  await page.locator("#add-kind-select").selectOption("blank");
+  await page.locator("#add-count-input").fill("5");
+  await page.locator("#add-count-button").click();
+  await expect.poll(async () => page.evaluate((id) => {
+    const doc = window.__niriDemo.doc();
+    const node = doc.nodes[id!] as { kind: "pipe"; children: string[] };
+    return node.children.filter((childId) => {
+      const child = doc.nodes[childId] as { kind: string; title?: string };
+      return child.kind === "pane" && (child.title ?? "").startsWith("blank");
+    }).length;
+  }, pipeId)).toBeGreaterThanOrEqual(0);
+  const after = await page.evaluate((id) => {
+    const doc = window.__niriDemo.doc();
+    const node = doc.nodes[id!] as { kind: "pipe"; children: string[] };
+    return node.children.length;
+  }, pipeId);
+  expect(after).toBe(before + 5);
+  await expect(page.locator(".nl-pane.pane-kind-blank")).toHaveCount(5);
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect(page.locator(".nl-pane.pane-kind-blank")).toHaveCount(0);
+  expect(
+    await page.evaluate((id) => {
+      const node = window.__niriDemo.doc().nodes[id!] as { kind: "pipe"; children: string[] };
+      return node.children.length;
+    }, pipeId),
+  ).toBe(before);
 });
 
 test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and help", async ({ page }) => {

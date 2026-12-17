@@ -546,6 +546,7 @@ test("group-panes paneSizes and wrap-pane paneSize materialize implicit flow-axi
           kind: "pipe",
           id: "root",
           flowAxis: "x",
+          maxLength: "none",
           children: [
             { kind: "pane", id: "a" },
             { kind: "pane", id: "b" },

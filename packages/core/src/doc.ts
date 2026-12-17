@@ -28,6 +28,26 @@ export type Axis = "x" | "y";
 export type StripPosition = "bottom" | "top" | "left" | "right";
 
 /**
+ * Cap on a child's extent along its parent pipe's flow axis. A CSS length
+ * (`"100%"`, `"100vw"`, `"100vh"`, `"320px"`, …) or the single explicit
+ * no-limit state `"none"`. `"100%"` is relative to the parent pipe's visible
+ * flow-axis extent; viewport units use `LayoutOptions.viewportWidth/Height`.
+ * The only spelling for "no limit" is `"none"` (never `""` or a bare null).
+ */
+export type MaxLength = string;
+
+/** True for a valid `maxLength` token (CSS length subset or `"none"`). */
+export function isMaxLengthValue(value: unknown): value is MaxLength {
+  if (typeof value !== "string") return false;
+  if (value === "none") return true;
+  return /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|vw|vh|vmin|vmax|dvw|dvh|svw|svh|lvw|lvh))$/.test(
+    value,
+  );
+}
+
+export const DEFAULT_MAX_LENGTH = "100%";
+
+/**
  * How a node claims space along its parent's `flowAxis`:
  * - `number` 固定像素
  * - `"fit"` 内容自适应（pane 由内容测量，pipe 由子节点累加）
@@ -101,6 +121,15 @@ export interface Pipe {
    * left/right strip, a horizontal pipe a top/bottom strip.
    */
   stripPosition?: StripPosition | null;
+  /**
+   * Maximum extent (along this pipe's `flowAxis`) that each child may claim,
+   * expressed as a CSS length (`"100%"` relative to this pipe's visible inner
+   * flow extent, or viewport units like `"100vw"`), or `"none"` for no limit.
+   * Inherited pipe trait: omitted = inherit, `null` = reset to the default
+   * `"100%"`, explicit value = override. The only no-limit spelling is
+   * `"none"`.
+   */
+  maxLength?: MaxLength | null;
 }
 
 export type LayoutNode = Pipe | Pane;
@@ -158,6 +187,7 @@ export interface PipeInput {
   resizeMode?: "extend" | "resize" | null;
   gap?: number | null;
   stripPosition?: StripPosition | null;
+  maxLength?: MaxLength | null;
   children?: NodeInput[];
 }
 
@@ -213,6 +243,7 @@ export function createPipe(input: {
   resizeMode?: "extend" | "resize" | null;
   gap?: number | null;
   stripPosition?: StripPosition | null;
+  maxLength?: MaxLength | null;
   children?: NodeId[];
 }): Pipe {
   const pipe: Pipe = {
@@ -238,6 +269,9 @@ export function createPipe(input: {
     input.stripPosition === null
   ) {
     pipe.stripPosition = input.stripPosition;
+  }
+  if (input.maxLength === null || isMaxLengthValue(input.maxLength)) {
+    pipe.maxLength = input.maxLength;
   }
   return pipe;
 }
@@ -330,6 +364,7 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       ...(node.resizeMode !== undefined ? { resizeMode: node.resizeMode } : {}),
       ...(node.gap !== undefined ? { gap: node.gap } : {}),
       ...(node.stripPosition !== undefined ? { stripPosition: node.stripPosition } : {}),
+      ...(node.maxLength !== undefined ? { maxLength: node.maxLength } : {}),
     });
     nodes[pipe.id] = pipe;
     if (pipe.label === undefined) unlabelledPipes.push(pipe.id);
@@ -434,6 +469,8 @@ export interface PipeTraits {
   gap: number | null;
   /** Effective tab-strip edge. */
   stripPosition: StripPosition;
+  /** Effective child max length token (`"none"` = unlimited). */
+  maxLength: MaxLength;
 }
 
 interface TreeIndex {
@@ -458,6 +495,7 @@ const DEFAULT_PIPE_TRAITS: PipeTraits = {
   resizeMode: "extend",
   gap: null,
   stripPosition: "bottom",
+  maxLength: DEFAULT_MAX_LENGTH,
 };
 
 /**
@@ -590,7 +628,13 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
         : current.stripPosition === null
           ? "bottom"
           : current.stripPosition;
-    traits = { flow, resizeMode, gap, stripPosition };
+    const maxLength =
+      current.maxLength === undefined
+        ? traits.maxLength
+        : current.maxLength === null
+          ? DEFAULT_MAX_LENGTH
+          : current.maxLength;
+    traits = { flow, resizeMode, gap, stripPosition, maxLength };
     cache.resolved.set(current.id, traits);
   }
   cache.resolved.set(pipeId, traits);

@@ -6,6 +6,7 @@
  * Zero runtime dependencies, no DOM access, runs in Node / Bun / workers.
  */
 export {
+  DEFAULT_MAX_LENGTH,
   LAYOUT_VERSION,
   activeLayer,
   activePaneId,
@@ -27,6 +28,7 @@ export {
   getPane,
   getPipe,
   isAncestor,
+  isMaxLengthValue,
   isRootPipe,
   layerNodeIds,
   layerOfNode,
@@ -50,6 +52,7 @@ export {
   type LayerStyle,
   type LayoutDoc,
   type LayoutNode,
+  type MaxLength,
   type NodeId,
   type NodeInput,
   type NodePosition,
@@ -97,6 +100,7 @@ export {
   nodeExtent,
   pipeHasStrip,
   pipeSizeOf,
+  resolveMaxLengthPx,
   planPipeExpand,
   scrollPlanForPane,
   slotOffsetInPipe,

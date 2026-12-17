@@ -11,6 +11,7 @@ import {
   collectSubtreePaneIds,
   createPipe,
   emptyLayout,
+  isMaxLengthValue,
   nextId,
   nextPipeLabel,
   nextRootPipeLabel,
@@ -147,6 +148,15 @@ export function validate(doc: unknown): ValidationResult {
     ) {
       errors.push(
         `nodes.${key}.stripPosition: expected "bottom" | "top" | "left" | "right" | null`,
+      );
+    }
+    if (
+      value.maxLength !== undefined &&
+      value.maxLength !== null &&
+      !isMaxLengthValue(value.maxLength)
+    ) {
+      errors.push(
+        `nodes.${key}.maxLength: expected a CSS length (e.g. "100%" | "100vw") | "none" | null`,
       );
     }
   }
@@ -302,6 +312,9 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
       if (isStripPosition(value.stripPosition) || value.stripPosition === null) {
         pipe.stripPosition = value.stripPosition;
       }
+      if (isMaxLengthValue(value.maxLength) || value.maxLength === null) {
+        pipe.maxLength = value.maxLength;
+      }
       nodes[id] = pipe;
     }
   }
@@ -453,6 +466,7 @@ export function serialize(doc: LayoutDoc): string {
       if (node.resizeMode !== undefined) out.resizeMode = node.resizeMode;
       if (node.gap !== undefined) out.gap = node.gap;
       if (node.stripPosition !== undefined) out.stripPosition = node.stripPosition;
+      if (node.maxLength !== undefined) out.maxLength = node.maxLength;
       nodes[id] = out;
     } else {
       const out: Record<string, unknown> = { kind: "pane", id: node.id };

@@ -500,15 +500,11 @@ test("flow:tabs shows only the active tab, preserves hidden DOM, and the strip s
   })).toEqual({ sourceSame: true, diagSame: true, importsSame: true, marker: "keep-me" });
 });
 
-test("rounded rectangle CSS variables can be overridden per part", async ({ page }) => {
+test("one unified --layout-radius token drives every layout part", async ({ page }) => {
   await open(page);
   await page.evaluate(() => {
     const root = document.querySelector(".nl-root") as HTMLElement;
-    root.style.setProperty("--layout-radius", "18px");
-    root.style.setProperty("--layout-pane-radius", "6px");
-    root.style.setProperty("--layout-tab-radius", "3px");
-    root.style.setProperty("--layout-control-radius", "9px");
-    root.style.setProperty("--layout-settings-row-radius", "7px");
+    root.style.setProperty("--layout-radius", "13px");
   });
   const radii = await page.evaluate(() => {
     const col = document.querySelector('.nl-pipe[data-node-id="pipe-source"]') as HTMLElement;
@@ -520,9 +516,9 @@ test("rounded rectangle CSS variables can be overridden per part", async ({ page
       label: getComputedStyle(label).borderRadius,
     };
   });
-  expect(radii.pipe).toBe("18px");
-  expect(radii.pane).toBe("6px");
-  expect(radii.label).toBe("3px 3px 0px 0px");
+  expect(radii.pipe).toBe("13px");
+  expect(radii.pane).toBe("13px");
+  expect(radii.label).toBe("13px 13px 0px 0px");
 
   await openSourceSettings(page);
   const controlRadii = await page.evaluate(() => {
@@ -533,6 +529,20 @@ test("rounded rectangle CSS variables can be overridden per part", async ({ page
       row: getComputedStyle(row).borderRadius,
     };
   });
-  expect(controlRadii.button).toBe("9px");
-  expect(controlRadii.row).toBe("7px");
+  expect(controlRadii.button).toBe("13px");
+  expect(controlRadii.row).toBe("13px");
+  // No per-part radius aliases remain.
+  expect(
+    await page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector(".nl-root") as HTMLElement);
+      return [
+        "--layout-pipe-radius",
+        "--layout-pane-radius",
+        "--layout-tab-radius",
+        "--layout-control-radius",
+        "--layout-settings-row-radius",
+        "--layout-fill-radius",
+      ].map((name) => style.getPropertyValue(name));
+    }),
+  ).toEqual(["", "", "", "", "", ""]);
 });

@@ -38,12 +38,13 @@ import {
   type PaneId,
   type Pipe,
   type Size,
+  resolveMaxLengthPx,
   resolvePipeTraits,
 } from "@niri-layout/core";
 import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
 import { createAutoScroller, type AutoScroller } from "./scroll.ts";
-import { isInteractiveTarget, px, setTranslate, stripAxis } from "./dom.ts";
+import { isInteractiveTarget, setTranslate, stripAxis } from "./dom.ts";
 import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
 
 export interface InteractionHost {
@@ -93,7 +94,7 @@ export interface InteractionConfig {
   resizeStep?: number;
   /** Touch/pen long-press delay (ms) before a strip chip starts dragging. Default 320. */
   chipLongPressMs?: number;
-  /** Hold delay (ms) on a splitter to toggle the pipe flow on release. Default 500. */
+  /** Hold delay (ms) on a splitter to toggle extend/resize on release. Default 500. */
   splitterLongPressMs?: number;
   /** Middle mouse button closes the hovered tab chip. Default true. */
   middleClickClose?: boolean;
@@ -185,10 +186,6 @@ interface ResizeState {
   size: number;
   nextSize: number;
   moved: boolean;
-  /** Any movement at all cancels the click arm/toggle (even below resize threshold). */
-  clickMoved: boolean;
-  /** Whether this edge was already armed when the gesture started. */
-  wasActive: boolean;
   startedAt: number;
   scroller: HTMLElement | null;
   lastClientX: number;
@@ -253,8 +250,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   let suppressTimer: number | null = null;
   let frameQueued = false;
   let hoveredEdge: HTMLElement | null = null;
-  let activeEdge: HTMLElement | null = null;
-  let edgeHighlightOverlays: HTMLElement[] = [];
+  let edgeHighlightTargets: HTMLElement[] = [];
   let threeFinger: {
     lastX: number;
     lastY: number;
@@ -387,43 +383,71 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   // --- resize edge highlighting ------------------------------------------
+  // Visual state lives as classes/attrs on the real pane/pipe nodes; CSS
+  // pseudo-elements draw the dashed outline/fade, so it follows native scroll,
+  // transform transitions, resize previews, expand/fill synthetic geometry
+  // without JS copying geometry or creating per-frame overlay divs.
 
-  function setActiveEdge(edge: HTMLElement | null): void {
-    if (activeEdge && activeEdge !== edge) activeEdge.classList.remove("is-edge-armed");
-    activeEdge = edge;
-    if (activeEdge) activeEdge.classList.add("is-edge-armed");
-  }
-
-  function clearActiveEdge(): void {
-    setActiveEdge(null);
+  function clearEdgeHighlightClasses(): void {
+    for (const node of edgeHighlightTargets) {
+      node.classList.remove("is-edge-target", "is-edge-peer", "is-edge-fade", "is-edge-active-target");
+      delete node.dataset.edgeRole;
+      delete node.dataset.edgeDir;
+    }
+    edgeHighlightTargets = [];
   }
 
   function clearEdgeHighlight(): void {
-    for (const overlay of edgeHighlightOverlays) overlay.remove();
-    edgeHighlightOverlays = [];
+    clearEdgeHighlightClasses();
     host.root.classList.remove("is-edge-active");
     delete host.root.dataset.edgeMode;
   }
 
+  function markEdgeTarget(
+    nodeId: NodeId,
+    role: "peer" | "active" | "adjust",
+    dir?: "left" | "right" | "up" | "down",
+  ): void {
+    const node = host.getNodeElement(nodeId);
+    if (!node) return;
+    node.classList.add("is-edge-target");
+    if (role === "peer") node.classList.add("is-edge-peer");
+    else node.classList.add("is-edge-fade");
+    if (role === "active") node.classList.add("is-edge-active-target");
+    node.dataset.edgeRole = role;
+    if (dir) node.dataset.edgeDir = dir;
+    else delete node.dataset.edgeDir;
+    edgeHighlightTargets.push(node);
+  }
+
+  function fadeDirFor(
+    target: NodeBox,
+    activeBox: NodeBox | undefined,
+    axis: "x" | "y",
+  ): "left" | "right" | "up" | "down" {
+    if (!activeBox) return axis === "x" ? "right" : "down";
+    const acx = activeBox.x + activeBox.width / 2;
+    const acy = activeBox.y + activeBox.height / 2;
+    const cx = target.x + target.width / 2;
+    const cy = target.y + target.height / 2;
+    if (Math.abs(acx - cx) >= Math.abs(acy - cy)) {
+      if (Math.abs(acx - cx) < 0.5) return axis === "x" ? "right" : "down";
+      return acx < cx ? "left" : "right";
+    }
+    return acy < cy ? "up" : "down";
+  }
+
   /**
-   * Highlight the region that an edge drag would resize.
-   * - Active pane always shows a thick solid accent outer border (CSS).
-   * - `extend`: if the active pane is inside the adjusted node, its active
-   *   border is the highlight (whole pipe gets a solid bbox when node is a
-   *   pipe). Otherwise a dashed gradient fades in toward the active panes
-   *   side (0–50% transparent, fading to 33% at 100%, endpoints 33% dashed).
-   * - `resize` with next sibling: the peer node gets a dashed rounded bbox;
-   *   the node containing the active pane keeps solid border (active pane
-   *   border, or a solid bbox when that node is a whole pipe).
+   * Highlight the region that an edge drag would resize using node-local CSS:
+   * - `resize`: peer sibling gets a rounded dashed box; the active-side node
+   *   gets a rounded dashed fade toward the active pane.
+   * - `extend` (or trailing): adjusted node gets the same dashed fade toward
+   *   the active side (even when the active pane lives inside a pipe).
    */
   function applyEdgeHighlight(): void {
     clearEdgeHighlight();
-    if (activeEdge && !activeEdge.isConnected) {
-      activeEdge.classList.remove("is-edge-armed");
-      activeEdge = null;
-    }
     if (hoveredEdge && !hoveredEdge.isConnected) hoveredEdge = null;
-    const edge = resize?.grabEl ?? hoveredEdge ?? activeEdge;
+    const edge = resize?.grabEl ?? hoveredEdge;
     if (!edge) return;
     if (!edge.isConnected) {
       if (hoveredEdge === edge) hoveredEdge = null;
@@ -437,113 +461,43 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!box?.parentId) return;
     const parentBox = geometry.byId.get(box.parentId);
     if (!parentBox || parentBox.kind !== "pipe") return;
-    const index = parentBox.children.findIndex((child) => child.id === nodeId);
+    const visible = parentBox.children.filter((child) => !child.hidden);
+    const index = visible.findIndex((child) => child.id === nodeId);
     if (index < 0) return;
-    const nextBox = parentBox.children[index + 1];
+    const trailing = edge.dataset.trailing === "true" || index === visible.length - 1;
+    const nextBox = trailing ? undefined : visible[index + 1];
     const docNow = host.getDoc();
-    const mode = resolvePipeTraits(docNow, parentBox.id).resizeMode;
+    const traits = resolvePipeTraits(docNow, parentBox.id);
+    const mode = resize ? resize.mode : trailing ? "extend" : traits.resizeMode;
     const activePaneId = activeLayer(docNow)?.activePaneId ?? null;
+    const activeBox = activePaneId ? geometry.byId.get(activePaneId) : undefined;
     const containsActive = (id: NodeId): boolean =>
       activePaneId !== null && isAncestor(docNow, id, activePaneId);
-    const track = edge.parentElement;
-    if (!track) return;
-
-    const placeOverlay = (
-      className: string,
-      target: { x: number; y: number; width: number; height: number },
-      data: Record<string, string> = {},
-    ): HTMLElement => {
-      const overlay = doc.createElement("div");
-      overlay.className = className;
-      overlay.setAttribute("aria-hidden", "true");
-      for (const [key, value] of Object.entries(data)) overlay.dataset[key] = value;
-      overlay.style.left = px(target.x - parentBox.inner.x);
-      overlay.style.top = px(target.y - parentBox.inner.y);
-      overlay.style.width = px(target.width);
-      overlay.style.height = px(target.height);
-      track.appendChild(overlay);
-      edgeHighlightOverlays.push(overlay);
-      return overlay;
-    };
 
     if (mode === "resize" && nextBox) {
       const beforeActive = containsActive(nodeId);
       const afterActive = containsActive(nextBox.id);
-      // Active pane border itself is the solid segment; only whole pipes or
-      // non-active peers need extra overlays.
-      if (beforeActive) {
-        if (box.kind === "pipe") {
-          placeOverlay("nl-resize-bbox is-active", box, { kind: "pipes", axis, role: "active" });
-        }
-      } else {
-        placeOverlay("nl-resize-bbox is-peer", box, {
-          kind: box.kind === "pipe" ? "pipes" : "panes",
-          axis,
-          role: "peer",
-        });
-      }
-      if (afterActive) {
-        if (nextBox.kind === "pipe") {
-          placeOverlay("nl-resize-bbox is-active", nextBox, {
-            kind: "pipes",
-            axis,
-            role: "active",
-          });
-        }
-      } else {
-        placeOverlay("nl-resize-bbox is-peer", nextBox, {
-          kind: nextBox.kind === "pipe" ? "pipes" : "panes",
-          axis,
-          role: "peer",
-        });
-      }
+      markEdgeTarget(
+        nodeId,
+        beforeActive ? "active" : "peer",
+        beforeActive ? fadeDirFor(box, activeBox, axis) : undefined,
+      );
+      markEdgeTarget(
+        nextBox.id,
+        afterActive ? "active" : "peer",
+        afterActive ? fadeDirFor(nextBox, activeBox, axis) : undefined,
+      );
     } else {
-      // extend (and singleton trailing resize): always adjusts the previous node.
       const activeInside = containsActive(nodeId);
-      if (activeInside) {
-        if (box.kind === "pipe") {
-          placeOverlay("nl-resize-bbox is-active", box, {
-            kind: "pipes",
-            axis,
-            role: "active",
-          });
-        }
-      } else {
-        let dir: "right" | "left" | "down" | "up";
-        const activeBox = activePaneId ? geometry.byId.get(activePaneId) : null;
-        if (activeBox) {
-          const acx = activeBox.x + activeBox.width / 2;
-          const acy = activeBox.y + activeBox.height / 2;
-          const cx = box.x + box.width / 2;
-          const cy = box.y + box.height / 2;
-          if (Math.abs(acx - cx) >= Math.abs(acy - cy)) dir = acx < cx ? "left" : "right";
-          else dir = acy < cy ? "up" : "down";
-        } else {
-          dir = axis === "x" ? "right" : "down";
-        }
-        const fade = placeOverlay("nl-resize-fade", box, {
-          dir,
-          kind: box.kind === "pipe" ? "pipes" : "panes",
-          axis,
-        });
-        for (const line of ["top", "right", "bottom", "left"] as const) {
-          const span = doc.createElement("span");
-          span.className = `nl-fade-line is-${line}`;
-          fade.appendChild(span);
-        }
-      }
+      markEdgeTarget(
+        nodeId,
+        activeInside ? "active" : "adjust",
+        fadeDirFor(box, activeBox, axis),
+      );
     }
     host.root.classList.add("is-edge-active");
     host.root.dataset.edgeMode = mode;
   }
-
-  const onDocumentPointerDown = (event: PointerEvent): void => {
-    if (!activeEdge) return;
-    const target = event.target as Element | null;
-    if (target instanceof Element && target.closest(".nl-splitter")) return;
-    clearActiveEdge();
-    applyEdgeHighlight();
-  };
 
   const onPointerOver = (event: PointerEvent): void => {
     if (event.pointerType === "touch") return;
@@ -1065,7 +1019,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     delete indicator.dataset.zone;
     delete indicator.dataset.kind;
     delete indicator.dataset.highlight;
-    indicator.style.removeProperty("--nl-zone-inset");
     if (indicator.childElementCount > 0) indicator.replaceChildren();
   }
 
@@ -1095,11 +1048,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         diamond.appendChild(segment);
       }
       indicator.appendChild(diamond);
-      for (const line of ["a", "b"] as const) {
-        const diagonal = doc.createElement("span");
-        diagonal.className = `nl-pane-drop-x is-${line}`;
-        indicator.appendChild(diagonal);
-      }
     }
     indicator.className = "nl-drop-indicator is-pane-zone";
     indicator.removeAttribute("data-axis");
@@ -1114,17 +1062,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     indicator.style.width = `${width}px`;
     indicator.style.height = `${height}px`;
     indicator.style.transform = `translate3d(${Math.max(0, targetPaneBox.x - parentBox.inner.x)}px, ${Math.max(0, targetPaneBox.y - parentBox.inner.y)}px, 0)`;
-    const angle = (Math.atan2(height, width) * 180) / Math.PI;
-    const diagonalLength = Math.hypot(width, height);
-    const lines = indicator.querySelectorAll<HTMLElement>(".nl-pane-drop-x");
-    if (lines[0]) {
-      lines[0].style.width = `${diagonalLength}px`;
-      lines[0].style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
-    }
-    if (lines[1]) {
-      lines[1].style.width = `${diagonalLength}px`;
-      lines[1].style.transform = `translate(-50%, -50%) rotate(${-angle}deg)`;
-    }
   }
 
   function placePipeIndicator(
@@ -1324,19 +1261,29 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     state.target = target;
     host.root.classList.remove("is-detaching");
     setDragGhostDetach(state, false);
-    highlightDrag(state, null);
-    removeDragDropLine(state);
-    removeDragIndicator(state);
-    hideDragHint(state);
+    // Keep indicator/line/hint elements alive across frames; only remove the
+    // visuals the current target does not use.
+    let keepLine = false;
+    let keepIndicator = false;
+    let keepHint = false;
+    const trimVisuals = (): void => {
+      if (!keepLine) removeDragDropLine(state);
+      if (!keepIndicator) removeDragIndicator(state);
+      if (!keepHint) hideDragHint(state);
+    };
 
     if (!target) {
+      highlightDrag(state, null);
       stopAutoScroll();
+      trimVisuals();
       return;
     }
     if (target.kind === "detach") {
+      highlightDrag(state, null);
       host.root.classList.add("is-detaching");
       setDragGhostDetach(state, true);
       stopAutoScroll();
+      trimVisuals();
       return;
     }
 
@@ -1349,8 +1296,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const tabs = stripEl?.querySelector<HTMLElement>(".nl-pipe-strip-tabs") ?? null;
       if (!stripEl || !tabs) return;
       highlightDrag(state, stripEl);
+      keepLine = true;
       const line = ensureDragDropLine(state, tabs);
       positionDragDropLine(line, tabs, target.index, state.nodeId);
+      trimVisuals();
       autoScrollInto([tabs, host.getScrollElement(target.parentId)]);
       return;
     }
@@ -1361,8 +1310,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
       if (!box || !pipeEl || !track) return;
       highlightDrag(state, pipeEl);
+      keepIndicator = true;
       const indicator = ensureDragIndicator(state, track);
       placePipeIndicator(indicator, box, target.index, state.nodeId, geometry);
+      trimVisuals();
       autoScrollInto([
         host.getScrollElement(target.parentId),
         ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
@@ -1377,9 +1328,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
       if (!destBox || !pipeEl || !track) return;
       highlightDrag(state, pipeEl);
+      keepIndicator = true;
       const indicator = ensureDragIndicator(state, track);
       placePipeIndicator(indicator, destBox, target.index, state.nodeId, geometry);
-      hideDragHint(state);
+      trimVisuals();
       autoScrollInto([
         host.getScrollElement(target.parentId),
         ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
@@ -1395,9 +1347,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
     if (!visualParentBox || !targetPaneBox || !pipeEl || !track) return;
     highlightDrag(state, pipeEl);
+    keepIndicator = true;
+    keepHint = true;
     const indicator = ensureDragIndicator(state, track);
     placePaneZoneIndicator(indicator, visualParentBox, targetPaneBox, target);
     showDragHint(state, target, docNow, pointerX, pointerY);
+    trimVisuals();
     autoScrollInto([
       host.getScrollElement(visualParentId),
       ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
@@ -1597,8 +1552,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       size: startExtent,
       nextSize: nextStartExtent,
       moved: false,
-      clickMoved: false,
-      wasActive: activeEdge === splitter,
       startedAt: performance.now(),
       scroller: host.getScrollElement(parentBox.id),
       lastClientX: event.clientX,
@@ -1622,8 +1575,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       event.clientX - state.startClientX,
       event.clientY - state.startClientY,
     );
-    if (distance >= 2) state.clickMoved = true;
     if (!state.moved) {
+      if (distance < 2) return;
       if (distance < threshold) return;
       state.moved = true;
       
@@ -1661,8 +1614,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         { nodeId: resize.nodeId, size: first },
         { nodeId: resize.nextNodeId, size: second },
       ]);
-      // The pair bbox follows the previewed geometry while dragging.
-      applyEdgeHighlight();
     } else {
       // Pixel-snapped so committed sizes stay integers.
       const bounds = host.getBounds();
@@ -1699,8 +1650,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       applyEdgeHighlight();
     };
     if (!commit) {
-      // Cancelling a gesture restores whether the edge was armed beforehand.
-      if (!state.wasActive && activeEdge === state.grabEl) clearActiveEdge();
       finishHighlight();
       return;
     }
@@ -1719,35 +1668,26 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       finishHighlight();
       return;
     }
-    // A still hold that is released after the threshold toggles flow; moving
-    // after the hold cancels the hold and becomes a resize (checked above).
-    if (performance.now() - state.startedAt >= splitterLongPressMs) {
+    // Long-press without moving (released after the hold threshold) toggles
+    // extend ↔ resize directly on the owning pipe. No prior click/activation
+    // is needed; trailing edges are extend-only and do not toggle.
+    if (
+      performance.now() - state.startedAt >= splitterLongPressMs &&
+      state.nextNodeId !== null
+    ) {
       const current = host.getDoc();
       if (current.nodes[state.parentPipeId]?.kind === "pipe") {
         host.emit({
-          type: "set-pipe-flow",
+          type: "set-pipe-resize-mode",
           pipeId: state.parentPipeId,
-          flow: resolvePipeTraits(current, state.parentPipeId).flow === "tabs" ? "scroll" : "tabs",
+          mode:
+            resolvePipeTraits(current, state.parentPipeId).resizeMode === "resize"
+              ? "extend"
+              : "resize",
         });
       }
       finishHighlight();
-      return;
     }
-    // A plain click never toggles immediately: the first click arms the edge,
-    // and only a second click on the same armed edge switches extend ↔ resize.
-    // Any pointer movement (even below the resize threshold) cancels the click.
-    if (!state.clickMoved && state.nextNodeId !== null) {
-      if (state.wasActive) {
-        host.emit({
-          type: "set-pipe-resize-mode",
-          pipeId: state.parentPipeId,
-          mode: state.mode === "resize" ? "extend" : "resize",
-        });
-      } else {
-        setActiveEdge(state.grabEl);
-      }
-    }
-    finishHighlight();
   }
 
   // --- pointer lifecycle --------------------------------------------------
@@ -1953,12 +1893,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         event.preventDefault();
         return;
       }
-      if (activeEdge) {
-        clearActiveEdge();
-        applyEdgeHighlight();
-        event.preventDefault();
-        return;
-      }
       if (host.exitFill()) {
         event.preventDefault();
         return;
@@ -2046,6 +1980,39 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   const onDoubleClick = (event: MouseEvent): void => {
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
+    const splitter = target.closest<HTMLElement>(".nl-splitter");
+    if (splitter) {
+      event.preventDefault();
+      const nodeId = splitter.dataset.nodeId;
+      if (!nodeId) return;
+      const docNow = host.getDoc();
+      const node = docNow.nodes[nodeId];
+      const pos = findNodePosition(docNow, nodeId);
+      if (!node || !pos) return;
+      const parent = docNow.nodes[pos.parentId];
+      const geometry = host.getGeometry();
+      const parentBox = geometry.byId.get(pos.parentId);
+      if (!parent || parent.kind !== "pipe" || !parentBox) return;
+      if (node.size === "fit") {
+        const axis = parent.flowAxis;
+        const innerExtent =
+          (axis === "x" ? parentBox.inner.width : parentBox.inner.height) +
+          geometry.options.scrollPadding * 2;
+        const cap = resolveMaxLengthPx(
+          resolvePipeTraits(docNow, parent.id).maxLength,
+          innerExtent,
+          geometry.options,
+        );
+        // maxLength "none" falls back to 100% of the parent's visible length.
+        const targetSize = Math.round(
+          Number.isFinite(cap) && cap > 0 ? cap : Math.max(1, innerExtent),
+        );
+        host.emit({ type: "set-node-size", nodeId, size: targetSize });
+      } else {
+        host.emit({ type: "set-node-size", nodeId, size: "fit" });
+      }
+      return;
+    }
     const label = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (label?.dataset.pipeId) {
       event.preventDefault();
@@ -2145,7 +2112,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   host.root.addEventListener("wheel", onWheel, { passive: false });
   host.root.addEventListener("keydown", onKeyDown);
   host.root.addEventListener("focusin", onFocusIn);
-  doc.addEventListener("pointerdown", onDocumentPointerDown, true);
   win.addEventListener("blur", onWindowBlur);
 
   function onWindowBlur(): void {
@@ -2153,7 +2119,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     finishResize(false);
     stripSwipe = null;
     hoveredEdge = null;
-    clearActiveEdge();
     applyEdgeHighlight();
   }
 
@@ -2177,10 +2142,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       stripSwipe = null;
       if (suppressTimer !== null) win.clearTimeout(suppressTimer);
       scheduler.cancel();
-      clearActiveEdge();
       clearEdgeHighlight();
       threeFinger = null;
-      doc.removeEventListener("pointerdown", onDocumentPointerDown, true);
       host.root.removeEventListener("pointerdown", onPointerDown);
       host.root.removeEventListener("pointerover", onPointerOver);
       host.root.removeEventListener("pointerout", onPointerOut);

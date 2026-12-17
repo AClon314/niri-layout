@@ -33,6 +33,23 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
     "keys",
     "import json",
   ]);
+  // The three settings tabs are protected runtime panes (fit-content height),
+  // not plain tab panels; hidden panes stay mounted.
+  const settingsPanes = settings.locator(".nl-settings-pane");
+  await expect(settingsPanes).toHaveCount(3);
+  await expect(settings.locator('.nl-settings-pane[data-settings-panel="tabs"]')).toBeVisible();
+  await expect(settings.locator('.nl-settings-pane[data-settings-panel="keys"]')).toBeHidden();
+  const hiddenPaneCount = await settingsPanes.evaluateAll((panes) =>
+    panes.map((pane) => ({
+      protected: pane.getAttribute("data-protected"),
+      nodeId: pane.getAttribute("data-node-id"),
+    })),
+  );
+  expect(hiddenPaneCount).toEqual([
+    { protected: "true", nodeId: null },
+    { protected: "true", nodeId: null },
+    { protected: "true", nodeId: null },
+  ]);
   await expect(settings.locator('[data-settings-action="close-all"]')).toHaveCount(1);
 
   // Runtime settings tabs cannot be dragged out / into another pipe, and the
@@ -73,6 +90,27 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
 
   await settings.locator('[data-settings-embed-tab="import"]').click();
   await expect(settings.locator("#import-text")).toBeVisible();
+  const importFit = await page.evaluate(() => {
+    const pane = document.querySelector('.nl-settings-pane[data-settings-panel="import"]') as HTMLElement;
+    const body = document.querySelector(".nl-pipe-settings-embed > .nl-pipe-body") as HTMLElement;
+    const apply = document.querySelector("#import-apply") as HTMLElement;
+    const style = getComputedStyle(apply);
+    return {
+      paneHeight: pane.getBoundingClientRect().height,
+      bodyHeight: body.getBoundingClientRect().height,
+      paneVisible: getComputedStyle(pane).display !== "none",
+      applyColor: style.color,
+      applyBg: style.backgroundColor,
+      headerText: pane.querySelector(".nl-pane-header .nl-pane-title")?.textContent,
+    };
+  });
+  // Import pane is fit-content (smaller than the max body viewport), protected,
+  // titled like a pane, and the primary button has readable contrast.
+  expect(importFit.paneHeight).toBeLessThan(importFit.bodyHeight + 1);
+  expect(importFit.paneVisible).toBe(true);
+  expect(importFit.headerText).toBe("import json");
+  expect(importFit.applyColor).toBe("rgb(255, 255, 255)");
+  expect(importFit.applyBg).toBe("rgb(17, 17, 17)");
   await page.locator("#import-cancel").click();
   await expect(settings).toHaveCount(0);
 
@@ -183,4 +221,30 @@ test("pipe names and pane titles preserve their case and JS shell close_all clea
     )
     .toBe(0);
   await expect(page.locator("#empty-hint")).toBeVisible();
+});
+
+test("strip tab/label text and primary buttons have enough line box for descenders", async ({
+  page,
+}) => {
+  await open(page);
+  const metrics = await page.evaluate(() => {
+    const read = (selector: string) => {
+      const el = document.querySelector(selector) as HTMLElement;
+      const style = getComputedStyle(el);
+      return {
+        fontSize: Number.parseFloat(style.fontSize),
+        lineHeight: Number.parseFloat(style.lineHeight),
+        overflow: style.overflow,
+      };
+    };
+    return {
+      label: read('.nl-pipe[data-node-id="root"] .nl-pipe-strip-label'),
+      chip: read('.nl-pipe-strip-tab'),
+      chipText: read('.nl-pipe-strip-tab-text'),
+      title: read('.nl-pane-title'),
+    };
+  });
+  for (const metric of Object.values(metrics)) {
+    expect(metric.lineHeight).toBeGreaterThanOrEqual(metric.fontSize * 1.25);
+  }
 });

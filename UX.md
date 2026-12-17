@@ -7,12 +7,12 @@
 
 | 概念 | 视觉编码 | DOM / CSS | 说明 |
 | --- | --- | --- | --- |
-| 当前激活 pane | accent **粗外 border**（默认 3px）+ 标题 accent | `.nl-pane.is-active`（`--layout-active-border-width`） | niri 核心视觉；不再有 L 角标或琥珀色相 |
+| 当前激活 pane | accent **粗外 border**（默认 3px）+ 标题 accent；edge 悬停/拖动期间临时由节点本地虚线/渐变替代 | `.nl-pane.is-active`（`--layout-active-border-width`） | niri 核心视觉；不再有 L 角标或琥珀色相 |
 | 滚动区呼吸间隙 | 每个 pipe body 四周内圈 inset（默认 4px，由 `NodeBox.inner` 扣除） | `--layout-scroll-padding` / `LayoutOptions.scrollPadding` | 保证激活 pane 粗 border 与 resize bbox 不被滚动容器裁切；空 niri pipe 新增 pane 也能看到完整四边 |
 | pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
-| extend resize | 激活 pane 在调整节点内 → 直接复用 active 粗 border / pipe 实线 bbox；否则调整节点画朝向 active 侧的**虚线渐变**（0–50% 透明，50–100% 渐显到 33%，近 active 侧边 33% 虚线） | `.nl-resize-fade[data-dir="left|right|up|down"]` | 方向随 active 相对位置翻转；只调整前一个节点 |
-| resize pair（两 pane / 两 pipe） | 配对 peer 节点 = **虚线圆角 bbox**；含 active pane 的一侧 = **实线**（pane 用 active 粗 border，pipe 用实线 bbox） | `.nl-resize-bbox.is-peer/.is-active[data-kind][data-role]` | 虚线=临时与 active 配对，实线=active 语义；整节点/整 pipe 包裹 |
-| edge 已激活（armed） | splitter 条出现（`.is-edge-armed`），高亮保持到点击别处/Esc/失焦 | `.nl-splitter.is-edge-armed` | 第一次点击仅 arm；第二次点击才切 `extend↔resize` |
+| extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
+| resize pair（两 pane / 两 pipe） | 非 active peer = **圆角虚线框**；含 active pane 的一侧 = 同一圆角虚线 + 方向渐变（不再画实线 pipe bbox） | `.is-edge-target.is-edge-peer::after` / `.is-edge-fade[data-edge-dir]::after` | 整节点/整 pipe 包裹，不散列内部 pane；无 JS overlay div |
+| edge 长按 / 双击 | 普通单击无动作；长按松手直接切 `extend↔resize`；双击切 `fit` ↔ `maxLength` | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]` | 无需点击预激活；隐藏拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |
@@ -97,11 +97,11 @@
   避免激活外 border 被滚动容器上下裁切。
 | 低 | 深层嵌套底部多 strip + pane header 同色叠在一起 | 通过 `stripPosition` 可把组条带上移/侧移；后续可再加 strip 与 pane header 字形差异（分组色 rail、normal-case 等） |
 | 低 | 拖拽 ghost/hint 为硬编码暗色，day/warm 主题下不统一 | 现有 `[data-kind]` 语义色已加；完整主题化 ghost 可后续把 root vars 拷到 body overlay |
-| 低 | 悬停/拖拽 edge 与长按 flow 的反馈 | `.is-edge-armed`/`.is-resizing` 已可见；长按进度条尚未做（仍靠延时判定） |
+| 低 | 悬停/拖拽 edge 与长按的反馈 | 节点本地圆角虚线/方向渐变 + `.is-resizing` 已可见；长按进度条尚未做（仍靠延时判定） |
 
 ## 用户旅程（Mermaid）
 
-### 1. Pane 激活 / edge 两段式 / resize
+### 1. Pane 激活 / edge 长按·双击 / resize
 
 ```mermaid
 flowchart TD
@@ -111,15 +111,15 @@ flowchart TD
   DT -- yes --> GHOST["ghost + .is-dragging; resolveTarget each rAF"]
   DT -- no --> UP0["pointerup: no command"]
   ACT --> J2["运行中：active pane 粗外 border（accent）"]
-  ED["pointerdown .nl-splitter"] --> ARM{"activeEdge === splitter?"}
-  ARM -- no --> CLICK0["move <2px & release: setActiveEdge → .is-edge-armed（只激活）"]
-  ARM -- yes --> CLICK1["move <2px & release: emit set-pipe-resize-mode toggle"]
-  ED --> DRAG{"move ≥ 4px?"}
-  DRAG -- yes --> PREV["previewSizes; 每帧刷新 .nl-resize-bbox/边框"]
+  ED["pointerdown .nl-splitter"] --> DRAG{"move ≥ 4px?"}
+  DRAG -- yes --> PREV["previewSizes; node-local CSS ::after 自动跟随"]
   PREV --> REL["pointerup: resize-pair（resize+next）或 resize-node（extend/尾边）"]
-  ED --> HOLD["hold ≥500ms 且不移动"]
-  HOLD --> FLOW["松手 emit set-pipe-flow scroll↔tabs"]
-  ARM -. "click elsewhere / Esc / blur" .-> DISARM["clearActiveEdge; 恢复 hover 高亮"]
+  DRAG -- no --> REL2["release: move <2px"]
+  REL2 --> HOLD{"held ≥500ms?"}
+  HOLD -- yes --> MODE["emit set-pipe-resize-mode extend↔resize (直接生效, no arm)"]
+  HOLD -- no --> NOOP["plain click: inert"]
+  ED --> DBL["dblclick: set-node-size fit ↔ maxLength (none→100% 父可见长度)"]
+  ED -. hover/drag .-> CLS["真实节点 .is-edge-target / .is-edge-peer / .is-edge-fade + data-edge-dir; root .is-edge-active"]
 ```
 
 ### 2. Pane / chip 拖拽与 X 分区
@@ -163,7 +163,8 @@ stateDiagram-v2
   FillNiri --> FillWeb: settings Web fill
   FillWeb --> FillScreen: settings Screen（data-fill-screen=true）
   FillScreen --> Normal: fullscreenchange / Esc
-  Normal --> FlowTabs: long-press edge scroll↔tabs
+  Normal --> ResizeMode: long-press edge extend↔resize (no arm)
+  Normal --> FitMax: double-click edge fit↔maxLength
 ```
 
 ### 4. 尺寸记忆 / 历史（一条命令一步 undo）

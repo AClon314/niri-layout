@@ -40,7 +40,6 @@ export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = 
   "layer-prev": ["Alt+I"],
   "layer-next": ["Alt+U"],
   stress: [],
-  "iframe-stress": [],
   copy: [],
   import: [],
   overlay: ["Alt+O"],

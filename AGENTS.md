@@ -7,8 +7,8 @@
 
 ```text
 Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + detached?)
-  └─ Pipe { flowAxis, children, size?, flow?, label?, color?, resizeMode?, gap?, stripPosition? }   ← Pipe 同时是 TabGroup 和隧道
-       ↑ flow / resizeMode / gap / stripPosition 省略=继承父 pipe；显式覆盖；null=重置默认；resolvePipeTraits 缓存解析结果
+  └─ Pipe { flowAxis, children, size?, flow?, label?, color?, resizeMode?, gap?, stripPosition?, maxLength? }   ← Pipe 同时是 TabGroup 和隧道
+       ↑ flow / resizeMode / gap / stripPosition / maxLength 省略=继承父 pipe；显式覆盖；null=重置默认；resolvePipeTraits 缓存解析结果
        ├─ Pipe (嵌套 = 另一个标签组)
        └─ Pane { title?, size? }                                  ← 叶子 / 组员, 标题在底栏
 ```
@@ -18,8 +18,10 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
 - **每个 pipe 都有 `pipeName`**：**layer root 缺省为 `niri`**（`nextRootPipeLabel(nodes)`，多层为
   `niri 2`…）；嵌套 pipe 缺省为唯一/确定性的 `Group N`（`nextPipeLabel(nodes)`）；
   `set-pipe-meta { label: null }` 重置为对应默认名（root → `niri`）。`validate` 要求每个 pipe 的
-  `label` 是非空字符串。`flow` / `resizeMode` / `gap` / `stripPosition` 是三态继承字段：省略=继承父 pipe，
-  显式=覆盖，`null`=重置回默认（`scroll` / `extend` / 根布局 gap / `bottom`）。`stripPosition` 取
+  `label` 是非空字符串。`flow` / `resizeMode` / `gap` / `stripPosition` / `maxLength` 是三态继承字段：省略=继承父 pipe，
+  显式=覆盖，`null`=重置回默认（`scroll` / `extend` / 根布局 gap / `bottom` / `"100%"`）。`maxLength` 是沿父 pipe
+  `flowAxis` 的 CSS 长度上限（`100%`=父可见 DOM 长度，支持 `100vw/100vh/vmin/vmax/px/%`；`"none"` 是唯一无限制写法，
+  不接受空串/null/undefined 混用；默认 `"100%"`），用于移动端限制竖向 pipe 宽度不超过屏幕。`stripPosition` 取
   `"bottom" | "top" | "left" | "right"`，与 `flowAxis` 正交。净室开发：无旧 schema 迁移/兼容别名，当前 `LAYOUT_VERSION=3`。`label` 在 DOM 里是 `.nl-pipe-strip-label.is-settings-tab`（固定设置 tab，
   不可关闭），点击打开 `.nl-pipe-settings` 并额外回调 `onPipeLabelClick`；面板 Rename 走 `onPipeRenameRequest`。
   `pipeName` 与 pane 标题都保留原始大小写（不要在 CSS 强制 uppercase；`.nl-pane-header` 只可保留 tail 等辅助文字大写）。
@@ -34,7 +36,8 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   Open/Close selected/Close others/Close all/Rename/+ Pane，以及 actions 行：Full niri / Web fill / Screen /
   Expand / Ungroup / Strip `<select>`；设置 tab 不可关闭；激活时用不透明 `--layout-settings-tab-active-bg`（覆盖滚动 chips）。
   设置面板内容本身是内嵌竖向 tabs pipe（复用 `.nl-pipe` / `.nl-pipe-body[data-flow="y"]` 原生滚动 / `.nl-pipe-track` /
-  `.nl-pipe-strip`）：tabs `tabs`（当前批量管理）/ `keys` / `import json`；`pipeSettingsTabs` 宿主钩子追加 tabs。
+  `.nl-pipe-strip`）：三个分区各是一个受保护的 `.nl-pane.nl-settings-pane`（默认 fit-content 高度，含 pane header；
+  隐藏 pane 保留 DOM），`pipeSettingsTabs` 宿主钩子追加 tabs。
   `settingsPipeId` / `settingsActiveTab` 是 runtime 状态，不要写进 `LayoutDoc`；内嵌 pipe 为 `data-protected="true"`，
   无 doc `data-node-id`，tabs 无 `data-pipe-id`/`data-child-id`，pointer 禁止拖动/作为 drop target，命令不可解散它；
   真实 doc 增删仍作用于底层 pipe。宿主扩展用 `renderPipeSettingsActions` 往 actions 行加按钮、用 `pipeSettingsTabs`
@@ -52,21 +55,21 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   `.nl-layer` 是固定视口 frame；strip 在 `.nl-pipe-body` 外所以保持 fixed）。
 - 弹出是 runtime 概念（`Surface`）：`layer.detached` 是唯一进 doc 的标记。
 - Pipe 的 `resizeMode`：默认 `extend`（拖边只改前一个子节点）；`resize` 同时改前后两个兄弟、总和不变。
-  每个 pipe 的最后一个可见子节点也有沿 `flowAxis` 的尾边（`data-trailing="true"`，拖它调整该末尾节点），尾边永远是 extend-only，不能点击 arm/切换 resizeMode。
-- edge 视觉默认隐藏（`--layout-splitter-opacity: 0`），碰撞箱始终存在；**两段式点击**：第一次点击只激活
-  edge（`.is-edge-armed`），再次点击同一激活 edge 才切 `extend ↔ resize`；点击别处/`Esc`/失焦取消。
-  未激活 edge 直接拖拽只 resize，不切模式（≥2px 位移取消点击判定）。
-  激活 pane 是 accent 粗外 border（`.nl-pane.is-active`，`--layout-active-border-width` 默认 3px）；
-  resize 有后一个兄弟时在父 track 按节点放覆盖层：不含 active 的一侧 `.nl-resize-bbox.is-peer` 虚线圆角，
-  含 active 的一侧为 active 粗 border（整条 pipe 则 `.nl-resize-bbox.is-active` 实线），整节点/整 pipe 包裹，
-  不散列内部 pane；`extend` 若 active 在调整节点内用 active border（pipe 实线 bbox），否则在该节点放
-  `.nl-resize-fade[data-dir]` 虚线渐变（向 active 侧 0–50% 透明→33%）；`updateResize` preview 每帧刷新覆盖层。
-  拖拽预览期间不要退回旧 `.is-resize-before/after` anti-pattern。
-- **激活态 vs resize 高亮必须可区分**：active = 粗实线 accent 外 border；resize peer = 虚线 bbox；
-  extend 调整非 active = 渐变虚线。drop target 背景只涂 `.nl-pipe-body`，绝不涂外层 pipe 盒（外层含 strip，
+  每个 pipe 的最后一个可见子节点也有沿 `flowAxis` 的尾边（`data-trailing="true"`，拖它调整该末尾节点），
+  尾边永远是 extend-only，不能长按/双击切换 resizeMode。
+- edge 视觉默认隐藏（`--layout-splitter-opacity: 0`），碰撞箱始终存在；普通单击无动作（不再有 `.is-edge-armed` /
+  两段式点击）；**长按松手**直接切 `extend ↔ resize`，无需先激活；按住后拖动按 resize 提交。
+  **双击 edge** 在 `fit` 与 `maxLength` 间切换（`none` 回退 100% 父可见长度）。
+  激活 pane 是 accent 粗外 border（`.nl-pane.is-active`）；edge 悬停/拖动时临时隐藏其实线 border，
+  改为真实节点本地 CSS `::after`：对侧 `.is-edge-target.is-edge-peer` 圆角 2px dashed，active/调整侧
+  `.is-edge-target.is-edge-fade[data-edge-dir]` 同一圆角虚线 + 方向 mask 渐变；无 `.nl-resize-bbox` /
+  `.nl-resize-fade` 覆盖层；拖拽/调整期间关闭 transform transition。不要退回旧 `.is-resize-before/after`。
+- **激活态 vs resize 高亮必须可区分**：正常 active = 粗实线 accent 外 border；edge 激活期间由节点本地圆角虚线（peer）
+  与方向渐变虚线（active/调整侧）替代实线 border；所有圆角统一走 `--layout-radius`。drop target 背景只涂 `.nl-pipe-body`，绝不涂外层 pipe 盒（外层含 strip，
   会超出滚动范围）。
-- 长按 edge 改为**松手时判定**：按住 ≥`splitterLongPressMs` 且期间 `moved === false` 才在 pointerup
-  切 flow；按下后等一会儿再拖动会取消长按并按 resize 提交（`moved` 一旦过阈值就永久取消长按）。
+- 长按 edge **松手时判定**：按住 ≥`splitterLongPressMs` 且期间 `moved === false` 直接在 pointerup 切
+  `extend ↔ resize`（无需预激活）；按下后等一会儿再拖动会取消长按并按 resize 提交（`moved` 越过阈值即永久取消长按）。
+  双击 edge 切 `fit` ↔ `maxLength`（`none` 回退 100%）。
 - Fill 是 runtime 状态：`fillNodeId`/`fillMode("niri"|"web")`/`fillScreen`；用合成 doc（横向 root wrapper +
   目标固定 viewport 尺寸）重新算目标子树几何后二次 `renderNode`；目标 DOM 位置不变、CSS fixed 铺满
   **`.nl-root` 区域（niri）** 或 **浏览器视口（web）**；`Screen` 追加 `container.requestFullscreen()`。
@@ -92,8 +95,8 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   曲线解析在 `packages/dom/src/easing.ts`（CSS easing 子集：linear / ease* / cubic-bezier / steps / linear()）。
   `applyScrollPlan` 用 rAF 补间并支持 `prefers-reduced-motion`；`data-camera-motion="off"` 关 transform transition；
   用户 `wheel`/`pointerdown`/`touchstart` 会打断相机动画。
-- 视觉语言：active pane=accent 粗外 border；resize pair=peer 虚线 bbox + active 实线/border；extend 非 active
-  调整节点=朝 active 方向的渐变虚线 `.nl-resize-fade`；drop 目标只涂 `.nl-pipe-body`；X 二层 outer/inner 菱形
+- 视觉语言：active pane=accent 粗外 border；edge 激活时节点本地 CSS 圆角虚线（peer）/方向渐变（active 或调整侧），
+  不再有 `.nl-resize-bbox`/`.nl-resize-fade` overlay；drop 目标只涂 `.nl-pipe-body`；X 二层 outer/inner 菱形
   data-zone/kind+语义色；条带位置 `data-strip-position`。完整审计与参考见 `UX.md`。
 - 鼠标中键关闭子 tab 默认开启（`middleClickClose`），只关子 chip（pane→`remove-pane`，pipe→`remove-pipe`）；
   设置 tab 不可关闭。三指滚动默认开启（`threeFingerScroll`）：根节点 touchstart/touchmove 统计 3 指并滚动
@@ -217,21 +220,20 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
 6. **splitter 属于父 pipe 的 track**（不是 pipe 元素），否则 pipe 滚动时它不跟随内容。
    默认 `extend` 模式拖拽只改**前一个兄弟节点**的 `size`（`resize-node`）；`resize` 模式拖拽提交
    `resize-pair` 同时改前后两个兄弟并保持总和（预览用 `previewSizes` 多节点 override）。
-   **点击是两段式**：`activeEdge`（`.is-edge-armed`）为空时第一次点击只激活，`wasActive` 为真再次点击才
-   emit `set-pipe-resize-mode`；任何 ≥2px 移动（`clickMoved`）取消点击判定，未激活 edge 的拖拽只 resize、
-   不激活/不切模式；`doc` capture `pointerdown` 点非 splitter、`Esc`、blur、手势取消会清理/恢复 armed。
-   按住 `splitterLongPressMs`（默认 500ms）且期间未移动、**松手时**才提交 `set-pipe-flow` 在 scroll/tabs
-   间切换；按住后再拖动取消长按并按 resize 提交。pointerdown 不能立即进入 resize：先等 4px 阈值才
-   commit 预览，未移动且未到长按时长松手走激活/切换分支。
+   **普通点击 edge 无动作（不再有两段式点击激活/`.is-edge-armed`）**；**长按 edge**（`splitterLongPressMs`，默认 500ms）
+   期间不移动、**松手时**直接提交 `set-pipe-resize-mode` 在 `extend` ↔ `resize` 间切换——不需要先激活 edge；
+   按住后拖动取消长按并按 resize 提交；pointerdown 先等 `dragThreshold`（默认 4px）才 commit 预览，未移动的短按忽略。
    每个 pipe 的最后一个可见子节点都生成 `data-trailing="true"` 尾边（包括单成员 pipe 与 tabs 模式唯一可见 tab），
-   `nextNodeId` 为 `null`、`mode` 强制为 `extend`；拖拽提交 `resize-node`，点击不 arm/不切 `resizeMode`（长按仍切 flow）；
-   `beginResize` 不能只凭 `parentBox.children[index+1]` 判断是否存在 next，必须看 `splitter.dataset.trailing`。
-   edge 默认只做碰撞箱（`::after` 透明）；高亮：active pane 用粗外 border；`resize` 有 next 时在父 track 放
-   覆盖层（peer 虚线 `.nl-resize-bbox.is-peer`，active 侧 pane 用 border / pipe 用 `.is-active` 实线 bbox），
-   不按 pane 拆，pipe 也包整个 pipe；`extend` 调整节点若 active 在别处则放 `.nl-resize-fade[data-dir]` 渐变虚线；
-   `updateResize` preview 后要 `applyEdgeHighlight()` 刷新覆盖层几何；激活/切模式后立刻刷新（指针还 hover edge）。
-   `syncStrip` 在设置 tab 开关时**不要重建 label DOM**（否则双击 label 被拆成两个不同 target，浏览器不派发
-   dblclick 全屏）；设置开关只切换 class/aria + panel，stripKey 不包含 settingsOpen。
+   `nextNodeId` 为 `null`、`mode` 强制为 `extend`；拖拽提交 `resize-node`，长按/双击都不切 `resizeMode`。
+   **双击 edge** 切换被调整子节点的 `size`：`fit`（fit-content）↔ 解析后的父 pipe `maxLength` 数值（`none` 回退
+   100% 父可见长度；含 `scrollPadding` 修正）。
+   edge 默认只做碰撞箱（`::after` 透明）；**高亮全部是真实节点本地 CSS pseudo**（无 JS overlay divs / 坐标拷贝）：
+   不含 active 的对侧节点 `.is-edge-target.is-edge-peer`（圆角 2px dashed），含 active/调整侧
+   `.is-edge-target.is-edge-fade` + `data-edge-dir="left|right|up|down"`（同一圆角 dashed primitive + 方向 mask
+   0–50% 透明→可见）；`data-kind`/`data-axis` 不再挂在 overlay 上；root 有 `.is-edge-active`、`data-edge-mode`；
+   `.is-edge-active` 期间临时隐藏 active pane 的实线粗 border，让虚线 fade 成为唯一 affordance（移开恢复）。
+   拖拽/调整期间 `.nl-root.is-resizing` / `.is-dragging` 关闭 transform transition；`updateResize` 不再每帧创建/刷新 overlay。
+   pipe 可改变 `maxLength`（`set-pipe-max-length`）；`PipeTraits`/`NodeBox` 都带解析后的 `maxLength`。
 7. **拖拽命中用 `elementFromPoint`** 找最深的 `.nl-pipe`，再用 `dropIndexInPipe(geometry, pipeId,
    offset, draggedId)` 算插入点；`offset` 必须加回该 pipe 的 `scrollLeft/scrollTop`（元素矩形已经含滚动）。
 8. **pane 拖拽 vs chip 拖拽**：pane 拖拽从 pane header（或整块，`dragSource:"pane"`）开始，pointerdown
@@ -289,8 +291,8 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
    或错位。
 26. **`syncStrip` 设置 tab 开关不重建 label DOM**：否则双击 pipeName 时两次 click 落在不同元素上，
     浏览器不派发 dblclick（全屏失效）；只切换 `.is-active`/aria 与 `.nl-pipe-settings`。
-27. **圆角样式全部走 CSS 变量**：`--layout-radius` 总旋钮，`--layout-pipe/pane/strip/tab/control/settings-row/
-    fill/root-radius` 分部件覆盖；不要在样式里写死 `6px`/`5px` 等导致无法主题化。
+27. **圆角只用单一 token**：`--layout-radius` 统一 pipe/pane/strip/tab/control/settings-row/fill/root/ghost；
+    已删除分部件 `--layout-*-radius` 别名（避免多套圆角重叠）；不要在样式里写死 `6px`/`5px` 等。
 28. **`flow:"tabs"` 的 DOM 不能卸载隐藏 tab**：几何给非当前 tab 生成 `hidden:true` 的零尺寸 placeholder
     box（整棵子树递归），`renderPipe`/`renderPane` 遇到 `box.hidden` 仍创建并保留 DOM 记录，只加
     `.is-tab-hidden`（`display:none`）；隐藏 pane 取消 observe/measure，重新可见时清零 measuredWidth 再观察，
@@ -306,10 +308,10 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     `measureOptions` 从 computed style 读取（CSS 变量经 `var(--_nl-density-*)` 派生也能 resolve）；
     `handle.setDensity()` 改完 `data-density` 后要 `render()`，否则 DOM transform 与几何不同步。
     新增几何相关尺寸也要进 density 预设/文档，保持 32px 默认控件与 44px 触摸控件。
-32. **继承解析不要散落到 DOM**：`flow` / `resizeMode` / `gap` / `stripPosition` 统一走 core 的
+32. **继承解析不要散落到 DOM**：`flow` / `resizeMode` / `gap` / `stripPosition` / `maxLength` 统一走 core 的
     `resolvePipeTraits(doc, pipeId)`（WeakMap per immutable doc 缓存；新 doc 自然失效）；几何给 `NodeBox` 写
-    `flowMode/resizeMode/gap/stripPosition/inner/stripRect`，pointer/mount 的 splitter、drop indicator、strip 方向、
-    长按 flow 切换都读几何或 resolver，别直接读 `pipe.flow`/`pipe.resizeMode`/`pipe.stripPosition`（会漏掉继承）。
+    `flowMode/resizeMode/gap/maxLength/stripPosition/inner/stripRect`，pointer/mount 的 splitter、drop indicator、strip 方向、
+    长按模式切换都读几何或 resolver，别直接读 `pipe.flow`/`pipe.resizeMode`/`pipe.stripPosition`（会漏掉继承）。
     ECMAScript 的 signal 草案/第三方运行时都不引入（core 零依赖 + doc 可序列化）。
 33. **相机动画与输入抢占**：`applyScrollPlan(plan, animate)` 的 rAF 补间必须能被新的 plan 或用户
     `wheel`/`pointerdown`/`touchstart` 取消（`cancelCameraAnimation`）；`restoreScroll`/关闭动画/`destroy`
@@ -399,7 +401,9 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     content - inner` 两边都扣了 2×inset）。所有子节点布局、splitter、drop indicator、Expand 都继续基于 `inner`，
     不要再额外减 padding；`Intrinsic` pipe extent 也要加 `2 × scrollPadding`。Fill 合成几何用加宽的 wrapper
     viewport 抵消 wrapper 自身 inset，让 fill 目标外盒仍精确等于 root/viewport。
-43. **demo 顶栏与 root settings 分工**：顶栏不再放 Group/Clear/Keys/Import/Layers；设置面板是内嵌竖向 tabs pipe，
+43. **demo 顶栏与 root settings 分工**：顶栏不再放 Group/Clear/Keys/Import/Layers；顶栏 `+` 控件 = pane kind `<select>`
+    （全部 `ALL_PANE_KINDS`）+ 数量 `<input type=number>` + `+` 按钮，一次向当前 pipe 添加 N 个所选类型（如 blank ×5，单步 undo；
+    取代原 `+8 iframes` 按钮）。设置面板是内嵌竖向 tabs pipe，每个分区是受保护 fit-content `.nl-settings-pane`；
     `tabs` / `keys` / `import json` 通过 `pipeSettingsTabs` 提供（后两者 demo 宿主 tab），root 仅通过
     `renderPipeSettingsActions` 注入 `layers`（`data-host-settings-action="layers"`）。`Layers` 面板 DOM 是 `.nl-root`
     的顶层子元素（`#layout > #layers`，z-index 15），不是 `#stage` 的兄弟。空 root（NO PANES）点击空白直接
@@ -420,23 +424,39 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
    CodeMirror 编辑器命令（`createCodeMirrorEditor` 的 `keybindings()` 回调）默认 `cm-run: Mod+Enter`、`cm-delete-line: Shift+Backspace`（`deleteLine`，删整行含换行）、`cm-complete: Alt+Space`（`startCompletion`）；键位每 keydown 读取，Keys 设置的 **CodeMirror** section 可重绑即时生效。默认 Ctrl/Cmd+Space 补全仍保留。`shortcuts.ts` 的 `normalizeCombo`/`comboFromEvent` 必须为特殊键保留 Shift（如 `Shift+Backspace`），不能只对字母处理 Shift。
 45. **默认快捷键 = Alt 作为 niri Mod/Super**：`packages/demo/src/keymap.ts` 定义 `Alt+H/J/K/L` 焦点、`Alt+Shift+...` 移动 pane、`Alt+Control+H/L` 移动 pipe、`Alt+Minus/Equal` resize、`Alt+T/Q` 增删、`Alt+Z/Shift+Z` undo/redo 等；DOM 内置键盘（`pointer.ts`）和 TUI 解析器消费同一语义。`pointer.ts` 不再用 Ctrl 移动或 Alt+Arrow resize；TUI 用 ESC 前缀解析 Alt、CSI modifier 解析 Alt+Shift+Arrows；`term.ts` 不 import keymap（保持只 import core），但 `demo/test/term.test.ts` 强制 keymap parity。不要恢复旧的裸 N/X/F/R/T/D/G 作为布局默认（`?` 和 `1-9`/`[`/`]` 保留为帮助/图层/pipe fallback）。`Alt+ArrowLeft/Right` 即使没有邻居或空布局也必须在 pointer `onKeyDown` 里 `preventDefault()` 接管（demo window 也兜底），否则浏览器会后退/前进；不要改默认 Mod 为 Ctrl（Ctrl+T/W/H/J/K/L 与浏览器冲突更大）。
 46. **i18n 纯 JSON + 注入，不引框架**：`@niri-layout/i18n` 只提供 JSON 词典和零依赖 helper（nested lookup、`{var}`、`one/other`、locale normalize/fallback、prototype pollution 防护、`revision`）；DOM/shell/demo 只接受 `{ t, locale?, revision? }`。默认 en_US 保证原有测试/宿主不变；DOM 的 stripKey/settingsKey 必须包含 `i18n.revision`，locale 切换时 demo 调 `i18n.setLocale` + `handle.invalidate()` 才能重建 settings/strip 文本；splitter title/容器 aria 在 render 时刷新。`LayoutDoc` 中的 pane title、command/action id、CSS class、localStorage key、mock data 不翻译；新增 UI 文案必须同时补 en_US/zh_CN 并保持 key/placeholder parity（`i18n` 测试会查）。
-47. **iframe pane 是 demo/host 层能力，不进 core schema**：标题 detail 为 http(s) 时作为真实 `src`，否则本地确定性 `srcdoc`；iframe 必须 `sandbox`（真实 URL 不给 allow-same-origin；mock srcdoc 只 allow-same-origin）、`loading="lazy"`、`referrerpolicy="no-referrer"`；非激活 iframe 由 CSS `pointer-events:none` 让第一次点击先激活 pane；嵌入内容不冒泡布局键盘/拖拽事件，这是嵌入边界限制。不要给 Pane 加通用 url 字段；压测使用 `+8 iframes`（单步 undo）和 `e2e/scenarios.spec.ts` 的 8→16→undo 渐进流程，不把几十个 iframe 放进常规 seed/perf。
+47. **iframe pane 是 demo/host 层能力，不进 core schema**：标题 detail 为 http(s) 时作为真实 `src`，否则本地确定性 `srcdoc`；iframe 必须 `sandbox`（真实 URL 不给 allow-same-origin；mock srcdoc 只 allow-same-origin）、`loading="lazy"`、`referrerpolicy="no-referrer"`；非激活 iframe 由 CSS `pointer-events:none` 让第一次点击先激活 pane；嵌入内容不冒泡布局键盘/拖拽事件，这是嵌入边界限制。不要给 Pane 加通用 url 字段；压测使用顶栏 kind=`iframe`+count N（单步 undo）和 `e2e/scenarios.spec.ts` 的 8→16→undo 渐进流程，不把几十个 iframe 放进常规 seed/perf。
 48. **双场景 demo**：`scenarios.ts` 是 scenario registry；`layoutDoc.ts` 保持 code-graph 默认 seed 与 pane kind 单一注册表 `ALL_PANE_KINDS`，`blenderScenario.ts` 是纯 core 类型 + 确定性 SVG/CSS mock（无外部资源/WebGL）；切换 scenario 必须 `closeAllSurfaces()` + `history.reset(scenarioSeed(id))` + 持久化 scenario key；code-graph 默认 seed id/结构不能改，否则旧 e2e 全崩。Blender 可复用新 pane kinds（viewport/outliner/properties/timeline/toolbar），这些也必须在 `ALL_PANE_KINDS`/`SLUGS`/`paneBodyHtml` 中注册。
 49. **core 树查询缓存/共享原语**：`doc.ts` 用 `WeakMap<LayoutDoc, TreeIndex>` 缓存 parent/position/layerOwner/layerNodes/layerPanes/firstPane/tin-tout（isAncestor O(1)、findNodePosition/parentOf/layerOfNode 不再全表扫）；不可变 doc 换引用自动失效，绝不在索引里缓存可变对象。reducer 用 `findNodePositionInNodes`/`collectSubtreeIds`/`collectSubtreePaneIds`/`firstPaneInNodes`/`parentPipeOf` 共享原语，不要复制遍历；`geometry` 的 pane 固定尺寸仍按旧语义用 `minPaneHeight` clamp（有测试固化），不要擅自改 `clampSize` 轴规则，resize 命令用 `nodeSizeLimits`。`boundsFromOptions(options, overrides)` 供 mount currentBounds 复用。
 
 50. **背景滚轮按 flowAxis 滚动**：pointer `onWheel` 除 strip 标签/轨道外，对没有可交互内容的背景区域（gap、layer padding、空 pane 画布、非 button/input 的 header 空白）把滚轮主 delta 映射到最近可滚动 pipe 的 `flowAxis`（横向 root 上竖向滚轮会滚 `scrollLeft`），并 `preventDefault()`；若内部滚动元素能在该方向消费滚轮、或事件与 pipe 同轴且目标在 scroller 内，则不拦截交给原生滚动。不要拦截 `.nl-pipe-strip` / `.nl-pipe-settings` / 表单控件 / `.cm-editor` / iframe。
 51. **单成员 pipe 的显示名**：`nodeTitle` / TUI `chipName` 遇到 `children.length === 1` 的非 root/嵌套 pipe 时递归显示唯一成员的 title（pane.title，或继续深入 singleton pipe）；不要改写或清空 `pipe.label`。第二个子节点加入后 strip 出现/父 chip 回显原 `pipeName`（默认仍是 `Group N`）。root 设置 tab 仍显示 root 自己的 pipeName。
 
-52. **设置面板内嵌 pipe 复用机制但保持 protected runtime**：`.nl-pipe-settings` 内是 `.nl-pipe.nl-pipe-settings-embed[data-flow="y"][data-flow-mode="tabs"][data-protected="true"]`，body 用 `data-flow="y"` 走原生 `overflow-y:auto` 滚动，track 用 `.nl-pipe-track`，strip 用 `.nl-pipe-strip` + `.nl-pipe-strip-tabs`。它**不是** `LayoutDoc` 的节点，没有 `data-node-id`；内置/宿主 tabs 无 `data-pipe-id`/`data-child-id`，pointer 的 chip 拖拽/drop target 必须忽略 `.nl-pipe-settings`，`dissolve-pipe` 等 doc 命令也无法指向它。不要为了“复用”把设置面板塞进 doc 或引入 core schema 字段；`settingsActiveTab` 只保存在 mount runtime，重绘/关闭菜单时清理 host render cleanup。`Strip` 动作是 `<select data-settings-strip>`（bottom/top/left/right），不是循环按钮。根 `.nl-root` 必须 `overflow:hidden; overflow:clip`，否则空布局时隐藏 overlay 的 transform 会让 `#layout` 产生 12px 可滚动溢出；strip `+` 阴影由 rAF 测量的 `data-tabs-overflow="true"` 控制，不要在 render 内同步读 `scrollWidth`。
+52. **设置面板内嵌 pipe 复用机制但保持 protected runtime**：`.nl-pipe-settings` 内是 `.nl-pipe.nl-pipe-settings-embed[data-flow="y"][data-flow-mode="tabs"][data-protected="true"]`，body 用 `data-flow="y"` 走原生 `overflow-y:auto` 滚动，track 用 `.nl-pipe-track`，strip 用 `.nl-pipe-strip` + `.nl-pipe-strip-tabs`；三个分区各是 `.nl-pane.nl-settings-pane[data-settings-panel]`（fit-content 高度、受保护、隐藏 pane 保留 DOM，含 pane header）。它**不是** `LayoutDoc` 的节点，没有 `data-node-id`；内置/宿主 tabs 无 `data-pipe-id`/`data-child-id`，pointer 的 chip 拖拽/drop target 必须忽略 `.nl-pipe-settings`，`dissolve-pipe` 等 doc 命令也无法指向它。不要为了“复用”把设置面板塞进 doc 或引入 core schema 字段；`settingsActiveTab` 只保存在 mount runtime，重绘/关闭菜单时清理 host render cleanup。`Strip` 动作是 `<select data-settings-strip>`（bottom/top/left/right），不是循环按钮。根 `.nl-root` 必须 `overflow:hidden; overflow:clip`，否则空布局时隐藏 overlay 的 transform 会让 `#layout` 产生 12px 可滚动溢出；strip `+` 阴影由 rAF 测量的 `data-tabs-overflow="true"` 控制，不要在 render 内同步读 `scrollWidth`。
 
 53. **统一拖拽原语**：pane title/header、strip chip、pipeName 拖拽共用 `NodeDragState` + `createNodeDragState` + `beginNodeDrag` + `resolveDragTarget` + `updateDrag`/`finishDrag`，不要恢复两套 `drag`/`chipDrag` 分支。解析目标顺序：root 外→`detach`；`.nl-pipe-settings`→null；`.nl-pipe-strip`→`strip` 插入（pane pipe label 都可，显示 `.nl-drop-line`）；否则 `.nl-pipe`；pane 拖动（`!isPipe`）在 pane 上走同一套 X 菱形 group/reorder/hoist，pipe 拖动只按 parent/index。ghost label 对所有来源共用 `.nl-drag-ghost` 同一尺寸/字体/内边距（不再用 `.is-chip` 缩小）；drop 到 target 时 title 与 tab 用同一套 indicator/hint；detach 样式 `.is-detach` 对两者一致。`beginNodeDrag` 仍对 chip/label 调 `suppressNextClick`，pane title 不抑制。
 
 54. **命名：settings panel（不再叫 manager）**：代码、CSS/data 属性、i18n 和文档统一用 settings：`.nl-pipe-settings` / `.nl-pipe-settings-*`、`.nl-pipe.is-settings-open`、`.nl-pipe-strip-label.is-settings-tab`、`data-settings-*`、`data-host-settings-action`、`settingsPipeId`/`settingsSelection`/`settingsActiveTab`、`renderPipeSettingsActions`/`pipeSettingsTabs`/`openPipeSettings`/closeSettings、`dom.settings.*`。无障碍 aria 用 "Pipe settings panel"/"管道设置面板"。`ShortcutManager`（demo 快捷键注册表）与窗口管理器/通用 host 管理语义不是本面板，不要一起改。strip `+` 尺寸为 `control-size + 8px`、字形 `font-size + 4px`，别改回 32px 小按钮。
 
+55. **edge 长按/双击 + node-local CSS 高亮**：见 #6。pointer 不维护 `activeEdge`/`.is-edge-armed`/几何 overlay；
+    `applyEdgeHighlight` 只在 splitter hover/drag 开始/结束时切换真实 pane/pipe 节点的 `.is-edge-target` /
+    `.is-edge-peer` / `.is-edge-fade` + `data-edge-dir`；CSS `::after` 用统一 `--layout-radius` 与同一 `border: 2px dashed`
+    primitive + mask 方向渐变；active pane 的实线 border 在 `.is-edge-active` 时临时关闭。双击 inset 由 resolver 计算
+    `maxLength`（none→100% 父可见长度）并 emit `set-node-size`；不要把 overlay 几何搬回 JS。
+56. **maxLength trait**：`Pipe.maxLength`（及 `PipeTraits`/`NodeBox`）默认 `"100%"`；省略继承、`null` 重置默认、`"none"`
+    是唯一无限制写法（`isMaxLengthValue` 校验，拒绝 `""`/其他单位）；`resolveMaxLengthPx` 在 core 解析 `%`（相对父
+    pipe 可见 DOM 长度 = strip 后 pre-scrollPadding 长度）、`vw/vh/vmin/vmax/d*/s*/l*`、px；geometry 只做上限收缩，
+    不抬高小于上限的显式/最小尺寸；`set-pipe-max-length` 命令可 undo/serialize；不要用 undefined/null/空串乱表示无限制。
+57. **settings 分区 = protected panes + demo 批量添加**：`.nl-settings-pane` 里包 `.nl-pane-body > .nl-pane-content.nl-pipe-settings-panel`
+    + `.nl-pane-header`（title = tab label），CSS 覆盖 `.nl-pane` 的绝对定位为相对/自适应高度，embed body 滚动承载；
+    `.nl-pipe-settings` 自身 flex 0 + margin-top:auto 贴底，最大高度扣外层 strip；不要把它们注册进 `LayoutDoc`/加 `data-node-id`。
+    顶栏 add 控件用 `ALL_PANE_KINDS`（i18n `demo.panes.kinds.*.label`），按钮一次 batch 插入并 focus 最后一个；
+    `+100 panes` 保留。demo `.btn-primary` 必须用 `--btn-primary-fg`（不要用 `--active-fg` 导致黑底黑字）；
+    strip/标签文字 `line-height >= 1.35` 保证 `j` 等下伸部不被裁剪。
+
 ## 测试
 
 - **单测**：`packages/core/test` + `packages/i18n/test` + `packages/shell-web/test` + `packages/shell-codemirror/test` + `packages/demo/test`，`bun test`
-  （`bun run test`；当前 342 pass）。core `tree-index.test.ts` 覆盖 WeakMap 索引、共享 mutable helpers、跨 doc 失效。新命令/字段必须同时补 `commands`、`validate`、
+  （`bun run test`；当前 349 pass）。core `tree-index.test.ts` 覆盖 WeakMap 索引、共享 mutable helpers、跨 doc 失效。新命令/字段必须同时补 `commands`、`validate`、
   `history`（影响 undo 时）与 `invariants.property.test.ts`（fast-check，固定 seed）。
   `resize-node`/`resize-pair` 的夹取按节点轴向上限：pipe 用 `minPipeSize/maxPipeSize`，pane 用
   `minWidth/minHeight` 或 `CommandBounds.minPaneWidth/minPaneHeight`（与 CSS 变量对齐）。
@@ -447,10 +467,10 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
 - **DOM e2e**：`packages/demo/e2e`，选择器只用 `[data-node-id]` / `[data-pane-id]` / `[data-layer-id]` /
   `.nl-*`；有 transition，几何断言用 `expect.poll`；取消手势用 `PointerEvent("pointercancel")`。
   `extras.spec.ts` 覆盖 root strip/设置 tab/批量操作/pipeName 滚轮与拖拽/中键关闭/双击全屏/三指滚动；
-  `edges.spec.ts` 覆盖两段式 edge 激活/点击切模式、拖动不误切模式、长按松手判定、resize bbox（两 pane / 两 pipe）、
-  末尾子节点 trailing edge（extend-only）、触屏 tap 两段激活；
+  `edges.spec.ts` 覆盖单击无效/长按直接切 extend↔resize、拖动不误切、双击 fit↔maxLength（none→100%）、
+  节点本地 CSS 圆角虚线/方向渐变（peer/active/调整、两 pane / 两 pipe、无 overlay divs）、末尾 trailing edge（extend-only）、触屏 tap 无效+长按切模式；
   `settings-actions.spec.ts` 覆盖默认 root niri、不透明设置 tab、Full niri 不溢出、Web fill/Screen 区分、
-  Expand 尺寸/滚动保持/Esc 恢复、flow:tabs 隐藏 DOM/切换、Ungroup + undo、圆角变量覆盖；
+  Expand 尺寸/滚动保持/Esc 恢复、flow:tabs 隐藏 DOM/切换、Ungroup + undo、单一 `--layout-radius` 覆盖；
   `workbench.spec.ts` 覆盖顶栏清理、两套 dragPreview、快捷键在 settings panel keys tab 重绑/持久化/Reset、历史 pane、JS shell、CodeMirror 默认快捷键（Shift+Backspace 整行、Alt+Space 补全）与 CodeMirror keys section
   （browser 执行/typing guard/无 bridge 报错；CodeMirror 高亮/niri 补全/懒加载 async chunk）、pane/pipe parts 与 pane 头栏按钮、pane 拖出自动 wrap + 两个
   单成员 pipe 重组、默认新增 = JS shell + `niri.addPane()` 启动其它 pane、X 菱形方向生成竖向/横向子 pipe、
@@ -458,16 +478,16 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
   同轴内嵌多层 strip + 匹配轴外层重排、同向新建 pipe 保留原 pane 宽度、Shift+菱形 hoist 到最近同轴祖先、
   两 pane 组拖出一个 pane 自动 ungroup、root drop-target 只涂 body、组合/解体宽度记忆；
   `strip-positions.spec.ts` 覆盖 root 条带四边循环几何、纵向条带 chip 拖拽重排/splitter 不盖条带、嵌套顶条带；`strips.spec` 另覆盖 title/tab 统一拖拽（ghost 样式一致、title→tabs 栏、tab→滚动区 X zones）、`+` 溢出才显示阴影；
-  `chrome.spec.ts` 覆盖内嵌竖向 tabs pipe（tabs/keys/import json、可滚动、protected 不可解散/拖出）与 root Layers 注入、Layers 面板在 `.nl-root` 顶层、
+  `chrome.spec.ts` 覆盖内嵌竖向 tabs pipe（tabs/keys/import json 为受保护 fit-content `.nl-settings-pane`、可滚动、不可解散/拖出）、primary 按钮对比度、条带文字 line-height 防裁剪，与 root Layers 注入、Layers 面板在 `.nl-root` 顶层、
   空布局不产生滚动溢出、
   NO PANES 点击空白新增 pane + 激活 border 不被滚动区裁切、pipeName 保留大小写、JS shell `close_all()`；
   `helpers.ts` 提供 root settings Close all 清空与宿主按钮点击 helper；
   `themes.spec.ts` 覆盖 auto 日夜跟随 prefers-color-scheme、三套主题循环/持久化/键盘 T；
   `design.spec.ts` 覆盖 density 预设/独立变量覆盖/按钮 32px、统一 gap + 每 pipe gap 继承、flow 继承与显式覆盖、
   相机动画默认/曲线/关闭、pipeName 滚轮激活时相机跟随、activate(target, options) 的 Pipe/Pane 解析与 camera 策略；
-  `scenarios.spec.ts` 覆盖 code-graph↔blender 场景与 mock 面板、iframe srcdoc/沙箱/8→16 渐进压测/undo 清理、en_US↔zh_CN 纯 JSON i18n（chrome/settings/strip/splitter/shell/help/persist）、Alt 默认快捷键与 settings keys tab；`interactions/strips` 还覆盖背景 flowAxis 滚轮、Alt+ArrowLeft 不导航、strip `+` 只在溢出时显示阴影。
+  `scenarios.spec.ts` 覆盖 code-graph↔blender 场景与 mock 面板、顶栏类型+数量+`+` 批量添加（iframe 8→16、blank ×5）、iframe srcdoc/沙箱/渐进压测/undo 清理、en_US↔zh_CN 纯 JSON i18n（chrome/settings/strip/splitter/shell/help/persist）、Alt 默认快捷键与 settings keys tab；`interactions/strips` 还覆盖背景 flowAxis 滚轮、Alt+ArrowLeft 不导航、strip `+` 只在溢出时显示阴影。
   `demo/test/term.test.ts` 覆盖 TUI parser（ESC/CSI/多键）、Web/TUI keymap parity、focus/move/resize/flow/strip 四边/增删/图层/面板与 CLI scripted 烟测。
-  core `traits.test.ts` 覆盖 resolvePipeTraits（含 stripPosition）、三态继承/缓存、gap 几何与序列化；
+  core `traits.test.ts` / `max-length.test.ts` 覆盖 resolvePipeTraits（含 stripPosition/maxLength）、三态继承/缓存、gap 几何与序列化、maxLength CSS 长度解析/默认 100% 上限/none 无限制/命令与校验；
   `strip-and-size.test.ts` 覆盖 stripPosition 四边几何/inner/scroll/drop/expand 与 group/wrap/dissolve/move 尺寸记忆。
   core `expand-dissolve.test.ts` 覆盖 dissolve 命令、默认命名与 `planPipeExpand` 数学性质（fast-check
   随机树证明所有 path/subtree 边都等于 parent innerFlow 且几何不重叠）；`geometry.test.ts` 覆盖

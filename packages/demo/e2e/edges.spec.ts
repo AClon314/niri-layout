@@ -1,20 +1,23 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
- * Edge (splitter) modes:
- * - click an edge once to arm it; a second click on the armed edge toggles
- *   `extend` ↔ `resize` for its pipe; dragging an unarmed edge never toggles;
- * - extend drag: previous sibling grows, next sibling keeps its size;
- * - resize drag: previous +/- and next -/+ keeping their combined length;
- * - long-press an edge toggles the pipe between `flow: scroll` / `flow: fill`;
- * - edges are invisible hit-boxes by default, opt-in visible via API/CSS;
- * - hovering/dragging highlights adjacent pane borders (`before`/`after`);
- * - singleton pipes still expose a trailing edge along their flow axis;
- * - touch tap/long-press work through the same pointer path.
+ * Edge (splitter) interactions:
+ * - edges are invisible hit-boxes by default (opt-in via API/CSS), always
+ *   present as real separators with pointer capture;
+ * - drag resizes the previous child (`extend`) or both children keeping their
+ *   sum (`resize`);
+ * - long-press without movement toggles `extend` ↔ `resize` directly on
+ *   release (no click arming/activation required); trailing edges are
+ *   extend-only and never toggle mode;
+ * - double-click toggles the adjusted child between `fit` and its inherited
+ *   `maxLength` cap (`none` falls back to 100% of the parent visible length);
+ * - hover/drag highlights are node-local CSS pseudo-elements (rounded dashed
+ *   outline / directional dashed fade) so they follow scroll, resize previews
+ *   and transitions without JS geometry overlays;
+ * - touch tap is inert; touch long-press toggles resize mode.
  */
 
 interface EdgeDoc {
-  flow: string;
   mode: string;
   sizes: Record<string, number | "fit" | "fill" | undefined>;
 }
@@ -23,18 +26,14 @@ async function edgeDoc(page: Page, pipeId: string): Promise<EdgeDoc> {
   return page.evaluate((id) => {
     const doc = window.__niriDemo.doc();
     const pipe = doc.nodes[id] as
-      | { kind: string; flow?: string; resizeMode?: string; children: string[] }
+      | { kind: string; resizeMode?: string; children: string[] }
       | undefined;
     const sizes: Record<string, number | "fit" | "fill" | undefined> = {};
     for (const childId of pipe?.children ?? []) {
       const node = doc.nodes[childId] as { size?: number | "fit" | "fill" } | undefined;
       sizes[childId] = node?.size;
     }
-    return {
-      flow: pipe?.flow ?? "scroll",
-      mode: pipe?.resizeMode ?? "extend",
-      sizes,
-    };
+    return { mode: pipe?.resizeMode ?? "extend", sizes };
   }, pipeId);
 }
 
@@ -52,10 +51,29 @@ async function open(page: Page): Promise<void> {
   await page.waitForTimeout(400);
 }
 
-async function dragEdge(page: Page, selector: string, dy: number): Promise<void> {
+async function edgeCenter(page: Page, selector: string): Promise<{ x: number; y: number }> {
   const box = (await page.locator(selector).first().boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function hoverEdge(page: Page, selector: string): Promise<{ x: number; y: number }> {
+  const point = await edgeCenter(page, selector);
+  await page.mouse.move(point.x, point.y);
+  await page.waitForTimeout(120);
+  return point;
+}
+
+async function longPressEdge(page: Page, selector: string, holdMs = 620): Promise<void> {
+  const { x, y } = await edgeCenter(page, selector);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(holdMs);
+  await page.mouse.up();
+  await page.waitForTimeout(220);
+}
+
+async function dragEdge(page: Page, selector: string, dy: number): Promise<void> {
+  const { x, y } = await edgeCenter(page, selector);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + dy, { steps: 8 });
@@ -64,18 +82,31 @@ async function dragEdge(page: Page, selector: string, dy: number): Promise<void>
   await page.waitForTimeout(250);
 }
 
-async function clickEdge(page: Page, selector: string): Promise<void> {
-  const box = (await page.locator(selector).first().boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.waitForTimeout(160);
+async function doubleClickEdge(page: Page, selector: string): Promise<void> {
+  const { x, y } = await edgeCenter(page, selector);
+  await page.mouse.dblclick(x, y);
+  await page.waitForTimeout(240);
+}
+
+function pseudoState(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel) as HTMLElement | null;
+    if (!el) return null;
+    const style = getComputedStyle(el, "::after");
+    return {
+      borderStyle: style.borderTopStyle,
+      borderWidth: style.borderTopWidth,
+      radius: style.borderTopLeftRadius,
+      mask: style.maskImage,
+      opacity: style.opacity,
+      pointerEvents: style.pointerEvents,
+    };
+  }, selector);
 }
 
 test("extend drag grows the previous pane and leaves the next pane unchanged", async ({ page }) => {
   await open(page);
   expect(await edgeDoc(page, "pipe-source")).toEqual({
-    flow: "scroll",
     mode: "extend",
     sizes: { source: undefined, diagnostics: undefined, imports: undefined },
   });
@@ -97,34 +128,34 @@ test("extend drag grows the previous pane and leaves the next pane unchanged", a
   expect(afterImports).toBeCloseTo(beforeImports, 0);
 
   const doc = await edgeDoc(page, "pipe-source");
-  expect(typeof doc.sizes.source).toBe("number");
-  expect(doc.sizes.source as number).toBeCloseTo(afterSource, 0);
+  expect(doc.sizes.source).toBeCloseTo(afterSource, 0);
   expect(doc.sizes.diagnostics).toBeUndefined();
   expect(doc.mode).toBe("extend");
   await expect(page.locator("#status-command")).toContainText("resize-node source");
-  // Dragging an unarmed edge neither toggles nor arms its resize mode.
-  await expect(page.locator(SOURCE_EDGE).first()).not.toHaveClass(/is-edge-armed/);
 });
 
-test("click arms edge; second click toggles resize; drag changes both siblings keeping their sum; one undo step", async ({
+test("long-press toggles extend ↔ resize directly; drag changes both siblings keeping their sum; one undo step", async ({
   page,
 }) => {
   await open(page);
   const splitter = page.locator(SOURCE_EDGE).first();
-  await clickEdge(page, SOURCE_EDGE);
 
-  // First click only arms the edge and previews the extend target.
+  // A plain click is inert: no arming and no mode switch.
+  const { x, y } = await edgeCenter(page, SOURCE_EDGE);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(140);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
-  await expect(splitter).toHaveClass(/is-edge-armed/);
-  await expect(splitter).toHaveAttribute("data-resize-mode", "extend");
-  await expect(page.locator("#status-command")).not.toContainText("set-pipe-resize-mode");
+  await expect(splitter).not.toHaveClass(/is-edge-armed/);
+  expect(await page.locator("#status-command").textContent()).not.toContain("set-pipe-resize-mode");
 
-  // Second click on the armed edge toggles the pipe to resize mode.
-  await clickEdge(page, SOURCE_EDGE);
+  // Long-press without any prior click switches the owning pipe to resize.
+  await longPressEdge(page, SOURCE_EDGE);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
   await expect(splitter).toHaveAttribute("data-resize-mode", "resize");
   await expect(splitter).toHaveAttribute("title", /resize/);
-  await expect(page.locator("#status-command")).toContainText("set-pipe-resize-mode pipe-source resize");
+  await expect(page.locator("#status-command")).toContainText(
+    "set-pipe-resize-mode pipe-source resize",
+  );
 
   const beforeSource = await paneHeight(page, "source");
   const beforeDiagnostics = await paneHeight(page, "diagnostics");
@@ -138,7 +169,6 @@ test("click arms edge; second click toggles resize; drag changes both siblings k
   expect(afterSource).toBeGreaterThan(beforeSource + 15);
   expect(afterDiagnostics).toBeLessThan(beforeDiagnostics - 15);
   expect(afterSource + afterDiagnostics).toBeCloseTo(sumBefore, 0);
-  // A non-adjacent sibling keeps its own size in resize mode.
   expect(await paneHeight(page, "imports")).toBeCloseTo(beforeImports, 0);
 
   const doc = await edgeDoc(page, "pipe-source");
@@ -146,7 +176,7 @@ test("click arms edge; second click toggles resize; drag changes both siblings k
   expect(doc.sizes.diagnostics).toBeCloseTo(afterDiagnostics, 0);
   await expect(page.locator("#status-command")).toContainText("resize-pair source");
 
-  // One undo restores both sizes (single resize-pair step).
+  // One undo restores both sizes.
   await page.locator('#actions button[data-action="undo"]').click();
   await page.waitForTimeout(200);
   expect(await paneHeight(page, "source")).toBeCloseTo(beforeSource, 0);
@@ -156,24 +186,18 @@ test("click arms edge; second click toggles resize; drag changes both siblings k
   expect(undone.sizes.source).toBeUndefined();
   expect(undone.sizes.diagnostics).toBeUndefined();
 
-  // Clicking the toolbar cleared the armed edge, so it takes an arm click plus
-  // a toggle click to switch back to extend (resize field removed).
-  await clickEdge(page, SOURCE_EDGE);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
-  await clickEdge(page, SOURCE_EDGE);
-  const back = await edgeDoc(page, "pipe-source");
-  expect(back.mode).toBe("extend");
+  // Long-press again switches back to extend.
+  await page.evaluate(() => window.__niriDemo.handle.scrollToPane("source", "center"));
+  await page.waitForTimeout(160);
+  await longPressEdge(page, SOURCE_EDGE);
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
   await expect(splitter).toHaveAttribute("data-resize-mode", "extend");
 });
 
 test("resize works with fill-sized panes and keeps the pair sum constant", async ({ page }) => {
   await open(page);
-  // pipe-graph starts in scroll mode with two size:fill panes; arm + toggle its edge to resize.
-  await clickEdge(page, GRAPH_EDGE);
-  await clickEdge(page, GRAPH_EDGE);
-  const before = await edgeDoc(page, "pipe-graph");
-  expect(before.flow).toBe("scroll");
-  expect(before.mode).toBe("resize");
+  await longPressEdge(page, GRAPH_EDGE);
+  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
 
   const g0 = await paneHeight(page, "graph");
   const s0 = await paneHeight(page, "symbols");
@@ -188,57 +212,49 @@ test("resize works with fill-sized panes and keeps the pair sum constant", async
   expect(after.sizes.symbols).toBeCloseTo(s1, 0);
 });
 
-test("long-press an edge toggles the pipe flow scroll ↔ tabs without toggling the mode", async ({
-  page,
-}) => {
+test("double-click an edge toggles fit ↔ max-length; none falls back to 100%", async ({ page }) => {
   await open(page);
-  const splitter = page.locator(SOURCE_EDGE).first();
-  const box = (await splitter.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  expect((await edgeDoc(page, "pipe-source")).flow).toBe("scroll");
-  const beforeHeight = await paneHeight(page, "source");
+  const before = await edgeDoc(page, "pipe-source");
+  expect(before.sizes.source).toBeUndefined();
 
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.waitForTimeout(620);
-  // Toggle happens on release, not while the finger/mouse is still held.
-  const mid = await edgeDoc(page, "pipe-source");
-  expect(mid.flow).toBe("scroll");
-  expect(mid.mode).toBe("extend");
-  await page.mouse.up();
-  await page.waitForTimeout(240);
+  // First double-click → fit-content.
+  await doubleClickEdge(page, SOURCE_EDGE);
+  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
 
-  const after = await edgeDoc(page, "pipe-source");
-  expect(after.flow).toBe("tabs");
-  expect(after.mode).toBe("extend");
-  expect(after.sizes.source).toBeUndefined();
-  await expect(page.locator("#status-command")).toContainText("set-pipe-flow pipe-source tabs");
-  // Tabs mode presents only the active child, enlarged to the pipe inner box.
-  const activeHeight = await paneHeight(page, "source");
-  expect(activeHeight).toBeGreaterThan(beforeHeight + 80);
-  await expect(page.locator('.nl-pane[data-pane-id="diagnostics"]')).toBeHidden();
-  await expect(page.locator('.nl-pane[data-pane-id="imports"]')).toBeHidden();
-  await expect(page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-splitter')).toHaveAttribute(
-    "data-trailing",
-    "true",
+  // Set maxLength to none while source is fit; double-click still uses the
+  // 100% fallback rather than leaving the node unbounded.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: "none" });
+    demo.handle.update(demo.history.doc);
+  });
+  await page.waitForTimeout(180);
+  await doubleClickEdge(page, SOURCE_EDGE);
+  const full = (await edgeDoc(page, "pipe-source")).sizes.source;
+  expect(typeof full).toBe("number");
+  const parentLength = await page.evaluate(() => {
+    const box = window.__niriDemo.handle.geometry.byId.get("pipe-source")!;
+    return box.inner.height + window.__niriDemo.handle.geometry.options.scrollPadding * 2;
+  });
+  expect(full).toBeCloseTo(parentLength, 0);
+
+  // Explicit 50% maxLength caps the max target to half the parent length.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.applyBatch([
+      { type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: "50%" },
+      { type: "set-node-size", nodeId: "source", size: "fit" },
+    ]);
+    demo.handle.update(demo.history.doc);
+    demo.handle.scrollToPane("source", "center");
+  });
+  await page.waitForTimeout(180);
+  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
+  await doubleClickEdge(page, SOURCE_EDGE);
+  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe(
+    Math.round(parentLength * 0.5),
   );
-
-  // Long-press the remaining (trailing) edge toggles back to scroll.
-  const box2 = (await splitter.boundingBox())!;
-  await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
-  await page.mouse.down();
-  await page.waitForTimeout(620);
-  expect((await edgeDoc(page, "pipe-source")).flow).toBe("tabs");
-  await page.mouse.up();
-  await page.waitForTimeout(240);
-  const back = await edgeDoc(page, "pipe-source");
-  expect(back.flow).toBe("scroll");
-  expect(back.mode).toBe("extend");
-  await expect(page.locator("#status-command")).toContainText("set-pipe-flow pipe-source scroll");
-  await expect(page.locator('.nl-pane[data-pane-id="diagnostics"]')).toBeVisible();
 });
-
 
 test("edges are hidden visually by default, but stay interactive and can be shown via API/CSS", async ({
   page,
@@ -256,7 +272,6 @@ test("edges are hidden visually by default, but stay interactive and can be show
       return el ? getComputedStyle(el, "::after").backgroundColor : null;
     }, selector);
 
-  // Hidden by default (even while hovered), but the hit-box still resizes.
   await expect(splitter).toHaveAttribute("data-resize-mode", "extend");
   expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "1")).toBe(0);
   const box = (await splitter.boundingBox())!;
@@ -264,7 +279,6 @@ test("edges are hidden visually by default, but stay interactive and can be show
   await page.waitForTimeout(80);
   expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "1")).toBe(0);
 
-  // External callers can show it via the handle API (or data-splitters="visible").
   await page.evaluate(() => window.__niriDemo.handle.setShowSplitters(true));
   await expect
     .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
@@ -274,7 +288,6 @@ test("edges are hidden visually by default, but stay interactive and can be show
     .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
     .toBeGreaterThan(0.6);
 
-  // CSS custom properties can also customize/show the bar directly.
   await page.evaluate(() => window.__niriDemo.handle.setShowSplitters(false));
   await page.mouse.move(8, 8);
   await page.evaluate(() => {
@@ -288,221 +301,205 @@ test("edges are hidden visually by default, but stay interactive and can be show
   await expect.poll(() => pseudoBackground(SOURCE_EDGE)).toContain("255, 0, 0");
 });
 
-test("active pane has a thick outer border; extend fades toward the active sibling", async ({
+test("active pane border returns after edge hover; extend highlight is a rounded dashed fade on the node", async ({
   page,
 }) => {
   await open(page);
-  // Activate diagnostics (below the source edge) so the adjusted pane source
-  // has the active sibling on its lower side.
   const diagHeader = (await page.locator('.nl-pane[data-pane-id="diagnostics"] .nl-pane-header').boundingBox())!;
   await page.mouse.click(diagHeader.x + 30, diagHeader.y + diagHeader.height / 2);
   await page.waitForTimeout(260);
-  const activeBorder = await page.evaluate(() => {
+  const activeMinusEdge = await page.evaluate(() => {
     const pane = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
-    const style = getComputedStyle(pane);
-    return { shadow: style.boxShadow, radius: style.borderTopLeftRadius, position: style.getPropertyValue("z-index") };
+    return { shadow: getComputedStyle(pane).boxShadow };
   });
-  expect(activeBorder.shadow).toContain("3px");
-  expect(activeBorder.shadow).not.toBe("none");
-  expect(Number(activeBorder.position)).toBeGreaterThanOrEqual(2);
+  expect(activeMinusEdge.shadow).toContain("3px");
 
-  const splitter = page.locator(SOURCE_EDGE).first();
-  const box = (await splitter.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(220);
-
-  const fade = page.locator(".nl-resize-fade");
-  await expect(fade).toHaveCount(1);
-  await expect(fade).toHaveAttribute("data-dir", "down");
-  await expect(fade).toHaveAttribute("data-axis", "y");
-  await expect(fade.locator(".nl-fade-line")).toHaveCount(4);
-  const lineState = await page.evaluate(() => {
+  await hoverEdge(page, SOURCE_EDGE);
+  const hover = await page.evaluate(() => {
     const root = document.querySelector(".nl-root") as HTMLElement;
-    const fadeEl = document.querySelector(".nl-resize-fade") as HTMLElement;
-    const line = (name: string) => {
-      const el = fadeEl.querySelector(`.nl-fade-line.is-${name}`) as HTMLElement;
-      const style = getComputedStyle(el);
-      return { opacity: style.opacity, mask: style.maskImage };
-    };
+    const source = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
+    const diag = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
     return {
       active: root.classList.contains("is-edge-active"),
       mode: root.dataset.edgeMode,
-      top: line("top"),
-      bottom: line("bottom"),
-      left: line("left"),
-      right: line("right"),
-      paneClasses: document.querySelectorAll(".nl-pane.is-resize-before, .nl-pane.is-resize-after").length,
+      sourceClasses: [...source.classList],
+      sourceRole: source.dataset.edgeRole,
+      sourceDir: source.dataset.edgeDir,
+      diagShadow: getComputedStyle(diag).boxShadow,
+      overlayCount: document.querySelectorAll(".nl-resize-bbox, .nl-resize-fade, .nl-fade-line").length,
     };
   });
-  expect(lineState.active).toBe(true);
-  expect(lineState.mode).toBe("extend");
-  expect(Number(lineState.top.opacity)).toBe(0);
-  expect(Number(lineState.bottom.opacity)).toBeCloseTo(0.33, 2);
-  expect(lineState.left.mask + lineState.right.mask).toContain("linear-gradient");
-  expect(lineState.paneClasses).toBe(0);
+  expect(hover.active).toBe(true);
+  expect(hover.mode).toBe("extend");
+  expect(hover.sourceClasses).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-fade"]));
+  expect(hover.sourceRole).toBe("adjust");
+  expect(hover.sourceDir).toBe("down");
+  expect(hover.diagShadow).toBe("none");
+  expect(hover.overlayCount).toBe(0);
 
-  // Move away → overlay cleared, active border stays.
+  const sourcePseudo = await pseudoState(page, '.nl-pane[data-pane-id="source"]');
+  expect(sourcePseudo?.borderStyle).toBe("dashed");
+  expect(sourcePseudo?.borderWidth).toBe("2px");
+  expect(parseFloat(sourcePseudo?.radius ?? "0")).toBeGreaterThan(0);
+  expect(sourcePseudo?.mask).toContain("linear-gradient");
+  expect(sourcePseudo?.pointerEvents).toBe("none");
+
   await page.mouse.move(8, 8);
-  await page.waitForTimeout(100);
-  await expect(fade).toHaveCount(0);
-  expect(await page.evaluate(() => document.querySelector(".nl-root")!.classList.contains("is-edge-active"))).toBe(false);
+  await page.waitForTimeout(120);
+  expect(
+    await page.evaluate(() => document.querySelector(".nl-root")!.classList.contains("is-edge-active")),
+  ).toBe(false);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => getComputedStyle(document.querySelector('.nl-pane[data-pane-id="diagnostics"]')!).boxShadow,
+      ),
+    )
+    .toContain("3px");
 
-  // Activate the adjusted pane source itself: no fade overlay is needed; its
-  // own active outer border is the resize indication.
+  // Activate the adjusted pane itself: it fades too (no solid bbox around pipe/pane).
   const sourceHeader = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
   await page.mouse.click(sourceHeader.x + 30, sourceHeader.y + sourceHeader.height / 2);
-  await page.waitForTimeout(100);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(120);
-  await expect(page.locator(".nl-resize-fade")).toHaveCount(0);
-});
-
-test("resize pair shows peer dashed bbox and active pane solid border", async ({ page }) => {
-  await open(page);
-  // Activate diagnostics (after the source/diagnostics edge).
-  const diagHeader = (await page.locator('.nl-pane[data-pane-id="diagnostics"] .nl-pane-header').boundingBox())!;
-  await page.mouse.click(diagHeader.x + 30, diagHeader.y + diagHeader.height / 2);
-  await page.waitForTimeout(100);
-  await clickEdge(page, SOURCE_EDGE);
-  await clickEdge(page, SOURCE_EDGE);
-  const splitter = page.locator(SOURCE_EDGE).first();
-  const box = (await splitter.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-
-  // Source is the peer (dashed bbox); diagnostics is active (solid border).
-  const peer = page.locator(".nl-resize-bbox.is-peer");
-  await expect(peer).toHaveCount(1);
-  await expect(peer).toHaveAttribute("data-role", "peer");
-  await expect(peer).toHaveAttribute("data-kind", "panes");
-  await expect(peer).toHaveAttribute("data-axis", "y");
-  await expect(page.locator(".nl-resize-bbox.is-active")).toHaveCount(0);
-  await page.waitForTimeout(120);
-  const metrics = await page.evaluate(() => {
+  await page.waitForTimeout(140);
+  await hoverEdge(page, SOURCE_EDGE);
+  const activeSource = await page.evaluate(() => {
     const source = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
-    const diag = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
-    const overlay = document.querySelector(".nl-resize-bbox.is-peer") as HTMLElement;
-    const s = source.getBoundingClientRect();
-    const d = diag.getBoundingClientRect();
-    const o = overlay.getBoundingClientRect();
-    const style = getComputedStyle(overlay);
     return {
-      s: { left: s.left, top: s.top, right: s.right, bottom: s.bottom },
-      d: { left: d.left, top: d.top, right: d.right, bottom: d.bottom },
-      o: { left: o.left, top: o.top, right: o.right, bottom: o.bottom },
-      peerBorderStyle: style.borderTopStyle,
-      peerBorderWidth: Number.parseFloat(style.borderTopWidth),
-      radius: Number.parseFloat(style.borderTopLeftRadius),
-      paneRadius: Number.parseFloat(getComputedStyle(source).borderTopLeftRadius),
-      pointerEvents: style.pointerEvents,
-      activeShadow: getComputedStyle(diag).boxShadow,
+      classes: [...source.classList],
+      role: source.dataset.edgeRole,
+      dir: source.dataset.edgeDir,
+      shadow: getComputedStyle(source).boxShadow,
+      solidBboxes: document.querySelectorAll(".nl-resize-bbox").length,
     };
   });
-  // Peer bbox wraps pane1 exactly (dashed); active pane2 has solid thick border.
-  expect(metrics.o.left).toBeCloseTo(metrics.s.left, 0);
-  expect(metrics.o.top).toBeCloseTo(metrics.s.top, 0);
-  expect(metrics.o.right).toBeCloseTo(metrics.s.right, 0);
-  expect(metrics.o.bottom).toBeCloseTo(metrics.s.bottom, 0);
-  expect(metrics.peerBorderStyle).toBe("dashed");
-  expect(metrics.peerBorderWidth).toBeGreaterThanOrEqual(2);
-  expect(metrics.radius).toBeGreaterThan(0);
-  expect(metrics.radius).toBeCloseTo(metrics.paneRadius, 0);
-  expect(metrics.pointerEvents).toBe("none");
-  expect(metrics.activeShadow).toContain("3px");
+  expect(activeSource.classes).toEqual(
+    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
+  );
+  expect(activeSource.role).toBe("active");
+  expect(activeSource.dir).toBe("down");
+  expect(activeSource.shadow).toBe("none");
+  expect(activeSource.solidBboxes).toBe(0);
+});
 
-  // Dragging keeps the peer overlay following the previewed geometry.
+test("resize pair uses one rounded dashed style: peer outline + active-side fade, with no overlay divs", async ({
+  page,
+}) => {
+  await open(page);
+  const diagHeader = (await page.locator('.nl-pane[data-pane-id="diagnostics"] .nl-pane-header').boundingBox())!;
+  await page.mouse.click(diagHeader.x + 30, diagHeader.y + diagHeader.height / 2);
+  await page.waitForTimeout(120);
+  await longPressEdge(page, SOURCE_EDGE);
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
+  await hoverEdge(page, SOURCE_EDGE);
+
+  const states = await page.evaluate(() => {
+    const source = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
+    const diag = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
+    return {
+      source: {
+        classes: [...source.classList],
+        role: source.dataset.edgeRole,
+        dir: source.dataset.edgeDir,
+      },
+      diag: {
+        classes: [...diag.classList],
+        role: diag.dataset.edgeRole,
+        dir: diag.dataset.edgeDir,
+      },
+      overlays: document.querySelectorAll(".nl-resize-bbox, .nl-resize-fade, .nl-fade-line").length,
+    };
+  });
+  expect(states.source.role).toBe("peer");
+  expect(states.source.classes).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-peer"]));
+  expect(states.source.dir).toBeUndefined();
+  expect(states.diag.role).toBe("active");
+  expect(states.diag.classes).toEqual(
+    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
+  );
+  expect(states.diag.dir).toBe("down");
+  expect(states.overlays).toBe(0);
+
+  const peerPseudo = await pseudoState(page, '.nl-pane[data-pane-id="source"]');
+  const activePseudo = await pseudoState(page, '.nl-pane[data-pane-id="diagnostics"]');
+  expect(peerPseudo?.borderStyle).toBe("dashed");
+  expect(peerPseudo?.borderWidth).toBe("2px");
+  expect(parseFloat(peerPseudo?.radius ?? "0")).toBeGreaterThan(0);
+  expect(peerPseudo?.mask).toBe("none");
+  expect(peerPseudo?.pointerEvents).toBe("none");
+  expect(activePseudo?.borderStyle).toBe("dashed");
+  expect(activePseudo?.radius).toBe(peerPseudo?.radius);
+  expect(activePseudo?.mask).toContain("linear-gradient");
+
+  // Dragging keeps classes on the real resized nodes and updates geometry
+  // without creating any JS-positioned overlay elements.
+  const { x, y } = await edgeCenter(page, SOURCE_EDGE);
+  await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 24, { steps: 4 });
   await page.waitForTimeout(80);
-  await expect(peer).toHaveCount(1);
-  const preview = await page.evaluate(() => {
-    const source = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
-    const overlay = document.querySelector(".nl-resize-bbox.is-peer") as HTMLElement;
-    const s = source.getBoundingClientRect();
-    const o = overlay.getBoundingClientRect();
-    return { dTop: Math.abs(o.top - s.top), dBottom: Math.abs(o.bottom - s.bottom) };
-  });
-  expect(preview.dTop).toBeLessThan(2);
-  expect(preview.dBottom).toBeLessThan(2);
+  expect(await page.locator(".nl-resize-bbox, .nl-resize-fade").count()).toBe(0);
+  expect(await page.locator('.nl-pane[data-pane-id="source"].is-edge-peer').count()).toBe(1);
+  expect(
+    await page.locator('.nl-pane[data-pane-id="diagnostics"].is-edge-active-target').count(),
+  ).toBe(1);
   await page.mouse.up();
   await page.waitForTimeout(160);
-  // The armed edge stays highlighted after release until dismissed.
   await page.mouse.move(8, 8);
-  await page.waitForTimeout(80);
-  await expect(peer).toHaveCount(1);
-  await expect(page.locator(SOURCE_EDGE).first()).toHaveClass(/is-edge-armed/);
-  await page.keyboard.press("Escape");
   await page.waitForTimeout(100);
-  await expect(page.locator(".nl-resize-bbox")).toHaveCount(0);
-  await expect(page.locator(SOURCE_EDGE).first()).not.toHaveClass(/is-edge-armed/);
+  expect(
+    await page.locator(".nl-pane.is-edge-target, .nl-pipe.is-edge-target").count(),
+  ).toBe(0);
 });
 
-test("resize pair between two pipes highlights whole pipes (active solid, peer dashed), not descendant panes", async ({
+test("resize pair between two pipes highlights the whole pipes, not descendant panes", async ({
   page,
 }) => {
   await open(page);
   const ROOT_EDGE = '.nl-pipe.is-root > .nl-pipe-body .nl-splitter[data-node-id="pipe-graph"]';
-  await clickEdge(page, ROOT_EDGE);
-  await clickEdge(page, ROOT_EDGE);
+  await longPressEdge(page, ROOT_EDGE);
   await expect(page.locator(ROOT_EDGE).first()).toHaveAttribute("data-resize-mode", "resize");
+  await hoverEdge(page, ROOT_EDGE);
 
-  const activeBbox = page.locator(".nl-resize-bbox.is-active");
-  const peerBbox = page.locator(".nl-resize-bbox.is-peer");
-  await expect(activeBbox).toHaveCount(1);
-  await expect(peerBbox).toHaveCount(1);
-  await expect(activeBbox).toHaveAttribute("data-kind", "pipes");
-  await expect(peerBbox).toHaveAttribute("data-kind", "pipes");
-  await expect(activeBbox).toHaveAttribute("data-role", "active");
-  await expect(peerBbox).toHaveAttribute("data-role", "peer");
-  await expect(page.locator(".nl-pane.is-resize-before, .nl-pane.is-resize-after")).toHaveCount(0);
-
-  const metrics = await page.evaluate(() => {
+  const states = await page.evaluate(() => {
     const graph = document.querySelector('.nl-pipe[data-node-id="pipe-graph"]') as HTMLElement;
     const source = document.querySelector('.nl-pipe[data-node-id="pipe-source"]') as HTMLElement;
-    const active = document.querySelector(".nl-resize-bbox.is-active") as HTMLElement;
-    const peer = document.querySelector(".nl-resize-bbox.is-peer") as HTMLElement;
-    const rect = (el: HTMLElement) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    };
     return {
-      g: rect(graph),
-      s: rect(source),
-      active: rect(active),
-      peer: rect(peer),
-      activeStyle: getComputedStyle(active).borderTopStyle,
-      peerStyle: getComputedStyle(peer).borderTopStyle,
-      radius: Number.parseFloat(getComputedStyle(active).borderTopLeftRadius),
+      graph: { classes: [...graph.classList], role: graph.dataset.edgeRole, dir: graph.dataset.edgeDir },
+      source: { classes: [...source.classList], role: source.dataset.edgeRole, dir: source.dataset.edgeDir },
+      paneTargets: document.querySelectorAll(".nl-pane.is-edge-target").length,
+      overlays: document.querySelectorAll(".nl-resize-bbox, .nl-resize-fade").length,
     };
   });
-  // The active pipe (pipe-graph, contains active pane graph) is solid; the
-  // peer pipe is dashed; each wraps the whole pipe box, never descendant panes.
-  expect(metrics.active.left).toBeCloseTo(metrics.g.left, 0);
-  expect(metrics.active.right).toBeCloseTo(metrics.g.right, 0);
-  expect(metrics.active.top).toBeCloseTo(metrics.g.top, 0);
-  expect(metrics.active.bottom).toBeCloseTo(metrics.g.bottom, 0);
-  expect(metrics.peer.left).toBeCloseTo(metrics.s.left, 0);
-  expect(metrics.peer.right).toBeCloseTo(metrics.s.right, 0);
-  expect(metrics.peer.top).toBeCloseTo(metrics.s.top, 0);
-  expect(metrics.peer.bottom).toBeCloseTo(metrics.s.bottom, 0);
-  expect(metrics.activeStyle).toBe("solid");
-  expect(metrics.peerStyle).toBe("dashed");
-  expect(metrics.radius).toBeGreaterThan(0);
+  expect(states.graph.role).toBe("active");
+  expect(states.graph.classes).toEqual(
+    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
+  );
+  expect(states.source.role).toBe("peer");
+  expect(states.source.classes).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-peer"]));
+  expect(states.paneTargets).toBe(0);
+  expect(states.overlays).toBe(0);
 
-  // Clicking elsewhere dismisses the armed edge and its bboxes.
-  await page.mouse.click(8, 8);
+  const graphPseudo = await pseudoState(page, '.nl-pipe[data-node-id="pipe-graph"]');
+  const sourcePseudo = await pseudoState(page, '.nl-pipe[data-node-id="pipe-source"]');
+  expect(graphPseudo?.borderStyle).toBe("dashed");
+  expect(sourcePseudo?.borderStyle).toBe("dashed");
+  expect(graphPseudo?.mask).toContain("linear-gradient");
+  expect(sourcePseudo?.mask).toBe("none");
+  expect(graphPseudo?.radius).toBe(sourcePseudo?.radius);
+
+  await page.mouse.move(8, 8);
   await page.waitForTimeout(100);
-  await expect(page.locator(".nl-resize-bbox")).toHaveCount(0);
-  await expect(page.locator(ROOT_EDGE).first()).not.toHaveClass(/is-edge-armed/);
+  expect((await edgeDoc(page, "root")).mode).toBe("resize");
 });
 
 test("trailing edges resize the last child along flowAxis and never toggle resizeMode", async ({
   page,
 }) => {
   await open(page);
-  // pipe-rail is off-screen to the right in the seed; scroll the root layer.
   await page.evaluate(() => {
-    const layer = document.querySelector('.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body') as HTMLElement;
+    const layer = document.querySelector(
+      '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+    ) as HTMLElement;
     layer.scrollLeft = 1000;
   });
   await page.waitForTimeout(180);
@@ -517,13 +514,11 @@ test("trailing edges resize the last child along flowAxis and never toggle resiz
   });
   expect(before.size).toBeUndefined();
 
-  const box = (await edge.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.waitForTimeout(80);
-  await expect(page.locator(".nl-resize-fade")).toHaveCount(1);
+  await hoverEdge(page, '.nl-pipe[data-node-id="pipe-rail"] .nl-splitter');
+  await expect(page.locator('.nl-pane[data-pane-id="outline"]')).toHaveClass(/is-edge-fade/);
 
+  const { x, y } = await edgeCenter(page, '.nl-pipe[data-node-id="pipe-rail"] .nl-splitter');
+  await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 48, { steps: 8 });
   await page.waitForTimeout(80);
@@ -542,37 +537,29 @@ test("trailing edges resize the last child along flowAxis and never toggle resiz
   expect(after.size).toBeCloseTo(after.height, 0);
   expect(after.status).toContain("resize-node outline");
 
-  // A trailing edge is extend-only: clicking it never arms or switches the
-  // pipe's resizeMode. Long-press still toggles flow. The demo focuses the
-  // active pane after a command (which scrolls the root layer back), so scroll
-  // the rail into view again.
+  // Scroll back into view; click and long-press must not toggle extend-only trailing edge.
   await page.evaluate(() => {
-    const layer = document.querySelector('.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body') as HTMLElement;
+    const layer = document.querySelector(
+      '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+    ) as HTMLElement;
     layer.scrollLeft = 1000;
   });
   await page.waitForTimeout(180);
-  const box2 = (await edge.boundingBox())!;
-  await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.waitForTimeout(160);
+  const p2 = await edgeCenter(page, '.nl-pipe[data-node-id="pipe-rail"] .nl-splitter');
+  await page.mouse.click(p2.x, p2.y);
+  await page.waitForTimeout(140);
   expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
-  await expect(edge).not.toHaveClass(/is-edge-armed/);
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.waitForTimeout(160);
-  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
-  const box3 = (await edge.boundingBox())!;
-  await page.mouse.move(box3.x + box3.width / 2, box3.y + box3.height / 2);
+  await page.mouse.move(p2.x, p2.y);
   await page.mouse.down();
   await page.waitForTimeout(620);
   await page.mouse.up();
-  await page.waitForTimeout(180);
-  expect((await edgeDoc(page, "pipe-rail")).flow).toBe("tabs");
+  await page.waitForTimeout(200);
   expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
 });
 
-test("multi-child pipe exposes a trailing edge on its last child (extend only)", async ({ page }) => {
+test("multi-child pipe trailing edge stays extend-only while interior edge toggles mode", async ({
+  page,
+}) => {
   await open(page);
   const splitters = page.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter');
   await expect(splitters).toHaveCount(2);
@@ -584,25 +571,23 @@ test("multi-child pipe exposes a trailing edge on its last child (extend only)",
   await expect(trailing).toHaveAttribute("data-axis", "y");
   await expect(trailing).toHaveAttribute("data-resize-mode", "extend");
 
-  // Even if the pipe is switched to resize mode via an interior edge, the
-  // trailing edge stays extend-only and cannot be armed/clicked into resize.
   const interior = page.locator(
     '.nl-pipe[data-node-id="pipe-graph"] .nl-splitter[data-node-id="graph"]',
   );
-  const ib = (await interior.boundingBox())!;
-  await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
-  await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
-  await expect
-    .poll(() => edgeDoc(page, "pipe-graph").then((state) => state.mode))
-    .toBe("resize");
+  await longPressEdge(page, '.nl-pipe[data-node-id="pipe-graph"] .nl-splitter[data-node-id="graph"]');
+  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
   await expect(trailing).toHaveAttribute("data-resize-mode", "extend");
 
+  // Long-press the trailing edge: still extend-only, no mode toggle.
   const tb = (await trailing.boundingBox())!;
-  await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
-  await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
-  await page.waitForTimeout(160);
+  await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(620);
+  await page.mouse.up();
+  await page.waitForTimeout(180);
   expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
   await expect(trailing).not.toHaveClass(/is-edge-armed/);
+  await expect(interior).toHaveAttribute("data-resize-mode", "resize");
 
   const before = await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox();
   const start = (await trailing.boundingBox())!;
@@ -623,32 +608,29 @@ test("multi-child pipe exposes a trailing edge on its last child (extend only)",
   expect(await page.locator("#status-command").textContent()).toContain("resize-node symbols");
 });
 
-test("holding then dragging resizes instead of toggling flow (long-press needs release without movement)", async ({
-  page,
-}) => {
+test("holding then dragging resizes instead of toggling mode", async ({ page }) => {
   await open(page);
   const before = await paneHeight(page, "source");
-  const splitter = page.locator(SOURCE_EDGE).first();
-  const box = (await splitter.boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const { x, y } = await edgeCenter(page, SOURCE_EDGE);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.waitForTimeout(620);
-  // Drag only after the hold threshold: the hold is cancelled and becomes a resize.
   await page.mouse.move(x, y + 36, { steps: 8 });
   await page.waitForTimeout(80);
   await page.mouse.up();
   await page.waitForTimeout(240);
   const doc = await edgeDoc(page, "pipe-source");
-  expect(doc.flow).toBe("scroll");
   expect(doc.mode).toBe("extend");
   expect(await paneHeight(page, "source")).toBeGreaterThan(before + 20);
   expect(doc.sizes.source).toBeGreaterThan(before + 20);
   await expect(page.locator("#status-command")).toContainText("resize-node source");
 });
 
-test("touch: first tap arms edge, second tap toggles mode, long-press toggles flow", async ({ browser }: { browser: Browser }) => {
+test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fit/max-length", async ({
+  browser,
+}: {
+  browser: Browser;
+}) => {
   const context = await browser.newContext({
     baseURL: "http://localhost:4173",
     viewport: { width: 1440, height: 900 },
@@ -671,33 +653,32 @@ test("touch: first tap arms edge, second tap toggles mode, long-press toggles fl
         type === "touchEnd" ? [] : [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }],
     });
   };
-  const splitter = (await page.locator(SOURCE_EDGE).first().boundingBox())!;
-  const x = splitter.x + splitter.width / 2;
-  const y = splitter.y + splitter.height / 2;
+  const point = await edgeCenter(page, SOURCE_EDGE);
 
-  // first tap → arm (mode unchanged)
-  await touch("touchStart", x, y);
+  // Plain tap: inert, no arm/mode change.
+  await touch("touchStart", point.x, point.y);
   await page.waitForTimeout(40);
   await touch("touchEnd", 0, 0);
   await page.waitForTimeout(180);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
-  await expect(page.locator(SOURCE_EDGE).first()).toHaveClass(/is-edge-armed/);
+  await expect(page.locator(SOURCE_EDGE).first()).not.toHaveClass(/is-edge-armed/);
 
-  // second tap on the armed edge → toggle mode
-  await touch("touchStart", x, y);
-  await page.waitForTimeout(40);
+  // Long-press directly toggles extend → resize.
+  await touch("touchStart", point.x, point.y);
+  await page.waitForTimeout(640);
   await touch("touchEnd", 0, 0);
-  await page.waitForTimeout(180);
+  await page.waitForTimeout(220);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
 
-  // long-press → toggle flow only
-  const y2 = (await page.locator(SOURCE_EDGE).first().boundingBox())!;
-  await touch("touchStart", y2.x + y2.width / 2, y2.y + y2.height / 2);
-  await page.waitForTimeout(620);
+  // Double-tap toggles the adjusted node to fit-content (then max-length).
+  await touch("touchStart", point.x, point.y);
+  await page.waitForTimeout(30);
   await touch("touchEnd", 0, 0);
-  await page.waitForTimeout(180);
-  const state = await edgeDoc(page, "pipe-source");
-  expect(state.flow).toBe("tabs");
-  expect(state.mode).toBe("resize");
+  await page.waitForTimeout(50);
+  await touch("touchStart", point.x, point.y);
+  await page.waitForTimeout(30);
+  await touch("touchEnd", 0, 0);
+  await page.waitForTimeout(240);
+  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
   await context.close();
 });

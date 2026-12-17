@@ -1340,12 +1340,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       attrs: { "data-flow": "y" },
     });
     const embedTrack = el("div", { className: "nl-pipe-track" });
-    const content = el("div", {
-      className: "nl-pipe-settings-panel",
-      attrs: { role: "tabpanel", "data-settings-panel": activeTab },
-    });
-    embedTrack.appendChild(content);
+    // Protected runtime panes: each settings tab is a real `.nl-pane` sized
+    // to fit its content (the embedded vertical tabs pipe only shows/focuses
+    // one pane at a time; the others stay mounted as hidden placeholders).
+    const settingsPanes = new Map<NodeId, { pane: HTMLElement; content: HTMLElement }>();
+    for (const tab of allTabs) {
+      const selected = tab.id === activeTab;
+      const pane = el("div", {
+        className: "nl-pane nl-settings-pane" + (selected ? "" : " is-tab-hidden"),
+        attrs: {
+          role: "tabpanel",
+          "data-settings-panel": tab.id,
+          "data-protected": "true",
+          "aria-hidden": selected ? "false" : "true",
+        },
+      });
+      const paneBody = el("div", { className: "nl-pane-body" });
+      const content = el("div", { className: "nl-pane-content nl-pipe-settings-panel" });
+      paneBody.appendChild(content);
+      const header = el("div", { className: "nl-pane-header" });
+      header.appendChild(el("span", { className: "nl-pane-title", text: tab.label }));
+      pane.append(paneBody, header);
+      embedTrack.appendChild(pane);
+      settingsPanes.set(tab.id, { pane, content });
+    }
     embedBody.appendChild(embedTrack);
+    const content = settingsPanes.get(activeTab)!.content;
     const embedStrip = el("div", {
       className: "nl-pipe-strip",
       attrs: {

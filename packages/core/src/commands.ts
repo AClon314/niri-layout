@@ -20,6 +20,7 @@ import {
   getNode,
   getPipe,
   isAncestor,
+  isMaxLengthValue,
   isRootPipe,
   layerNodeIds,
   layerOfNode,
@@ -30,6 +31,7 @@ import {
   type Layer,
   type LayerId,
   type LayerStyle,
+  type MaxLength,
   type LayoutDoc,
   type LayoutNode,
   type NodeId,
@@ -82,6 +84,7 @@ export type LayoutCommand =
   | { type: "set-pipe-flow"; pipeId: PipeId; flow: "scroll" | "tabs" | null }
   | { type: "set-pipe-resize-mode"; pipeId: PipeId; mode: "extend" | "resize" | null }
   | { type: "set-pipe-strip-position"; pipeId: PipeId; position: StripPosition | null }
+  | { type: "set-pipe-max-length"; pipeId: PipeId; maxLength: MaxLength | null }
   | {
       type: "set-pipe-meta";
       pipeId: PipeId;
@@ -413,6 +416,15 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       }
       return null;
     }
+    case "set-pipe-max-length": {
+      if (!getPipe(doc, command.pipeId)) {
+        return `set-pipe-max-length: unknown pipe ${command.pipeId}`;
+      }
+      if (command.maxLength !== null && !isMaxLengthValue(command.maxLength)) {
+        return 'set-pipe-max-length: maxLength must be a CSS length (e.g. "100%" | "100vw" | "none") or null';
+      }
+      return null;
+    }
     case "set-pipe-meta": {
       const pipe = getPipe(doc, command.pipeId);
       if (!pipe) return `set-pipe-meta: unknown pipe ${command.pipeId}`;
@@ -576,6 +588,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-pipe-resize-mode ${command.pipeId} ${command.mode}`;
     case "set-pipe-strip-position":
       return `set-pipe-strip-position ${command.pipeId} ${command.position}`;
+    case "set-pipe-max-length":
+      return `set-pipe-max-length ${command.pipeId} ${command.maxLength ?? "100%"}`;
     case "set-pipe-meta":
       return `set-pipe-meta ${command.pipeId}`;
     case "insert-pipe":
@@ -674,6 +688,8 @@ export function applyCommand(
       return setPipeResizeMode(doc, command.pipeId, command.mode);
     case "set-pipe-strip-position":
       return setPipeStripPosition(doc, command.pipeId, command.position);
+    case "set-pipe-max-length":
+      return setPipeMaxLength(doc, command.pipeId, command.maxLength);
     case "set-pipe-meta":
       return setPipeMeta(doc, command.pipeId, command.label, command.color, command.gap);
     case "insert-pipe":
@@ -1155,6 +1171,19 @@ function setPipeStripPosition(
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
 
+function setPipeMaxLength(
+  doc: LayoutDoc,
+  pipeId: PipeId,
+  maxLength: MaxLength | null,
+): LayoutDoc {
+  const pipe = getPipe(doc, pipeId);
+  if (!pipe) return doc;
+  const target = maxLength ?? "100%";
+  if (resolvePipeTraits(doc, pipeId).maxLength === target) return doc;
+  const next: Pipe = { ...pipe, maxLength };
+  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
+}
+
 function setPipeMeta(
   doc: LayoutDoc,
   pipeId: PipeId,
@@ -1470,6 +1499,9 @@ function sanitizePipe(pipe: Pipe, labelFallback?: string): Pipe {
     pipe.stripPosition === null
   ) {
     out.stripPosition = pipe.stripPosition;
+  }
+  if (pipe.maxLength === null || isMaxLengthValue(pipe.maxLength)) {
+    out.maxLength = pipe.maxLength;
   }
   return out;
 }

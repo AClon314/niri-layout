@@ -72,30 +72,35 @@ describe("inherited pipe traits", () => {
       resizeMode: "resize",
       gap: 14,
       stripPosition: "top",
+      maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "inherit")).toEqual({
       flow: "tabs",
       resizeMode: "resize",
       gap: 14,
       stripPosition: "top",
+      maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "override")).toEqual({
       flow: "scroll",
       resizeMode: "extend",
       gap: 4,
       stripPosition: "left",
+      maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "grand")).toEqual({
       flow: "scroll",
       resizeMode: "extend",
       gap: 4,
       stripPosition: "left",
+      maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "reset")).toEqual({
       flow: "scroll",
       resizeMode: "extend",
       gap: null,
       stripPosition: "bottom",
+      maxLength: "100%",
     });
     // Computed values are cached per immutable document, not stored on nodes.
     expect(resolvePipeTraits(doc, "inherit")).toBe(resolvePipeTraits(doc, "inherit"));
@@ -221,6 +226,7 @@ describe("inherited pipe traits", () => {
       resizeMode: "resize",
       gap: 16,
       stripPosition: "top",
+      maxLength: "100%",
     });
     const reset = applyCommand(inserted, {
       type: "set-pipe-meta",

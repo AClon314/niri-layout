@@ -16,10 +16,7 @@
  * --layout-min-pane-width --layout-min-pane-height --layout-min-pipe-size
  * --layout-max-pipe-size --layout-collapsed-width
  *
- * Rounded-rectangle controls (all convenience aliases of --layout-radius):
- * --layout-root-radius --layout-pipe-radius --layout-pane-radius
- * --layout-strip-radius --layout-tab-radius --layout-control-radius
- * --layout-settings-row-radius --layout-fill-radius
+ * One unified radius token for every layout surface/control: --layout-radius.
  * --layout-settings-tab-active-bg
  * ```
  */
@@ -65,8 +62,6 @@ const NIGHT_THEME = `
   --layout-splitter-color: color-mix(in srgb, currentColor 22%, transparent);
   --layout-splitter-active-color: color-mix(in srgb, var(--layout-accent) 70%, transparent);
   --layout-resize-border-color: color-mix(in srgb, var(--layout-accent) 72%, var(--layout-pane-border));
-  --layout-resize-glow-color: color-mix(in srgb, var(--layout-accent) 24%, transparent);
-  --layout-resize-edge-color: var(--layout-accent);
 `;
 
 const WARM_THEME = `
@@ -86,8 +81,6 @@ const WARM_THEME = `
   --layout-splitter-color: color-mix(in srgb, #9a651f 24%, transparent);
   --layout-splitter-active-color: color-mix(in srgb, #9a651f 70%, transparent);
   --layout-resize-border-color: color-mix(in srgb, var(--layout-accent) 72%, var(--layout-pane-border));
-  --layout-resize-glow-color: color-mix(in srgb, var(--layout-accent) 22%, transparent);
-  --layout-resize-edge-color: var(--layout-accent);
 `;
 
 export const LAYOUT_STYLES = `
@@ -116,14 +109,6 @@ export const LAYOUT_STYLES = `
   --layout-header-size: var(--_nl-density-header);
   --layout-control-size: var(--_nl-density-control);
   --layout-radius: 10px;
-  --layout-root-radius: 0px;
-  --layout-pipe-radius: var(--layout-radius);
-  --layout-pane-radius: var(--layout-radius);
-  --layout-strip-radius: var(--layout-radius);
-  --layout-tab-radius: 6px;
-  --layout-control-radius: 5px;
-  --layout-settings-row-radius: 6px;
-  --layout-fill-radius: 0px;
   --layout-transition: 150ms;
   --layout-camera-duration: 180ms;
   --layout-camera-easing: cubic-bezier(.2, .8, .2, 1);
@@ -139,9 +124,6 @@ export const LAYOUT_STYLES = `
      showSplitters: true) to show them, or override the variables directly. */
   --layout-splitter-opacity: 0;
   --layout-active-border-width: 3px;
-  --layout-resize-ring-size: 1px;
-  --layout-resize-glow-size: 2px;
-  --layout-resize-edge-size: 3px;
 
   /* Theme: day = ink-screen pure white (default/light). */
   color-scheme: light;
@@ -160,8 +142,6 @@ export const LAYOUT_STYLES = `
   --layout-splitter-color: color-mix(in srgb, #111111 22%, transparent);
   --layout-splitter-active-color: #111111;
   --layout-resize-border-color: #111111;
-  --layout-resize-glow-color: color-mix(in srgb, #111111 18%, transparent);
-  --layout-resize-edge-color: #111111;
 }
 .nl-root {
   position: relative;
@@ -169,7 +149,7 @@ export const LAYOUT_STYLES = `
   /* Root is never a scroller (all pipes scroll in their own bodies); clip
      defects from transformed hidden layers so the page/layout cannot pan. */
   overflow: clip;
-  border-radius: var(--layout-root-radius);
+  border-radius: var(--layout-radius);
   background: var(--layout-bg);
   color: var(--layout-fg);
   isolation: isolate;
@@ -230,7 +210,7 @@ export const LAYOUT_STYLES = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--layout-pipe-radius);
+  border-radius: var(--layout-radius);
   background: var(--layout-pipe-bg);
   transform: translate3d(0, 0, 0);
   transition: transform var(--layout-transition) var(--layout-camera-easing), background 120ms ease;
@@ -239,7 +219,7 @@ export const LAYOUT_STYLES = `
   overscroll-behavior: contain;
 }
 /* The root pipe scrolls through its layer, not itself. */
-.nl-root .nl-pipe.is-root { overflow: visible; background: transparent; border-radius: 0; contain: none; }
+.nl-root .nl-pipe.is-root { overflow: visible; background: transparent; border-radius: var(--layout-radius); contain: none; }
 /* Paint the drop tint on the scrolling body/viewport, not the outer pipe box
    (the outer box includes the strip and can exceed the scrollable area). */
 .nl-root .nl-pipe.is-drop-target > .nl-pipe-body { background: color-mix(in srgb, var(--layout-accent) 9%, transparent); }
@@ -270,7 +250,7 @@ export const LAYOUT_STYLES = `
   padding: 0;
   background: var(--layout-pane-header-bg);
   border-top: 1px solid var(--layout-pane-border);
-  border-radius: 0 0 var(--layout-strip-radius) var(--layout-strip-radius);
+  border-radius: 0 0 var(--layout-radius) var(--layout-radius);
   overflow: hidden;
   user-select: none;
   touch-action: none;
@@ -282,7 +262,7 @@ export const LAYOUT_STYLES = `
   order: 1;
   border-top: 0;
   border-bottom: 1px solid var(--layout-pane-border);
-  border-radius: var(--layout-strip-radius) var(--layout-strip-radius) 0 0;
+  border-radius: var(--layout-radius) var(--layout-radius) 0 0;
 }
 .nl-root .nl-pipe[data-strip-position="top"] > .nl-pipe-body,
 .nl-root .nl-pipe[data-strip-position="top"] > .nl-pipe-settings { order: 2; }
@@ -294,7 +274,7 @@ export const LAYOUT_STYLES = `
   height: auto;
   flex-direction: column;
   border-top: 0;
-  border-radius: var(--layout-strip-radius) 0 0 var(--layout-strip-radius);
+  border-radius: var(--layout-radius) 0 0 var(--layout-radius);
 }
 .nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-strip {
   order: 1;
@@ -303,7 +283,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe[data-strip-position="right"] > .nl-pipe-strip {
   order: 2;
   border-left: 1px solid var(--layout-pane-border);
-  border-radius: 0 var(--layout-strip-radius) var(--layout-strip-radius) 0;
+  border-radius: 0 var(--layout-radius) var(--layout-radius) 0;
 }
 .nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-body,
 .nl-root .nl-pipe[data-strip-position="left"] > .nl-pipe-settings { order: 2; }
@@ -334,7 +314,7 @@ export const LAYOUT_STYLES = `
   padding: 6px 2px;
   border-bottom: 0;
   border-left: 2px solid transparent;
-  border-radius: var(--layout-tab-radius);
+  border-radius: var(--layout-radius);
   justify-content: flex-start;
   align-items: center;
   writing-mode: vertical-rl;
@@ -360,7 +340,7 @@ export const LAYOUT_STYLES = `
   text-orientation: mixed;
   border-bottom: 0;
   border-left: 2px solid transparent;
-  border-radius: var(--layout-tab-radius);
+  border-radius: var(--layout-radius);
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-tab.is-active,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-tab.is-active {
@@ -393,7 +373,7 @@ export const LAYOUT_STYLES = `
   appearance: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  border-radius: var(--layout-tab-radius) var(--layout-tab-radius) 0 0;
+  border-radius: var(--layout-radius) var(--layout-radius) 0 0;
   background: var(--layout-tab-bg);
   flex: 0 0 auto;
   position: sticky;
@@ -405,7 +385,7 @@ export const LAYOUT_STYLES = `
   max-width: 132px;
   min-width: 52px;
   padding: 0 calc(var(--layout-ui-gap) + 4px);
-  font: 600 var(--layout-font-size-xs)/1 var(--layout-font-family);
+  font: 600 var(--layout-font-size-xs)/1.35 var(--layout-font-family);
   letter-spacing: .03em;
   white-space: nowrap;
   overflow: hidden;
@@ -462,9 +442,9 @@ export const LAYOUT_STYLES = `
   padding: 0 calc(var(--layout-ui-gap) + 4px);
   display: inline-flex;
   align-items: center;
-  border-radius: var(--layout-tab-radius) var(--layout-tab-radius) 0 0;
+  border-radius: var(--layout-radius) var(--layout-radius) 0 0;
   border-bottom: 2px solid transparent;
-  font: 500 var(--layout-font-size-sm)/1 var(--layout-font-family);
+  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   letter-spacing: .03em;
   white-space: nowrap;
   overflow: hidden;
@@ -475,6 +455,7 @@ export const LAYOUT_STYLES = `
   transition: background 120ms ease, opacity 120ms ease, color 120ms ease;
 }
 .nl-root .nl-pipe-strip-tab-text {
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -502,7 +483,7 @@ export const LAYOUT_STYLES = `
   cursor: pointer;
   position: relative;
   z-index: 2;
-  font: 500 calc(var(--layout-font-size) + 4px)/1 var(--layout-font-family);
+  font: 500 calc(var(--layout-font-size) + 4px)/1.15 var(--layout-font-family);
   box-shadow: none;
   touch-action: manipulation;
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
@@ -524,7 +505,7 @@ export const LAYOUT_STYLES = `
   bottom: 1px;
   left: 0;
   width: 2px;
-  border-radius: 2px;
+  border-radius: var(--layout-radius);
   background: var(--layout-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--layout-accent) 22%, transparent);
   pointer-events: none;
@@ -541,7 +522,7 @@ export const LAYOUT_STYLES = `
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--layout-pane-radius);
+  border-radius: var(--layout-radius);
   background: var(--layout-pane-bg);
   border: 1px solid var(--layout-pane-border);
   transform: translate3d(0, 0, 0);
@@ -563,76 +544,54 @@ export const LAYOUT_STYLES = `
      active border (or a solid pipe bbox when the active pane lives in a pipe);
    - extend when active pane is elsewhere: gradient dashed overlay fading in
      toward the active side (0–50% transparent → 33% at the edge). */
-.nl-root .nl-resize-bbox {
+/* Edge hover / drag highlight (CSS-only on the real node, so it follows
+   scroll, resize previews, expand/fill and transitions):
+   - peer / resize side: rounded dashed outline;
+   - active/adjust side: same rounded dashed primitive with a directional
+     mask fading from transparent 0–50% to visible at the active side. */
+.nl-root .nl-pane.is-edge-target::after,
+.nl-root .nl-pipe.is-edge-target::after {
+  content: "";
   position: absolute;
+  inset: 0;
+  z-index: 6;
   box-sizing: border-box;
-  z-index: 4;
   pointer-events: none;
-  border: 2px solid var(--layout-resize-border-color);
-  border-radius: var(--layout-pane-radius);
-  background: color-mix(in srgb, var(--layout-resize-border-color) 4%, transparent);
+  border: 2px dashed var(--layout-resize-border-color);
+  border-radius: var(--layout-radius);
+  opacity: .82;
 }
-.nl-root .nl-resize-bbox.is-peer {
-  border-style: dashed;
-  background: transparent;
-  opacity: .85;
+.nl-root .nl-pane.is-edge-target.is-edge-fade::after,
+.nl-root .nl-pipe.is-edge-target.is-edge-fade::after {
+  border-color: color-mix(in srgb, var(--layout-accent) 72%, transparent);
+  opacity: .45;
 }
-.nl-root .nl-resize-bbox.is-active {
-  border-style: solid;
-  background: transparent;
+.nl-root .nl-pane.is-edge-target[data-edge-dir="right"]::after,
+.nl-root .nl-pipe.is-edge-target[data-edge-dir="right"]::after {
+  -webkit-mask-image: linear-gradient(to right, transparent 0 50%, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0 50%, #000 100%);
 }
-.nl-root .nl-resize-fade {
-  --_nl-fade-color: var(--layout-accent);
-  position: absolute;
-  z-index: 4;
-  pointer-events: none;
-  color: var(--_nl-fade-color);
+.nl-root .nl-pane.is-edge-target[data-edge-dir="left"]::after,
+.nl-root .nl-pipe.is-edge-target[data-edge-dir="left"]::after {
+  -webkit-mask-image: linear-gradient(to left, transparent 0 50%, #000 100%);
+  mask-image: linear-gradient(to left, transparent 0 50%, #000 100%);
 }
-.nl-root .nl-resize-fade .nl-fade-line {
-  position: absolute;
-  opacity: .33;
+.nl-root .nl-pane.is-edge-target[data-edge-dir="down"]::after,
+.nl-root .nl-pipe.is-edge-target[data-edge-dir="down"]::after {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0 50%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0 50%, #000 100%);
 }
-.nl-root .nl-resize-fade .nl-fade-line.is-top,
-.nl-root .nl-resize-fade .nl-fade-line.is-bottom {
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: repeating-linear-gradient(to right, currentColor 0 6px, transparent 6px 12px);
+.nl-root .nl-pane.is-edge-target[data-edge-dir="up"]::after,
+.nl-root .nl-pipe.is-edge-target[data-edge-dir="up"]::after {
+  -webkit-mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
+  mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
 }
-.nl-root .nl-resize-fade .nl-fade-line.is-left,
-.nl-root .nl-resize-fade .nl-fade-line.is-right {
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: repeating-linear-gradient(to bottom, currentColor 0 6px, transparent 6px 12px);
-}
-.nl-root .nl-resize-fade .nl-fade-line.is-top { top: 0; }
-.nl-root .nl-resize-fade .nl-fade-line.is-bottom { bottom: 0; }
-.nl-root .nl-resize-fade .nl-fade-line.is-left { left: 0; }
-.nl-root .nl-resize-fade .nl-fade-line.is-right { right: 0; }
-.nl-root .nl-resize-fade[data-dir="right"] .nl-fade-line.is-left { opacity: 0; }
-.nl-root .nl-resize-fade[data-dir="right"] .nl-fade-line.is-top,
-.nl-root .nl-resize-fade[data-dir="right"] .nl-fade-line.is-bottom {
-  -webkit-mask-image: linear-gradient(to right, transparent 0, transparent 50%, #000 100%);
-  mask-image: linear-gradient(to right, transparent 0, transparent 50%, #000 100%);
-}
-.nl-root .nl-resize-fade[data-dir="left"] .nl-fade-line.is-right { opacity: 0; }
-.nl-root .nl-resize-fade[data-dir="left"] .nl-fade-line.is-top,
-.nl-root .nl-resize-fade[data-dir="left"] .nl-fade-line.is-bottom {
-  -webkit-mask-image: linear-gradient(to left, transparent 0, transparent 50%, #000 100%);
-  mask-image: linear-gradient(to left, transparent 0, transparent 50%, #000 100%);
-}
-.nl-root .nl-resize-fade[data-dir="down"] .nl-fade-line.is-top { opacity: 0; }
-.nl-root .nl-resize-fade[data-dir="down"] .nl-fade-line.is-left,
-.nl-root .nl-resize-fade[data-dir="down"] .nl-fade-line.is-right {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 50%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, transparent 50%, #000 100%);
-}
-.nl-root .nl-resize-fade[data-dir="up"] .nl-fade-line.is-bottom { opacity: 0; }
-.nl-root .nl-resize-fade[data-dir="up"] .nl-fade-line.is-left,
-.nl-root .nl-resize-fade[data-dir="up"] .nl-fade-line.is-right {
-  -webkit-mask-image: linear-gradient(to top, transparent 0, transparent 50%, #000 100%);
-  mask-image: linear-gradient(to top, transparent 0, transparent 50%, #000 100%);
+/* Edge hover/drag highlight replaces the persistent solid selection ring so
+   the dashed fade is the only edge affordance while an edge is active. */
+.nl-root.is-edge-active .nl-pane.is-active {
+  border-color: var(--layout-pane-border);
+  box-shadow: none;
+  transition: none;
 }
 
 .nl-root .nl-pane-body {
@@ -653,7 +612,7 @@ export const LAYOUT_STYLES = `
   gap: var(--layout-ui-gap);
   height: var(--layout-header-size);
   padding: 0 calc(var(--layout-ui-gap) + 2px);
-  font: 500 var(--layout-font-size-sm)/1.2 var(--layout-font-family);
+  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   text-transform: uppercase;
   letter-spacing: .04em;
   color: var(--layout-pane-header-fg);
@@ -679,7 +638,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pane-header-actions > a {
   min-height: calc(var(--layout-control-size) - 8px);
   padding: 0 8px;
-  border-radius: var(--layout-control-radius);
+  border-radius: var(--layout-radius);
   border: 1px solid var(--layout-pane-border);
   background: var(--layout-pane-bg);
   color: var(--layout-pane-header-fg);
@@ -722,7 +681,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-splitter::after {
   content: "";
   position: absolute;
-  border-radius: 2px;
+  border-radius: var(--layout-radius);
   pointer-events: none;
   background: var(--layout-splitter-color);
   opacity: var(--layout-splitter-opacity);
@@ -734,12 +693,10 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-splitter[data-resize-mode="resize"]::after {
   background: color-mix(in srgb, var(--layout-accent) 55%, transparent);
 }
-.nl-root .nl-splitter.is-edge-armed::after,
 .nl-root .nl-splitter.is-resizing::after,
 .nl-root .nl-splitter:hover::after {
   background: var(--layout-splitter-active-color);
 }
-.nl-root .nl-splitter.is-edge-armed::after { opacity: 1; }
 .nl-root[data-splitters="visible"] .nl-pipe:hover .nl-splitter::after { opacity: .85; }
 .nl-root[data-splitters="visible"] .nl-splitter.is-resizing::after,
 .nl-root[data-splitters="visible"] .nl-splitter:hover::after { opacity: 1; }
@@ -753,11 +710,14 @@ export const LAYOUT_STYLES = `
   border-bottom-color: transparent;
   opacity: .64;
 }
+.nl-root .nl-pipe.is-settings-open { justify-content: flex-end; }
 .nl-root .nl-pipe-settings {
   order: 1;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   min-height: 0;
+  max-height: calc(100% - var(--layout-header-size));
+  margin-top: auto;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -766,16 +726,17 @@ export const LAYOUT_STYLES = `
   font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   touch-action: pan-y;
 }
-/* Settings content is an embedded vertical (flowAxis: "y") tabs pipe: body
-   hosts one settings section, the strip switches tabs / keys / import JSON. */
+/* Settings content is an embedded vertical (flowAxis: "y") tabs pipe whose
+   three sections are protected runtime panes sized to fit their content. */
 .nl-root .nl-pipe.nl-pipe-settings-embed {
   position: relative;
   inset: auto;
   top: auto;
   left: auto;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: 100%;
   min-width: 0;
   min-height: 0;
   transform: none;
@@ -785,21 +746,48 @@ export const LAYOUT_STYLES = `
   background: transparent;
 }
 .nl-root .nl-pipe-settings-embed > .nl-pipe-body {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
+  overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--layout-pane-bg);
 }
 .nl-root .nl-pipe-settings-embed > .nl-pipe-body > .nl-pipe-track {
-  min-height: 100%;
+  min-height: 0;
   box-sizing: border-box;
   margin: var(--layout-scroll-padding, 4px);
 }
-.nl-root .nl-pipe-settings-panel {
+.nl-root .nl-settings-pane {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  transform: none;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.nl-root .nl-settings-pane > .nl-pane-body {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.nl-root .nl-settings-pane > .nl-pane-header {
+  cursor: default;
+  touch-action: pan-y;
+}
+.nl-root .nl-settings-pane > .nl-pane-header .nl-pane-title { color: inherit; }
+.nl-root .nl-settings-pane .nl-pane-content { overflow: visible; min-height: 0; }
+.nl-root .nl-settings-pane .nl-pipe-settings-panel {
   display: flex;
   flex-direction: column;
   gap: calc(var(--layout-ui-gap) * .8);
-  min-height: 100%;
+  min-height: 0;
   box-sizing: border-box;
   padding: calc(var(--layout-ui-gap) + 2px);
 }
@@ -810,12 +798,12 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-select {
   appearance: auto;
   border: 1px solid var(--layout-pane-border);
-  border-radius: var(--layout-control-radius);
+  border-radius: var(--layout-radius);
   background: var(--layout-tab-bg);
   color: inherit;
   min-height: var(--layout-control-size);
   padding: 0 calc(var(--layout-ui-gap) + 2px);
-  font: 500 var(--layout-font-size-sm)/1.2 var(--layout-font-family);
+  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   cursor: pointer;
 }
 .nl-root .nl-pipe-settings-select:hover,
@@ -858,12 +846,12 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-close {
   appearance: none;
   border: 1px solid var(--layout-pane-border);
-  border-radius: var(--layout-control-radius);
+  border-radius: var(--layout-radius);
   background: var(--layout-tab-bg);
   color: inherit;
   min-height: var(--layout-control-size);
   padding: 0 calc(var(--layout-ui-gap) + 4px);
-  font: 500 var(--layout-font-size-sm)/1.2 var(--layout-font-family);
+  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex;
@@ -889,7 +877,7 @@ export const LAYOUT_STYLES = `
   min-height: var(--layout-control-size);
   gap: var(--layout-ui-gap);
   padding: 0 calc(var(--layout-ui-gap) * .75);
-  border-radius: var(--layout-settings-row-radius);
+  border-radius: var(--layout-radius);
   background: color-mix(in srgb, currentColor 4%, transparent);
   border: 1px solid transparent;
 }
@@ -901,7 +889,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-badge {
   flex: 0 0 auto;
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--layout-radius);
   border: 1px solid var(--layout-pane-border);
   font-size: var(--layout-font-size-xs);
   letter-spacing: .04em;
@@ -977,7 +965,7 @@ export const LAYOUT_STYLES = `
   filter: none !important;
   perspective: none !important;
   z-index: 1000 !important;
-  border-radius: var(--layout-fill-radius) !important;
+  border-radius: var(--layout-radius) !important;
   box-shadow: none !important;
   transition: none !important;
 }
@@ -989,6 +977,10 @@ export const LAYOUT_STYLES = `
 .nl-root.is-detaching { cursor: alias; }
 .nl-root.is-resizing,
 .nl-root.is-resizing * { user-select: none !important; }
+.nl-root.is-resizing .nl-pipe,
+.nl-root.is-resizing .nl-pane,
+.nl-root.is-dragging .nl-pipe,
+.nl-root.is-dragging .nl-pane { transition: none !important; }
 /* Camera motion off: no scroll tween and no transform transitions. */
 .nl-root[data-camera-motion="off"] .nl-pipe,
 .nl-root[data-camera-motion="off"] .nl-pane,
@@ -1001,7 +993,7 @@ export const LAYOUT_STYLES = `
   top: 0;
   left: 0;
   z-index: 5;
-  border-radius: 2px;
+  border-radius: var(--layout-radius);
   background: var(--layout-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--layout-accent) 22%, transparent);
   pointer-events: none;
@@ -1022,7 +1014,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator.is-pane-zone {
   background: transparent;
   box-shadow: none;
-  border-radius: var(--layout-pane-radius, 8px);
+  border-radius: var(--layout-radius);
   overflow: hidden;
   pointer-events: none;
   transition: none;
@@ -1053,10 +1045,6 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="left"] .nl-pane-drop-zone.is-left {
   display: block;
   opacity: 1;
-}
-.nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-x {
-  display: none;
-  opacity: 0;
 }
 /* Inner diamond (~75% width/height, ~28% area), split into four directional
    kite segments. In kite mode only the hovered segment highlights; in wedge
@@ -1103,7 +1091,7 @@ export const LAYOUT_STYLES = `
   pointer-events: none;
   --_nl-hint-color: #4aa8ff;
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--layout-radius);
   border: 1px solid color-mix(in srgb, var(--_nl-hint-color) 55%, transparent);
   background: color-mix(in srgb, var(--_nl-hint-color) 18%, #0b1117);
   color: #eaf5ff;
@@ -1126,13 +1114,13 @@ export const LAYOUT_STYLES = `
   max-width: 260px;
   height: 32px;
   padding: 0 12px;
-  border-radius: var(--layout-ghost-radius, 8px);
+  border-radius: var(--layout-radius);
   border: 1px solid #4aa8ff;
   border-color: color-mix(in srgb, var(--layout-accent, #4aa8ff) 70%, transparent);
   background: #16222e;
   background: color-mix(in srgb, var(--layout-accent, #4aa8ff) 22%, #0b1117);
   color: #eaf5ff;
-  font: 500 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font: 500 12px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   text-transform: uppercase;
   letter-spacing: .04em;
   overflow: hidden;
