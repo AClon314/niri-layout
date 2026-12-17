@@ -28,11 +28,8 @@ import { mountLayout, type LayoutHandle, type MountOptions } from "./mount.ts";
 import {
   ensureStyles,
   type DensityMode,
-  type DensityName,
   type ThemeMode,
-  type ThemeName,
 } from "./styles.ts";
-import type { InteractionConfig } from "./pointer.ts";
 
 export type SurfaceKind = "layer" | "pip" | "window" | "tab";
 
@@ -320,23 +317,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
   };
 }
 
-export interface PopoutPageOptions {
-  i18n?: PopoutMountOptions["i18n"];
-  renderPane?: PopoutMountOptions["renderPane"];
-  paneClass?: PopoutMountOptions["paneClass"];
-  onAddPane?: PopoutMountOptions["onAddPane"];
-  onPipeLabelClick?: PopoutMountOptions["onPipeLabelClick"];
-  onPipeRenameRequest?: PopoutMountOptions["onPipeRenameRequest"];
-  interactive?: PopoutMountOptions["interactive"] | InteractionConfig | false;
-  options?: PopoutMountOptions["options"];
-  bounds?: PopoutMountOptions["bounds"];
-  measure?: PopoutMountOptions["measure"];
-  maxSplitterChildren?: PopoutMountOptions["maxSplitterChildren"];
-  showSplitters?: PopoutMountOptions["showSplitters"];
-  theme?: ThemeMode;
-  onThemeChange?: (theme: ThemeName, mode: ThemeMode) => void;
-  density?: DensityMode;
-  onDensityChange?: (density: DensityName, mode: DensityMode) => void;
+export interface PopoutPageOptions extends PopoutMountOptions {
   /** Override the `?channel=` / `?layer=` query parameters. */
   channel?: string;
   layerId?: string;
@@ -358,6 +339,7 @@ export function mountPopoutPage(
   if (!channel || !layerId) {
     throw new Error("mountPopoutPage: ?channel= and ?layer= are required (open via openSurface)");
   }
+  const { channel: _channel, layerId: _layerId, onHandle, ...mountOptions } = options;
   const bc = new BroadcastChannel(`niri-layout:${channel}`);
   let handle: LayoutHandle | null = null;
   let closed = false;
@@ -375,32 +357,11 @@ export function mountPopoutPage(
     if (msg.t !== "doc" || !msg.doc) return;
     if (!handle) {
       handle = mountLayout(container, {
+        ...mountOptions,
         doc: msg.doc,
-        ...(options.i18n ? { i18n: options.i18n } : {}),
-        ...(options.options ? { options: options.options } : {}),
-        ...(options.bounds ? { bounds: options.bounds } : {}),
-        ...(options.renderPane ? { renderPane: options.renderPane } : {}),
-        ...(options.paneClass ? { paneClass: options.paneClass } : {}),
-        ...(options.onAddPane ? { onAddPane: options.onAddPane } : {}),
-        ...(options.onPipeLabelClick ? { onPipeLabelClick: options.onPipeLabelClick } : {}),
-        ...(options.onPipeRenameRequest
-          ? { onPipeRenameRequest: options.onPipeRenameRequest }
-          : {}),
-        ...(options.interactive !== undefined ? { interactive: options.interactive } : {}),
-        ...(options.measure !== undefined ? { measure: options.measure } : {}),
-        ...(options.maxSplitterChildren !== undefined
-          ? { maxSplitterChildren: options.maxSplitterChildren }
-          : {}),
-        ...(options.showSplitters !== undefined
-          ? { showSplitters: options.showSplitters }
-          : {}),
-        ...(options.theme !== undefined ? { theme: options.theme } : {}),
-        ...(options.onThemeChange ? { onThemeChange: options.onThemeChange } : {}),
-        ...(options.density !== undefined ? { density: options.density } : {}),
-        ...(options.onDensityChange ? { onDensityChange: options.onDensityChange } : {}),
         onCommand: (command) => bc.postMessage({ t: "command", cmd: command }),
       });
-      options.onHandle?.(handle);
+      onHandle?.(handle);
     } else {
       handle.update(msg.doc);
     }

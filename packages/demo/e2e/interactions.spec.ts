@@ -17,6 +17,7 @@ interface Snapshot {
   children: Record<string, string[]>;
   sizes: Record<string, number | "fit" | "fill" | null>;
   detached: Record<string, boolean>;
+  layers: string[];
   panes: number;
 }
 
@@ -37,7 +38,15 @@ async function snapshot(page: Page): Promise<Snapshot> {
       activePane[layer.id] = layer.activePaneId;
       detached[layer.id] = layer.detached === true;
     }
-    return { activeLayerId: doc.activeLayerId, activePane, children, sizes, detached, panes };
+    return {
+      activeLayerId: doc.activeLayerId,
+      activePane,
+      children,
+      sizes,
+      detached,
+      layers: doc.layers.map((layer) => layer.id),
+      panes,
+    };
   });
 }
 
@@ -266,10 +275,16 @@ test("a detached layer stored before reload is reattached on boot", async ({ pag
   await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(13);
 });
 
-test("pop-out window: opens popout.html, a focus in the popup updates main, closing restores the layer", async ({
+test("pop-out window: targets the active pane/pipe branch, bridges focus, and restores on close", async ({
   page,
 }) => {
   await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  // Seed active pane is `graph` inside the two-pane pipe-graph column.
+  const before = await snapshot(page);
+  expect(before.children.root).toContain("pipe-graph");
+
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
     page.locator('#actions button[data-action="popout-window"]').click(),
@@ -279,10 +294,14 @@ test("pop-out window: opens popout.html, a focus in the popup updates main, clos
     if (message.type() === "error") popupErrors.push(message.text());
   });
   popup.on("pageerror", (error) => popupErrors.push(String(error)));
-  await popup.waitForSelector('.nl-pane[data-pane-id="palette"]');
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
   expect(popup.url()).toContain("popout.html");
-  expect(popup.url()).toContain("layer=overlay");
+  expect(popup.url()).toContain("layer=popout");
+  // The popup shows the active branch pipe (graph + symbols), not overlay palette.
+  await expect(popup.locator('.nl-pipe[data-node-id="pipe-graph"]')).toHaveCount(1);
   await expect(popup.locator(".nl-pane")).toHaveCount(2);
+  await expect(popup.locator('.nl-pane[data-pane-id="palette"]')).toHaveCount(0);
+  await expect(popup.locator(".pane-close-btn")).toHaveCount(2);
   expect(
     await popup.evaluate(() => {
       const layer = document.querySelector(".nl-layer")?.getBoundingClientRect();
@@ -291,81 +310,154 @@ test("pop-out window: opens popout.html, a focus in the popup updates main, clos
   ).toBe(true);
   expect(popupErrors).toEqual([]);
 
-  // Main is detached and hides the layer; workbench stays active.
-  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(true);
-  await expect(page.locator(OVERLAY)).toHaveCount(0);
-  await expect(page.locator(WORKBENCH)).toHaveCount(1);
-  await expect(page.locator("#status-geometry")).toContainText("overlay:window");
+  // Main hides the detached carrier layer and the active branch leaves workbench.
+  await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
+  await expect(page.locator('#layout .nl-layer[data-layer-id="popout"]')).toHaveCount(0);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(0);
+  await expect(page.locator(OVERLAY)).toHaveCount(1);
+  await expect(page.locator("#status-geometry")).toContainText("popout:window");
+  // Exported JSON is clean: no runtime carrier layer, branch still in workbench.
+  const exported = JSON.parse(
+    await page.evaluate(() => window.__niriDemo.serialize()),
+  ) as { layers: Array<{ id: string }>; nodes: Record<string, { kind: string; children?: string[] }> };
+  expect(exported.layers.map((layer) => layer.id)).toEqual(["workbench", "overlay"]);
+  expect(exported.nodes.root!.children).toContain("pipe-graph");
 
-  // Interacting in the popup is bridged back to the main document.
-  await popup.locator('.nl-pane[data-pane-id="recent"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
-  await expect.poll(async () => (await snapshot(page)).activePane["overlay"]).toBe("recent");
+  // Interacting in the popup bridges commands back to the main document.
+  await popup.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
+  await expect.poll(async () => (await snapshot(page)).activePane.popout).toBe("symbols");
   await expect(page.locator("#status-command")).toContainText("focus-pane");
   expect((await snapshot(page)).activeLayerId).toBe("workbench");
 
-  // Closing the popup reattaches the layer, restores hidden style and clears the surface.
+  // Closing restores the branch to its original slot/active pane and removes the carrier.
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
-  await expect.poll(() => page.locator(OVERLAY).count()).toBe(1);
-  await expect
-    .poll(() => page.locator(OVERLAY).evaluate((node) => Number(getComputedStyle(node).opacity)))
-    .toBe(0);
-  expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
-  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).children.root).toEqual(before.children.root);
+  expect((await snapshot(page)).activePane.workbench).toBe("graph");
+  expect((await snapshot(page)).activeLayerId).toBe("workbench");
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+  await expect(page.locator('#layout .nl-layer[data-layer-id="popout"]')).toHaveCount(0);
   await expect(page.locator("#status-geometry")).toContainText("surface none");
 });
 
-test("pop-out tab: same BroadcastChannel bridge, closing restores the layer", async ({ page }) => {
+test("pop-out tab: same active branch bridge and restore", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  const before = await snapshot(page);
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
     page.locator('#actions button[data-action="popout-tab"]').click(),
   ]);
-  await popup.waitForSelector('.nl-pane[data-pane-id="palette"]');
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
   expect(popup.url()).toContain("popout.html");
-  expect(popup.url()).toContain("layer=overlay");
+  expect(popup.url()).toContain("layer=popout");
   await expect(popup.locator(".nl-pane")).toHaveCount(2);
 
-  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(true);
-  await expect(page.locator(OVERLAY)).toHaveCount(0);
-  await expect(page.locator("#status-geometry")).toContainText("overlay:tab");
+  await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(0);
+  await expect(page.locator("#status-geometry")).toContainText("popout:tab");
 
-  await popup.locator('.nl-pane[data-pane-id="recent"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
-  await expect.poll(async () => (await snapshot(page)).activePane["overlay"]).toBe("recent");
+  await popup.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
+  await expect.poll(async () => (await snapshot(page)).activePane.popout).toBe("symbols");
   expect((await snapshot(page)).activeLayerId).toBe("workbench");
 
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
-  await expect.poll(() => page.locator(OVERLAY).count()).toBe(1);
-  await expect
-    .poll(() => page.locator(OVERLAY).evaluate((node) => Number(getComputedStyle(node).opacity)))
-    .toBe(0);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).children.root).toEqual(before.children.root);
+  expect((await snapshot(page)).activePane.workbench).toBe("graph");
   await expect(page.locator("#status-geometry")).toContainText("surface none");
 });
 
-test("pop-out PiP: layer detaches in main and the PiP document mounts the panes", async ({ page }) => {
+test("pop-out PiP: detaches the active branch and mounts it in the PiP document", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  const before = await snapshot(page);
   const supported = await page.evaluate(() => "documentPictureInPicture" in window);
   test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
 
   await page.locator('#actions button[data-action="popout-pip"]').click();
-  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(true);
-  await expect(page.locator("#status-geometry")).toContainText("overlay:pip");
+  await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
+  await expect(page.locator("#status-geometry")).toContainText("popout:pip");
+  await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(0);
 
   await expect
     .poll(() =>
       page.evaluate(() => {
         const pip = (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
           .documentPictureInPicture?.window;
-        return pip?.document.querySelectorAll('.nl-pane[data-pane-id="palette"]').length ?? 0;
+        return pip?.document.querySelectorAll('.nl-pane[data-pane-id="graph"]').length ?? 0;
       }),
     )
     .toBeGreaterThan(0);
+  expect(
+    await page.evaluate(() => {
+      const pip = (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
+        .documentPictureInPicture?.window;
+      return pip?.document.querySelectorAll(".nl-pane").length ?? 0;
+    }),
+  ).toBe(2);
 
   await page.evaluate(() => {
     (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
       .documentPictureInPicture?.window?.close();
   });
-  await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);
-  await expect.poll(() => page.locator(OVERLAY).count()).toBe(1);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).children.root).toEqual(before.children.root);
+  expect((await snapshot(page)).activePane.workbench).toBe("graph");
+  await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+});
+
+test("pop-out follows a direct pane branch (empty layout -> shell) and Layer toggles in-document", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  // Clear to an empty root, then click blank layout to create the vertical
+  // shell pipe; pop out its active pane/pipe branch from the root.
+  const root = page.locator('.nl-layer.is-active .nl-pipe.is-root').first();
+  const label = root.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label");
+  await label.click();
+  await root.locator('[data-settings-action="close-all"]').click();
+  await page.waitForTimeout(120);
+  if ((await root.locator(":scope > .nl-pipe-settings").count()) > 0) await label.click();
+  await page.locator("#layout").click({ position: { x: 500, y: 300 } });
+  await expect(page.locator(".nl-pane[data-pane-id^='shell-']")).toBeVisible();
+  await page.waitForTimeout(380);
+  const shellPipe = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const rootNode = doc.nodes.root as { children: string[] };
+    return rootNode.children[0]!;
+  });
+
+  // Layer mode shows the active shell pipe in a temporary top layer; toggling closes it.
+  await page.locator('#actions button[data-action="popout-layer"]').click();
+  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("popout");
+  await expect(page.locator('.nl-layer[data-layer-id="popout"] .nl-pipe[data-node-id="popout-root"] .nl-shell-bar')).toHaveCount(1);
+  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
+  await page.locator('#actions button[data-action="popout-layer"]').click();
+  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("workbench");
+  expect((await snapshot(page)).children.root).toEqual([shellPipe]);
+  await expect(page.locator('#layout .nl-layer[data-layer-id="popout"]')).toHaveCount(0);
+
+  // PiP/window pop-out of the shell branch closes cleanly even when the only
+  // root branch is detached (empty workbench while open).
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout-window"]').click(),
+  ]);
+  await popup.waitForSelector(".nl-shell");
+  await expect(popup.locator(".nl-pane")).toHaveCount(1);
+  await expect(popup.locator(".nl-pane-header .nl-shell-bar")).toHaveCount(1);
+  await expect.poll(async () => (await snapshot(page)).children.root).toEqual([]);
+  await popup.close();
+  await expect.poll(async () => (await snapshot(page)).children.root).toEqual([shellPipe]);
+  await expect(page.locator("#layout .nl-shell-bar")).toHaveCount(1);
+  // Temporary size:"fill" is cleared back to the original implicit size token.
+  expect(await page.evaluate((id) => {
+    const node = window.__niriDemo.doc().nodes[id] as { size?: unknown } | undefined;
+    return node?.size ?? null;
+  }, shellPipe)).toBeNull();
 });

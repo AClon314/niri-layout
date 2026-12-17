@@ -362,6 +362,7 @@ test("active pane border returns after edge hover; extend highlight is a rounded
   expect(sourcePseudo?.borderWidth).toBe("2px");
   expect(parseFloat(sourcePseudo?.radius ?? "0")).toBeGreaterThan(0);
   expect(sourcePseudo?.mask).toContain("linear-gradient");
+  expect(parseFloat(sourcePseudo?.opacity ?? "0")).toBeCloseTo(0.5, 2);
   expect(sourcePseudo?.pointerEvents).toBe("none");
 
   await page.mouse.move(8, 8);

@@ -93,4 +93,10 @@ export interface MountShellPaneOptions {
   i18n?: ShellI18n;
   /** Optional rich editor (for example CodeMirror). Textarea is the fallback. */
   loadEditor?: ShellEditorLoader;
+  /**
+   * Optional host-owned header/title slot. When provided, the compact shell
+   * toolbar (tag/runtime/Run/Clear) mounts there instead of inside the pane
+   * body, leaving the editor/output full height. Removed on cleanup.
+   */
+  titleSlot?: HTMLElement;
 }

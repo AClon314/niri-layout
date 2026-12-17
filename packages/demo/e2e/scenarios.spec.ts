@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clearLayout } from "./helpers.ts";
 
 async function open(page: Page): Promise<void> {
   await page.goto("/");
@@ -229,7 +230,7 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   await expect.poll(() => paneCount(page)).toBe(before - 1);
 });
 
-test("iframe pane bottom address bar: presets, URL apply, reload and local mock restore", async ({
+test("iframe pane title-bar address field: presets, URL apply, reload and local mock restore", async ({
   page,
 }) => {
   await open(page);
@@ -245,7 +246,11 @@ test("iframe pane bottom address bar: presets, URL apply, reload and local mock 
   await expect(await frame.getAttribute("srcdoc")).toContain("iframe");
 
   // The address datalist includes embed-friendly presets: Three.js demos and
-  // the niri-layout GitHub repo / Pages demo.
+  // the niri-layout GitHub repo / Pages demo. Address + reload live in the
+  // pane title/header bar (progressive title render hook).
+  await expect(pane.locator('.nl-pane-header .demo-iframe-url')).toHaveCount(1);
+  await expect(pane.locator('.nl-pane-header .demo-iframe-reload')).toHaveCount(1);
+  await expect(pane.locator('.nl-pane-body .demo-iframe-url')).toHaveCount(0);
   await expect(pane.locator(".demo-iframe-url")).toHaveAttribute("list", /iframe-presets-/);
   const presets = await pane.locator("datalist option").evaluateAll((options) =>
     options.map((option) => ({
@@ -282,4 +287,91 @@ test("iframe pane bottom address bar: presets, URL apply, reload and local mock 
   await pane.locator(".pane-close-btn").click();
   await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(0);
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(0);
+});
+
+
+test("iframe fills a tall pane body and address/reload live in the title bar", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(140);
+  await page.locator("#add-kind-select").selectOption("iframe");
+  await page.locator("#add-count-input").fill("1");
+  await page.locator("#add-count-button").click();
+  const pane = page.locator(".nl-pane.pane-kind-iframe").last();
+  await expect(pane).toBeVisible();
+  await page.waitForTimeout(420);
+  const metrics = await pane.evaluate((el) => {
+    const rect = (sel: string) => {
+      const node = el.querySelector(sel) as HTMLElement | null;
+      return node?.getBoundingClientRect();
+    };
+    const paneRect = el.getBoundingClientRect();
+    const header = rect(".nl-pane-header");
+    const content = rect(".nl-pane-content");
+    const frame = rect(".demo-iframe-frame");
+    const input = el.querySelector(".nl-pane-header .demo-iframe-url");
+    const reload = el.querySelector(".nl-pane-header .demo-iframe-reload");
+    return {
+      paneHeight: paneRect.height,
+      headerHeight: header?.height ?? 0,
+      contentHeight: content?.height ?? 0,
+      frameHeight: frame?.height ?? 0,
+      frameWidth: frame?.width ?? 0,
+      contentWidth: content?.width ?? 0,
+      inputInHeader: Boolean(input?.closest(".nl-pane-header")),
+      reloadInHeader: Boolean(reload?.closest(".nl-pane-header")),
+      bodyBar: el.querySelectorAll(".nl-pane-body .demo-iframe-bar, .nl-pane-body .demo-head").length,
+    };
+  });
+  expect(metrics.paneHeight).toBeGreaterThan(500);
+  expect(metrics.contentHeight).toBeGreaterThan(450);
+  // The frame occupies the pane body (no large blank area below a fixed 200px box).
+  expect(metrics.frameHeight).toBeGreaterThan(metrics.contentHeight - 20);
+  expect(metrics.frameWidth).toBeGreaterThan(metrics.contentWidth - 20);
+  expect(metrics.inputInHeader).toBe(true);
+  expect(metrics.reloadInHeader).toBe(true);
+  expect(metrics.bodyBar).toBe(0);
+  expect(metrics.headerHeight).toBeGreaterThan(0);
+});
+
+test("copy/import JSON is the pure layout tree: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: "50%" });
+    demo.history.apply({
+      type: "set-node-size",
+      nodeId: "source",
+      size: 222,
+    });
+    demo.handle.update(demo.doc());
+  });
+  const json = await page.evaluate(() => window.__niriDemo.serialize());
+  const parsed = JSON.parse(json) as {
+    version: number;
+    layers: unknown[];
+    nodes: Record<string, { kind: string; maxLength?: string }>;
+    activeLayerId: string;
+  };
+  expect(Object.keys(parsed).sort()).toEqual(["activeLayerId", "layers", "nodes", "version"]);
+  expect(parsed.nodes["pipe-source"]!.maxLength).toBe("50%");
+  // Copy/Import is LayoutDoc only: shortcut overrides remain in their host key.
+  await page.evaluate(() => localStorage.setItem("niri-layout-demo/shortcuts", JSON.stringify({ "add-pane": ["Mod+Alt+N"] })));
+  expect(json).not.toContain("shortcuts");
+  expect(json).not.toContain("Mod+Alt+N");
+  // Modify the imported maxLength and re-import through the settings Import JSON pane.
+  parsed.nodes["pipe-source"]!.maxLength = "320px";
+  const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
+  await rootLabel.click();
+  const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
+  await settings.locator('[data-settings-embed-tab="import"]').click();
+  await page.locator("#import-text").fill(JSON.stringify(parsed));
+  await page.locator("#import-apply").click();
+  await expect.poll(() => page.evaluate(() => {
+    const node = window.__niriDemo.doc().nodes["pipe-source"] as { maxLength?: string } | undefined;
+    return node?.maxLength ?? null;
+  })).toBe("320px");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
 });

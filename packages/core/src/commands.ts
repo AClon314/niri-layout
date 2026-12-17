@@ -80,7 +80,7 @@ export type LayoutCommand =
       secondId: NodeId;
       secondSize: number;
     }
-  | { type: "set-node-size"; nodeId: NodeId; size: Size }
+  | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
   | { type: "set-pipe-flow"; pipeId: PipeId; flow: "scroll" | "tabs" | null }
   | { type: "set-pipe-resize-mode"; pipeId: PipeId; mode: "extend" | "resize" | null }
   | { type: "set-pipe-strip-position"; pipeId: PipeId; position: StripPosition | null }
@@ -383,8 +383,13 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (!parentPipeOf(doc, command.nodeId)) {
         return "set-node-size: the root pipe is sized by the layer viewport";
       }
-      if (typeof command.size === "number" && !Number.isFinite(command.size)) {
-        return "set-node-size: numeric size must be finite";
+      if (
+        command.size !== null &&
+        command.size !== "fit" &&
+        command.size !== "fill" &&
+        (typeof command.size !== "number" || !Number.isFinite(command.size))
+      ) {
+        return 'set-node-size: size must be a finite number | "fit" | "fill" | null';
       }
       return null;
     }
@@ -581,7 +586,7 @@ export function describeCommand(command: LayoutCommand): string {
     case "resize-pair":
       return `resize-pair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
     case "set-node-size":
-      return `set-node-size ${command.nodeId} ${String(command.size)}`;
+      return `set-node-size ${command.nodeId} ${command.size === null ? "default" : String(command.size)}`;
     case "set-pipe-flow":
       return `set-pipe-flow ${command.pipeId} ${command.flow}`;
     case "set-pipe-resize-mode":
@@ -1129,9 +1134,15 @@ function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
   return { ...doc, layers, activeLayerId: nextActiveLayerId };
 }
 
-function setNodeSize(doc: LayoutDoc, nodeId: NodeId, size: Size): LayoutDoc {
+function setNodeSize(doc: LayoutDoc, nodeId: NodeId, size: Size | null): LayoutDoc {
   const node = doc.nodes[nodeId];
   if (!node || node.size === size) return doc;
+  if (size === null) {
+    if (node.size === undefined) return doc;
+    const next = { ...node } as LayoutNode;
+    delete next.size;
+    return { ...doc, nodes: { ...doc.nodes, [nodeId]: next } };
+  }
   const next = { ...node, size } as LayoutNode;
   return { ...doc, nodes: { ...doc.nodes, [nodeId]: next } };
 }

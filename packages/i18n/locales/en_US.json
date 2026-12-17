@@ -663,11 +663,11 @@
         },
         "popouts": {
           "title": "Pop-outs",
-          "body": "The Layers panel lives inside the niri layout root and opens from the root settings tab or Alt+Shift+O. Pop out actions offer Layer (focus in-document), PiP (Document Picture-in-Picture, mounted in the same realm), Window and Tab (separate documents over BroadcastChannel, entry page calls mountPopoutPage). openSurface() marks the layer detached while the main renderer hides it; closing brings the layer back and restores its hidden style."
+          "body": "The Layers panel lives inside the niri layout root and opens from the root settings tab or Alt+Shift+O. The four pop-out actions target the currently active pane/pipe root branch (not a fixed overlay layer): Layer shows it in a temporary in-document top layer (click Layer again to close), PiP mounts it in Document Picture-in-Picture in the same realm, and Window / Tab open popout.html over BroadcastChannel (mountPopoutPage). Closing restores the branch's original slot, size, active pane and removes the runtime carrier layer; exported/ Copy JSON never includes the carrier."
         },
         "demo": {
           "title": "Demo",
-          "body": "Every toolbar action is a LayoutCommand applied to an immutable LayoutDoc through createHistory; the toolbar kind <select> + count <input> + + button adds N panes of a kind to the current pipe in one undo step. Two demo scenarios are built in: code-graph and a mock Blender workspace. Iframe panes embed a local sandboxed srcdoc mock or an http(s) URL, expose a bottom address bar with embed-friendly presets (Three.js demos, niri-layout Pages/repo, OSM, example.com) and a reload button, use lazy loading, and blank/remove their iframe on close. Pure JSON en_US / zh_CN catalogs live in @niri-layout/i18n and can be injected into any host i18n framework."
+          "body": "Every toolbar action is a LayoutCommand applied to an immutable LayoutDoc through createHistory; the toolbar kind <select> + count <input> + + button adds N panes of a kind to the current pipe in one undo step. Two demo scenarios are built in: code-graph and a mock Blender workspace. Iframe panes embed a local sandboxed srcdoc mock or an http(s) URL; the address bar (with embed-friendly presets: Three.js demos, niri-layout Pages/repo, OSM, example.com) and reload button live in the pane title bar and the frame fills the body. JS shell runtime/Run/Clear also live in the title bar. Copy/Import JSON is the pure LayoutDoc tree (Pipe.maxLength round-trips; shortcut overrides stay in their own localStorage). Pure JSON en_US / zh_CN catalogs live in @niri-layout/i18n and can be injected into any host i18n framework."
         }
       }
     },

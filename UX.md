@@ -11,7 +11,7 @@
 | 尺寸尾标 | width×height 默认隐藏，仅 `.nl-root.is-resizing`（拖动边缘实际调整大小）时显示 | `.nl-pane-header-tail` | 节省 header 空间；悬停/结束后不显示 |
 | 滚动区呼吸间隙 | 每个 pipe body 四周内圈 inset（默认 4px，由 `NodeBox.inner` 扣除） | `--layout-scroll-padding` / `LayoutOptions.scrollPadding` | 保证激活 pane 粗 border 与 resize bbox 不被滚动容器裁切；空 niri pipe 新增 pane 也能看到完整四边 |
 | pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
-| extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
+| extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见；fade opacity 50%） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
 | resize pair（两 pane / 两 pipe） | 非 active peer = **圆角虚线框**；含 active pane 的一侧 = 同一圆角虚线 + 方向渐变（不再画实线 pipe bbox） | `.is-edge-target.is-edge-peer::after` / `.is-edge-fade[data-edge-dir]::after` | 整节点/整 pipe 包裹，不散列内部 pane；无 JS overlay div |
 | edge 长按 / 双击 | 普通单击无动作；长按松手直接切 `extend↔resize`；双击切 `fit` ↔ `maxLength`；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
@@ -97,7 +97,7 @@
 - 空布局（NO PANES）点击空白区域直接新增 pane；同时 `--layout-scroll-padding` 在 track 内留出 4px 边距，
   避免激活外 border 被滚动容器上下裁切。
 | 低 | 深层嵌套底部多 strip + pane header 同色叠在一起 | 通过 `stripPosition` 可把组条带上移/侧移；后续可再加 strip 与 pane header 字形差异（分组色 rail、normal-case 等） |
-| 低 | 拖拽 ghost/hint 为硬编码暗色，day/warm 主题下不统一 | 现有 `[data-kind]` 语义色已加；完整主题化 ghost 可后续把 root vars 拷到 body overlay |
+| 低 | 拖拽 ghost 为硬编码暗色，day/warm 主题下不统一 | 已修复：label ghost 也复制 root `--layout-*` vars + data-theme/density，使用 `--layout-tab-active`/`--layout-fg`/accent；detach 用 accent 虚线 |
 | 低 | 悬停/拖拽 edge 与长按的反馈 | 节点本地圆角虚线/方向渐变 + `.is-resizing` 已可见；长按进度条尚未做（仍靠延时判定） |
 
 ## 用户旅程（Mermaid）

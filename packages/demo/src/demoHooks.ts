@@ -1,0 +1,85 @@
+/**
+ * Shared demo pane hooks used by the main window, pop-out window/tab and PiP.
+ *
+ * The host keeps ownership of pane content while the DOM adapter owns the pane
+ * shell and places `renderPaneTitle` / `renderPaneActions` into the header.
+ * All iframe/shell controls live in the title bar; the TUI keeps rendering the
+ * plain `pane.title` from the core document.
+ */
+import type { Pane } from "@niri-layout/core";
+import {
+  mountShellPane,
+  type ShellEditorLoader,
+  type ShellHost,
+  type ShellI18n,
+  type ShellStateStore,
+} from "@niri-layout/shell-web";
+import {
+  paneClassOf,
+  paneKindOf,
+  renderIframeTitle,
+  renderPaneContent,
+} from "./layoutDoc.ts";
+
+export interface DemoPaneHookEnv {
+  i18n: ShellI18n;
+  shellStore: ShellStateStore;
+  shellHost: ShellHost;
+  loadEditor?: ShellEditorLoader;
+  /** Main window supplies the live history pane renderer. */
+  renderHistory?: (pane: Pane, slot: HTMLElement) => void | (() => void);
+  /** Close button in the pane header (main commits, popouts post a command). */
+  closePane: (paneId: string) => void;
+}
+
+export interface DemoPaneHooks {
+  paneClass: (pane: Pane) => string;
+  renderPane: (pane: Pane, slot: HTMLElement) => void | (() => void);
+  renderPaneTitle: (pane: Pane, slot: HTMLElement) => void | (() => void) | false;
+  renderPaneActions: (pane: Pane, slot: HTMLElement) => void;
+}
+
+export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
+  return {
+    paneClass: paneClassOf,
+    renderPane(pane, slot) {
+      const kind = paneKindOf(pane);
+      if (kind === "history" && env.renderHistory) return env.renderHistory(pane, slot);
+      if (kind === "shell") {
+        const titleSlot =
+          slot.closest<HTMLElement>(".nl-pane")?.querySelector<HTMLElement>(
+            ":scope > .nl-pane-header > .nl-pane-title",
+          ) ?? undefined;
+        return mountShellPane(slot, {
+          pane,
+          i18n: env.i18n,
+          host: env.shellHost,
+          store: env.shellStore,
+          ...(env.loadEditor ? { loadEditor: env.loadEditor } : {}),
+          ...(titleSlot ? { titleSlot } : {}),
+        });
+      }
+      return renderPaneContent(pane, slot);
+    },
+    renderPaneTitle(pane, slot) {
+      if (paneKindOf(pane) === "iframe") return renderIframeTitle(pane, slot);
+      // Decline the hook for other kinds: keep the default title text.
+      return false;
+    },
+    renderPaneActions(pane, slot) {
+      const close = slot.ownerDocument.createElement("button");
+      close.type = "button";
+      close.className = "pane-close-btn";
+      close.textContent = "×";
+      const title = pane.title ?? pane.id;
+      const tt = env.i18n;
+      close.title = tt.t("demo.pane.closeTitle", { title });
+      close.setAttribute("aria-label", tt.t("demo.pane.closeAria", { title }));
+      close.addEventListener("click", (event) => {
+        event.stopPropagation();
+        env.closePane(pane.id);
+      });
+      slot.appendChild(close);
+    },
+  };
+}

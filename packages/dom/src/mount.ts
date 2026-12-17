@@ -134,8 +134,12 @@ export interface MountOptions {
   onFocus?: (paneId: PaneId | null, layerId: LayerId) => void;
   /** Fill a pane body. Called once per pane element; may return a cleanup. */
   renderPane?: (pane: Pane, slot: HTMLElement) => void | (() => void);
-  /** Custom pane title content. Default renders `pane.title ?? pane.id` as text. */
-  renderPaneTitle?: (pane: Pane, slot: HTMLElement) => void | (() => void);
+  /**
+   * Custom pane title content. Default renders `pane.title ?? pane.id` as text.
+   * Return `false` to decline for this pane and keep the default title, or a
+   * cleanup function removed when the title is rebuilt / pane disposed.
+   */
+  renderPaneTitle?: (pane: Pane, slot: HTMLElement) => void | (() => void) | false;
   /** Add controls/buttons to the pane header. Buttons are excluded from drags. */
   renderPaneActions?: (
     pane: Pane,
@@ -2051,7 +2055,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       record.height = box.height;
     }
     const label = pane.title ?? pane.id;
-    if (!record.customTitle && record.title.textContent !== label) record.title.textContent = label;
+    if (!record.customTitle) {
+      const textEl = record.title.querySelector<HTMLElement>(":scope > .nl-pane-title-text");
+      if (textEl) {
+        if (textEl.textContent !== label) textEl.textContent = label;
+      } else {
+        record.title.replaceChildren(el("span", { className: "nl-pane-title-text", text: label }));
+      }
+    }
     if (record.el.getAttribute("aria-label") !== label) record.el.setAttribute("aria-label", label);
     const tailText = box.autoSize
       ? t("dom.pane.fitSize", { height: Math.round(box.height) })
@@ -2095,7 +2106,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     paneEl.append(body, header);
     const classes = normalizeClassList(mountOptions.paneClass?.(pane));
     if (classes.length > 0) paneEl.classList.add(...classes);
-    const cleanup = mountOptions.renderPane?.(pane, content);
     const record: PaneRecord = {
       kind: "pane",
       id,
@@ -2107,7 +2117,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       actions,
       tail,
       pane,
-      cleanup: typeof cleanup === "function" ? cleanup : undefined,
+      cleanup: undefined,
       classes,
       x: Number.NaN,
       y: Number.NaN,
@@ -2117,7 +2127,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       tailText: "",
       customTitle: false,
     };
+    // Title/actions are populated before pane content so hosts can mount
+    // header controls (e.g. shell toolbar / address field) into the slot.
     syncPaneChrome(record, pane);
+    const cleanup = mountOptions.renderPane?.(pane, content);
+    record.cleanup = typeof cleanup === "function" ? cleanup : undefined;
     return record;
   }
 
@@ -2126,12 +2140,24 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     record.titleCleanup = undefined;
     record.title.replaceChildren();
     if (mountOptions.renderPaneTitle) {
-      record.customTitle = true;
-      const cleanup = mountOptions.renderPaneTitle(pane, record.title);
-      if (typeof cleanup === "function") record.titleCleanup = cleanup;
+      const result = mountOptions.renderPaneTitle(pane, record.title);
+      if (result === false) {
+        record.customTitle = false;
+        delete record.title.dataset.customTitle;
+        record.title.replaceChildren(
+          el("span", { className: "nl-pane-title-text", text: pane.title ?? pane.id }),
+        );
+      } else {
+        record.customTitle = true;
+        record.title.dataset.customTitle = "true";
+        if (typeof result === "function") record.titleCleanup = result;
+      }
     } else {
       record.customTitle = false;
-      record.title.textContent = pane.title ?? pane.id;
+      delete record.title.dataset.customTitle;
+      record.title.appendChild(
+        el("span", { className: "nl-pane-title-text", text: pane.title ?? pane.id }),
+      );
     }
     record.actionsCleanup?.();
     record.actionsCleanup = undefined;

@@ -411,6 +411,13 @@ describe("resize-node / set-node-size", () => {
 
     const withSize = applyCommand(doc, { type: "set-node-size", nodeId: "a", size: 200 });
     expect(applyCommand(withSize, { type: "set-node-size", nodeId: "a", size: 200 })).toBe(withSize);
+    // null clears the explicit token back to the implicit default.
+    const cleared = applyCommand(withSize, { type: "set-node-size", nodeId: "a", size: null });
+    expect((cleared.nodes.a as Pane).size).toBeUndefined();
+    expect(applyCommand(cleared, { type: "set-node-size", nodeId: "a", size: null })).toBe(cleared);
+    expect(validateCommand(doc, { type: "set-node-size", nodeId: "a", size: "bogus" as never })).toContain(
+      "set-node-size",
+    );
   });
 });
 

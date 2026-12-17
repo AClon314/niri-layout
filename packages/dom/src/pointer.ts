@@ -298,6 +298,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const ghost = doc.createElement("div");
       ghost.className = "nl-drag-ghost";
       ghost.textContent = label;
+      if (host.root.dataset.theme) ghost.dataset.theme = host.root.dataset.theme;
+      if (host.root.dataset.density) ghost.dataset.density = host.root.dataset.density;
+      copyRootVars(ghost);
       doc.body.appendChild(ghost);
       return { ghost, offsetX: 24, offsetY: 16 };
     }
@@ -1517,6 +1520,33 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         parentId: target.parentId,
         index: target.index,
       });
+      return;
+    }
+    // A pane that is the only child of a non-root pipe keeps its wrapper when
+    // dropped onto a cross-axis pipe background (e.g. a vertical JS shell
+    // column dragged onto the horizontal root). Emitting move-pane here would
+    // flatten the singleton wrapper and leave a direct root pane stretched to
+    // full height with no way to resize its vertical extent.
+    const docNow = host.getDoc();
+    const panePos = findNodePosition(docNow, state.nodeId);
+    const sourcePipe = panePos ? docNow.nodes[panePos.parentId] : null;
+    const targetPipe = docNow.nodes[target.parentId];
+    if (
+      target.kind === "pipe" &&
+      sourcePipe?.kind === "pipe" &&
+      targetPipe?.kind === "pipe" &&
+      sourcePipe.id !== targetPipe.id &&
+      sourcePipe.children.length === 1 &&
+      sourcePipe.flowAxis !== targetPipe.flowAxis &&
+      !isAncestor(docNow, sourcePipe.id, targetPipe.id)
+    ) {
+      host.emit({
+        type: "move-pipe",
+        pipeId: sourcePipe.id,
+        parentId: target.parentId,
+        index: target.index,
+      });
+      activateAfterDrag(state.nodeId);
       return;
     }
     host.emit({

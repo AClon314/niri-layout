@@ -543,7 +543,7 @@ export const LAYOUT_STYLES = `
    - resize pair: peer node gets dashed rounded bbox; active side is its solid
      active border (or a solid pipe bbox when the active pane lives in a pipe);
    - extend when active pane is elsewhere: gradient dashed overlay fading in
-     toward the active side (0–50% transparent → 33% at the edge). */
+     toward the active side (0–50% transparent → visible at 50% opacity). */
 /* Edge hover / drag highlight (CSS-only on the real node, so it follows
    scroll, resize previews, expand/fill and transitions):
    - peer / resize side: rounded dashed outline;
@@ -564,7 +564,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pane.is-edge-target.is-edge-fade::after,
 .nl-root .nl-pipe.is-edge-target.is-edge-fade::after {
   border-color: color-mix(in srgb, var(--layout-accent) 72%, transparent);
-  opacity: .45;
+  opacity: .5;
 }
 .nl-root .nl-pane.is-edge-target[data-edge-dir="right"]::after,
 .nl-root .nl-pipe.is-edge-target[data-edge-dir="right"]::after {
@@ -615,7 +615,24 @@ export const LAYOUT_STYLES = `
   user-select: none;
   touch-action: none;
 }
-.nl-root .nl-pane-title { order: 1; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
+.nl-root .nl-pane-title {
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--layout-ui-gap) * .75);
+  overflow: hidden;
+  white-space: nowrap;
+  text-transform: none;
+}
+.nl-root .nl-pane-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nl-root .nl-pane.is-active .nl-pane-title { color: var(--layout-accent); }
 /* Keep the size tail left of the action slot so a host-supplied close
    button (renderPaneActions) sits at the bottom-right corner. */
@@ -1136,7 +1153,8 @@ export const LAYOUT_STYLES = `
   box-shadow: 0 6px 18px -8px rgb(0 0 0 / .55);
 }
 
-/* Ghost lives on <body>: styles must not depend on .nl-root variables. */
+/* Ghost lives on <body>, but pointer copies the active root's --layout-*
+   variables/theme/density onto it so the preview matches the current theme. */
 .nl-drag-ghost {
   position: fixed;
   top: 0;
@@ -1150,19 +1168,17 @@ export const LAYOUT_STYLES = `
   max-width: 260px;
   height: 32px;
   padding: 0 12px;
-  border-radius: var(--layout-radius);
-  border: 1px solid #4aa8ff;
-  border-color: color-mix(in srgb, var(--layout-accent, #4aa8ff) 70%, transparent);
-  background: #16222e;
-  background: color-mix(in srgb, var(--layout-accent, #4aa8ff) 22%, #0b1117);
-  color: #eaf5ff;
-  font: 500 12px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  border-radius: var(--layout-radius, 10px);
+  border: 1px solid color-mix(in srgb, var(--layout-accent, #111111) 70%, transparent);
+  background: var(--layout-tab-active, #e3e3e3);
+  color: var(--layout-fg, #111111);
+  font: 500 var(--layout-font-size-sm, 11px)/1.3 var(--layout-font-family, ui-monospace, Menlo, monospace);
   text-transform: uppercase;
   letter-spacing: .04em;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  box-shadow: 0 8px 24px -8px rgb(0 0 0 / .55);
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--layout-fg, #111111) 35%, transparent);
   opacity: .95;
 }
 .nl-drag-ghost.is-element {
@@ -1192,8 +1208,9 @@ export const LAYOUT_STYLES = `
 }
 .nl-drag-ghost.is-detach {
   border-style: dashed;
-  border-color: #5eead4;
-  background: color-mix(in srgb, #5eead4 18%, #0b1117);
+  border-color: var(--layout-accent, #111111);
+  background: color-mix(in srgb, var(--layout-accent, #111111) 18%, var(--layout-tab-active, #e3e3e3));
+  color: var(--layout-fg, #111111);
 }
 
 @media (prefers-reduced-motion: reduce) {

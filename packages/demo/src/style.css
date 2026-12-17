@@ -1871,31 +1871,60 @@ kbd {
 
 /* --- iframe pane --------------------------------------------------------- */
 
-.demo-iframe {
-  padding: 6px;
-  gap: 4px;
+/* The title bar carries the address field + reload; the body is the web frame
+   filling all remaining height (min-height keeps fit panes measurable). */
+.nl-root .nl-pane.pane-kind-iframe > .nl-pane-body {
+  display: flex;
+  flex-direction: column;
 }
-
+.nl-root .nl-pane.pane-kind-iframe > .nl-pane-body > .nl-pane-content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.demo-iframe {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px;
+  gap: 0;
+}
 .demo-iframe-frame {
   display: block;
+  flex: 1 1 auto;
   width: 100%;
-  height: 200px;
+  height: auto;
   min-height: 140px;
   border: 1px solid var(--mock-border);
   border-radius: 6px;
   background: #0b1117;
 }
-.demo-iframe-bar {
+.demo-iframe-title {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.demo-iframe-title .tag {
   flex: 0 0 auto;
+  color: var(--accent);
+  border: 1px solid var(--mock-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: var(--mock-tag-bg);
+  font: 9px/1.35 var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .demo-iframe-url {
   flex: 1 1 auto;
-  min-width: 0;
-  height: 26px;
-  padding: 0 7px;
+  min-width: 30px;
+  height: calc(var(--layout-control-size, 32px) - 8px);
+  padding: 0 6px;
   border: 1px solid var(--field-border);
   border-radius: 5px;
   background: var(--field-bg);
@@ -1908,14 +1937,15 @@ kbd {
 }
 .demo-iframe-reload {
   flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
+  width: calc(var(--layout-control-size, 32px) - 8px);
+  height: calc(var(--layout-control-size, 32px) - 8px);
+  min-height: 0;
   padding: 0;
   border: 1px solid var(--field-border);
   border-radius: 5px;
   background: var(--btn-bg);
   color: var(--text-strong);
-  font: 600 14px/1.15 var(--mono);
+  font: 600 13px/1.15 var(--mono);
   cursor: pointer;
 }
 .demo-iframe-reload:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); }

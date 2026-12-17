@@ -163,9 +163,9 @@
             <p class="muted">
               The Layers panel lives inside the niri layout root at the top z layer and is opened from the root
               settings tab (or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>). The “pop out” toolbar group has four forms for the overlay layer: <strong>Layer</strong>
-              (focus it in-document), <strong>PiP</strong> (Document Picture-in-Picture, a second
+              (focus the active pane/pipe branch in a temporary in-document top layer; click Layer again to toggle), <strong>PiP</strong> (Document Picture-in-Picture, a second
               <code>mountLayout</code> in the same realm), and <strong>Window</strong> / <strong>Tab</strong>
-              (a separate document that loads <code>popout.html</code>). <code>openSurface()</code> marks
+              (a separate document that loads <code>popout.html</code>). All four pop out the current active pane/pipe root branch (not the fixed overlay palette); closing restores its original slot, size, active pane and removes the runtime carrier layer. Copy/Import JSON stays a pure LayoutDoc (Pipe.maxLength is included; shortcut overrides stay in their own localStorage). <code>openSurface()</code> marks
               the layer <code>detached</code>; the main renderer hides it while the pop-out renders
               <code>filterDocForLayer(doc, layerId)</code>. Main stays the single source of truth: window/tab
               talk over <code>BroadcastChannel</code> (<code>?channel=…&amp;layer=…</code>), PiP mounts
@@ -194,8 +194,8 @@
               Use the <strong>scenario</strong> selector to switch between <strong>code-graph</strong> and a
               mock <strong>Blender</strong> workspace (3D viewport, outliner, properties, timeline, tool rail).
               The <strong>iframe</strong> pane kind embeds sandboxed local <code>srcdoc</code> content, or a
-              real http(s) URL from the bottom address bar (presets include Three.js demos, niri-layout GitHub Pages / repo,
-              OSM, example.com) with a reload button; the toolbar kind <code>&lt;select&gt;</code> +
+              real http(s) URL from the title-bar address field (presets include Three.js demos, niri-layout GitHub Pages / repo,
+              OSM, example.com) with a reload button; the frame fills the pane body. The toolbar kind <code>&lt;select&gt;</code> +
               count <code>&lt;input&gt;</code> + <code>+</code> button adds N panes of the chosen kind to the current pipe
               as one undo step (e.g. blank ×5 or iframe ×8 for gradual stress testing). Closing a pane blanks and removes
               its iframe. Offscreen iframes keep their DOM with <code>loading="lazy"</code> and browser throttling; niri-layout

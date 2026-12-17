@@ -448,6 +448,48 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   expect(after.pipes[0]!.chips).toBe(2);
 });
 
+test("drag label ghost follows the current theme instead of a fixed dark chip", async ({ page }) => {
+  await open(page);
+  const root = page.locator(".nl-root");
+  await expect(root).toHaveAttribute("data-theme", "day");
+  const startGhost = async () => {
+    const header = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+    await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(header.x + header.width / 2 + 12, header.y + header.height / 2 + 8, { steps: 4 });
+    const ghost = page.locator(".nl-drag-ghost");
+    await expect(ghost).toHaveCount(1);
+    return ghost;
+  };
+  const dayGhost = await startGhost();
+  expect(await dayGhost.getAttribute("data-theme")).toBe("day");
+  expect(
+    await dayGhost.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { bg: style.backgroundColor, color: style.color };
+    }),
+  ).toEqual({ bg: "rgb(227, 227, 227)", color: "rgb(17, 17, 17)" });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+
+  // Cycle Auto -> Day -> Night -> Warm, then drag again: warm surface + ink text.
+  const themeButton = page.locator('#actions button[data-action="theme"]');
+  for (let i = 0; i < 6 && (await root.getAttribute("data-theme")) !== "warm"; i += 1) {
+    await themeButton.click();
+    await page.waitForTimeout(140);
+  }
+  await expect(root).toHaveAttribute("data-theme", "warm");
+  const warmGhost = await startGhost();
+  expect(await warmGhost.getAttribute("data-theme")).toBe("warm");
+  expect(
+    await warmGhost.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { bg: style.backgroundColor, color: style.color };
+    }),
+  ).toEqual({ bg: "rgb(230, 208, 164)", color: "rgb(59, 51, 34)" });
+  await page.keyboard.press("Escape");
+});
+
 test("touch: tap, swipe, long-press drag, pane header drag and splitter resize", async ({
   browser,
 }: {

@@ -760,27 +760,99 @@ export const IFRAME_PRESETS: readonly IframePreset[] = [
   { label: "Example.com", url: "https://example.com/" },
 ];
 
+/** Validate the iframe address bar value (empty restores the local mock). */
+export function parseIframeAddress(raw: string): { ok: true; url: string } | { ok: false; message: string } {
+  const value = raw.trim();
+  if (!value) return { ok: true, url: "" };
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return { ok: true, url: value };
+  } catch {
+    // fall through
+  }
+  return { ok: false, message: "Enter an http(s) URL or leave empty for the local mock" };
+}
+
 function iframeHtml(pane: Pane): string {
   const { src, srcdoc } = iframeSource(pane);
   const attrs = src
     ? `src="${escapeHtml(src)}" sandbox="allow-scripts allow-forms allow-popups"`
     : `srcdoc="${escapeHtml(srcdoc ?? "")}" sandbox="allow-same-origin"`;
-  const listId = `iframe-presets-${pane.id}`;
-  const options = IFRAME_PRESETS.map(
-    (preset) =>
-      `<option value="${escapeHtml(preset.url)}" label="${escapeHtml(preset.label)}"></option>`,
-  ).join("");
   return (
     `<div class="demo demo-iframe" data-pane="${escapeHtml(pane.id)}">` +
-    `<div class="demo-head"><span class="tag">iframe</span><span class="demo-iframe-source">${escapeHtml(src ? "external url" : "local mock")}</span><span>${escapeHtml(pane.id)}</span></div>` +
     `<iframe class="demo-iframe-frame" title="${escapeHtml(pane.title ?? pane.id)}" loading="lazy" referrerpolicy="no-referrer" ${attrs}></iframe>` +
-    `<div class="demo-iframe-bar">` +
-    `<input class="demo-iframe-url" type="url" list="${escapeHtml(listId)}" value="${escapeHtml(src ?? "")}" placeholder="mock · paste a URL or pick a preset" spellcheck="false" aria-label="Iframe address">` +
-    `<button type="button" class="demo-iframe-reload" title="Reload iframe" aria-label="Reload iframe">↻</button>` +
-    `<datalist id="${escapeHtml(listId)}">${options}</datalist>` +
-    `</div>` +
     `</div>`
   );
+}
+
+/**
+ * Progressively customize the pane title bar for an iframe: address field
+ * (+ preset datalist) and reload button live in the header/title slot; the
+ * body is only the web frame. Content listens to the custom events on the
+ * pane root so title/content stay independent modules. TUI ignores this hook
+ * and keeps rendering `pane.title` from the core doc.
+ */
+export function renderIframeTitle(pane: Pane, slot: HTMLElement): () => void {
+  const doc = slot.ownerDocument;
+  const { src } = iframeSource(pane);
+  const wrap = doc.createElement("span");
+  wrap.className = "demo-iframe-title";
+  const source = doc.createElement("span");
+  source.className = "tag demo-iframe-source";
+  source.textContent = src ? "external url" : "local mock";
+  const listId = `iframe-presets-${pane.id}`;
+  const input = doc.createElement("input");
+  input.className = "demo-iframe-url";
+  input.type = "url";
+  input.setAttribute("list", listId);
+  input.value = src ?? "";
+  input.placeholder = "mock · paste a URL or pick a preset";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", "Iframe address");
+  const reload = doc.createElement("button");
+  reload.type = "button";
+  reload.className = "demo-iframe-reload";
+  reload.title = "Reload iframe";
+  reload.setAttribute("aria-label", "Reload iframe");
+  reload.textContent = "↻";
+  const list = doc.createElement("datalist");
+  list.id = listId;
+  for (const preset of IFRAME_PRESETS) {
+    const option = doc.createElement("option");
+    option.value = preset.url;
+    option.label = preset.label;
+    list.appendChild(option);
+  }
+  wrap.append(source, input, reload, list);
+  slot.appendChild(wrap);
+  const host = slot.closest<HTMLElement>(".nl-pane") ?? slot;
+  const applyAddress = (): void => {
+    const parsed = parseIframeAddress(input.value);
+    if (!parsed.ok) {
+      input.setCustomValidity(parsed.message);
+      input.reportValidity();
+      return;
+    }
+    input.setCustomValidity("");
+    host.dispatchEvent(new CustomEvent("nl-iframe-address", { detail: parsed.url }));
+  };
+  const onChange = (): void => applyAddress();
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    applyAddress();
+  };
+  const onReload = (): void => {
+    host.dispatchEvent(new CustomEvent("nl-iframe-reload"));
+  };
+  input.addEventListener("change", onChange);
+  input.addEventListener("keydown", onKeyDown);
+  reload.addEventListener("click", onReload);
+  return () => {
+    input.removeEventListener("change", onChange);
+    input.removeEventListener("keydown", onKeyDown);
+    reload.removeEventListener("click", onReload);
+  };
 }
 
 // --- dispatcher -----------------------------------------------------------
@@ -834,46 +906,33 @@ export function renderPaneContent(pane: Pane, slot: HTMLElement): void | (() => 
   const root = slot.querySelector<HTMLElement>(".demo-iframe");
   if (!root) return;
   const frame = root.querySelector<HTMLIFrameElement>(".demo-iframe-frame");
-  const input = root.querySelector<HTMLInputElement>(".demo-iframe-url");
-  const reload = root.querySelector<HTMLButtonElement>(".demo-iframe-reload");
-  const source = root.querySelector<HTMLElement>(".demo-iframe-source");
-  if (!frame || !input || !reload || !source) return;
+  if (!frame) return;
+  const host = slot.closest<HTMLElement>(".nl-pane") ?? slot;
   const initial = iframeSource(pane);
   const mockSrcdoc = initial.srcdoc ?? "";
+  const setSourceLabel = (text: string): void => {
+    const label = host.querySelector<HTMLElement>(".demo-iframe-source");
+    if (label) label.textContent = text;
+  };
   const applyUrl = (raw: string): void => {
-    const value = raw.trim();
-    if (!value) {
+    const parsed = parseIframeAddress(raw);
+    if (!parsed.ok) return;
+    if (!parsed.url) {
       frame.removeAttribute("src");
       frame.setAttribute("srcdoc", mockSrcdoc);
       frame.setAttribute("sandbox", "allow-same-origin");
-      source.textContent = "local mock";
+      setSourceLabel("local mock");
       return;
     }
-    let valid = false;
-    try {
-      const parsed = new URL(value);
-      valid = parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      valid = false;
-    }
-    if (!valid) {
-      input.setCustomValidity("Enter an http(s) URL or leave empty for the local mock");
-      input.reportValidity();
-      return;
-    }
-    input.setCustomValidity("");
     frame.removeAttribute("srcdoc");
-    frame.setAttribute("src", value);
+    frame.setAttribute("src", parsed.url);
     frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
-    source.textContent = "external url";
+    setSourceLabel("external url");
   };
-  const onInputChange = (): void => applyUrl(input.value);
-  const onInputKey = (event: KeyboardEvent): void => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    applyUrl(input.value);
+  const onAddress = (event: Event): void => {
+    applyUrl((event as CustomEvent<string>).detail ?? "");
   };
-  const onReload = (): void => {
+  const onReloadFrame = (): void => {
     if (frame.hasAttribute("srcdoc")) {
       const doc = frame.getAttribute("srcdoc") ?? "";
       frame.removeAttribute("srcdoc");
@@ -884,13 +943,11 @@ export function renderPaneContent(pane: Pane, slot: HTMLElement): void | (() => 
       if (src) frame.setAttribute("src", src);
     }
   };
-  input.addEventListener("change", onInputChange);
-  input.addEventListener("keydown", onInputKey);
-  reload.addEventListener("click", onReload);
+  host.addEventListener("nl-iframe-address", onAddress);
+  host.addEventListener("nl-iframe-reload", onReloadFrame);
   return () => {
-    input.removeEventListener("change", onInputChange);
-    input.removeEventListener("keydown", onInputKey);
-    reload.removeEventListener("click", onReload);
+    host.removeEventListener("nl-iframe-address", onAddress);
+    host.removeEventListener("nl-iframe-reload", onReloadFrame);
     // Release the browsing context / subresources promptly on pane close.
     frame.removeAttribute("srcdoc");
     frame.setAttribute("src", "about:blank");

@@ -5,7 +5,8 @@
  * module-level side effects.
  */
 export const SHELL_STYLES = /* css */ `
-.nl-shell {
+.nl-shell,
+.nl-shell-bar {
   --_nl-shell-bg: var(--nl-shell-bg, var(--layout-pane-bg, #ffffff));
   --_nl-shell-fg: var(--nl-shell-fg, var(--layout-fg, #1f2933));
   --_nl-shell-muted: var(--nl-shell-muted, color-mix(in srgb, var(--_nl-shell-fg) 62%, transparent));
@@ -24,7 +25,9 @@ export const SHELL_STYLES = /* css */ `
   --_nl-shell-syntax-number: var(--nl-shell-syntax-number, color-mix(in srgb, var(--_nl-shell-accent) 52%, var(--_nl-shell-fg)));
   --_nl-shell-syntax-comment: var(--nl-shell-syntax-comment, color-mix(in srgb, var(--_nl-shell-fg) 52%, transparent));
   --_nl-shell-syntax-invalid: var(--nl-shell-syntax-invalid, #d14343);
+}
 
+.nl-shell {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -53,6 +56,12 @@ export const SHELL_STYLES = /* css */ `
   color: var(--_nl-shell-muted);
   white-space: nowrap;
 }
+.nl-shell-bar.is-in-title {
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.nl-shell-bar.is-in-title .nl-shell-status { display: none; }
+.nl-shell-bar.is-in-title .nl-shell-tag { display: none; }
 
 .nl-shell-tag {
   color: var(--_nl-shell-accent);
@@ -64,8 +73,9 @@ export const SHELL_STYLES = /* css */ `
 }
 
 .nl-shell-runtime {
-  height: 22px;
-  padding: 0 3px;
+  height: calc(var(--layout-control-size, 32px) - 8px);
+  max-width: 128px;
+  padding: 0 4px;
   background: var(--_nl-shell-code-bg);
   color: var(--_nl-shell-fg);
   border: 1px solid var(--_nl-shell-border);
@@ -75,7 +85,7 @@ export const SHELL_STYLES = /* css */ `
 
 .nl-shell-btn {
   appearance: none;
-  min-height: 22px;
+  min-height: calc(var(--layout-control-size, 32px) - 8px);
   padding: 0 7px;
   border: 1px solid var(--_nl-shell-border);
   border-radius: 5px;

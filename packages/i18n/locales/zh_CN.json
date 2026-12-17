@@ -663,11 +663,11 @@
         },
         "popouts": {
           "title": "浮出",
-          "body": "图层面板位于 niri 布局根内部，可从根设置标签或 Alt+Shift+O 打开。浮出操作提供图层（文档内聚焦）、PiP（文档画中画，同 realm 挂载）、窗口和标签页（通过 BroadcastChannel 的独立文档，入口页调用 mountPopoutPage）。openSurface() 将图层标记为 detached，主渲染器隐藏它；关闭时恢复图层及其隐藏样式。"
+          "body": "图层面板位于 niri 布局根内部，可从根设置标签或 Alt+Shift+O 打开。四种浮出操作都弹出当前激活 pane/pipe 所在的 root 分支（不是固定 overlay 图层）：图层在文档临时顶层中显示（再次点图层关闭），PiP 同 realm 挂载到文档画中画，窗口/标签页通过 BroadcastChannel 加载 popout.html（mountPopoutPage）。关闭时把分支移回原槽位、恢复尺寸/原激活 pane 并移除 runtime carrier 层；导出/Copy JSON 不包含 carrier。"
         },
         "demo": {
           "title": "演示",
-          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand；顶栏类型 <select> + 数量 <input> + + 按钮可一次把 N 个所选类型 pane 加入当前管道（单步撤销）。内置两个演示场景：code-graph 与模拟 Blender 工作区。iframe 窗格可嵌入本地沙箱 srcdoc 模拟内容或 http(s) URL，底部带地址栏与刷新按钮（内置 Three.js demo、niri-layout Pages/repo、OSM、example.com 等预设），使用 lazy loading，关闭时清空并移除 iframe。en_US / zh_CN 纯 JSON 词典位于 @niri-layout/i18n，可注入任意宿主 i18n 框架。"
+          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand；顶栏类型 <select> + 数量 <input> + + 按钮可一次把 N 个所选类型 pane 加入当前管道（单步撤销）。内置两个演示场景：code-graph 与模拟 Blender 工作区。iframe 窗格可嵌入本地沙箱 srcdoc 或 http(s) URL；地址栏（内置 Three.js demo、niri-layout Pages/repo、OSM、example.com 等预设）与刷新按钮位于 pane 标题栏，frame 填满主体。JS shell 的运行时/运行/清空也位于标题栏。Copy/Import JSON 仅输出纯 LayoutDoc 状态树（Pipe.maxLength 可往返；快捷键覆盖保存在独立 localStorage）。en_US / zh_CN 纯 JSON 词典位于 @niri-layout/i18n，可注入任意宿主 i18n 框架。"
         }
       }
     },

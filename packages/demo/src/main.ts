@@ -7,6 +7,7 @@
  * into the DOM adapter with `handle.update()`.
  */
 import {
+  applyCommand,
   createHistory,
   createPipe,
   describeCommand,
@@ -22,6 +23,8 @@ import {
   parentOf,
   resolvePipeTraits,
   serialize,
+  validateCommand,
+  type Layer,
   type LayerId,
   type LayoutCommand,
   type LayoutDoc,
@@ -53,9 +56,6 @@ import {
   OVERLAY_SHOWN,
   STORAGE_KEY,
   makePane,
-  paneClassOf,
-  paneKindOf,
-  renderPaneContent,
   escapeHtml,
   type PaneKind,
 } from "./layoutDoc.ts";
@@ -67,9 +67,10 @@ import {
 } from "./scenarios.ts";
 import {
   createMemoryShellStateStore,
-  mountShellPane,
   type ShellEditorLoader,
+  type ShellHost,
 } from "@niri-layout/shell-web";
+import { createDemoPaneHooks } from "./demoHooks.ts";
 import { DEMO_HISTORY_EVENT, renderHistoryPane } from "./extraPanes.ts";
 import {
   comboFromEvent,
@@ -459,12 +460,26 @@ let lastCommand = bootState.restored
     ? t("demo.status.boot.seed")
     : `boot · ${scenarioId} seed`;
 
+interface PopoutOrigin {
+  layerId: LayerId;
+  layerRootId: NodeId;
+  sourceLayerId: LayerId;
+  sourceRootId: NodeId;
+  sourceIndex: number;
+  branchId: NodeId;
+  branchIsPipe: boolean;
+  branchSize: Size | undefined;
+  activePaneId: PaneId;
+}
+
 interface SurfaceRecord {
   kind: SurfaceKind;
   surface: Surface | null;
   detached: boolean;
   /** True once the surface actually detached its layer (distinguishes refusal). */
   opened: boolean;
+  /** Set for the runtime pop-out layer holding the active pane/pipe branch. */
+  popout?: PopoutOrigin;
 }
 
 const surfaces = new Map<LayerId, SurfaceRecord>();
@@ -967,7 +982,7 @@ function switchScenario(next: ScenarioId): void {
 }
 
 async function copyJson(): Promise<void> {
-  const json = serialize(history.doc);
+  const json = serialize(docForStorage());
   lastCommand = "copy-json";
   renderStatus();
   try {
@@ -1087,122 +1102,262 @@ function surfaceDispatch(command: LayoutCommand): void {
   refreshChrome();
 }
 
-/** Restore the overlay layer to its hidden style and re-enable it in-doc. */
-function restoreHiddenLayer(layerId: LayerId): boolean {
-  const changedDetached = history.apply({
-    type: "set-layer-detached",
-    layerId,
-    detached: false,
-  });
-  const changedStyle = history.apply({
-    type: "set-layer-style",
-    layerId,
-    style: { ...OVERLAY_HIDDEN },
-  });
-  let changedFocus = false;
-  if (history.doc.activeLayerId === layerId) {
-    changedFocus = history.apply({ type: "focus-layer", layerId: LAYER_WORKBENCH });
+function uniquePopoutLayerId(doc: LayoutDoc): { layerId: LayerId; rootId: NodeId } {
+  let suffix = 0;
+  for (;;) {
+    const layerId = suffix === 0 ? "popout" : `popout-${suffix}`;
+    if (!doc.layers.some((layer) => layer.id === layerId)) {
+      const rootId = `${layerId}-root`;
+      if (!doc.nodes[rootId]) return { layerId, rootId };
+    }
+    suffix += 1;
   }
-  if (changedDetached || changedStyle || changedFocus) {
-    afterChange("pop-out · restore");
-    return true;
+}
+
+/** Root-level branch containing the active pane (a direct pane or a pipe). */
+function popupTargetOf(doc: LayoutDoc): PopoutOrigin | null {
+  const layer = activeLayerOf(doc);
+  if (!layer) return null;
+  const root = getPipe(doc, layer.rootId);
+  if (!root || !layer.activePaneId) return null;
+  let cursor: NodeId = layer.activePaneId;
+  let pos = findNodePosition(doc, cursor);
+  if (!pos) return null;
+  while (pos.parentId !== root.id) {
+    const parent = doc.nodes[pos.parentId];
+    if (!parent || parent.kind !== "pipe") return null;
+    const parentPos = findNodePosition(doc, parent.id);
+    if (!parentPos) return null;
+    cursor = parent.id;
+    pos = parentPos;
   }
-  return false;
+  const branch = doc.nodes[cursor];
+  if (!branch) return null;
+  const { layerId, rootId } = uniquePopoutLayerId(doc);
+  return {
+    layerId,
+    layerRootId: rootId,
+    sourceLayerId: layer.id,
+    sourceRootId: root.id,
+    sourceIndex: pos.index,
+    branchId: branch.id,
+    branchIsPipe: branch.kind === "pipe",
+    branchSize: branch.size,
+    activePaneId: layer.activePaneId,
+  };
+}
+
+function restoreCommandsFor(doc: LayoutDoc, record: SurfaceRecord): LayoutCommand[] {
+  const origin = record.popout;
+  if (!origin) return [];
+  const commands: LayoutCommand[] = [];
+  const layerStill = getLayer(doc, origin.layerId) !== null;
+  const branch = doc.nodes[origin.branchId];
+  const branchPos = branch ? findNodePosition(doc, origin.branchId) : null;
+  if (layerStill && branch && branchPos) {
+    if (branch.kind === "pipe") {
+      if (branchPos.parentId !== origin.sourceRootId || branchPos.index !== origin.sourceIndex) {
+        commands.push({
+          type: "move-pipe",
+          pipeId: branch.id,
+          parentId: origin.sourceRootId,
+          index: origin.sourceIndex,
+        });
+      }
+    } else if (branchPos.parentId !== origin.sourceRootId || branchPos.index !== origin.sourceIndex) {
+      commands.push({
+        type: "move-pane",
+        paneId: branch.id,
+        parentId: origin.sourceRootId,
+        index: origin.sourceIndex,
+      });
+    }
+    commands.push({
+      type: "set-node-size",
+      nodeId: branch.id,
+      size: origin.branchSize ?? null,
+    });
+  }
+  if (layerStill) commands.push({ type: "remove-layer", layerId: origin.layerId });
+  if (getLayer(doc, origin.sourceLayerId)) {
+    if (branch && doc.nodes[origin.activePaneId]?.kind === "pane") {
+      commands.push({ type: "focus-pane", paneId: origin.activePaneId });
+    }
+    commands.push({ type: "focus-layer", layerId: origin.sourceLayerId });
+  }
+  return commands;
+}
+
+function restoredDoc(doc: LayoutDoc, record: SurfaceRecord): LayoutDoc {
+  let next = doc;
+  for (const command of restoreCommandsFor(doc, record)) {
+    if (validateCommand(next, command) !== null) continue;
+    const applied = applyCommand(next, command, DEMO_BOUNDS);
+    if (applied !== next) next = applied;
+  }
+  return next;
+}
+
+/** Serialized/exported state never contains runtime pop-out carrier layers. */
+function docForStorage(): LayoutDoc {
+  const doc = history.doc;
+  for (const record of surfaces.values()) {
+    if (!record.popout) continue;
+    return restoredDoc(doc, record);
+  }
+  return doc;
+}
+
+function restorePopoutRecord(layerId: LayerId, record: SurfaceRecord): void {
+  surfaces.delete(layerId);
+  const commands = restoreCommandsFor(history.doc, record);
+  if (commands.length === 0) {
+    refreshChrome();
+    return;
+  }
+  const changed = history.applyBatch(commands, "pop-out · restore");
+  if (!changed) {
+    refreshChrome();
+    return;
+  }
+  lastCommand = "pop-out · closed";
+  handle.update(history.doc);
+  refreshChrome();
+  emitHistoryEvent();
+  const restoredPane = activePaneIdOf(history.doc);
+  if (restoredPane) handle.focusPane(restoredPane);
 }
 
 function handleSurfaceClosed(layerId: LayerId): void {
   const record = surfaces.get(layerId);
+  if (!record) return;
+  if (record.popout) {
+    restorePopoutRecord(layerId, record);
+    return;
+  }
   surfaces.delete(layerId);
-  if (record && record.kind !== "layer" && !record.opened) {
+  if (record.kind !== "layer" && !record.opened) {
     notify(t("demo.notifications.popoutDidNotOpen", { kind: record.kind }), "warn");
   }
-  const changed = restoreHiddenLayer(layerId);
-  if (!changed) refreshChrome();
-  else {
-    lastCommand = "pop-out · closed";
-    refreshChrome();
-  }
+  refreshChrome();
 }
 
 function closeSurface(layerId: LayerId): void {
   const record = surfaces.get(layerId);
   if (!record) return;
-  surfaces.delete(layerId);
-  if (record.surface && !record.surface.closed) {
-    record.surface.close();
-  } else if (record.kind !== "layer") {
-    const changed = restoreHiddenLayer(layerId);
-    if (!changed) refreshChrome();
-  } else {
-    refreshChrome();
+  if (record.popout) {
+    if (record.surface && !record.surface.closed) {
+      // surface.close() dispatches set-layer-detached:false and calls onClose,
+      // which runs restorePopoutRecord exactly once.
+      record.surface.close();
+    } else {
+      restorePopoutRecord(layerId, record);
+    }
+    return;
   }
+  surfaces.delete(layerId);
+  if (record.surface && !record.surface.closed) record.surface.close();
+  refreshChrome();
 }
 
 function closeAllSurfaces(): void {
   for (const layerId of [...surfaces.keys()]) closeSurface(layerId);
 }
 
-function prepareOverlayInSurface(label: string, focusLayerId: LayerId): void {
-  const styleChanged = history.apply({
-    type: "set-layer-style",
-    layerId: LAYER_OVERLAY,
-    style: { ...OVERLAY_SHOWN },
-  });
-  const focusChanged = history.apply({ type: "focus-layer", layerId: focusLayerId });
-  if (styleChanged || focusChanged) afterChange(label);
-  else refreshChrome();
+function popoutMountOptions() {
+  return {
+    renderPane: demoHooks.renderPane,
+    renderPaneTitle: demoHooks.renderPaneTitle,
+    renderPaneActions: demoHooks.renderPaneActions,
+    paneClass: demoHooks.paneClass,
+    bounds: DEMO_BOUNDS,
+    interactive: INTERACTION,
+    i18n,
+    theme: themeMode,
+    density: densityMode,
+    onAddPane: ({ pipeId }: { pipeId: NodeId }) => addPaneToPipe(pipeId),
+    onPipeRenameRequest: (pipeId: NodeId) => renamePipe(pipeId),
+  };
 }
 
 function openPopout(kind: SurfaceKind): void {
-  if (!overlayExists(history.doc)) {
-    notify(t("demo.notifications.noOverlay"), "warn");
+  const existing = [...surfaces.entries()].find(([, record]) => record.popout);
+  if (existing) {
+    const [existingLayerId, existingRecord] = existing;
+    const sameLayerToggle = kind === "layer" && existingRecord.kind === "layer";
+    closeSurface(existingLayerId);
+    if (sameLayerToggle) return;
+  }
+
+  const origin = popupTargetOf(history.doc);
+  if (!origin) {
+    notify(t("demo.notifications.selectPane"), "warn");
     return;
   }
-  closeSurface(LAYER_OVERLAY);
+  const rootPipe: Pipe = {
+    kind: "pipe",
+    id: origin.layerRootId,
+    flowAxis: "y",
+    label: "popout",
+    children: [],
+  };
+  const layer: Layer = {
+    id: origin.layerId,
+    rootId: origin.layerRootId,
+    activePaneId: null,
+    ...(kind === "layer" ? { style: { ...OVERLAY_SHOWN } } : {}),
+  };
+  const commands: LayoutCommand[] = [
+    { type: "insert-layer", layer, nodes: { [origin.layerRootId]: rootPipe } },
+    origin.branchIsPipe
+      ? { type: "move-pipe", pipeId: origin.branchId, parentId: origin.layerRootId, index: 0 }
+      : { type: "move-pane", paneId: origin.branchId, parentId: origin.layerRootId, index: 0 },
+    { type: "set-node-size", nodeId: origin.branchId, size: "fill" },
+    { type: "focus-pane", paneId: origin.activePaneId },
+    ...(kind === "layer"
+      ? []
+      : [{ type: "focus-layer", layerId: origin.sourceLayerId } as LayoutCommand]),
+  ];
+  if (!history.applyBatch(commands, `pop-out ${kind}`)) {
+    notify(t("demo.notifications.popoutFailed", { kind, message: "active branch not movable" }), "warn");
+    return;
+  }
+  const record: SurfaceRecord = {
+    kind,
+    surface: null,
+    detached: false,
+    opened: kind === "layer",
+    popout: origin,
+  };
+  surfaces.set(origin.layerId, record);
+  handle.update(history.doc);
+  lastCommand = `open-surface ${kind}`;
 
   if (kind === "layer") {
-    surfaces.set(LAYER_OVERLAY, { kind, surface: null, detached: false, opened: false });
-    prepareOverlayInSurface("pop-out · layer", LAYER_OVERLAY);
-    const pane = getLayer(history.doc, LAYER_OVERLAY)?.activePaneId;
-    if (pane) handle.focusPane(pane);
     refreshChrome();
+    handle.focusPane(origin.activePaneId);
     return;
   }
-
-  // Make the layer visible for the pop-out and keep the main window on another
-  // layer; openSurface then marks it detached so the main renderer hides it.
-  prepareOverlayInSurface(`pop-out · prepare ${kind}`, LAYER_WORKBENCH);
 
   try {
     const surface = openSurface(handle, {
-      layerId: LAYER_OVERLAY,
+      layerId: origin.layerId,
       kind,
       dispatch: surfaceDispatch,
       ...(kind === "window" || kind === "tab"
         ? { url: new URL("popout.html", window.location.href).href }
         : {}),
       ...(kind === "window" ? { windowFeatures: "popup=yes,width=1040,height=720" } : {}),
-      mount: {
-        renderPane: renderPaneContent,
-        paneClass: paneClassOf,
-        bounds: DEMO_BOUNDS,
-        interactive: INTERACTION,
-        i18n,
-        onAddPane: ({ pipeId }) => addPaneToPipe(pipeId),
-        onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
-      },
-      onClose: () => handleSurfaceClosed(LAYER_OVERLAY),
+      mount: popoutMountOptions(),
+      onClose: () => handleSurfaceClosed(origin.layerId),
     });
-    const layer = getLayer(history.doc, LAYER_OVERLAY);
-    const detached = Boolean(layer?.detached);
-    surfaces.set(LAYER_OVERLAY, { kind, surface, detached, opened: detached });
-    // PiP shares the realm but not the host document's stylesheets; copy them
-    // once the PiP window exists (window/tab load popout.html + style.css).
-    if (kind === "pip") copyHostStylesToPip(surface);
-    lastCommand = `open-surface ${kind}`;
+    record.surface = surface;
+    record.detached = Boolean(getLayer(history.doc, origin.layerId)?.detached);
+    record.opened = record.detached;
     refreshChrome();
   } catch (error) {
-    restoreHiddenLayer(LAYER_OVERLAY);
+    surfaces.delete(origin.layerId);
+    restorePopoutRecord(origin.layerId, record);
     lastCommand = `open-surface ${kind} failed`;
     refreshChrome();
     notify(
@@ -1213,53 +1368,6 @@ function openPopout(kind: SurfaceKind): void {
       "warn",
     );
   }
-}
-
-/**
- * Document Picture-in-Picture gets `ensureStyles()` (the adapter base sheet)
- * plus copied theme vars/body theme from `openSurface`, but not the host's own
- * stylesheets. Copy the main document's `<link rel=stylesheet>` / `<style>`
- * nodes into the PiP document so the shared pane renderer looks identical.
- */
-function copyHostStylesToPip(surface: Surface): void {
-  let timer: number | null = null;
-  let attempts = 0;
-  const stop = (): void => {
-    if (timer !== null) {
-      window.clearInterval(timer);
-      timer = null;
-    }
-  };
-  const tick = (): void => {
-    attempts += 1;
-    if (surface.closed || attempts > 100) {
-      stop();
-      return;
-    }
-    const pipWindow = surface.window;
-    const pipDoc = pipWindow?.document;
-    if (!pipDoc?.head) return;
-    if (pipDoc.getElementById("niri-demo-pip-host-styles")) {
-      stop();
-      return;
-    }
-    for (const node of Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))) {
-      if (node.id === "niri-layout-base-styles") continue;
-      const clone = node.cloneNode(true) as HTMLElement;
-      if (clone.tagName === "LINK") {
-        const href = (node as HTMLLinkElement).href;
-        if (href) clone.setAttribute("href", href);
-      }
-      clone.setAttribute("data-demo-pip-copy", "true");
-      pipDoc.head.appendChild(pipDoc.adoptNode(clone) ?? clone);
-    }
-    const marker = pipDoc.createElement("meta");
-    marker.id = "niri-demo-pip-host-styles";
-    pipDoc.head.appendChild(marker);
-    stop();
-  };
-  timer = window.setInterval(tick, 30);
-  tick();
 }
 
 // --- toolbar wiring -------------------------------------------------------
@@ -1942,7 +2050,7 @@ function flushSave(): void {
     saveTimer = null;
   }
   try {
-    window.localStorage.setItem(STORAGE_KEY, serialize(history.doc));
+    window.localStorage.setItem(STORAGE_KEY, serialize(docForStorage()));
   } catch {
     // Storage can be disabled or full; the demo keeps working in memory.
   }
@@ -2042,7 +2150,7 @@ function renderImportPanel(slot: HTMLElement): () => void {
   textarea.addEventListener("input", onInput);
   const onApply = (): void => applyImport(textarea.value);
   const onFill = (): void => {
-    textarea.value = serialize(history.doc);
+    textarea.value = serialize(docForStorage());
     importDraft = textarea.value;
   };
   const onCancel = (): void => {
@@ -2082,47 +2190,41 @@ const loadCodeMirrorEditor: ShellEditorLoader = async (options) => {
 
 // --- pane rendering -------------------------------------------------------
 
-function renderDemoPane(pane: Pane, slot: HTMLElement): void | (() => void) {
-  const kind = paneKindOf(pane);
-  if (kind === "history") {
-    return renderHistoryPane(pane, slot, {
+const demoShellHost: ShellHost = {
+  kinds: ALL_PANE_KINDS,
+  actions: ACTIONS.map((action) => action.id),
+  addPane: (targetKind, options) =>
+    addPaneWith(launchedPane(targetKind ?? "list", options ?? {}), options?.pipeId),
+  addPipe: (targetKind, options) =>
+    addPipeOfKind((targetKind ?? "list") as PaneKind, options ?? {}),
+  runAction: (actionId) => {
+    const action = actionById.get(actionId);
+    if (!action) throw new Error(`unknown action "${actionId}"`);
+    if (action.enabled && !action.enabled()) return false;
+    action.run();
+    return true;
+  },
+  closeAll: closeAllRoot,
+};
+
+const demoHooks = createDemoPaneHooks({
+  i18n,
+  shellStore: shellStateStore,
+  shellHost: demoShellHost,
+  loadEditor: loadCodeMirrorEditor,
+  renderHistory: (pane, slot) =>
+    renderHistoryPane(pane, slot, {
       history,
       describe,
-      undo,
-      redo,
+      undo: () => undo(),
+      redo: () => redo(),
       undoTo: jumpHistoryTo,
       t,
-    });
-  }
-  if (kind === "shell") {
-    return mountShellPane(slot, {
-      pane,
-      i18n,
-      host: {
-        kinds: ALL_PANE_KINDS,
-        actions: ACTIONS.map((action) => action.id),
-        addPane: (targetKind, options) =>
-          addPaneWith(
-            launchedPane(targetKind ?? "list", options ?? {}),
-            options?.pipeId,
-          ),
-        addPipe: (targetKind, options) =>
-          addPipeOfKind((targetKind ?? "list") as PaneKind, options ?? {}),
-        runAction: (actionId) => {
-          const action = actionById.get(actionId);
-          if (!action) throw new Error(`unknown action "${actionId}"`);
-          if (action.enabled && !action.enabled()) return false;
-          action.run();
-          return true;
-        },
-        closeAll: closeAllRoot,
-      },
-      store: shellStateStore,
-      loadEditor: loadCodeMirrorEditor,
-    });
-  }
-  return renderPaneContent(pane, slot);
-}
+    }),
+  closePane: (paneId) => {
+    commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
+  },
+});
 
 // --- mount ----------------------------------------------------------------
 
@@ -2204,21 +2306,10 @@ handle = mountLayout(layoutEl, {
       if (layersButton === layersBtn) layersButton = null;
     };
   },
-  renderPane: renderDemoPane,
-  renderPaneActions(pane, slot) {
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "pane-close-btn";
-    close.textContent = "×";
-    close.title = t("demo.pane.closeTitle", { title: pane.title ?? pane.id });
-    close.setAttribute("aria-label", t("demo.pane.closeAria", { title: pane.title ?? pane.id }));
-    close.addEventListener("click", (event) => {
-      event.stopPropagation();
-      commit(`remove-pane ${pane.id}`, [{ type: "remove-pane", paneId: pane.id }]);
-    });
-    slot.appendChild(close);
-  },
-  paneClass: paneClassOf,
+  renderPane: demoHooks.renderPane,
+  renderPaneTitle: demoHooks.renderPaneTitle,
+  renderPaneActions: demoHooks.renderPaneActions,
+  paneClass: demoHooks.paneClass,
 });
 
 handle.onUpdate(() => emitHistoryEvent());
@@ -2531,7 +2622,7 @@ window.__niriDemo = {
   handle,
   history,
   doc: () => history.doc,
-  serialize: () => serialize(history.doc),
+  serialize: () => serialize(docForStorage()),
   surface: () => surfaceKindSummary(),
   scenario: () => scenarioId,
 };

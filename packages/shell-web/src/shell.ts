@@ -94,6 +94,7 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   // head, toolbar and footer rows wasted vertical space; foot copy stays in
   // the DOM for assistive tech (visually hidden via CSS).
   const bar = div("nl-shell-bar");
+  if (options.titleSlot) bar.classList.add("is-in-title");
   const tag = document.createElement("span");
   tag.className = "nl-shell-tag";
   tag.textContent = "js";
@@ -131,7 +132,12 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   footRight.textContent = pane.id;
   foot.append(footLeft, footRight);
 
-  root.append(bar, editorSlot, output, foot);
+  if (options.titleSlot) {
+    options.titleSlot.appendChild(bar);
+    root.append(editorSlot, output, foot);
+  } else {
+    root.append(bar, editorSlot, output, foot);
+  }
   slot.appendChild(root);
 
   const refresh = (): void => {
@@ -234,6 +240,7 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     if (disposed) return;
     disposed = true;
     editor.destroy();
+    bar.remove();
     root.remove();
     // Keep the state entry so undo-restoring a closed shell pane brings back
     // its code/runtime/output; hosts may call store.delete(id) when evicting.

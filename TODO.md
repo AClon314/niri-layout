@@ -50,6 +50,7 @@
 | M6.33 | 视觉/交互打磨：primary 按钮对比度、下伸部 line-height、设置 3 tabs 变 protected fit-content panes、长按 edge 直接切 extend↔resize（移除点击预激活）、双击 edge 切 fit↔maxLength、统一 `--layout-radius`、node-local CSS 圆角虚线/渐变 edge 高亮、`maxLength` 可继承 trait（默认100%，none 唯一无限制写法，支持 %/px/vw/vh/vmin/vmax）、demo 顶栏类型+数量+`+` 批量插入 | ✅ | 2026-12-17 |
 | M6.34 | 对抗审计：resize 高亮从 JS overlay div 迁到真实节点 CSS `::after`（滚动/过渡/预览自动跟随）；移除 `.nl-pane-drop-x` 死几何/三角计算；drop indicator/line/hint 跨帧复用；CSS 半径单一 token；其余 splitter hitbox/drop hit-test/camera 保留 JS 的证据与边界 | ✅ | 2026-12-17 |
 | M6.35 | 精修：去掉顶栏 +100 panes；active pane 粗 border 始终显示；pipe 宽度 resize fade 按边缘方向（右/下/左/上）；tail 尺寸仅 `.is-resizing` 显示；settings pipe 改为 stacked fit-content panes（同竖向多 pane）支持内部 reorder/resize、拖出取消；JS shell 单行工具条/无可见 footer/空输出隐藏/140px 编辑器；iframe 底部地址栏 + datalist 预设（Three.js、niri Pages/GitHub、OSM 等）+ 刷新 + 关闭清理；验证 iframe 离屏策略 | ✅ | 2026-12-17 |
+| M6.36 | 修复/渐进：ghost 主题化；fade opacity 50%；iframe 标题栏地址/刷新 + body 填满；shell 工具条移入标题栏；四种 pop-out 改为弹出当前 active root 分支（临时 carrier 层，关闭恢复槽位/size/焦点，导出剔除 carrier）；`renderPaneTitle` false fallback；`set-node-size:null` 清 token；空布局单成员 pipe 拖跨轴 root 空白保持 pipe+wrapper；Copy/Import JSON 仅 LayoutTree（maxLength round-trip，shortcuts 独立） | ✅ | 2026-12-17 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 

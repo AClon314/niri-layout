@@ -224,7 +224,7 @@ applyCommand(doc, command, bounds);                 // 同一个 bounds
 | `focus-pane` | `paneId` | 设置所属 Layer 的焦点 + 切换 `activeLayerId` |
 | `resize-node` | `nodeId, size` | 夹到节点自己的范围（pipe 用 `minPipeSize/maxPipeSize`；pane 按父 pipe 轴向用 `minWidth/minHeight`），把任意节点变成固定尺寸 |
 | `resize-pair` | `firstId, firstSize, secondId, secondSize` | 同时调整同一父 pipe 下的两个兄弟节点（`resize` 拖拽提交，一步 undo） |
-| `set-node-size` | `nodeId, size` | 显式设为 `number \| "fit" \| "fill"` |
+| `set-node-size` | `nodeId, size` | 显式设为 `number \| "fit" \| "fill"`；`null` 清除显式 token、回到省略 `size` 的默认语义（例如 pop-out 收回原尺寸） |
 | `set-pipe-flow` | `pipeId, flow` | `"scroll" ↔ "tabs"`；`null` 重置回默认 `"scroll"`（长按 edge 并松手触发；默认 scroll） |
 | `set-pipe-resize-mode` | `pipeId, mode` | 切换该 pipe 内 splitter 的拖动模式：`"extend"`（默认）↔ `"resize"`（直接长按 edge 松手触发）；`null` 重置默认 `"extend"` |
 | `set-pipe-max-length` | `pipeId, maxLength` | 设置可继承子节点最大长度：CSS 长度（`"100%"` / `"100vw"` / `"100vh"` / `"320px"` 等）或 `"none"`（唯一无限制写法）；`null` 重置回默认 `"100%"` |
@@ -292,7 +292,7 @@ validate / assertValid / repair / clone / serialize / deserialize
 | `onCommand` | `(cmd) => void` | – | 手势命令；**必须同步落库并 `update()`** |
 | `onFocus` | `(paneId, layerId) => void` | – | active layer / pane 变化 |
 | `renderPane` | `(pane, slot) => void \| cleanup` | – | 每个 pane 元素创建时一次；返回清理函数（`slot` 是 `.nl-pane-content`） |
-| `renderPaneTitle` | `(pane, slot) => void \| cleanup` | – | 自定义 pane 标题内容（接管 `.nl-pane-title`；默认显示 `pane.title ?? pane.id`） |
+| `renderPaneTitle` | `(pane, slot) => void \| cleanup \| false` | – | 自定义 pane 标题内容（接管 `.nl-pane-title`；默认显示 `.nl-pane-title-text` = `pane.title ?? pane.id`）。返回 `false` 表示该 pane 不接管、保留默认标题；返回清理函数随标题重建/pane 销毁调用。标题/操作槽都在底栏 header 内，输入/按钮自动排除拖拽；TUI 不消费此 DOM hook，仍显示 `pane.title` |
 | `renderPaneActions` | `(pane, slot, context) => void \| cleanup` | – | 在 pane 头栏最右侧的 `.nl-pane-header-actions` 槽里追加按钮/控件（排在大小 tail 之后，所以关闭按钮天然在右下角）；按钮不会触发拖动（`context: { paneId, pane, header, actions }`） |
 | `renderStripChip` | `(node, chip, context) => void \| cleanup` | – | 自定义 strip chip 内部内容；库仍拥有 `.nl-pipe-strip-tab[data-child-id]`、激活态和点击/拖拽委托（`context: { pipeId, childId, title, active, kind, node }`） |
 | `onAfterRender` | `(context) => void` | – | 渲染管线后置节点：每帧 render 完成后拿到 `{ root, doc, geometry }`，可做二次 DOM 调整（不要写入 layout 状态） |
@@ -440,7 +440,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   **双击 edge** 在调整子节点的 fit-content（`size:"fit"`）与 `maxLength` 上限长度之间切换
   （`size` 为数字时设 `"fit"`；为 `"fit"` 时设为解析后的 `maxLength`，`none` 回退 100% 父容器可见长度）。
   末尾 `data-trailing="true"` 尾边永远 extend-only，长按/双击不切 `resizeMode`。
-- 拖拽期间：`.nl-drag-ghost`（挂 body；title 与 tab 拖拽完全同一套尺寸/字体/内边距，拖出布局时 `.is-detach`）、
+- 拖拽期间：`.nl-drag-ghost`（挂 body；复制当前 root 的 `--layout-*`/theme/density 变量，背景/文字/边框随当前主题；title 与 tab 拖拽完全同一套尺寸/字体/内边距，拖出布局时 `.is-detach`）、
   `.nl-drop-indicator`（挂在目标 pipe 的 track 里）、`.nl-drop-line`（挂在目标 strip 的
   `.nl-pipe-strip-tabs` 里）、`.nl-root.is-dragging` / `.is-resizing` / `.is-detaching`。
 - **激活 pane 与 resize 高亮（节点本地 CSS，无 JS 覆盖层几何）**：
@@ -448,7 +448,7 @@ validate / assertValid / repair / clone / serialize / deserialize
     + 标题 accent。
   - 悬停/拖动 edge 时，高亮直接画在真实节点的 `::after` 上（跟随滚动、预览、transform 过渡、Expand/fill 合成几何）：
     不含激活 pane 的对侧节点是 `.is-edge-target.is-edge-peer`（圆角 2px 虚线框）；含激活 pane / 被调整侧是
-    `.is-edge-target.is-edge-fade` + `data-edge-dir="left|right|up|down"`（同一圆角虚线 primitive + 方向 mask 渐变透明 0–50%→可见）。
+    `.is-edge-target.is-edge-fade` + `data-edge-dir="left|right|up|down"`（同一圆角虚线 primitive + 方向 mask 渐变透明 0–50%→可见，fade 透明度固定 50% / `opacity:.5`）。
   - **激活 pane 的实线粗 border 始终显示**（包括 edge 悬停/调整大小期间，不再被隐藏）；`data-edge-mode="extend|resize"`。
     被调整节点含 active pane 时 fade 方向指向被拖边缘（水平边缘→右半、垂直边缘→下半；resize 配对的 next 侧→左/上半）。
     `.nl-resize-bbox` / `.nl-resize-fade` / `.nl-fade-line` 已移除。
@@ -527,12 +527,13 @@ interactive: {
 
 - **全局快捷键系统**（`packages/demo/src/shortcuts.ts` + `keymap.ts`）：动作只声明一次（id/default keys），默认键位按 niri 习惯重设计，Web/TUI 的布局修饰键用 `Alt` 代替 Super；`Alt+ArrowLeft/Right` 即使到边缘/空布局也被布局 `preventDefault` 接管，不会触发浏览器后退/前进（不改为 Ctrl 是因为 Ctrl+T/W/H/J/K/L 冲突更多）；详见上方「默认快捷键」。输入框/`textarea`/`select`/`contenteditable`（含 CodeMirror）内自动让键；覆盖写 `localStorage`。`Alt+/`（或 root settings 的 **keys** tab）打开仿 VSCode 的快捷键设置：搜索、点击录制新组合、冲突提示、单条清除（`Ctrl+Backspace`）、`Reset all`。**所有默认新增（`Alt+T`、`Alt+Shift+T`、strip `+`、settings `+ Pane`）默认创建 JS shell pane**；顶栏提供 类型 `<select>` + 数量 `<input type="number">` + `+` 按钮，可一次向当前 pipe 添加 N 个所选类型 pane（如 blank ×5，单步 undo）；不再放 `+100 panes` 按钮。demo 顶栏不再放 Pane/Pipe +/-、Group、Clear、Keys、Import JSON、Layers 按钮（入口移至 root settings；Undo/Redo 用 `↶`/`↷`；清空等价于 root settings **Close all** 或 JS shell `niri.close_all()`）。空布局显示 NO PANES，点击空白区域直接新增 pane。
 - **双场景 demo**：顶栏 **scenario** 选择器在 `code-graph`（默认：call graph / source / diagnostics / notes / overlay）与 `blender`（mock Blender 工作区：viewport、outliner、properties、timeline、tool rail；SVG/CSS 纯 mock，无外部资源）间切换并持久化；切换会关闭 pop-out 并重置 history。
-- **iframe pane**：新 demo pane kind `iframe`。标题 `iframe · https://…` 用真实 URL（`sandbox="allow-scripts allow-forms allow-popups"`、`loading=lazy`、`referrerpolicy=no-referrer`）；普通标题使用本地确定性 `srcdoc` mock。底部地址栏（`input[list]` 下拉预设：Three.js FPS/animation/ocean demo、niri-layout GitHub Pages demo、GitHub 仓库（外链，GitHub 自身禁止被 frame）、OpenStreetMap embed、example.com）+ 刷新按钮；输入 http(s) URL 即时切换 sandbox/src，清空恢复本地 mock；`renderPaneContent` 返回 cleanup，关闭 pane 时清空并移除 iframe 释放资源。非激活 iframe 设 `pointer-events:none`，先点 header/body 激活再交互；嵌入内容无法触发布局快捷键/拖拽（嵌入边界限制）。工具栏类型 + 数量 + `+` 控制可一次添加 N 个 iframe（如 8 → 16 → undo 渐进压测），不改变 core schema。
+- **iframe pane**：新 demo pane kind `iframe`。标题 `iframe · https://…` 用真实 URL（`sandbox="allow-scripts allow-forms allow-popups"`、`loading=lazy`、`referrerpolicy=no-referrer`）；普通标题使用本地确定性 `srcdoc` mock。**地址栏与刷新按钮通过 `renderPaneTitle` 渐进式放进 pane 标题栏/header**（`input[list]` 下拉预设：Three.js FPS/animation/ocean demo、niri-layout GitHub Pages demo、GitHub 仓库（外链，GitHub 自身禁止被 frame）、OpenStreetMap embed、example.com；`datalist`/重载按钮都在 title 内），body 只保留 iframe frame 并 flex 填满剩余高度（fit 时最低 140px）。标题与 body 用 pane 根节点上的自定义事件解耦；输入 http(s) URL 即时切换 sandbox/src，清空恢复本地 mock；`renderPaneContent` 返回 cleanup，关闭 pane 时清空并移除 iframe 释放资源。非激活 iframe 设 `pointer-events:none`，先点 header/body 激活再交互；嵌入内容无法触发布局快捷键/拖拽（嵌入边界限制）。工具栏类型 + 数量 + `+` 控制可一次添加 N 个 iframe（如 8 → 16 → undo 渐进压测），不改变 core schema。TUI 仍只渲染 `pane.title`。
 - **国际化（纯 JSON 数据）**：`@niri-layout/i18n` 提供 `locales/en_US.json` / `zh_CN.json`（`dom` / `shell` / `completions` / `demo` 命名空间）和零依赖 `createI18n`（嵌套点路径、`{name}` 插值、`one/other` 复数、`zh-CN → zh_CN` 归一化、fallback en_US、危险 key 防护、`revision`）。任何 i18n 框架都可直接消费 JSON；本仓 `mountLayout` / `mountShellPane` / `mountPopoutPage` 接受 `{ i18n: { t, locale?, revision? } }`（默认 en_US），demo 的 **lang** 选择器实时切换 `en_US` / `zh_CN` 并持久化。稳定 action/command id、CSS class、API 符号、`LayoutDoc` 中的 pane 标题/mock 数据不翻译；DOM settings/strip/splitter/aria、drop hint、shell UI、completion info、demo chrome/help 走词典。
 - **历史操作记录 pane**：core `LayoutHistory` 的 `HistoryEntry` 增加可选 `label`，`apply/applyBatch` 可传 label，并暴露 `futureEntries`（redo 栈）。demo 的历史 pane 实时列出 past/future 操作（批处理显示 ×N），支持 Undo/Redo 按钮与**点击某条历史回退到该步**；每条记录随 `handle.onUpdate` 事件刷新。
 - **空白 pane（`blank`）**：`niri.addPane("blank")` / `niri.addPipe("blank")` 可创建无 mock 内容的空白 pane（body 为空、无额外信息干扰，适合截图/纯布局验证）；`paneKindOf` 识别 `blank` 前缀，默认标题如 `blank · canvas`。
-- **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`；布局收紧：tag/runtime/Run/Clear/status 合并为单行顶部工具条，去掉可见 footer 行与空输出占位，CodeMirror 高度默认 140px，footer 安全提示仅保留在视觉隐藏 DOM 中供读屏）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root settings 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space` 与 `Alt+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行，`Shift+Backspace` 删除光标所在整行（含换行）；这些编辑器命令在 Keys 设置的 **CodeMirror** 分区中可搜索/录制重绑（通过 host `keybindings` 回调即时生效）。CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
-- demo 通过在 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）。
+- **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`；布局收紧：`tag/runtime/Run/Clear/status` 单行工具条通过 `mountShellPane(..., { titleSlot })` 放进 pane 标题栏/header（title 文本在左、控件在右；tag 在 title 中隐藏省宽度），body 只留编辑器/输出；去掉可见 footer 行与空输出占位，CodeMirror 高度默认 140px，footer 安全提示仅保留在视觉隐藏 DOM 中供读屏）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root settings 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space` 与 `Alt+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行，`Shift+Backspace` 删除光标所在整行（含换行）；这些编辑器命令在 Keys 设置的 **CodeMirror** 分区中可搜索/录制重绑（通过 host `keybindings` 回调即时生效）。CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
+- demo 通过 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）；iframe 用 `renderPaneTitle` 注入地址栏+重载（返回 cleanup），非 iframe 返回 `false` 保留默认标题；shell 用 `titleSlot` 把工具条放进标题栏，证明 DOM 渐进定制不影响 TUI 只用 `pane.title`。
+- **Copy/Import JSON = 纯布局状态树**：`serialize(history.doc)` 仅输出 `LayoutDoc`（`version/layers/nodes/activeLayerId`），不包含快捷键、主题、密度、场景等宿主全局设置（它们各自 localStorage；快捷键仍用 `niri-layout-demo/shortcuts`）。`Pipe.maxLength` 是节点字段，已随 `nodes.<pipeId>.maxLength` 序列化/反序列化并保留（`Pane` 没有 `maxLength`，只有 `minWidth/minHeight/size`）。运行时 pop-out carrier 层不会进入导出/存储（`docForStorage()` 在序列化前把当前分支还原回原槽位并移除 carrier）。
 
 ### Web JS Shell 包（`@niri-layout/shell-web` + `@niri-layout/shell-codemirror` + `@niri-layout/i18n`）
 
@@ -570,7 +571,7 @@ const host: ShellHost = {
 
 function renderPane(pane, slot) {
   if (paneKindOf(pane) !== "shell") return renderOtherPane(pane, slot);
-  return mountShellPane(slot, { pane, host, store: shellStore, loadEditor });
+  return mountShellPane(slot, { pane, host, store: shellStore, loadEditor, titleSlot }); // 可选 titleSlot：工具条进 pane 标题栏
 }
 ```
 
@@ -585,7 +586,7 @@ function renderPane(pane, slot) {
 
 `--nl-shell-bg` `--nl-shell-fg` `--nl-shell-muted` `--nl-shell-border` `--nl-shell-soft-border`
 `--nl-shell-accent` `--nl-shell-code-bg` `--nl-shell-output-bg` `--nl-shell-button-bg` `--nl-shell-button-fg`
-`--nl-shell-font` `--nl-shell-mono` `--nl-shell-editor-height`（默认 180px）
+`--nl-shell-font` `--nl-shell-mono` `--nl-shell-editor-height`（默认 140px）
 `--nl-shell-syntax-keyword` `--nl-shell-syntax-string` `--nl-shell-syntax-number` `--nl-shell-syntax-comment` `--nl-shell-syntax-invalid`
 
 默认回退到 `--layout-pane-bg` / `--layout-fg` / `--layout-pane-border` / `--layout-accent` / `--layout-font-family`，因此三套主题自动适配。
@@ -666,10 +667,11 @@ const surface = openSurface(handle, {
 surface.window;   // Window | null
 surface.close();  // 收回 layer + 关闭窗口
 
-// 入口页 popout.html：
+// 入口页 popout.html：PopoutPageOptions 继承 PopoutMountOptions（renderPane/renderPaneTitle/
+// renderPaneActions/pipeSettingsTabs/renderPipeSettingsActions/theme/density/interactive/…全量转发）
 mountPopoutPage(document.getElementById("popout")!, {
-  renderPane, paneClass, options, bounds, interactive, onAddPane,
-  onHandle: (popupHandle) => { /* 可选 */ },
+  renderPane, renderPaneTitle, renderPaneActions, paneClass, options, bounds,
+  interactive, onAddPane, onHandle: (popupHandle) => { /* 可选 */ },
 });
 ```
 
@@ -696,6 +698,7 @@ mountPopoutPage(document.getElementById("popout")!, {
 - `window.open` 窗口里 `opener` 不保证存在（`noopener`），所以通信只用 `BroadcastChannel`。
 - 跨窗口拖拽**不做**：原生不支持，改为菜单/命令「弹出到窗口 / 收回」。
 - 一个窗口里如果有多层，弹出的是**该层整棵树**（单层），不是多个层。
+- **demo 工具栏的四种弹出目标**：`Layer / PiP / Window / Tab` 现在弹出**当前激活 pane/pipe 所在的 root 分支**（直接 root pane，或含 active pane 的顶层 pipe），不是固定 overlay 层。Demo 在文档顶部创建临时 carrier layer（根 pipe `popout-root` flowAxis `y`，无 strip）：把该分支移入、临时 `size:"fill"`、记下原 parent/index/size/activePane；`Layer` 表示在当前文档聚焦该临时层（再次点击 Layer 或切换场景/关闭收回）；`PiP/Window/Tab` 用 `openSurface` detach 该 carrier layer 并用共享 `createDemoPaneHooks` 在弹窗里渲染同一分支（close 按钮、iframe 标题地址栏、shell 标题工具条都一样）。关闭后命令把分支 move 回原槽位、恢复 size（原 undefined 用 `set-node-size:null` 清除）、恢复原 active pane、删除 carrier layer 并聚焦原层。`docForStorage()`/Copy JSON 永远把 branch 还原后的纯布局写入存储/剪贴板，不泄漏运行时 carrier；popout 交互仍经 BroadcastChannel/主 history 写回真实节点。
 
 ### 主题（3 套 + 自动日夜）
 
@@ -785,7 +788,7 @@ resolvePipeTraits(doc, pipeId): {
 调用者有四层渐进式控制面，不需要修改核心包；层与层可以混用：
 
 1. **样式/主题层**：CSS 变量（`--layout-*`，单一 `--layout-radius` 统一全部圆角，字体、密度、相机）与稳定的 DOM class/data 属性（`.nl-pane-header`、`.nl-pane-title`、`.nl-pipe-strip-tab`、`[data-node-id]`…）。适合主题、圆角、密度和纯视觉覆盖。
-2. **槽位层（推荐默认）**：`renderPane`（body）、`renderPaneTitle`（标题）、`renderPaneActions`（头栏按钮，按钮自动不触发拖拽）、`renderStripChip`（tabs chip 内容）、`paneClass`。库保留 DOM 壳、结构定位、事件委托与生命周期；每个渲染函数可返回 cleanup，pane 移除/demount 时统一调用。比如给每个 pane title 加按钮只需 `renderPaneActions`，不必接管整个 pane。
+2. **槽位层（推荐默认）**：`renderPane`（body）、`renderPaneTitle`（标题，可返回 false 保留默认文本）、`renderPaneActions`（头栏按钮，按钮自动不触发拖拽）、`renderStripChip`（tabs chip 内容）、`paneClass`。库保留 DOM 壳、结构定位、事件委托与生命周期；每个渲染函数可返回 cleanup，pane 移除/demount 时统一调用。标题/操作槽在 pane 底栏 header 内，宿主可把输入框、select、按钮放进标题栏；`mountLayout` 先填充 chrome/title 再调用 `renderPane`，所以宿主可在 `renderPane` 里把按 pane 状态绑定的控件（例如 shell `titleSlot`）挂进已存在的标题/头栏。比如给每个 pane title 加按钮只需 `renderPaneActions`，不必接管整个 pane。
 3. **稳定部件 + 后置管线层**：`handle.getPaneParts(id)` 返回 `{ root, body, content, header, title, actions, tail }`；`getPipeParts(id)` 返回 `{ root, body, track, strip }`。`onAfterRender({ root, doc, geometry })` 在每个 render 帧的最后执行，类似渲染管线的自定义流程节点，可对已渲染 DOM 做二次 HTML 调整；注意不要改布局状态（几何唯一来源仍是 core，下一帧 render 会重新投影）。
 4. **完全自定义渲染器**：TUI/Svelte/Canvas 等直接使用 `@niri-layout/core` 的 `computeGeometry` + 命令 reducer，再参考 DOM adapter 消费 `geometry` 与 `activate`。`term.ts` 只依赖 core 就是这条路径的证明。
 
@@ -795,7 +798,7 @@ resolvePipeTraits(doc, pipeId): {
 
 `interactive.dragPreview`（或 `handle.setDragPreview(mode)`）：
 
-- `"label"`（默认）：现有的紧凑标题文字 ghost，轻量、不改 DOM。
+- `"label"`（默认）：紧凑标题文字 ghost，轻量、不改 DOM；`pointer.ts` 会把当前 `.nl-root` 的 `--layout-*` / `--_nl-*` 变量、`data-theme`/`data-density` 复制到 body 上的 `.nl-drag-ghost`，所以背景/文字/边框跟随当前主题（day/warm/night 不再固定暗色 chip）。
 - `"element"`：**克隆整个 pane 或 pipe DOM** 作为浮动预览（包含头栏、内容、strip；克隆会去掉 `data-node-id`/`data-pane-id`/`id` 等身份属性与激活态，放进 `.nl-root` 壳并复制宿主 CSS 变量，保证主题/密度/内容样式一致）。pane 头栏拖拽克隆 `.nl-pane`，chip 拖拽克隆被拖节点（pane 或整棵 pipe）。原 DOM 不搬动、pointer capture 不受影响；drop 逻辑和提交时机完全不变。
 
 ### 相机移动动画

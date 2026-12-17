@@ -1,10 +1,11 @@
 /**
- * Pop-out entry page: mounts one layer (the overlay) in its own document.
+ * Pop-out entry page: mounts one layer (a detached active pane/pipe carrier or
+ * the overlay layer) in its own document.
  *
  * `mountPopoutPage` requests the layer's slice of the doc from the main window
  * over a BroadcastChannel, forwards renderer commands back, and tells the main
- * window `bye` on unload. This file only supplies the demo's shared pane
- * renderer, bounds/interactions and the strip "+" helper.
+ * window `bye` on unload. Pane hooks (title bar address shell controls, close
+ * buttons, live shell) are shared with the main window via `createDemoPaneHooks`.
  */
 import type { LayoutCommand, NodeId, Pane } from "@niri-layout/core";
 import {
@@ -16,11 +17,12 @@ import {
   type ThemeName,
 } from "@niri-layout/dom";
 import {
-  DEMO_BOUNDS,
-  nextPane,
-  paneClassOf,
-  renderPaneContent,
-} from "./layoutDoc.ts";
+  createMemoryShellStateStore,
+  type ShellEditorLoader,
+  type ShellHost,
+} from "@niri-layout/shell-web";
+import { ALL_PANE_KINDS, DEMO_BOUNDS, makePane, type PaneKind } from "./layoutDoc.ts";
+import { createDemoPaneHooks } from "./demoHooks.ts";
 import { createAppI18n, loadLocale, syncDocumentLocale } from "./i18n.ts";
 
 const root = document.getElementById("root");
@@ -78,26 +80,146 @@ let handle: LayoutHandle | null = null;
 let bridge: BroadcastChannel | null = null;
 let paneSeq = 0;
 
-function newPane(): Pane {
-  for (;;) {
-    paneSeq += 1;
-    const pane = nextPane(paneSeq, (id) => Boolean(handle?.doc.nodes[id]));
-    if (!handle || !(pane.id in handle.doc.nodes)) return pane;
-  }
-}
-
 function postCommand(command: LayoutCommand): void {
   if (!channel) return;
   bridge ??= new BroadcastChannel(`niri-layout:${channel}`);
   bridge.postMessage({ t: "command", cmd: command });
 }
 
-/** The group strip "+" in a pop-out asks main to insert a pane into that pipe. */
+function nextPane(kind: PaneKind, options?: { id?: string; title?: string; size?: Pane["size"] }): Pane | null {
+  if (!ALL_PANE_KINDS.includes(kind)) {
+    throw new Error(`unknown pane kind "${kind}"; expected ${ALL_PANE_KINDS.join(" | ")}`);
+  }
+  if (!handle) return null;
+  const doc = handle.doc;
+  for (;;) {
+    paneSeq += 1;
+    const base = makePane(kind, () => true);
+    const id = options?.id && !doc.nodes[options.id] ? options.id : `pop-${paneSeq}-${base.id}`;
+    if (doc.nodes[id]) continue;
+    return {
+      ...base,
+      id,
+      ...(options?.title !== undefined ? { title: options.title } : {}),
+      ...(options?.size !== undefined ? { size: options.size } : {}),
+    };
+  }
+}
+
+function activeLayerRoot(doc: LayoutHandle["doc"]) {
+  const layer = doc.layers.find((item) => item.id === doc.activeLayerId) ?? doc.layers[0];
+  if (!layer) return null;
+  const root = doc.nodes[layer.rootId];
+  return root && root.kind === "pipe" ? { layer, root } : null;
+}
+
+function targetPipeIdForActivePane(): NodeId | null {
+  if (!handle) return null;
+  const doc = handle.doc;
+  const info = activeLayerRoot(doc);
+  if (!info) return null;
+  const activePane = info.layer.activePaneId;
+  if (activePane) {
+    for (const node of Object.values(doc.nodes)) {
+      if (node.kind === "pipe" && node.children.includes(activePane)) return node.id;
+    }
+  }
+  return info.root.id;
+}
+
+function addPaneFromShell(kind: string, options?: { id?: string; title?: string; size?: Pane["size"]; pipeId?: string }): string | null {
+  const targetPipeId = options?.pipeId ?? targetPipeIdForActivePane();
+  if (!handle || !targetPipeId) return null;
+  const target = handle.doc.nodes[targetPipeId];
+  if (!target || target.kind !== "pipe") return null;
+  const pane = nextPane((kind as PaneKind) ?? "list", options);
+  if (!pane) return null;
+  postCommand({
+    type: "insert-pane",
+    pane,
+    parentId: targetPipeId,
+    index: target.children.length,
+  });
+  postCommand({ type: "focus-pane", paneId: pane.id });
+  return pane.id;
+}
+
+function addPipeFromShell(kind: string, options?: { title?: string; size?: Pane["size"] }): string | null {
+  if (!handle) return null;
+  const info = activeLayerRoot(handle.doc);
+  if (!info) return null;
+  const pane = nextPane((kind as PaneKind) ?? "list", options);
+  if (!pane) return null;
+  paneSeq += 1;
+  const pipeId = `pop-pipe-${paneSeq}`;
+  postCommand({
+    type: "insert-pipe",
+    pipe: { kind: "pipe", id: pipeId, flowAxis: "x", children: [pane.id] },
+    parentId: info.root.id,
+    index: info.root.children.length,
+    panes: [pane],
+  });
+  postCommand({ type: "focus-pane", paneId: pane.id });
+  return pipeId;
+}
+
+const shellHost: ShellHost = {
+  kinds: ALL_PANE_KINDS,
+  actions: ["add-pane", "add-pipe", "close-pane"],
+  addPane: (kind, options) => addPaneFromShell(kind ?? "list", options),
+  addPipe: (kind, options) => addPipeFromShell(kind ?? "list", options),
+  runAction: (actionId) => {
+    if (!handle) return false;
+    if (actionId === "add-pane") {
+      addPaneFromShell("shell");
+      return true;
+    }
+    if (actionId === "add-pipe") {
+      addPipeFromShell("shell");
+      return true;
+    }
+    if (actionId === "close-pane") {
+      const active = activeLayerRoot(handle.doc)?.layer.activePaneId;
+      if (!active) return false;
+      postCommand({ type: "remove-pane", paneId: active });
+      return true;
+    }
+    return false;
+  },
+  closeAll: () => {
+    if (!handle) return;
+    const info = activeLayerRoot(handle.doc);
+    if (!info) return;
+    const commands: LayoutCommand[] = [];
+    for (const childId of info.root.children) {
+      const node = handle.doc.nodes[childId];
+      if (!node) continue;
+      if (node.kind === "pane") commands.push({ type: "remove-pane", paneId: childId });
+      else commands.push({ type: "remove-pipe", pipeId: childId });
+    }
+    for (const command of commands) postCommand(command);
+  },
+};
+
+const loadEditor: ShellEditorLoader = async (options) => {
+  const { createCodeMirrorEditor } = await import("@niri-layout/shell-codemirror");
+  return createCodeMirrorEditor(options);
+};
+
+const hooks = createDemoPaneHooks({
+  i18n,
+  shellStore: createMemoryShellStateStore(),
+  shellHost,
+  loadEditor,
+  closePane: (paneId) => postCommand({ type: "remove-pane", paneId }),
+});
+
 function addPaneToPipe(pipeId: NodeId): void {
   if (!handle) return;
   const pipe = handle.doc.nodes[pipeId];
   if (!pipe || pipe.kind !== "pipe") return;
-  const pane = newPane();
+  const pane = nextPane("shell");
+  if (!pane) return;
   postCommand({
     type: "insert-pane",
     pane,
@@ -118,8 +240,7 @@ function renamePipe(pipeId: NodeId): void {
 }
 
 mountPopoutPage(root, {
-  renderPane: renderPaneContent,
-  paneClass: paneClassOf,
+  ...hooks,
   bounds: DEMO_BOUNDS,
   interactive: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },
   theme: themeMode,

@@ -302,18 +302,29 @@ test("overlay layer toggles style, inertness and the active layer", async ({ pag
   expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
 });
 
-test("pop-out Layer focuses the overlay layer in-document", async ({ page }) => {
+test("pop-out Layer shows the active branch in a temporary top layer (toggle closes)", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
   await page.locator('#actions button[data-action="popout-layer"]').click();
-  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("overlay");
-  expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
+  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("popout");
   expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
-  await expect
-    .poll(() => page.locator(OVERLAY).evaluate((node) => Number(getComputedStyle(node).opacity)))
-    .toBe(1);
-  expect((await snapshot(page)).activePane["overlay"]).toBe("palette");
-  await expect(page.locator(".nl-pane.is-active")).toHaveAttribute("data-pane-id", "palette");
-  await expect(page.locator("#status-geometry")).toContainText("overlay:layer");
+  const carrier = page.locator('.nl-layer[data-layer-id="popout"]');
+  await expect(carrier).toHaveCount(1);
+  await expect(carrier.locator('.nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+  await expect(carrier.locator('.nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+  await expect(carrier.locator('.nl-pane.is-active')).toHaveAttribute("data-pane-id", "graph");
+  await expect(page.locator("#status-geometry")).toContainText("popout:layer");
+  // The overlay layer remains hidden underneath; the carrier layer is active.
+  expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
+
+  // Clicking Layer again closes the in-document pop-out and restores the branch.
+  await page.locator('#actions button[data-action="popout-layer"]').click();
+  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("workbench");
+  await expect(page.locator('.nl-layer[data-layer-id="popout"]')).toHaveCount(0);
+  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
+  await expect(page.locator(`${WORKBENCH} .nl-pane[data-pane-id="graph"]`)).toHaveCount(1);
+  await expect(page.locator(`${WORKBENCH} .nl-pane[data-pane-id="symbols"]`)).toHaveCount(1);
 });
 
 test("a fit pane is exactly its content plus the header", async ({ page }) => {
