@@ -2142,14 +2142,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   host.root.addEventListener("pointerdown", onPointerDown);
   host.root.addEventListener("pointerover", onPointerOver);
   host.root.addEventListener("pointerout", onPointerOut);
-  host.root.addEventListener("pointermove", onPointerMove);
+  // Move/up/cancel are watched on the window so a gesture that leaves the
+  // layout root before crossing the drag threshold (e.g. quick chip/pane
+  // drag to the toolbar) still starts and finishes instead of getting stuck.
+  win.addEventListener("pointermove", onPointerMove);
+  win.addEventListener("pointerup", onPointerUp);
+  win.addEventListener("pointercancel", onPointerCancel);
   host.root.addEventListener("dblclick", onDoubleClick);
   host.root.addEventListener("touchstart", onTouchStart, { passive: false });
   host.root.addEventListener("touchmove", onTouchMove, { passive: false });
   host.root.addEventListener("touchend", onTouchEnd);
   host.root.addEventListener("touchcancel", onTouchEnd);
-  host.root.addEventListener("pointerup", onPointerUp);
-  host.root.addEventListener("pointercancel", onPointerCancel);
   host.root.addEventListener("lostpointercapture", onLostCapture as EventListener);
   host.root.addEventListener("click", onClick);
   host.root.addEventListener("wheel", onWheel, { passive: false });
@@ -2190,14 +2193,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       host.root.removeEventListener("pointerdown", onPointerDown);
       host.root.removeEventListener("pointerover", onPointerOver);
       host.root.removeEventListener("pointerout", onPointerOut);
-      host.root.removeEventListener("pointermove", onPointerMove);
+      win.removeEventListener("pointermove", onPointerMove);
+      win.removeEventListener("pointerup", onPointerUp);
+      win.removeEventListener("pointercancel", onPointerCancel);
       host.root.removeEventListener("dblclick", onDoubleClick);
       host.root.removeEventListener("touchstart", onTouchStart);
       host.root.removeEventListener("touchmove", onTouchMove);
       host.root.removeEventListener("touchend", onTouchEnd);
       host.root.removeEventListener("touchcancel", onTouchEnd);
-      host.root.removeEventListener("pointerup", onPointerUp);
-      host.root.removeEventListener("pointercancel", onPointerCancel);
       host.root.removeEventListener("lostpointercapture", onLostCapture as EventListener);
       host.root.removeEventListener("click", onClick);
       host.root.removeEventListener("wheel", onWheel);
