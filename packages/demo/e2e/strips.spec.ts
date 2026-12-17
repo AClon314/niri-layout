@@ -505,10 +505,9 @@ test("touch: tap, swipe, long-press drag, pane header drag and splitter resize",
   const sx = swipeChip.x + swipeChip.width / 2;
   const sy = swipeChip.y + swipeChip.height / 2;
   await touch("touchStart", sx, sy);
-  await page.waitForTimeout(80);
-  for (let i = 1; i <= 5; i += 1) {
-    await touch("touchMove", sx - i * 20, sy);
-    await page.waitForTimeout(24);
+  for (let i = 1; i <= 4; i += 1) {
+    await touch("touchMove", sx - i * 25, sy);
+    await page.waitForTimeout(8);
   }
   await touch("touchEnd", 0, 0);
   await expect
