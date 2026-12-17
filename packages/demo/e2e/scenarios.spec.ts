@@ -350,7 +350,7 @@ test("copy/import JSON is the pure layout tree: Pipe.maxLength round-trips, host
   });
   const json = await page.evaluate(() => window.__niriDemo.serialize());
   const parsed = JSON.parse(json) as {
-    version: number;
+    version: string;
     layers: unknown[];
     nodes: Record<string, { kind: string; maxLength?: string }>;
     activeLayerId: string;

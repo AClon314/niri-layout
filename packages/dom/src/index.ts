@@ -16,6 +16,7 @@ export {
   type AfterRenderContext,
   type FillState,
   type CameraAnimationOptions,
+  type CameraCenterMode,
   type FillMode,
   type LayoutHandle,
   type MountOptions,

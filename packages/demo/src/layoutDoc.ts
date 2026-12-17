@@ -1,5 +1,5 @@
 /**
- * Demo document (v3 model) + deterministic mock "code graph workbench" content.
+ * Demo document (v0.1.0 model) + deterministic mock "code graph workbench" content.
  *
  * Nothing here talks to the layout core beyond `createLayout`: the seed layout,
  * generated panes and the per-pane body markup are plain data / markup. Every
@@ -11,6 +11,7 @@
  * parent would make measurement circular.
  */
 import {
+  LAYOUT_VERSION,
   createLayout,
   type CommandBounds,
   type LayerStyle,
@@ -19,8 +20,8 @@ import {
 } from "@niri-layout/core";
 import { blenderPaneBodyHtml } from "./blenderScenario.ts";
 
-/** localStorage key; bumped with the schema so older payloads are never reused. */
-export const STORAGE_KEY = "niri-layout-demo/v3";
+/** localStorage key; bumped with the schema version so older payloads are never reused. */
+export const STORAGE_KEY = `niri-layout-demo/v${LAYOUT_VERSION}`;
 
 /** Shared command bounds (mirrors the CSS `--layout-*-size` variables). */
 export const DEMO_BOUNDS: Partial<CommandBounds> = {
@@ -59,7 +60,7 @@ export const OVERLAY_SHOWN: LayerStyle = {
 
 /**
  * The seed workbench: one base layer whose root is an x-flow pipe holding
- * columns that demonstrate the v3 model (a pipe is both tab group and scroll
+ * columns that demonstrate the v0.1.0 model (a pipe is both tab group and scroll
  * tunnel; several groups in one visual column are nested pipes).
  */
 export function seedDoc(): LayoutDoc {
@@ -302,7 +303,21 @@ const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
 /** Titles are `"<kind> · <slug>"`; the prefix survives persistence. */
 const SEPARATOR = "·";
 
+/** Generated ids look like `iframe-12` or `pop-2-iframe-12`: keep their
+ * launch kind even when a host supplies an arbitrary custom title. */
+function kindFromGeneratedId(id: string): PaneKind | null {
+  const parts = id.split("-");
+  for (let index = parts.length - 1; index > 0; index -= 1) {
+    if (!/^\d+$/.test(parts[index]!)) continue;
+    const previous = parts[index - 1];
+    if (previous && KIND_SET.has(previous)) return previous as PaneKind;
+  }
+  return null;
+}
+
 export function paneKindOf(pane: { id: string; title?: string }): PaneKind {
+  const generated = kindFromGeneratedId(pane.id);
+  if (generated) return generated;
   const head = (pane.title ?? "").split(/[^a-zA-Z]+/)[0]?.toLowerCase() ?? "";
   if (KIND_SET.has(head)) return head as PaneKind;
   return KINDS[hashString(pane.id) % KINDS.length] ?? "list";

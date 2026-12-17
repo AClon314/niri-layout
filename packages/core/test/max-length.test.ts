@@ -182,7 +182,7 @@ describe("max-length inherited trait", () => {
     expect(validate(roundtrip).ok).toBe(true);
     expect(
       validate({
-        version: 3,
+        version: "0.1.0",
         layers: [{ id: "l", rootId: "r", activePaneId: null }],
         nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", label: "niri", children: [], maxLength: "bad" } },
         activeLayerId: "l",

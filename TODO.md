@@ -8,7 +8,7 @@
 
 ## 实现状态
 
-当前为净室开发：只支持当前 `LAYOUT_VERSION = 3` schema；不做旧版本迁移/兼容别名。
+当前为净室开发：只支持当前 `LAYOUT_VERSION = "0.1.0"` schema（直接从 `@niri-layout/core/package.json` 的 `version` 读取，workspace 包版本统一 0.1.0，长期停留 greenfield 0.1.0；字段不兼容时按 SemVer bump major）；不做旧版本迁移/兼容别名。
 
 | 里程碑 | 状态 | 证据 |
 | --- | --- | --- |
@@ -51,6 +51,7 @@
 | M6.34 | 对抗审计：resize 高亮从 JS overlay div 迁到真实节点 CSS `::after`（滚动/过渡/预览自动跟随）；移除 `.nl-pane-drop-x` 死几何/三角计算；drop indicator/line/hint 跨帧复用；CSS 半径单一 token；其余 splitter hitbox/drop hit-test/camera 保留 JS 的证据与边界 | ✅ | 2026-12-17 |
 | M6.35 | 精修：去掉顶栏 +100 panes；active pane 粗 border 始终显示；pipe 宽度 resize fade 按边缘方向（右/下/左/上）；tail 尺寸仅 `.is-resizing` 显示；settings pipe 改为 stacked fit-content panes（同竖向多 pane）支持内部 reorder/resize、拖出取消；JS shell 单行工具条/无可见 footer/空输出隐藏/140px 编辑器；iframe 底部地址栏 + datalist 预设（Three.js、niri Pages/GitHub、OSM 等）+ 刷新 + 关闭清理；验证 iframe 离屏策略 | ✅ | 2026-12-17 |
 | M6.36 | 修复/渐进：ghost 主题化；fade opacity 50%；iframe 标题栏地址/刷新 + body 填满；shell 工具条移入标题栏；四种 pop-out 改为弹出当前 active root 分支（临时 carrier 层，关闭恢复槽位/size/焦点，导出剔除 carrier）；`renderPaneTitle` false fallback；`set-node-size:null` 清 token；空布局单成员 pipe 拖跨轴 root 空白保持 pipe+wrapper；Copy/Import JSON 仅 LayoutTree（maxLength round-trip，shortcuts 独立） | ✅ | 2026-12-17 |
+| M6.37 | 版本统一：`LAYOUT_VERSION` 读 package.json `version`（`"0.1.0"`，storage key `niri-layout-demo/v0.1.0`）；相机 Center/Center follow（嵌套 pipe 逐层 scrollPlanForNode 居中，持续跟随不拦截手动滚动）；settings 外层舞台 + 默认 50% 居中内嵌竖向 pipe，左右边缘手柄调整宽度保持居中/双击恢复；settings tab/title reorder 与文档 title 同 ghost/阈值且拖出取消；pane 四边框改 inset box-shadow（去掉 demo top/bottom border 0 hack）并修隐藏 0×0 测量回写；shell `addPane(kind, {title})` 显式 kind 优先于 title 前缀（修 iframe 被误判 blank） | ✅ | 2026-12-17 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 
@@ -157,7 +158,7 @@ Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 - [x] `mountLayout(el, { doc, onCommand, onFocus, renderPane, onAddPane, interactive, measure,
       injectStyles, styleNonce })` → `update / scrollToPane / focusPane / scrollOffsets /
       restoreScroll / get*Element / invalidate / destroy`。
-- [x] `computeGeometry(doc, options, measurement)`、`dropIndexInPipe`、`scrollPlanForPane`。
+- [x] `computeGeometry(doc, options, measurement)`、`dropIndexInPipe`、`scrollPlanForNode` / `scrollPlanForPane`。
 - [x] `createHistory(doc, { limit, bounds, recordFocus })`。
 
 ## 6. 里程碑（状态见表头）

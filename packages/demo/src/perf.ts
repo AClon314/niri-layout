@@ -12,7 +12,7 @@
  *
  * Shape: n panes spread over ~sqrt(n) y-flow pipes with `size: "fit"` panes
  * inside one x-flow root pipe — the same "scrolling columns" outline as the
- * demo. Since v3 a pipe with >1 child also renders its bottom group strip;
+ * demo. Since v0.1.0 a pipe with >1 child also renders its bottom group strip;
  * geometry includes that `headerSize` in each pipe. `columns` in the result is
  * the number of root-level pipes (kept for the driver script's table).
  */

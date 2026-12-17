@@ -327,4 +327,156 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       return demo.handle.activate("missing-node", { by: "api" });
     })).toBeNull();
   });
+
+  test("camera center action centers across nested horizontal/vertical pipes and center-follow tracks active changes", async ({
+    page,
+  }) => {
+    await open(page);
+    // Disable tweening for deterministic scroll assertions.
+    await page.evaluate(() => {
+      const handle = window.__niriDemo.handle;
+      handle.setCameraAnimation(false);
+      handle.activate("doc-readme", { by: "api", camera: "none", focusDom: false });
+    });
+    // Fill the nested docs pipe so its vertical scroller overflows.
+    await page.locator("#add-kind-select").selectOption("blank");
+    await page.locator("#add-count-input").fill("12");
+    await page.locator("#add-count-button").click();
+    await page.waitForTimeout(100);
+    const state0 = await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
+      const firstActive = layer.activePaneId!;
+      const docs = window.__niriDemo.handle.geometry.byId.get(firstActive)!.parentId!;
+      const pipe = doc.nodes[docs]!;
+      // Pick a middle member so both above/below content exists and the
+      // centered target is not clamped at the end of the scroll range.
+      const active = pipe.kind === "pipe" ? pipe.children[Math.floor(pipe.children.length / 2)]! : firstActive;
+      window.__niriDemo.handle.activate(active, { by: "api", camera: "none", focusDom: false });
+      return { active, docs };
+    });
+
+    const scrollers = () =>
+      page.evaluate(({ docs }) => {
+        const rootBody = document.querySelector(
+          '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+        ) as HTMLElement;
+        const docsBody = document.querySelector(
+          `.nl-pipe[data-node-id="${docs}"] > .nl-pipe-body`,
+        ) as HTMLElement;
+        return {
+          rootLeft: rootBody.scrollLeft,
+          docsTop: docsBody.scrollTop,
+        };
+      }, state0);
+    const centerReport = () =>
+      page.evaluate(({ active, docs }) => {
+        const pane = document.querySelector(
+          `.nl-pane[data-pane-id="${active}"]`,
+        ) as HTMLElement;
+        const rootBody = document.querySelector(
+          '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+        ) as HTMLElement;
+        const docsBody = document.querySelector(
+          `.nl-pipe[data-node-id="${docs}"] > .nl-pipe-body`,
+        ) as HTMLElement;
+        const p = pane.getBoundingClientRect();
+        const r = rootBody.getBoundingClientRect();
+        const d = docsBody.getBoundingClientRect();
+        return {
+          dx: p.left + p.width / 2 - (r.left + r.width / 2),
+          dy: p.top + p.height / 2 - (d.top + d.height / 2),
+          cameraCenter: window.__niriDemo.handle.cameraCenter,
+        };
+      }, state0);
+
+    await page.evaluate(({ docs }) => {
+      const rootBody = document.querySelector(
+        '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+      ) as HTMLElement;
+      const docsBody = document.querySelector(
+        `.nl-pipe[data-node-id="${docs}"] > .nl-pipe-body`,
+      ) as HTMLElement;
+      rootBody.scrollLeft = 0;
+      docsBody.scrollTop = 0;
+    }, state0);
+    expect(await scrollers()).toEqual({ rootLeft: 0, docsTop: 0 });
+
+    // One-shot Center closes settings (like Fill/Expand) and centers the
+    // active pane in both the root x scroller and its nested vertical docs pipe.
+    const rootLabel = page.locator(
+      '.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label',
+    );
+    await rootLabel.click();
+    const rootSettings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+    await expect(rootSettings).toBeVisible();
+    await rootSettings.locator('[data-settings-action="center"]').click();
+    await expect(rootSettings).toHaveCount(0);
+    await page.waitForTimeout(120);
+    const afterOneShot = await scrollers();
+    expect(afterOneShot.rootLeft).toBeGreaterThan(100);
+    expect(afterOneShot.docsTop).toBeGreaterThan(30);
+    const centered = await centerReport();
+    expect(Math.abs(centered.dx)).toBeLessThan(30);
+    expect(Math.abs(centered.dy)).toBeLessThan(30);
+    expect(centered.cameraCenter).toBe("off");
+
+    // Continuous Center follow: enabling closes settings, centers immediately,
+    // and re-centers on later activations even when camera:"none" is requested.
+    await page.evaluate(({ docs }) => {
+      const rootBody = document.querySelector(
+        '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+      ) as HTMLElement;
+      const docsBody = document.querySelector(
+        `.nl-pipe[data-node-id="${docs}"] > .nl-pipe-body`,
+      ) as HTMLElement;
+      rootBody.scrollLeft = 0;
+      docsBody.scrollTop = 0;
+    }, state0);
+    await rootLabel.click();
+    await expect(rootSettings).toBeVisible();
+    await rootSettings.locator('[data-settings-action="center-follow"]').click();
+    await expect(rootSettings).toHaveCount(0);
+    await page.waitForTimeout(120);
+    expect((await scrollers()).rootLeft).toBeGreaterThan(100);
+    expect(await page.evaluate(() => window.__niriDemo.handle.cameraCenter)).toBe("continuous");
+
+    // Reopen settings shows the pressed/toggled state.
+    await rootLabel.click();
+    await expect(rootSettings).toBeVisible();
+    const centerFollowBtn = rootSettings.locator('[data-settings-action="center-follow"]');
+    await expect(centerFollowBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(centerFollowBtn).toHaveText("Exit center follow");
+    await page.keyboard.press("Escape");
+    await expect(rootSettings).toHaveCount(0);
+
+    // Manual scroll is allowed; the next activation re-centers continuously.
+    await page.evaluate(() => {
+      const rootBody = document.querySelector(
+        '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+      ) as HTMLElement;
+      rootBody.scrollLeft = 0;
+    });
+    expect((await scrollers()).rootLeft).toBe(0);
+    await page.evaluate(() => {
+      const handle = window.__niriDemo.handle;
+      handle.activate("doc-changelog", { by: "api", camera: "none", focusDom: false });
+    });
+    await page.waitForTimeout(120);
+    expect((await scrollers()).rootLeft).toBeGreaterThan(100);
+
+    // Turning follow off restores camera:"none" behavior.
+    await page.evaluate(() => {
+      const handle = window.__niriDemo.handle;
+      handle.setCameraCenter("off");
+      const rootBody = document.querySelector(
+        '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
+      ) as HTMLElement;
+      rootBody.scrollLeft = 0;
+      handle.activate("outline", { by: "api", camera: "none", focusDom: false });
+    });
+    await page.waitForTimeout(80);
+    expect(await page.evaluate(() => window.__niriDemo.handle.cameraCenter)).toBe("off");
+    expect((await scrollers()).rootLeft).toBe(0);
+  });
 });

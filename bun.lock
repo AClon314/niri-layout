@@ -18,7 +18,7 @@
     },
     "packages/demo": {
       "name": "@niri-layout/demo",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@codemirror/autocomplete": "^6",
         "@codemirror/commands": "^6",

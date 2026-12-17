@@ -29,9 +29,9 @@
     },
     "splitter": {
       "tooltip": {
-        "extend": "Edge: extend (drag grows previous) · click: arm · click again: resize · long-press: toggle scroll/tabs",
-        "resize": "Edge: resize (drag moves both) · click: arm · click again: extend · long-press: toggle scroll/tabs",
-        "trailing": "Edge: extend only (drag resizes the last child) · long-press: toggle scroll/tabs"
+        "extend": "Edge: extend (drag grows previous) · click: inert · hold & release: toggle extend/resize · double-click: fit ↔ maxLength",
+        "resize": "Edge: resize (drag moves both) · click: inert · hold & release: toggle resize/extend · double-click: fit ↔ maxLength",
+        "trailing": "Edge: extend only (drag resizes the last child) · click: inert"
       }
     },
     "settings": {
@@ -62,6 +62,15 @@
           "label": "Expand",
           "collapseLabel": "Collapse",
           "title": "Quickly enlarge to 100% at every level while keeping scroll"
+        },
+        "center": {
+          "label": "Center",
+          "title": "Center the active pane/pipe in every ancestor scroller (one-shot)"
+        },
+        "centerFollow": {
+          "label": "Center follow",
+          "exitLabel": "Exit center follow",
+          "title": "Keep the active pane centered as focus/layout changes (continuous)"
         },
         "dissolve": {
           "label": "Ungroup",
@@ -101,7 +110,11 @@
       "tabs": {
         "list": "tabs"
       },
-      "tabsAriaLabel": "Settings sections"
+      "tabsAriaLabel": "Settings sections",
+      "widthHandle": {
+        "title": "Drag to resize the centered settings pipe · double-click resets to 50%",
+        "ariaLabel": "Resize settings pipe width"
+      }
     },
     "drop": {
       "hoist": "Hoist into {pipe}",
@@ -623,7 +636,7 @@
       "cancel": "Cancel"
     },
     "help": {
-      "title": "Keyboard, gestures & the v3 model",
+      "title": "Keyboard, gestures & the v0.1.0 model",
       "closeAria": "Close help",
       "sections": {
         "keyboard": {
@@ -655,11 +668,11 @@
         },
         "model": {
           "title": "Model in one screen",
-          "body": "LayoutDoc (version 3) holds a layers z stack. Each layer is an independent niri instance with a rootId pipe, activePaneId, host style and detached flag. A pipe is both a tab group and a scroll tunnel: flow: scroll stacks/scrolls children, flow: tabs shows only the active tab. Sizes are number | fit | fill. Inheritable traits (flow, resizeMode, gap, stripPosition, maxLength) default to the parent pipe; explicit values override and null resets. maxLength is a CSS length cap along the parent flow axis (default 100% of the parent's visible length; the only no-limit spelling is none; viewport units like 100vw/100vh work). A non-root pipe with more than one child, and the horizontal root pipe, gets a group strip with a pinned pipeName tab, scrolling chips and a pinned + button. Use set-pipe-meta to rename/recolour."
+          "body": "LayoutDoc (version 0.1.0) holds a layers z stack. Each layer is an independent niri instance with a rootId pipe, activePaneId, host style and detached flag. A pipe is both a tab group and a scroll tunnel: flow: scroll stacks/scrolls children, flow: tabs shows only the active tab. Sizes are number | fit | fill. Inheritable traits (flow, resizeMode, gap, stripPosition, maxLength) default to the parent pipe; explicit values override and null resets. maxLength is a CSS length cap along the parent flow axis (default 100% of the parent's visible length; the only no-limit spelling is none; viewport units like 100vw/100vh work). A non-root pipe with more than one child, and the horizontal root pipe, gets a group strip with a pinned pipeName tab, scrolling chips and a pinned + button. Use set-pipe-meta to rename/recolour."
         },
         "theme": {
           "title": "Density, theme & camera",
-          "body": "Density fans out into typography, spacing and built-in control size: Auto uses touch on coarse pointers and default otherwise; Compact = 11px text / 28px strip / 26px controls; Default = 12px / 34px / 32px; Touch = 14px / 46px / 44px. Override individual CSS variables to mix. Spacing shares --layout-gap / --layout-padding at the root, --layout-scroll-padding (4px inner room so the active border is not clipped), and optional per-pipe Pipe.gap. Camera scroll motion is on by default and can be turned off for instant response."
+          "body": "Density fans out into typography, spacing and built-in control size: Auto uses touch on coarse pointers and default otherwise; Compact = 11px text / 28px strip / 26px controls; Default = 12px / 34px / 32px; Touch = 14px / 46px / 44px. Override individual CSS variables to mix. Spacing shares --layout-gap / --layout-padding at the root, --layout-scroll-padding (4px inner room so the active border is not clipped), and optional per-pipe Pipe.gap. Camera scroll motion is on by default and can be turned off for instant response. Camera also has center actions: one-shot Center aligns the active pane/pipe at every ancestor scroller level (nested pipes compose naturally), while Center follow re-centers whenever focus or layout changes without blocking manual wheel scrolling."
         },
         "popouts": {
           "title": "Pop-outs",
@@ -766,7 +779,7 @@
       "help": " hjkl/arrows focus · HJKL move pane · [ ] move pipe · +/- resize · f flow · r rename · 1-9 layer · u/U undo · q quit",
       "ready": "ready — h j k l focus · HJKL move · [ ] pipe · +/- resize · f flow · r rename · 1-9 layer",
       "notes": {
-        "seed": "seed · v3 pipes carry strips [LABEL] chip chip +",
+        "seed": "seed · v0.1.0 pipes carry strips [LABEL] chip chip +",
         "layers": "z stack: overlay above workbench (dimmed)",
         "history": "undo ×{count} → the seed document"
       }

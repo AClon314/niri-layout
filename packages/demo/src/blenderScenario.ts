@@ -11,7 +11,7 @@ import { createLayout, type LayoutDoc, type Pane } from "@niri-layout/core";
 export const BLENDER_SCENARIO_ID = "blender" as const;
 
 /**
- * Deterministic Blender-like seed document (v3 model):
+ * Deterministic Blender-like seed document (v0.1.0 model):
  * root x-pipe → narrow tool rail, broad center column (viewport + timeline),
  * right column (outliner + properties). All pipe widths stay inside the demo
  * 200–1200 pipe bound.

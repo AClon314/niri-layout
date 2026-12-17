@@ -1,5 +1,5 @@
 /**
- * Pointer and keyboard interaction for the v3 renderer.
+ * Pointer and keyboard interaction for the v0.1.0 renderer.
  *
  * - Pointer Events with `setPointerCapture`; no HTML5 drag-and-drop.
  * - Mouse: 4px threshold separates click/activate from drag.

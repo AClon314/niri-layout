@@ -93,7 +93,7 @@
   进入 root niri 的 settings panel（内嵌竖向 tabs pipe：`tabs` / `keys` / `import json`；`data-host-settings-action="layers"`），
   Clear 由 root settings **Close all** 或 JS shell `niri.close_all()` 取代。
 - Layers 面板本身是 `.nl-root` 的顶层 DOM 子节点（`#layout > #layers`，z-index 15），独立于 `.nl-layer` 栈；
-  Keys / Import JSON 现在是 settings panel 的内嵌 tabs；settings panel 是 protected runtime 面板，不可解散/拖出。
+  Keys / Import JSON 现在是 settings panel 的内嵌 tabs；settings panel 是 protected runtime 面板，不可解散/拖出。内嵌竖向 pipe 默认 50% 宽并水平居中，可拖左右边缘手柄调整宽度且保持居中（双击恢复 50%）；内嵌 tab 与 pane 标题栏 reorder 共用文档拖拽的 4px 阈值/主题化 ghost，拖出设置管道即取消。
 - 空布局（NO PANES）点击空白区域直接新增 pane；同时 `--layout-scroll-padding` 在 track 内留出 4px 边距，
   避免激活外 border 被滚动容器上下裁切。
 | 低 | 深层嵌套底部多 strip + pane header 同色叠在一起 | 通过 `stripPosition` 可把组条带上移/侧移；后续可再加 strip 与 pane header 字形差异（分组色 rail、normal-case 等） |

@@ -86,7 +86,7 @@ describe("validate", () => {
     raw.version = 1;
     const result = validate(raw);
     expect(result.ok).toBe(false);
-    expect(result.errors).toContain("version: expected 3, got 1");
+    expect(result.errors).toContain("version: expected 0.1.0, got 1");
   });
 
   test("reports duplicate layer ids and a bad activeLayerId", () => {
@@ -207,10 +207,10 @@ describe("validate", () => {
   });
 
   test("requires layers and a nodes object", () => {
-    expect(validate({ version: 3, layers: [], nodes: {}, activeLayerId: "x" }).errors).toContain(
+    expect(validate({ version: "0.1.0", layers: [], nodes: {}, activeLayerId: "x" }).errors).toContain(
       "layers: expected at least one layer",
     );
-    const noNodes = validate({ version: 3, layers: [{ id: "L", rootId: "r", activePaneId: null }] });
+    const noNodes = validate({ version: "0.1.0", layers: [{ id: "L", rootId: "r", activePaneId: null }] });
     expect(noNodes.ok).toBe(false);
     expect(noNodes.errors).toContain("nodes: expected an object");
   });
@@ -233,7 +233,7 @@ describe("repair current-schema input", () => {
     expect(doc).toEqual(round);
   });
 
-  test("accepts a future version with a v3 shape", () => {
+  test("accepts a future version with a v0.1.0 shape", () => {
     const doc = goodDoc();
     const raw = JSON.parse(serialize(doc)) as Record<string, unknown>;
     raw.version = 7;
@@ -259,12 +259,12 @@ describe("repair current-schema input", () => {
   });
 
   test("repairs missing layers, layer ids and roots", () => {
-    const noLayers = repair({ version: 3, nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", children: [] } } });
+    const noLayers = repair({ version: "0.1.0", nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", children: [] } } });
     isUsable(noLayers);
     expect(noLayers.layers).toHaveLength(1);
 
     const badRoot = repair({
-      version: 3,
+      version: "0.1.0",
       layers: [{ id: "L", rootId: "pane", activePaneId: "pane" }],
       nodes: { pane: { kind: "pane", id: "pane" } },
     });
@@ -331,7 +331,7 @@ describe("repair current-schema input", () => {
 
   test("cuts cycles instead of handing back an unrenderable graph", () => {
     const self = repair({
-      version: 3,
+      version: "0.1.0",
       layers: [{ id: "L", rootId: "r", activePaneId: null }],
       nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", children: ["r"] } },
     });
@@ -341,7 +341,7 @@ describe("repair current-schema input", () => {
     expect(selfRoot.children).toEqual([]);
 
     const mutual = repair({
-      version: 3,
+      version: "0.1.0",
       layers: [{ id: "L", rootId: "a", activePaneId: null }],
       nodes: {
         a: { kind: "pipe", id: "a", flowAxis: "x", children: ["b"] },

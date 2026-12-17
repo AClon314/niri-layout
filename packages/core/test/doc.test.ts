@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import corePackage from "../package.json";
 import {
   LAYOUT_VERSION,
   activeLayer,
@@ -466,5 +467,12 @@ describe("default pipeName", () => {
     const empty = emptyLayout();
     const root = Object.values(empty.nodes)[0];
     expect(root?.kind === "pipe" ? root.label : null).toBe("niri");
+  });
+
+  test("schema version tracks package.json SemVer (0.1.0)", () => {
+    expect(LAYOUT_VERSION).toBe(corePackage.version);
+    expect(LAYOUT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(LAYOUT_VERSION).toBe("0.1.0");
+    expect(createLayout().version).toBe(LAYOUT_VERSION);
   });
 });

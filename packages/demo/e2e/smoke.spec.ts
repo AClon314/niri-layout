@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { clickRootSettingsHostAction } from "./helpers.ts";
 
 /**
- * v3 smoke coverage: the seed workbench renders (layers → nested pipes/panes
+ * v0.1.0 smoke coverage: the seed workbench renders (layers → nested pipes/panes
  * with group strips), strip chips focus children, strip "+" inserts into that
  * pipe, keyboard focus/move/resize, pipe flow, group meta, overlay layer,
  * `size: "fit"` measurement, reduced motion and the help overlay.

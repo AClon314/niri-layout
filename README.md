@@ -316,6 +316,7 @@ validate / assertValid / repair / clone / serialize / deserialize
 | `cameraAnimation` | `boolean` | `true` | 相机滚动/布局 move 动画开关；`false` 让聚焦/滚动立即到位并关闭 transform transition |
 | `cameraDuration` | `number` (ms) | 读 `--layout-camera-duration`，180 | 相机滚动补间时长 |
 | `cameraEasing` | `string` | 读 `--layout-camera-easing`，`cubic-bezier(.2,.8,.2,1)` | 相机滚动曲线，支持 CSS 的 `linear` / `ease*` / `cubic-bezier()` / `steps()` / `linear()` |
+| `cameraCenter` | `"off" \| "continuous"` | `"off"` | 持续居中：焦点/布局变化时自动把 active pane 居中（一次性居中用 `handle.centerActive()`）；不阻止手动滚轮 |
 | `injectStyles` / `styleNonce` | `boolean` / `string` | `true` / – | 内置样式注入与 CSP |
 
 ### `LayoutHandle`
@@ -328,6 +329,8 @@ validate / assertValid / repair / clone / serialize / deserialize
 `setTheme(mode)`（`theme` / `themeMode` 只读当前解析主题与模式；`auto` 跟随系统日夜）·
 `setDensity(mode)`（`density` / `densityMode` 只读当前密度与模式）·
 `setCameraAnimation(next)`（`boolean` 或 `{ enabled?, duration?, easing? }`；`cameraAnimation` 只读解析后的 `{ enabled, duration, easing }`）·
+`centerActive(nodeId?)`（一次性把所有祖先滚动容器居中的 active pane 或指定节点；嵌套 pipe 逐层独立居中）·
+`setCameraCenter("off" | "continuous")`（`cameraCenter` 只读当前模式；持续居中在 focus/布局变化时重新居中）·
 `scrollOffsets()` / `restoreScroll(offsets)` · `scrollToPane(id, align)` · `focusPane(id)` ·
 `activate(targetId, options?)`（统一激活原语：target 可为 Pipe 或 Pane；返回实际激活的 PaneId 或 `null`）·
 `invalidate()` · `destroy()` · `geometry` / `doc` / `options`。
@@ -411,6 +414,8 @@ validate / assertValid / repair / clone / serialize / deserialize
 | **Web fill** | `fill-web` | 目标 100% 占满当前浏览器视口（`window.innerWidth × innerHeight`，会盖住 demo 上下栏）的“网页全屏”；再点退出 |
 | **Screen** | `screen` | 请求原生 Fullscreen API（`container.requestFullscreen()`）并把目标按 Full niri 填满全屏后的 root；失败自动回退，成功后再点/退出浏览器全屏清除 |
 | **Expand** | `expand` | **快速拉大且保持滚动**：纯布局方式临时放大（见下）；再点 **Collapse** 或 `Esc` 收起 |
+| **Center** | `center` | 一次性把当前 active pane/管道在每个祖先 pipe 中原生滚动居中（嵌套逐层组合）；和 Fill/Expand 一样关闭设置面板 |
+| **Center follow** | `center-follow` | 切换持续居中（`aria-pressed` 表示开启）；开启时关闭面板并立即居中，之后焦点/布局变化自动回到居中；再次开启面板可关闭 |
 | **Ungroup** | `dissolve` | 解体该 pipe：发出 `dissolve-pipe`（可 Undo；跨轴解体时把 pipe 槽位宽度传给子节点）；root pipe 禁用 |
 | **Strip 位置** | `select[data-settings-strip]` | 原生 `<select>` 选择 `bottom / top / left / right`，change 时发出 `set-pipe-strip-position`（不再循环按钮） |
 | 宿主按钮 | `data-host-settings-action` | demo 仅 root 注入 `layers`（图层面板；Layers 面板嵌在 `.nl-root` 顶层内）；Keys/Import JSON 改为设置面板 tabs |
@@ -531,7 +536,7 @@ interactive: {
 - **国际化（纯 JSON 数据）**：`@niri-layout/i18n` 提供 `locales/en_US.json` / `zh_CN.json`（`dom` / `shell` / `completions` / `demo` 命名空间）和零依赖 `createI18n`（嵌套点路径、`{name}` 插值、`one/other` 复数、`zh-CN → zh_CN` 归一化、fallback en_US、危险 key 防护、`revision`）。任何 i18n 框架都可直接消费 JSON；本仓 `mountLayout` / `mountShellPane` / `mountPopoutPage` 接受 `{ i18n: { t, locale?, revision? } }`（默认 en_US），demo 的 **lang** 选择器实时切换 `en_US` / `zh_CN` 并持久化。稳定 action/command id、CSS class、API 符号、`LayoutDoc` 中的 pane 标题/mock 数据不翻译；DOM settings/strip/splitter/aria、drop hint、shell UI、completion info、demo chrome/help 走词典。
 - **历史操作记录 pane**：core `LayoutHistory` 的 `HistoryEntry` 增加可选 `label`，`apply/applyBatch` 可传 label，并暴露 `futureEntries`（redo 栈）。demo 的历史 pane 实时列出 past/future 操作（批处理显示 ×N），支持 Undo/Redo 按钮与**点击某条历史回退到该步**；每条记录随 `handle.onUpdate` 事件刷新。
 - **空白 pane（`blank`）**：`niri.addPane("blank")` / `niri.addPipe("blank")` 可创建无 mock 内容的空白 pane（body 为空、无额外信息干扰，适合截图/纯布局验证）；`paneKindOf` 识别 `blank` 前缀，默认标题如 `blank · canvas`。
-- **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`；布局收紧：`tag/runtime/Run/Clear/status` 单行工具条通过 `mountShellPane(..., { titleSlot })` 放进 pane 标题栏/header（title 文本在左、控件在右；tag 在 title 中隐藏省宽度），body 只留编辑器/输出；去掉可见 footer 行与空输出占位，CodeMirror 高度默认 140px，footer 安全提示仅保留在视觉隐藏 DOM 中供读屏）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root settings 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space` 与 `Alt+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行，`Shift+Backspace` 删除光标所在整行（含换行）；这些编辑器命令在 Keys 设置的 **CodeMirror** 分区中可搜索/录制重绑（通过 host `keybindings` 回调即时生效）。CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
+- **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`；布局收紧：`tag/runtime/Run/Clear/status` 单行工具条通过 `mountShellPane(..., { titleSlot })` 放进 pane 标题栏/header（title 文本在左、控件在右；tag 在 title 中隐藏省宽度），body 只留编辑器/输出；去掉可见 footer 行与空输出占位，CodeMirror 高度默认 140px，footer 安全提示仅保留在视觉隐藏 DOM 中供读屏）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root settings 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。显式 kind 优先于自定义 title 的前缀（例如 `niri.addPane("iframe", { title: "blank · from shell" })` 仍创建 iframe pane，即使标题以 `blank ·` 开头；生成的 `iframe-N` id 也携带 kind）。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space` 与 `Alt+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行，`Shift+Backspace` 删除光标所在整行（含换行）；这些编辑器命令在 Keys 设置的 **CodeMirror** 分区中可搜索/录制重绑（通过 host `keybindings` 回调即时生效）。CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
 - demo 通过 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）；iframe 用 `renderPaneTitle` 注入地址栏+重载（返回 cleanup），非 iframe 返回 `false` 保留默认标题；shell 用 `titleSlot` 把工具条放进标题栏，证明 DOM 渐进定制不影响 TUI 只用 `pane.title`。
 - **Copy/Import JSON = 纯布局状态树**：`serialize(history.doc)` 仅输出 `LayoutDoc`（`version/layers/nodes/activeLayerId`），不包含快捷键、主题、密度、场景等宿主全局设置（它们各自 localStorage；快捷键仍用 `niri-layout-demo/shortcuts`）。`Pipe.maxLength` 是节点字段，已随 `nodes.<pipeId>.maxLength` 序列化/反序列化并保留（`Pane` 没有 `maxLength`，只有 `minWidth/minHeight/size`）。运行时 pop-out carrier 层不会进入导出/存储（`docForStorage()` 在序列化前把当前分支还原回原槽位并移除 carrier）。
 
@@ -816,6 +821,7 @@ resolvePipeTraits(doc, pipeId): {
   始终自动禁用相机动画（`handle.cameraAnimation.enabled === false`）。
 - 单独调曲线/时长：`handle.setCameraAnimation({ duration: 260, easing: "ease-out" })`，
   传 `{ easing: undefined }` 可回到 CSS 变量默认值。
+- **居中 action**：`handle.centerActive()`（或 settings actions 的 **Center**）一次性居中；`handle.setCameraCenter("continuous")`（或 **Center follow**）持续居中。嵌套 pipe 不需要特殊相机数学：`scrollPlanForNode(geometry, nodeId, "center")` 会从最内层到最外层为每个祖先 pipe 生成它自己的原生滚动偏移（例如竖向子 pipe 居中 active pane，横向 root 居中该列）；scroll 到内容末尾等物理上限处按 scroll max 夹取。持续模式在激活/文档/视口变化时重算同一计划，手动 `wheel` 仍可自由滚动，下一次变化回到居中；设置面板里的两个 action 和 Fill/Expand 一样会先关闭面板再执行。
 
 ### 统一激活原语 `activate(target, options)`
 
@@ -857,7 +863,7 @@ handle.activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
 `--layout-font-family` `--layout-font-size` `--layout-font-size-sm` `--layout-font-size-xs`
 `--layout-control-size` `--layout-ui-gap` `--layout-camera-duration` `--layout-camera-easing`
 `--layout-fg` `--layout-accent` `--layout-bg` `--layout-layer-bg` `--layout-pipe-bg` `--layout-pane-bg`
-`--layout-pane-border` `--layout-pane-header-bg` `--layout-pane-header-fg`
+`--layout-pane-border`（pane 四边 1px 框用 inset box-shadow 绘制，不占几何尺寸） `--layout-pane-header-bg` `--layout-pane-header-fg`
 `--layout-tab-bg` `--layout-tab-active`（组 strip 的激活色；组色走 `pipe.color` → `--group-color`）
 `--layout-settings-tab-active-bg`（设置 tab 激活时的不透明背景）
 `--layout-min-pane-width` `--layout-min-pane-height` `--layout-min-pipe-size`
@@ -904,7 +910,8 @@ peer 节点 `.is-edge-target.is-edge-peer`（圆角 2px 虚线框），active/�
 高亮仍然完整工作。所有样式都可用 `.nl-pane.is-active`、`.nl-pane/.nl-pipe.is-edge-target`、
 `.is-edge-peer` / `.is-edge-fade[data-edge-dir]` 与上述 `--layout-*` 变量（含 `--layout-radius`）覆盖，无需改库源码。
 
-设置面板、root strip、全屏等可用 class 覆盖：`.nl-pipe-settings` / `.nl-pipe-settings-row` /
+设置面板、root strip、全屏等可用 class 覆盖：`.nl-pipe-settings` / `.nl-pipe-settings-embed` /
+`.nl-pipe-settings-pipe` / `.nl-settings-inner-wrap` / `.nl-settings-width-handle` / `.nl-pipe-settings-row` /
 `.nl-pipe-settings-actions` / `.nl-pipe.is-settings-open` / `.nl-root.is-fill-active` /
 `.is-fill-target` / `.is-fill-ancestor`。
 三指滚动与中键关闭都用原生 Pointer/Touch/Mouse 事件实现，**不引入第三方手势库**（保持 core 零依赖、
@@ -1038,7 +1045,8 @@ dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均�
 - 每个 pipe（包括 root pipe）都在自己的 `.nl-pipe-body` 里滚动，strip 在 scroller 外固定；`.nl-layer` 只是 z 栈 frame。
   都用原生滚动，位置 runtime-only；`focusPane(id)` 只聚焦 DOM 不滚动，显式滚动用 `scrollToPane(id, align)`（点击 pane 内容不会移动父 pipe 的 camera）。
 - 需要保存/恢复：`handle.scrollOffsets()` → 存储 → `update(doc)` 后 `handle.restoreScroll(...)`。
-- `scrollToPane(id, align)` 会从最外层到最内层逐级滚动。
+- `scrollToPane(id, align)` 会从最外层到最内层逐级滚动；`scrollPlanForNode(geometry, nodeId, align, current)` 同样适用于 pipe 分支，`scrollPlanForPane` 是它的 pane 别名。
+- **居中**：`handle.centerActive()` 一次性居中（active pane 或指定节点），`handle.setCameraCenter("continuous")` / 设置面板 **Center follow** 持续跟随；嵌套 pipe 逐层生成各自滚动偏移即可，无需额外几何。
 
 **`detached` 层**
 - `layer.detached === true` 时主窗口不渲染该层（`geometry` 里仍在，宿主可据此取尺寸/焦点数据）。
@@ -1071,9 +1079,9 @@ dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均�
 
 ## 当前 schema / 校验与修复
 
-`LAYOUT_VERSION = 3` 是当前且唯一的 schema；净室开发，不保留旧版本迁移或兼容别名：
+`LAYOUT_VERSION = "0.1.0"` 是当前且唯一的 schema；它直接读取 `@niri-layout/core/package.json` 的 `version`（仓库 workspace 包版本统一为 `0.1.0`，greenfield 阶段长期停留在此；字段不兼容时按 SemVer bump major）。净室开发，不保留旧版本迁移或兼容别名：
 
-- 文档结构：`{ version: 3, layers, nodes, activeLayerId }`；每个 layer 的 root 是 Pipe；
+- 文档结构：`{ version: "0.1.0", layers, nodes, activeLayerId }`；每个 layer 的 root 是 Pipe；
   Pipe 必有非空 `label`（root 默认 `niri`，嵌套默认 `Group N`）；`flow` 只有 `"scroll" | "tabs"`，
   `resizeMode` 只有 `"extend" | "resize"`，`size` 支持 `number | "fit" | "fill"`。
 - `validate(doc)` 给出结构化错误列表；`assertValid(doc)` 在信任边界抛错。
@@ -1081,7 +1089,7 @@ dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均�
   修正 focus、补默认 pipeName），绝不抛错；`deserialize(text)` = `JSON.parse` + `validate` + `repair`
   并返回 `{ doc, errors }`。
 - `serialize(doc)` 确定性输出（key 排序）；`clone(doc)` 深拷贝。
-- 不再接受/迁移 v1/v2 或旧字段值：非法或不认识的字段由 `validate` 报告、`repair` 丢弃或重建为当前 schema。
+- 不再接受/迁移旧字段值：非法或不认识的字段由 `validate` 报告、`repair` 丢弃或重建为当前 schema。
 
 ## 明确不做
 

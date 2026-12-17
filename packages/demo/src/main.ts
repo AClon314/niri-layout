@@ -1,5 +1,5 @@
 /**
- * Demo app (v3 model): window shell, toolbar, layers panel, status bar,
+ * Demo app (v0.1.0 model): window shell, toolbar, layers panel, status bar,
  * persistence, fps meter, pop-out surfaces and the mock code-graph workbench.
  *
  * The renderer owns layout; this file owns *decisions*. Every mutation is a
@@ -7,6 +7,7 @@
  * into the DOM adapter with `handle.update()`.
  */
 import {
+  LAYOUT_VERSION,
   applyCommand,
   createHistory,
   createPipe,
@@ -2123,7 +2124,7 @@ function renderImportPanel(slot: HTMLElement): () => void {
   textarea.className = "import-text";
   textarea.spellcheck = false;
   textarea.placeholder =
-    '{"version":3,"layers":[{"id":"workbench","rootId":"root","activePaneId":null}],"nodes":{"root":{"kind":"pipe","id":"root","flowAxis":"x","children":[]}},"activeLayerId":"workbench"}';
+    `{"version":"${LAYOUT_VERSION}","layers":[{"id":"workbench","rootId":"root","activePaneId":null}],"nodes":{"root":{"kind":"pipe","id":"root","flowAxis":"x","children":[]}},"activeLayerId":"workbench"}`;
   textarea.value = importDraft;
   const actions = div("sheet-actions");
   const apply = document.createElement("button");

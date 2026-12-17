@@ -12,6 +12,7 @@ import {
   nodeExtent,
   pipeHasStrip,
   pipeSizeOf,
+  scrollPlanForNode,
   scrollPlanForPane,
   slotOffsetInPipe,
   type LayerGeometry,
@@ -316,7 +317,7 @@ describe("root and pipe boxes", () => {
 
   test("layers with a non-pipe root are skipped", () => {
     const doc: LayoutDoc = {
-      version: 3,
+      version: "0.1.0",
       layers: [{ id: "broken", rootId: "a", activePaneId: null }],
       nodes: { a: { kind: "pane", id: "a" } },
       activeLayerId: "broken",
@@ -730,7 +731,7 @@ describe("dropIndexInPipe", () => {
   test("unknown or childless pipes return 0", () => {
     expect(dropIndexInPipe(geometry, "missing", 100)).toBe(0);
     const emptyDoc: LayoutDoc = {
-      version: 3,
+      version: "0.1.0",
       layers: [{ id: "L", rootId: "root", activePaneId: null }],
       nodes: { root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } },
       activeLayerId: "L",
@@ -805,6 +806,14 @@ describe("scrollPlanForPane", () => {
   test("returns an empty plan for unknown panes and root-adjacent nodes", () => {
     expect(scrollPlanForPane(geometry, "missing")).toEqual([]);
     expect(scrollPlanForPane(geometry, "root")).toEqual([]);
+  });
+
+  test("scrollPlanForNode centers a pipe branch target across ancestors", () => {
+    expect(scrollPlanForNode(geometry, "p2", "center")).toEqual([
+      { pipeId: "root", left: 170, top: 0 },
+    ]);
+    expect(scrollPlanForNode(geometry, "missing")).toEqual([]);
+    expect(scrollPlanForNode(geometry, "root")).toEqual([]);
   });
 });
 

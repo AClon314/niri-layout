@@ -1,5 +1,5 @@
 /**
- * `mountLayout(el, options)` — native DOM renderer for the v3 tree.
+ * `mountLayout(el, options)` — native DOM renderer for the v0.1.0 tree.
  *
  * Structure: `.nl-root` → `.nl-layer` (z stack / fixed viewport frame; each
  * layer is a niri instance) → `.nl-pipe` (a tab group + scroll tunnel:
@@ -25,6 +25,7 @@ import {
   layerOfRootPipe,
   planPipeExpand,
   resolvePipeTraits,
+  scrollPlanForNode,
   scrollPlanForPane,
   type CommandBounds,
   type LayoutCommand,
@@ -205,6 +206,8 @@ export interface MountOptions {
   cameraDuration?: number;
   /** CSS easing for camera scroll (default reads --layout-camera-easing). */
   cameraEasing?: string;
+  /** Continuous active-pane camera centering. Default "off"; one-shot via API/settings. */
+  cameraCenter?: CameraCenterMode;
   autoResize?: boolean;
   injectStyles?: boolean;
   styleNonce?: string;
@@ -238,6 +241,9 @@ export interface CameraAnimationOptions {
   duration: number;
   easing: string;
 }
+
+/** Continuous active-pane camera mode. One-shot centering is `centerActive()`. */
+export type CameraCenterMode = "off" | "continuous";
 
 export interface LayoutHandle {
   readonly element: HTMLElement;
@@ -281,6 +287,11 @@ export interface LayoutHandle {
   /** Camera scroll / transform motion control. */
   setCameraAnimation(next: boolean | Partial<CameraAnimationOptions>): void;
   readonly cameraAnimation: CameraAnimationOptions;
+  /** One-shot: center the active pane (or a specific node) in every ancestor scroller. */
+  centerActive(nodeId?: NodeId): void;
+  /** Enable/disable continuous active-pane centering (follows focus + layout changes). */
+  setCameraCenter(mode: CameraCenterMode): void;
+  readonly cameraCenter: CameraCenterMode;
   /** Request native Fullscreen API on the layout root. */
   requestFullscreen(): Promise<void>;
   /** Current native scroll offsets of every pipe (root pipes report their layer). */
@@ -377,6 +388,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const settingsActiveTab = new Map<NodeId, string>();
   const settingsPaneOrder = new Map<NodeId, string[]>();
   const settingsPaneSizes = new Map<string, number>();
+  const settingsPaneWidths = new Map<NodeId, number>();
   let suppressSettingsClick = false;
   let fillNodeId: NodeId | null = null;
   let fillMode: FillMode = "niri";
@@ -384,6 +396,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   let fillEl: HTMLElement | null = null;
   const fillAncestors: HTMLElement[] = [];
   let expandedPipeId: NodeId | null = null;
+  let cameraCenterMode: CameraCenterMode = mountOptions.cameraCenter ?? "off";
+  let suppressContinuousCenter = false;
   let themeMode: ThemeMode = mountOptions.theme ?? "auto";
   let resolvedTheme: ThemeName = "day";
   let densityMode: DensityMode = mountOptions.density ?? "auto";
@@ -719,6 +733,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     for (const record of nodes.values()) {
       if (record.kind === "pipe") syncStrip(record);
+    }
+    if (cameraCenterMode === "continuous" && !suppressContinuousCenter) {
+      // Keep the active pane centered after layout/viewport/focus changes.
+      // Manual wheel scrolling is still allowed; the next change re-centers.
+      const activeCenter = active && !active.detached ? active.activePaneId : null;
+      if (activeCenter && geometry.byId.has(activeCenter)) {
+        applyScrollPlan(
+          scrollPlanForNode(geometry, activeCenter, "center", pipeScrollOffsets()),
+          false,
+        );
+      }
     }
     mountOptions.onAfterRender?.({ root: container, doc: currentDoc, geometry });
   }
@@ -1131,7 +1156,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   function scrollSettingsTab(panel: HTMLElement, tabId: string): void {
     const body = panel.querySelector<HTMLElement>(
-      ".nl-pipe-settings-embed > .nl-pipe-body",
+      ".nl-pipe-settings-pipe > .nl-pipe-body",
     );
     if (!body) return;
     const pane = Array.from(
@@ -1218,6 +1243,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     if (action === "expand") {
       togglePipeExpand(pipeId);
+      return;
+    }
+    if (action === "center" || action === "center-follow") {
+      const layer = layerOfNode(currentDoc, pipeId);
+      const activePane = layer?.activePaneId ?? null;
+      const activeChild =
+        activePane !== null
+          ? pipe.children.find(
+              (id) => id === activePane || isAncestor(currentDoc, id, activePane),
+            ) ?? null
+          : null;
+      const target =
+        activePane !== null &&
+        (activePane === pipeId || isAncestor(currentDoc, pipeId, activePane))
+          ? activePane
+          : activeChild ?? pipeId;
+      if (action === "center-follow") {
+        cameraCenterMode = cameraCenterMode === "continuous" ? "off" : "continuous";
+        closeSettingsForViewAction();
+        render();
+        if (cameraCenterMode === "continuous") centerNode(target, true);
+        return;
+      }
+      closeSettingsForViewAction();
+      render();
+      centerNode(target, true);
       return;
     }
     if (action === "strip-cycle") {
@@ -1319,11 +1370,33 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     splitter: HTMLElement;
   }
 
+  function copySettingsGhostVars(ghost: HTMLElement): void {
+    if (!win.getComputedStyle) return;
+    const computed = win.getComputedStyle(container);
+    for (let index = 0; index < computed.length; index += 1) {
+      const prop = computed[index]!;
+      if (!prop.startsWith("--layout-") && !prop.startsWith("--_nl-")) continue;
+      ghost.style.setProperty(prop, computed.getPropertyValue(prop));
+    }
+  }
+
+  function createSettingsGhost(label: string, x: number, y: number): HTMLElement {
+    const ghost = doc.createElement("div");
+    ghost.className = "nl-drag-ghost";
+    ghost.textContent = label;
+    if (container.dataset.theme) ghost.dataset.theme = container.dataset.theme;
+    if (container.dataset.density) ghost.dataset.density = container.dataset.density;
+    copySettingsGhostVars(ghost);
+    setTranslate(ghost, x - 24, y - 16);
+    doc.body.appendChild(ghost);
+    return ghost;
+  }
+
   function bindSettingsInteractions(
     record: PipeRecord,
     panel: HTMLElement,
     embed: HTMLElement,
-    embedBody: HTMLElement,
+    innerWrap: HTMLElement,
     embedTrack: HTMLElement,
     orderedTabs: Array<{ id: string; label: string }>,
     embedTabs: HTMLElement,
@@ -1350,6 +1423,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const onDoubleClick = (event: MouseEvent): void => {
       const target = event.target as Element | null;
       if (!(target instanceof Element)) return;
+      const widthHandle = target.closest<HTMLElement>("[data-settings-width-handle]");
+      if (widthHandle) {
+        event.preventDefault();
+        event.stopPropagation();
+        settingsPaneWidths.delete(record.id);
+        innerWrap.style.width = "50%";
+        return;
+      }
       const splitter = target.closest<HTMLElement>(".nl-settings-splitter");
       if (!splitter?.dataset.settingsSplitter) return;
       event.preventDefault();
@@ -1366,6 +1447,67 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const target = event.target as Element | null;
       if (!(target instanceof Element)) return;
       if (detachActive) return;
+
+      // Width: drag either edge of the centered inner settings pipe. Keeping
+      // the pipe centered means the opposite edge mirrors the movement.
+      const widthHandle = target.closest<HTMLElement>("[data-settings-width-handle]");
+      if (widthHandle) {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const pointerId = event.pointerId;
+        const side = widthHandle.dataset.settingsWidthHandle === "left" ? "left" : "right";
+        const panelRect = panel.getBoundingClientRect();
+        const center = panelRect.left + panelRect.width / 2;
+        const startX = event.clientX;
+        const minWidth = Math.min(panelRect.width, 300);
+        let moved = false;
+        const applyWidth = (clientX: number): void => {
+          const half = side === "right" ? clientX - center : center - clientX;
+          const width = Math.max(minWidth, Math.min(panelRect.width, Math.max(1, half * 2)));
+          const ratio = panelRect.width > 0 ? width / panelRect.width : 0.5;
+          innerWrap.style.width = `${(ratio * 100).toFixed(3)}%`;
+          settingsPaneWidths.set(record.id, ratio);
+        };
+        widthHandle.classList.add("is-resizing");
+        embed.classList.add("is-settings-width-resizing");
+        const move = (ev: PointerEvent): void => {
+          if (ev.pointerId !== pointerId) return;
+          if (!moved) {
+            if (Math.abs(ev.clientX - startX) < 2) return;
+            moved = true;
+          }
+          ev.preventDefault();
+          applyWidth(ev.clientX);
+        };
+        const detach = (): void => {
+          win.removeEventListener("pointermove", move);
+          win.removeEventListener("pointerup", up);
+          win.removeEventListener("pointercancel", cancel);
+          win.removeEventListener("keydown", onKeyDown);
+          win.removeEventListener("blur", onBlur);
+          widthHandle.classList.remove("is-resizing");
+          embed.classList.remove("is-settings-width-resizing");
+          detachActive = null;
+        };
+        const up = (ev: PointerEvent): void => {
+          if (ev.pointerId === pointerId) detach();
+        };
+        const cancel = (ev: PointerEvent): void => {
+          if (ev.pointerId === pointerId) detach();
+        };
+        const onKeyDown = (ev: KeyboardEvent): void => {
+          if (ev.key === "Escape") detach();
+        };
+        const onBlur = (): void => detach();
+        win.addEventListener("pointermove", move);
+        win.addEventListener("pointerup", up);
+        win.addEventListener("pointercancel", cancel);
+        win.addEventListener("keydown", onKeyDown);
+        win.addEventListener("blur", onBlur);
+        detachActive = detach;
+        return;
+      }
 
       // Resize: drag a splitter after any settings pane (trailing splitter
       // resizes the last pane). CSS flex flow moves following panes natively.
@@ -1396,9 +1538,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           settingsPaneSizes.set(key, next);
         };
         const detach = (): void => {
-          doc.removeEventListener("pointermove", move);
-          doc.removeEventListener("pointerup", up);
-          doc.removeEventListener("pointercancel", cancel);
+          win.removeEventListener("pointermove", move);
+          win.removeEventListener("pointerup", up);
+          win.removeEventListener("pointercancel", cancel);
           entry.splitter.classList.remove("is-resizing");
           try {
             if (entry.splitter.hasPointerCapture(pointerId)) {
@@ -1415,48 +1557,68 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         const cancel = (ev: PointerEvent): void => {
           if (ev.pointerId === pointerId) detach();
         };
-        doc.addEventListener("pointermove", move);
-        doc.addEventListener("pointerup", up);
-        doc.addEventListener("pointercancel", cancel);
+        win.addEventListener("pointermove", move);
+        win.addEventListener("pointerup", up);
+        win.addEventListener("pointercancel", cancel);
         detachActive = detach;
         return;
       }
 
       // Reorder: drag a settings pane header or a settings strip chip inside
-      // the embedded settings pipe only. Leaving the body cancels the drop;
-      // no detach / wrap / nested pipe is ever created here.
+      // the embedded settings pipe only, using the same label ghost/threshold
+      // interaction as document title/chip drags. Leaving the inner pipe
+      // cancels the drop; no detach / wrap / nested pipe is ever created here.
       if (target.closest("input, select, textarea, button:not([data-settings-embed-tab])")) return;
       const chip = target.closest<HTMLElement>("[data-settings-embed-tab]");
       const header = target.closest<HTMLElement>(".nl-settings-pane > .nl-pane-header");
       let tabId: string | undefined;
       let sourcePane: HTMLElement | undefined;
+      let sourceEl: HTMLElement | undefined;
       if (chip?.dataset.settingsEmbedTab) {
         tabId = chip.dataset.settingsEmbedTab;
         sourcePane = settingsPanes.get(tabId)?.pane;
+        sourceEl = chip;
       } else if (header) {
         const pane = header.closest<HTMLElement>(".nl-settings-pane");
         tabId = pane?.dataset.settingsPanel;
         sourcePane = pane ?? undefined;
+        sourceEl = header;
       }
-      if (!tabId || !sourcePane) return;
+      if (!tabId || !sourcePane || !sourceEl) return;
       if (event.button !== 0) return;
       const pointerId = event.pointerId;
+      const startX = event.clientX;
       const startY = event.clientY;
-      const sourceEl = chip ?? header!;
+      const label =
+        sourceEl.textContent?.trim() ||
+        orderedTabs.find((tab) => tab.id === tabId)?.label ||
+        tabId;
       let moved = false;
       let dropIndex: number | null = null;
+      let ghost: HTMLElement | null = null;
 
       const move = (ev: PointerEvent): void => {
         if (ev.pointerId !== pointerId) return;
-        if (!moved && Math.abs(ev.clientY - startY) < 4) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
         if (!moved) {
+          if (Math.hypot(dx, dy) < 4) return;
           moved = true;
           ev.preventDefault();
           embed.classList.add("is-settings-reordering");
-          sourceEl.classList.add("is-settings-drag-source");
+          sourceEl!.classList.add("is-settings-drag-source");
+          container.classList.add("is-dragging");
+          ghost = createSettingsGhost(label, ev.clientX, ev.clientY);
         }
-        const rect = embedBody.getBoundingClientRect();
-        if (ev.clientY < rect.top || ev.clientY > rect.bottom) {
+        ev.preventDefault();
+        setTranslate(ghost!, ev.clientX - 24, ev.clientY - 16);
+        const rect = innerWrap.getBoundingClientRect();
+        const inside =
+          ev.clientX >= rect.left &&
+          ev.clientX <= rect.right &&
+          ev.clientY >= rect.top &&
+          ev.clientY <= rect.bottom;
+        if (!inside) {
           dropIndex = null;
           clearDropMarks();
           return;
@@ -1464,8 +1626,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         const others = paneElements().filter((pane) => pane !== sourcePane);
         let index = 0;
         for (const pane of others) {
-          const rect2 = pane.getBoundingClientRect();
-          if (ev.clientY > rect2.top + rect2.height / 2) index += 1;
+          const paneRect = pane.getBoundingClientRect();
+          if (ev.clientY > paneRect.top + paneRect.height / 2) index += 1;
           else break;
         }
         dropIndex = index;
@@ -1501,11 +1663,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         }
       };
       const detach = (): void => {
-        doc.removeEventListener("pointermove", move);
-        doc.removeEventListener("pointerup", up);
-        doc.removeEventListener("pointercancel", cancel);
+        win.removeEventListener("pointermove", move);
+        win.removeEventListener("pointerup", up);
+        win.removeEventListener("pointercancel", cancel);
+        win.removeEventListener("keydown", onKeyDown);
+        win.removeEventListener("blur", onBlur);
         embed.classList.remove("is-settings-reordering");
-        sourceEl.classList.remove("is-settings-drag-source");
+        sourceEl!.classList.remove("is-settings-drag-source");
+        container.classList.remove("is-dragging");
+        ghost?.remove();
+        ghost = null;
         clearDropMarks();
         detachActive = null;
       };
@@ -1532,9 +1699,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           }, 0);
         }
       };
-      doc.addEventListener("pointermove", move);
-      doc.addEventListener("pointerup", up);
-      doc.addEventListener("pointercancel", cancel);
+      const onKeyDown = (ev: KeyboardEvent): void => {
+        if (ev.key !== "Escape") return;
+        const wasMoved = moved;
+        detach();
+        if (wasMoved) {
+          suppressSettingsClick = true;
+          win.setTimeout(() => {
+            suppressSettingsClick = false;
+          }, 0);
+        }
+      };
+      const onBlur = (): void => {
+        const wasMoved = moved;
+        detach();
+        if (wasMoved) {
+          suppressSettingsClick = true;
+          win.setTimeout(() => {
+            suppressSettingsClick = false;
+          }, 0);
+        }
+      };
+      win.addEventListener("pointermove", move);
+      win.addEventListener("pointerup", up);
+      win.addEventListener("pointercancel", cancel);
+      win.addEventListener("keydown", onKeyDown);
+      win.addEventListener("blur", onBlur);
       detachActive = detach;
     };
 
@@ -1585,7 +1775,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       if (!normalizedOrder.includes(tab)) normalizedOrder.push(tab);
     }
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
-    const key = `i18n:${i18nRevision()}|tab:${activeTab}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
+    const key = `i18n:${i18nRevision()}|tab:${activeTab}|center:${cameraCenterMode}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
       .map((tab) => `${tab.id}:${tab.label}`)
       .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...settingsSelection]
       .sort()
@@ -1622,7 +1812,27 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       className: "nl-pipe-body",
       attrs: { "data-flow": "y" },
     });
-    const embedTrack = el("div", { className: "nl-pipe-track nl-settings-track" });
+    const embedTrack = el("div", { className: "nl-pipe-track nl-settings-stage" });
+    const innerWrap = el("div", { className: "nl-settings-inner-wrap" });
+    const widthRatio = Math.max(0.2, Math.min(1, settingsPaneWidths.get(record.id) ?? 0.5));
+    innerWrap.style.width = `${(widthRatio * 100).toFixed(3)}%`;
+    innerWrap.dataset.settingsWidthRatio = String(widthRatio);
+    const inner = el("div", {
+      className: "nl-pipe nl-pipe-settings-pipe",
+      attrs: {
+        role: "group",
+        "data-flow": "y",
+        "data-flow-mode": "scroll",
+        "data-strip-position": "bottom",
+        "data-settings-embed": "pipe",
+        "data-protected": "true",
+      },
+    });
+    const embedBodyInner = el("div", {
+      className: "nl-pipe-body",
+      attrs: { "data-flow": "y" },
+    });
+    const embedTrackInner = el("div", { className: "nl-pipe-track nl-settings-track" });
     const settingsPanes = new Map<string, SettingsPaneEntry>();
     for (const tab of orderedTabs) {
       const selected = tab.id === activeTab;
@@ -1656,10 +1866,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           title: t("dom.splitter.tooltip.extend"),
         },
       });
-      embedTrack.append(pane, splitter);
+      embedTrackInner.append(pane, splitter);
       settingsPanes.set(tab.id, { pane, content, splitter });
     }
-    embedBody.appendChild(embedTrack);
+    embedBodyInner.appendChild(embedTrackInner);
 
     const embedStrip = el("div", {
       className: "nl-pipe-strip",
@@ -1687,14 +1897,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       embedTabs.appendChild(button);
     }
     embedStrip.appendChild(embedTabs);
-    embed.append(embedBody, embedStrip);
+    inner.append(embedBodyInner, embedStrip);
+    innerWrap.append(inner);
+    for (const side of ["left", "right"] as const) {
+      innerWrap.appendChild(
+        el("div", {
+          className: "nl-settings-width-handle",
+          attrs: {
+            role: "separator",
+            "aria-orientation": "vertical",
+            "data-settings-width-handle": side,
+            "aria-label": t("dom.settings.widthHandle.ariaLabel"),
+            title: t("dom.settings.widthHandle.title"),
+          },
+        }),
+      );
+    }
+    embedTrack.appendChild(innerWrap);
+    embedBody.appendChild(embedTrack);
+    embed.append(embedBody);
     panel.appendChild(embed);
     bindSettingsInteractions(
       record,
       panel,
       embed,
-      embedBody,
-      embedTrack,
+      innerWrap,
+      embedTrackInner,
       orderedTabs,
       embedTabs,
       settingsPanes,
@@ -1759,6 +1987,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       { title: t("dom.settings.actions.expand.title") },
     );
     expand.disabled = rootPipe || children.length === 0;
+    const center = settingsButton("center", t("dom.settings.actions.center.label"), {
+      title: t("dom.settings.actions.center.title"),
+    });
+    center.disabled = children.length === 0;
+    const centerFollow = settingsButton(
+      "center-follow",
+      t(
+        cameraCenterMode === "continuous"
+          ? "dom.settings.actions.centerFollow.exitLabel"
+          : "dom.settings.actions.centerFollow.label",
+      ),
+      {
+        title: t("dom.settings.actions.centerFollow.title"),
+        "aria-pressed": cameraCenterMode === "continuous" ? "true" : "false",
+      },
+    );
+    centerFollow.classList.toggle("is-active", cameraCenterMode === "continuous");
     const dissolve = settingsButton("dissolve", t("dom.settings.actions.dissolve.label"), {
       title: t("dom.settings.actions.dissolve.title"),
     });
@@ -1775,7 +2020,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       stripSelect.appendChild(option);
     }
     stripSelect.value = stripPosition;
-    actions.append(fullNiri, webFill, screen, expand, dissolve, stripSelect);
+    actions.append(fullNiri, webFill, screen, expand, center, centerFollow, dissolve, stripSelect);
     const hostCleanup = mountOptions.renderPipeSettingsActions?.(pipe, actions, {
       pipeId: pipe.id,
       root: rootPipe,
@@ -2207,6 +2452,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   function measureOne(record: PaneRecord): boolean {
     if (record.el.classList.contains("is-tab-hidden")) return false;
     const rect = record.content.getBoundingClientRect();
+    // A pipe body hidden by CSS (e.g. while its settings panel is open) reports
+    // a 0×0 rect; do not overwrite the last real measurement with zero.
+    if (rect.width === 0 && rect.height === 0) return false;
     const previous = measurement.panes[record.id];
     if (previous && Math.abs((previous.height ?? 0) - rect.height) < 0.5) {
       return false;
@@ -2349,10 +2597,26 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     applyScrollPlan(scrollPlanForPane(geometry, paneId, align, pipeScrollOffsets()));
   }
 
+  function centerNode(nodeId: NodeId, animate = true): void {
+    if (!geometry.byId.has(nodeId)) return;
+    applyScrollPlan(scrollPlanForNode(geometry, nodeId, "center", pipeScrollOffsets()), animate);
+  }
+
+  function centerActiveNode(animate = true, nodeId?: NodeId): void {
+    if (nodeId) {
+      centerNode(nodeId, animate);
+      return;
+    }
+    const layer = activeLayer(currentDoc);
+    const activePane = layer && !layer.detached ? layer.activePaneId : null;
+    if (activePane) centerNode(activePane, animate);
+  }
+
   /** Unified activation primitive: target (Pipe|Pane) → paneId. */
   function activate(targetId: NodeId, options: ActivateOptions = {}): PaneId | null {
     const by = options.by ?? "api";
-    const camera: ActivationCamera = options.camera ?? "none";
+    const camera: ActivationCamera =
+      cameraCenterMode === "continuous" ? "center" : (options.camera ?? "none");
     const docNow = currentDoc;
     const node = docNow.nodes[targetId];
     if (!node) return null;
@@ -2364,13 +2628,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
     if (options.closeSettings) setPipeSettings(null);
     if (options.emitCommand !== false) {
-      mountOptions.onCommand?.({ type: "focus-pane", paneId });
+      suppressContinuousCenter = true;
+      try {
+        mountOptions.onCommand?.({ type: "focus-pane", paneId });
+      } finally {
+        suppressContinuousCenter = false;
+      }
     }
     // The host applies commands synchronously during `onCommand`; if the pane
     // disappeared or the document moved on, stop without touching stale DOM.
     if (currentDoc.nodes[paneId]?.kind !== "pane") return null;
     if (camera !== "none") {
-      const plan = scrollPlanForPane(geometry, paneId, camera, pipeScrollOffsets());
+      const plan = scrollPlanForNode(geometry, paneId, camera, pipeScrollOffsets());
       applyScrollPlan(plan);
     }
     if (options.focusDom !== false) {
@@ -2393,8 +2662,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const focusWasInside = doc.activeElement !== null && container.contains(doc.activeElement);
     render();
     // Re-parenting a pane (move) blurs it in Chromium: restore focus when the
-    // gesture/keyboard chain started inside the layout.
-    if (focusWasInside && nextActive) {
+    // gesture/keyboard chain started inside the layout AND focus was actually
+    // lost. If focus is still on a descendant (e.g. clicking an editor in an
+    // inactive pane activates that pane via focusin), never steal it back to
+    // the pane root.
+    const focusedNow = doc.activeElement;
+    const focusLost =
+      !focusWasInside ||
+      focusedNow === null ||
+      focusedNow === doc.body ||
+      !container.contains(focusedNow);
+    if (focusLost && nextActive) {
       const element = paneElement(nextActive);
       if (element && doc.activeElement !== element) element.focus({ preventScroll: true });
     }
@@ -2770,6 +3048,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     get cameraAnimation() {
       return currentCameraOptions();
     },
+    centerActive(nodeId) {
+      centerActiveNode(true, nodeId);
+    },
+    setCameraCenter(mode) {
+      if (cameraCenterMode === mode) return;
+      cameraCenterMode = mode;
+      if (mode === "continuous") centerActiveNode(true);
+    },
+    get cameraCenter() {
+      return cameraCenterMode;
+    },
     requestFullscreen() {
       return requestNativeFullscreen();
     },
@@ -2829,9 +3118,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       fillNodeId = null;
       fillScreen = false;
       expandedPipeId = null;
+      cameraCenterMode = "off";
+      suppressContinuousCenter = false;
       settingsPipeId = null;
       settingsSelection.clear();
       settingsActiveTab.clear();
+      settingsPaneWidths.clear();
       container.classList.remove(
         ROOT_CLASS,
         "is-dragging",

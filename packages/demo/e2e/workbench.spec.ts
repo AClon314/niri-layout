@@ -415,6 +415,30 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
   });
   expect(launched).toBeTruthy();
   await expect(page.locator('.nl-pane.pane-kind-graph')).toHaveCount(1);
+
+  // Explicit launch kind wins over a custom title that names another kind
+  // (previously the title prefix "blank · ..." reclassified the iframe pane).
+  await replaceShellCode(
+    page,
+    shellPane,
+    'const id = niri.addPane("iframe", { title: "blank · from shell" }); console.log("added blank pane:", id);',
+  );
+  await shellPane.locator(".nl-shell-run").click();
+  await expect(shellPane.locator(".nl-shell-output")).toContainText("added blank pane: iframe-");
+  const iframePane = page.locator('.nl-pane.pane-kind-iframe').filter({
+    has: page.locator(".demo-iframe-frame"),
+  });
+  await expect(iframePane).toHaveCount(1);
+  expect(await iframePane.locator(".demo-iframe-frame").getAttribute("title")).toBe(
+    "blank · from shell",
+  );
+  expect(
+    await page.evaluate(() =>
+      Object.values(window.__niriDemo.doc().nodes).find(
+        (node) => node.kind === "pane" && node.title === "blank · from shell",
+      )?.kind,
+    ),
+  ).toBe("pane");
 });
 
 test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe", async ({ page }) => {

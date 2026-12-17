@@ -524,7 +524,11 @@ export const LAYOUT_STYLES = `
   overflow: hidden;
   border-radius: var(--layout-radius);
   background: var(--layout-pane-bg);
-  border: 1px solid var(--layout-pane-border);
+  /* Draw the 1px frame as an inset shadow, not a layout border: core geometry
+     reserves the full pane height for content + header and does not include
+     border thickness. An actual border eats 2px vertically and clips fit panes. */
+  border: 0 solid var(--layout-pane-border);
+  box-shadow: inset 0 0 0 1px var(--layout-pane-border);
   transform: translate3d(0, 0, 0);
   transition: transform var(--layout-transition) var(--layout-camera-easing),
     border-color 120ms ease, box-shadow 120ms ease;
@@ -532,10 +536,12 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pane:focus-visible { outline: 2px solid var(--layout-accent); outline-offset: -2px; }
 /* Active pane: niri-style thick solid accent border around the pane (no
-   corner mark, no separate amber hue). */
+   corner mark, no separate amber hue). Keep the 1px inset frame + outer ring. */
 .nl-root .nl-pane.is-active {
   border-color: var(--layout-accent);
-  box-shadow: 0 0 0 var(--layout-active-border-width, 3px) var(--layout-accent);
+  box-shadow:
+    inset 0 0 0 1px var(--layout-accent),
+    0 0 0 var(--layout-active-border-width, 3px) var(--layout-accent);
   z-index: 2;
 }
 .nl-root .nl-pane.is-active:focus-visible { outline: 0; }
@@ -738,8 +744,11 @@ export const LAYOUT_STYLES = `
   font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   touch-action: pan-y;
 }
-/* Settings content is an embedded vertical (flowAxis: "y") tabs pipe whose
-   three sections are protected runtime panes sized to fit their content. */
+/* Settings content is an embedded stage pipe wrapping a centered inner
+   vertical (flowAxis: "y") tabs pipe whose sections are protected runtime panes
+   sized to fit their content. The inner pipe defaults to 50% width so long
+   text stays readable on wide screens, stays centered, and can be resized via
+   its left/right edge handles (double-click resets to 50%). */
 .nl-root .nl-pipe.nl-pipe-settings-embed {
   position: relative;
   inset: auto;
@@ -756,21 +765,101 @@ export const LAYOUT_STYLES = `
   overflow: hidden;
   border-radius: 0;
   background: transparent;
+  display: flex;
+  flex-direction: column;
 }
 .nl-root .nl-pipe-settings-embed > .nl-pipe-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: transparent;
+  display: flex;
+  justify-content: center;
+}
+.nl-root .nl-pipe-settings-embed > .nl-pipe-body > .nl-pipe-track {
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  justify-content: center;
+}
+.nl-root .nl-settings-inner-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  width: 50%;
+  min-width: min(100%, 300px);
+  max-width: 100%;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  justify-content: center;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe {
+  position: relative;
+  inset: auto;
+  top: auto;
+  left: auto;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  transform: none;
+  contain: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-radius);
+  background: var(--layout-pane-bg);
+}
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--layout-pane-bg);
 }
-.nl-root .nl-pipe-settings-embed > .nl-pipe-body > .nl-pipe-track {
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-body > .nl-pipe-track {
   min-height: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   margin: var(--layout-scroll-padding, 4px);
 }
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip {
+  flex: 0 0 auto;
+  border-radius: 0 0 var(--layout-radius) var(--layout-radius);
+}
+.nl-root .nl-settings-width-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.nl-root .nl-settings-width-handle[data-settings-width-handle="left"] { left: -6px; }
+.nl-root .nl-settings-width-handle[data-settings-width-handle="right"] { right: -6px; }
+.nl-root .nl-settings-width-handle::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 5px;
+  width: 2px;
+  border-radius: var(--layout-radius);
+  background: var(--layout-splitter-color);
+  opacity: var(--layout-splitter-opacity, 0);
+  transition: opacity 120ms ease, background 120ms ease;
+}
+.nl-root .nl-settings-width-handle:hover::after,
+.nl-root .nl-settings-width-handle.is-resizing::after {
+  opacity: 1;
+  background: var(--layout-splitter-active-color);
+}
+.nl-root .nl-pipe-settings-embed.is-settings-width-resizing { user-select: none; cursor: col-resize; }
 .nl-root .nl-settings-pane {
   position: relative;
   inset: auto;
@@ -916,6 +1005,10 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-close:hover {
   border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
   background: var(--layout-tab-active);
+}
+.nl-root .nl-pipe-settings-btn[aria-pressed="true"] {
+  border-color: var(--layout-accent);
+  background: color-mix(in srgb, var(--layout-accent) 14%, var(--layout-tab-bg));
 }
 .nl-root .nl-pipe-settings-btn:disabled { opacity: .35; cursor: default; }
 .nl-root .nl-pipe-settings-list {

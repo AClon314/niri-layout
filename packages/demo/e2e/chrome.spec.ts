@@ -28,6 +28,24 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   await expect(embed).toHaveAttribute("data-flow-mode", "scroll");
   await expect(embed).toHaveAttribute("data-protected", "true");
   await expect(embed).not.toHaveAttribute("data-node-id");
+  const innerPipe = embed.locator(".nl-pipe-settings-pipe");
+  await expect(innerPipe).toHaveAttribute("data-flow", "y");
+  await expect(innerPipe).toHaveAttribute("data-protected", "true");
+  await expect(innerPipe).not.toHaveAttribute("data-node-id");
+  // The inner vertical pipe defaults to 50% width and stays horizontally centered.
+  const centered = await page.evaluate(() => {
+    const stage = document.querySelector(".nl-pipe-settings-embed") as HTMLElement;
+    const wrap = document.querySelector(".nl-settings-inner-wrap") as HTMLElement;
+    const stageRect = stage.getBoundingClientRect();
+    const wrapRect = wrap.getBoundingClientRect();
+    return {
+      ratio: wrapRect.width / stageRect.width,
+      leftGap: wrapRect.left - stageRect.left,
+      rightGap: stageRect.right - wrapRect.right,
+    };
+  });
+  expect(Math.abs(centered.ratio - 0.5)).toBeLessThan(0.03);
+  expect(Math.abs(centered.leftGap - centered.rightGap)).toBeLessThan(3);
   await expect(settings.locator("[data-settings-embed-tab]")).toHaveText([
     "tabs",
     "keys",
@@ -77,13 +95,13 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
 
   await keyTab.click();
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
-  const embedBodyLocator = settings.locator(".nl-pipe-settings-embed > .nl-pipe-body");
+  const embedBodyLocator = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body");
   await expect
     .poll(() => embedBodyLocator.evaluate((element) => element.scrollTop))
     .toBeGreaterThan(100);
   await expect(settings.locator("#shortcuts-list .shortcut-row").first()).toBeVisible();
   await expect(settings.locator("#shortcuts-search")).toBeVisible();
-  const embedBody = settings.locator(".nl-pipe-settings-embed > .nl-pipe-body");
+  const embedBody = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body");
   await expect(embedBody).toHaveAttribute("data-flow", "y");
   await expect
     .poll(() => embedBody.evaluate((element) => element.scrollHeight - element.clientHeight))
@@ -93,7 +111,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   await page.mouse.wheel(0, 260);
   await expect.poll(() => embedBody.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
   // The embedded strip stays fixed while its body scrolls (same pipe layout).
-  await expect(settings.locator(".nl-pipe-settings-embed > .nl-pipe-strip")).toBeVisible();
+  await expect(settings.locator(".nl-pipe-settings-pipe > .nl-pipe-strip")).toBeVisible();
 
   await settings.locator('[data-settings-embed-tab="import"]').click();
   await expect(settings.locator("#import-text")).toBeVisible();
@@ -284,10 +302,13 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   // Drag the keys chip above the tabs pane: reorders runtime panes + chips.
   const keysChip = settings.locator('[data-settings-embed-tab="keys"]');
   const chipBox = (await keysChip.boundingBox())!;
-  const bodyBox = (await settings.locator(".nl-pipe-settings-embed > .nl-pipe-body").boundingBox())!;
+  const bodyBox = (await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").boundingBox())!;
   await page.mouse.move(chipBox.x + chipBox.width / 2, chipBox.y + chipBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(chipBox.x + 40, bodyBox.y + 160, { steps: 10 });
+  // Same drag ghost/threshold feedback as document title/chip drags.
+  await expect(page.locator(".nl-drag-ghost")).toHaveText("keys");
+  await expect(settings.locator('[data-settings-drop="before"]')).toHaveCount(1);
   await page.mouse.up();
   await page.waitForTimeout(140);
   const order = await page.evaluate(() => {
@@ -327,4 +348,90 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   expect(afterOutside.panes).toEqual(["keys", "tabs", "import"]);
   expect(afterOutside.pipes).toBe(9);
   expect(afterOutside.doc).toBe(beforeDoc);
+
+  // Dragging a settings pane's title bar outside the settings pipe cancels the
+  // same way (ghost exists while dragging, but no drop mark and no reorder).
+  const keysPane = settings.locator('.nl-settings-pane[data-settings-panel="keys"]');
+  const keysHeader = keysPane.locator(":scope > .nl-pane-header");
+  await keysHeader.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(60);
+  const headerBox = (await keysHeader.boundingBox())!;
+  await page.mouse.move(headerBox.x + 60, headerBox.y + headerBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(20, 20, { steps: 8 });
+  await expect(page.locator(".nl-drag-ghost")).toHaveText("keys");
+  await expect(settings.locator("[data-settings-drop]")).toHaveCount(0);
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+  const afterHeaderOutside = await page.evaluate(() => {
+    const embed = document.querySelector(".nl-pipe-settings-embed") as HTMLElement;
+    return {
+      panes: Array.from(embed.querySelectorAll<HTMLElement>(".nl-settings-pane")).map(
+        (pane) => pane.dataset.settingsPanel,
+      ),
+      ghosts: document.querySelectorAll(".nl-drag-ghost").length,
+      doc: window.__niriDemo.serialize(),
+    };
+  });
+  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "import"]);
+  expect(afterHeaderOutside.ghosts).toBe(0);
+  expect(afterHeaderOutside.doc).toBe(beforeDoc);
+});
+
+test("settings inner vertical pipe is centered, resizable by its edge handles, and double-click resets", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  const beforeDoc = await page.evaluate(() => window.__niriDemo.serialize());
+  const geometry = () =>
+    page.evaluate(() => {
+      const stage = document.querySelector(".nl-pipe-settings-embed") as HTMLElement;
+      const wrap = document.querySelector(".nl-settings-inner-wrap") as HTMLElement;
+      const stageRect = stage.getBoundingClientRect();
+      const wrapRect = wrap.getBoundingClientRect();
+      return {
+        ratio: wrapRect.width / stageRect.width,
+        leftGap: wrapRect.left - stageRect.left,
+        rightGap: stageRect.right - wrapRect.right,
+      };
+    });
+  const initial = await geometry();
+  expect(Math.abs(initial.ratio - 0.5)).toBeLessThan(0.03);
+  expect(Math.abs(initial.leftGap - initial.rightGap)).toBeLessThan(3);
+
+  const rightHandle = settings.locator('[data-settings-width-handle="right"]');
+  const handleBox = (await rightHandle.boundingBox())!;
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + handleBox.width / 2 + 110, handleBox.y + handleBox.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(60);
+  const wider = await geometry();
+  expect(wider.ratio).toBeGreaterThan(initial.ratio + 0.08);
+  expect(Math.abs(wider.leftGap - wider.rightGap)).toBeLessThan(3);
+
+  // Left handle shrinks symmetrically while keeping the pipe centered.
+  const leftHandle = settings.locator('[data-settings-width-handle="left"]');
+  const leftBox = (await leftHandle.boundingBox())!;
+  await page.mouse.move(leftBox.x + leftBox.width / 2, leftBox.y + leftBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(leftBox.x + leftBox.width / 2 + 60, leftBox.y + leftBox.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(60);
+  const narrower = await geometry();
+  expect(narrower.ratio).toBeLessThan(wider.ratio - 0.04);
+  expect(narrower.ratio).toBeGreaterThanOrEqual(0.2);
+  expect(Math.abs(narrower.leftGap - narrower.rightGap)).toBeLessThan(3);
+
+  await rightHandle.dblclick();
+  await page.waitForTimeout(60);
+  const reset = await geometry();
+  expect(Math.abs(reset.ratio - 0.5)).toBeLessThan(0.03);
+  expect(Math.abs(reset.leftGap - reset.rightGap)).toBeLessThan(3);
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
 });

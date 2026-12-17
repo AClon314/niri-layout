@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * v3 interaction coverage for the DOM adapter + pop-out surfaces: pane drag
+ * v0.1.0 interaction coverage for the DOM adapter + pop-out surfaces: pane drag
  * between pipes (ghost + drop indicator), splitter resize, Escape cancellation,
  * native wheel scrolling, corrupt
  * storage, reload persistence (including detached-layer recovery) and all
@@ -239,7 +239,7 @@ test("Alt+ArrowLeft at the layout edge is claimed and never navigates browser hi
 
 test("corrupt storage falls back to the seed layout with a warning chip", async ({ page }) => {
   await page.addInitScript(() => {
-    window.localStorage.setItem("niri-layout-demo/v3", "{not json");
+    window.localStorage.setItem("niri-layout-demo/v0.1.0", "{not json");
   });
   await page.goto("/");
   await expect(page.locator("#chip")).toBeVisible();
@@ -267,7 +267,7 @@ test("a detached layer stored before reload is reattached on boot", async ({ pag
     const doc = JSON.parse(window.__niriDemo.serialize());
     const overlay = doc.layers.find((layer: { id: string }) => layer.id === "overlay");
     overlay.detached = true;
-    window.localStorage.setItem("niri-layout-demo/v3", JSON.stringify(doc));
+    window.localStorage.setItem("niri-layout-demo/v0.1.0", JSON.stringify(doc));
   });
   await page.reload();
   await expect.poll(async () => (await snapshot(page)).detached["overlay"]).toBe(false);

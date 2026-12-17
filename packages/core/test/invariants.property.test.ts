@@ -404,7 +404,7 @@ function assertGeometry(doc: LayoutDoc): void {
   const options = geometry.options;
   expect(geometry.layers).toHaveLength(doc.layers.length);
 
-  // Every node in the tree is rendered in v3.
+  // Every node in the tree is rendered in v0.1.0.
   const renderable = new Set(Object.keys(doc.nodes));
   expect(geometry.byId.size).toBe(renderable.size);
   for (const id of renderable) expect(geometry.byId.has(id)).toBe(true);

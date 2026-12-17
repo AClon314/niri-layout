@@ -1063,16 +1063,20 @@ export interface ScrollStep {
 }
 
 /**
- * Scroll offsets needed to reveal `paneId`, from the outermost layer root to
- * the innermost pipe. Offsets are absolute targets, not deltas.
+ * Scroll offsets needed to reveal any node (`paneId` or a pipe branch), from
+ * the outermost layer root to the innermost pipe. Offsets are absolute
+ * targets, not deltas. `center` aligns the node's center with each ancestor
+ * pipe's visible inner box, which composes naturally for nested pipes: each
+ * ancestor has its own native scroller, so no special nested-camera math is
+ * needed.
  */
-export function scrollPlanForPane(
+export function scrollPlanForNode(
   geometry: LayoutGeometry,
-  paneId: PaneId,
+  nodeId: NodeId,
   align: "start" | "nearest" | "center" = "nearest",
   current: Record<NodeId, { left: number; top: number }> = {},
 ): ScrollStep[] {
-  const target = geometry.byId.get(paneId);
+  const target = geometry.byId.get(nodeId);
   if (!target) return [];
   const steps: ScrollStep[] = [];
   let child = target;
@@ -1101,6 +1105,16 @@ export function scrollPlanForPane(
     child = parent;
   }
   return steps;
+}
+
+/** Pane-focused alias of {@link scrollPlanForNode}. */
+export function scrollPlanForPane(
+  geometry: LayoutGeometry,
+  paneId: PaneId,
+  align: "start" | "nearest" | "center" = "nearest",
+  current: Record<NodeId, { left: number; top: number }> = {},
+): ScrollStep[] {
+  return scrollPlanForNode(geometry, paneId, align, current);
 }
 
 /** Every pane box of a layer, in visual order. */

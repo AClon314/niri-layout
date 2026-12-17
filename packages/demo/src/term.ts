@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Terminal adapter for `@niri-layout/core` — v3 model (layers → pipes → panes).
+ * Terminal adapter for `@niri-layout/core` — v0.1.0 model (layers → pipes → panes).
  *
  * Why this file exists: it is the proof that the core is headless. It imports
  * *only* `@niri-layout/core`, maps the boxes from `computeGeometry()` onto
@@ -8,7 +8,7 @@
  * drives the document with the same commands the DOM layer emits for a pointer
  * drag or a splitter resize.
  *
- * In v3 a `Pipe` is a tab group and a scroll tunnel at once: its children are
+ * In v0.1.0 a `Pipe` is a tab group and a scroll tunnel at once: its children are
  * the group's members, a non-root pipe with >1 child, and the horizontal root pipe
  * renders a one-row **strip** at the bottom of its box (`[LABEL] chip chip +`).
  *
@@ -333,7 +333,7 @@ const BASE_LAYER = "workbench";
 const OVERLAY_LAYER = "overlay";
 
 /**
- * The base layer, one of each v3 concept:
+ * The base layer, one of each v0.1.0 concept:
  * - `root` is a horizontal pipe of vertical groups (`| Files | Editor | Tools | Notes |`),
  * - `p-files` scrolls and overflows (the last pane is clipped), with a strip,
  * - `p-editor` uses `flow: "tabs"` (only the active tab is visible),
@@ -972,7 +972,7 @@ function scripted(): void {
   };
 
   paint(
-    "1. seed · v3 pipes carry strips [LABEL] chip chip + · p-files scrolls · p-editor flow:tabs · p-tools fit panes · p-notes nested groups",
+    "1. seed · v0.1.0 pipes carry strips [LABEL] chip chip + · p-files scrolls · p-editor flow:tabs · p-tools fit panes · p-notes nested groups",
   );
 
   history.apply({ type: "focus-pane", paneId: "p-diff" });

@@ -102,6 +102,7 @@ export {
   pipeSizeOf,
   resolveMaxLengthPx,
   planPipeExpand,
+  scrollPlanForNode,
   scrollPlanForPane,
   slotOffsetInPipe,
   type GeometryOverrides,

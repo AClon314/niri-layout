@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { clearLayout, replaceShellCode } from "./helpers.ts";
 
 /**
- * v3.1 strip + touch coverage:
+ * v0.1.0 strip + touch coverage:
  * - every pipe has a default pipeName, rendered as a clickable label button;
  * - the "+" button is pinned (never covered by chips), chips scroll, wheel
  *   scrolls horizontally, active chip auto-scrolls into view;

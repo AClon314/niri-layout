@@ -1,5 +1,5 @@
 /**
- * Layout document model (v3): a z-stack of layers, each layer a tree of Pipes.
+ * Layout document model (v0.1.0): a z-stack of layers, each layer a tree of Pipes.
  *
  * Design in one paragraph: a **Pipe** is a tab group and a scroll tunnel at
  * once. It sits on one axis (`flowAxis`) where its children flow — scrolling
@@ -13,8 +13,14 @@
  * AbortSignals.
  */
 
-/** Schema version of {@link LayoutDoc}. */
-export const LAYOUT_VERSION = 3 as const;
+import corePackage from "../package.json";
+
+/**
+ * Schema version of {@link LayoutDoc}. It is the package version (SemVer):
+ * incompatible fields bump the major version; the greenfield project stays on
+ * 0.1.0 for now. A single source of truth avoids drifting package vs schema.
+ */
+export const LAYOUT_VERSION: string = corePackage.version;
 
 export type NodeId = string;
 export type PaneId = NodeId;

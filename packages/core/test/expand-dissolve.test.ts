@@ -381,7 +381,7 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
           }
         }
         const doc: LayoutDoc = {
-          version: 3,
+          version: "0.1.0",
           layers: [{ id: "L", rootId: "root", activePaneId: paneSeq > 0 ? `p${0}` : null }],
           nodes,
           activeLayerId: "L",

@@ -691,17 +691,6 @@ body.popout-body {
   overflow: hidden;
 }
 
-/*
- * The base stylesheet draws 1px borders on panes; those 2 vertical pixels are
- * not part of core's geometry (it assumes the body is exactly height - header).
- * Dropping the block borders keeps `size: "fit"` panes from clipping their
- * last 2px and keeps pane bodies aligned with strips.
- */
-#layout .nl-pane,
-#root .nl-pane {
-  border-top-width: 0;
-  border-bottom-width: 0;
-}
 
 #layout .nl-layer,
 #root .nl-layer {

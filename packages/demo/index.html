@@ -62,7 +62,7 @@
     <div id="help" class="overlay" hidden>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="help-title">
         <header class="sheet-head">
-          <h2 id="help-title">Keyboard, gestures &amp; the v3 model</h2>
+          <h2 id="help-title">Keyboard, gestures &amp; the v0.1.0 model</h2>
           <button id="help-close" class="btn btn-icon" type="button" aria-label="Close help">×</button>
         </header>
         <div class="sheet-body">
@@ -99,7 +99,7 @@
               <dt>Click a group strip chip</dt>
               <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (settings tab is pinned/not closable)</dd>
               <dt>Click the pipeName tab</dt>
-              <dd>Open the settings pane: a protected embedded vertical multi-pane pipe where <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong> are stacked, scrollable fit-content panes. Reorder them by dragging pane headers or strip chips inside the settings pipe (dragging outside cancels; no detach/nested pipe), and drag splitters to resize (double-click resets fit). The <strong>tabs</strong> pane ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
+              <dd>Open the settings pane: a protected stage pipe wrapping a centered inner vertical multi-pane pipe (default 50% width; drag either edge handle to resize while centered, double-click resets to 50%), where <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong> are stacked, scrollable fit-content panes. Reorder them by dragging pane headers or strip chips with the same themed ghost/threshold as document title drags inside the settings pipe (dragging outside cancels; no detach/nested pipe), and drag splitters to resize (double-click resets fit). The <strong>tabs</strong> pane ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Center</strong> (one-shot center active pane/pipe across ancestor scrollers), <strong>Center follow</strong> (continuous active-follow centering), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
               <dt>Wheel over pipeName · drag pipeName</dt>
               <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
               <dt>Empty layout (NO PANES) · add pane / pipe</dt>
@@ -127,7 +127,7 @@
           <section>
             <h3>Model in one screen</h3>
             <p class="muted">
-              <code>LayoutDoc</code> (version 3) holds a <code>layers</code> z stack (bottom → top). Each
+              <code>LayoutDoc</code> (version 0.1.0) holds a <code>layers</code> z stack (bottom → top). Each
               layer is an independent niri instance: a <code>rootId</code> pipe, its own
               <code>activePaneId</code>, a host-owned <code>style</code> and a <code>detached</code> flag
               while it lives in a pop-out. A <code>pipe</code> is both a tab group and a scroll tunnel:
@@ -155,7 +155,7 @@
               <code>--layout-scroll-padding</code> (4px inner breathing room so the active border is not clipped),
               optional per-pipe <code>Pipe.gap</code> (inherited; <code>null</code> falls back to the root gap). The default
               <code>Default</code> controls are 32px tall. Camera scroll motion is on by default (CSS vars
-              <code>--layout-camera-duration</code> / <code>--layout-camera-easing</code>); turn it off for instant response.
+              <code>--layout-camera-duration</code> / <code>--layout-camera-easing</code>); turn it off for instant response. Camera also has Center (one-shot) and Center follow (continuous, re-centers on focus/layout changes without blocking manual wheel) actions; nested pipe centering composes per ancestor scroller.
             </p>
           </section>
           <section>
@@ -180,7 +180,7 @@
             <p class="muted">
               Every toolbar action is a <code>LayoutCommand</code> applied to an immutable
               <code>LayoutDoc</code> through <code>createHistory</code>. The doc persists to
-              <code>localStorage</code> under <code>niri-layout-demo/v3</code> (debounced 200ms, flushed on
+              <code>localStorage</code> under <code>niri-layout-demo/v0.1.0</code> (debounced 200ms, flushed on
               <code>pagehide</code>) and is restored through <code>deserialize()</code>, with repaired
               issues listed in the warning chip. A layer stored as <code>detached</code> (e.g. the browser
               closed while a pop-out was open) is reattached on boot via
