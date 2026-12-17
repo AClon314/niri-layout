@@ -285,7 +285,7 @@ test("edges are hidden visually by default, but stay interactive and can be show
   await expect
     .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
     .toBeCloseTo(0.9, 1);
-  expect(await pseudoBackground(SOURCE_EDGE)).toContain("255, 0, 0");
+  await expect.poll(() => pseudoBackground(SOURCE_EDGE)).toContain("255, 0, 0");
 });
 
 test("active pane has a thick outer border; extend fades toward the active sibling", async ({
