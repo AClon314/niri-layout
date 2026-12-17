@@ -202,12 +202,20 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
 
 test("strip + separator shadow appears only when the tabs actually overflow", async ({ page }) => {
   await open(page);
-  const strip = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip');
+  await clearLayout(page);
+  await page.keyboard.press("Alt+t");
+  await page.keyboard.press("Alt+t");
+  const pipe = page.locator(".nl-layer.is-active .nl-pipe:not(.is-root)").first();
+  const strip = pipe.locator(":scope > .nl-pipe-strip");
   const add = strip.locator(".nl-pipe-strip-add");
-  await expect(strip).not.toHaveAttribute("data-tabs-overflow", "true");
+  await expect(strip).toBeVisible();
+  // Wide default column: two chips fit, so no separator shadow yet.
+  await expect
+    .poll(() => strip.evaluate((element) => element.getAttribute("data-tabs-overflow")))
+    .not.toBe("true");
   await expect(add).toHaveCSS("box-shadow", "none");
   for (let index = 0; index < 12; index += 1) {
-    await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-add').click();
+    await add.click();
   }
   await expect(strip).toHaveAttribute("data-tabs-overflow", "true");
   await expect
