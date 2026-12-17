@@ -397,7 +397,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   字形 `font-size + 4px`（比早期更醒目）；左侧分隔阴影只在 chips 实际溢出
   （`data-tabs-overflow="true"`）时显示，未满时不显示。非 root 单成员 pipe 不显示 strip；横向 root pipe 始终显示 strip。
 - 点击设置 tab 打开 `.nl-pipe-settings`（挂在同一个 `.nl-pipe` 内，`.nl-pipe.is-settings-open` 会隐藏
-  `.nl-pipe-body`）。设置面板本身是**受保护的舞台 pipe + 内嵌居中竖向 pipe**：外层 `.nl-pipe-settings-embed` 包住 `.nl-settings-inner-wrap`（默认固定 `720px` 阅读宽；受 root `maxLength` 上限约束，窄屏/手机自动铺满可用宽度；左右 `.nl-settings-width-handle` 拖拽调整并保持居中，双击恢复 720px），内层 `.nl-pipe-settings-pipe[data-flow="y"][data-flow-mode="scroll"][data-protected="true"]` 才是可滚动 tabs pipe。root 分区为 `tabs` / `fields` / `keys` / `import json`（非 root 无 `fields`）：每个分区都是受保护的 `.nl-pane.nl-settings-pane`（默认 fit-content 高度、保留 pane header），全部堆叠可见并由原生滚动区一起滚动；`fields` 用原生 HTML `<form>`/`<input>`/`<select>`/`<datalist>` 编辑 root pipe 字段（label、color、flow、resizeMode、gap、stripPosition、maxLength；maxLength 可自由输入合法 CSS 长度，预设 100% / 100vw / 100vh / 100vmin / 100vmax / none），新子 pipe 会从 root 继承这些 traits。可在设置管道内拖动 pane 头栏/条带 chip 重排（同文档 drag 的 4px 阈值/主题化 ghost，拖出即取消）、拖 `.nl-settings-splitter` 调整高度（双击恢复 fit），不会脱离布局或新建嵌套 pipe。复用 `.nl-pipe` /
+  `.nl-pipe-body`）。设置面板本身是**受保护的舞台 pipe + 内嵌居中竖向 pipe**：外层 `.nl-pipe-settings-embed` 包住 `.nl-settings-inner-wrap`（默认固定 `720px` 阅读宽；受 root `maxLength` 上限约束，窄屏/手机自动铺满可用宽度；左右 `.nl-settings-width-handle` 拖拽调整并保持居中，双击恢复 720px），内层 `.nl-pipe-settings-pipe[data-flow="y"][data-flow-mode="scroll"][data-protected="true"]` 才是可滚动 tabs pipe。root 分区为 `tabs` / `fields` / `keys` / `import json`（非 root 无 `fields`）：每个分区都是受保护的 `.nl-pane.nl-settings-pane`（默认 fit-content 高度、保留 pane header），全部堆叠可见并由原生滚动区一起滚动；`fields` 用原生 HTML `<form>` 按 `<fieldset>` 分成两组：**Root pipe only（无继承链）** = `label`/`color`；**Inherited traits（新子 pipe 继承）** = `flow`、`resizeMode`、`gap`、`stripPosition`、`maxLength`（datalist 预设 100% / 100vw / 100vh / 100vmin / 100vmax / none，也可自由输入合法 CSS 长度）。可在设置管道内拖动 pane 头栏/条带 chip 重排（同文档 drag 的 4px 阈值/主题化 ghost，拖出即取消）、拖 `.nl-settings-splitter` 调整高度（双击恢复 fit），不会脱离布局或新建嵌套 pipe。复用 `.nl-pipe` /
   `.nl-pipe-body[data-flow="y"]`（原生可滚动、滚动条/overscroll 与普通 pipe 相同）/ `.nl-pipe-track` /
   `.nl-pipe-strip` 机制；面板是 runtime UI，不写进 `LayoutDoc`：
   `settingsPipeId` / `settingsActiveTab` 只在 DOM runtime，带 `data-protected="true"`、没有 doc `data-node-id`；
@@ -456,6 +456,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   - 悬停/拖动 edge 时，高亮直接画在真实节点的 `::after` 上（跟随滚动、预览、transform 过渡、Expand/fill 合成几何）：
     不含激活 pane 的对侧节点是 `.is-edge-target.is-edge-peer`（圆角 2px 虚线框）；含激活 pane / 被调整侧是
     `.is-edge-target.is-edge-fade` + `data-edge-dir="left|right|up|down"`（同一圆角虚线 primitive + 方向 mask 渐变透明 0–50%→可见，fade 透明度固定 50% / `opacity:.5`）。
+    对角拖拽 hover 时 `.nl-root[data-corner-cursor="nwse|nesw"]` 覆盖 splitter 的水平/垂直 cursor，显示 `nwse-resize`（↖↘）/`nesw-resize`（↗↙）。
     **resize 配对（两个相邻节点）现在连接成一个外框虚线 bbox**：两节点都加 `.is-edge-pair` + `data-edge-side="trailing|leading"`，root `data-edge-axis="x|y"`，CSS 用 `--_nl-edge-pair-gap` 把共享侧各延伸半个 gap 并去掉中间边框，圆角只留外侧——纯 CSS 伪元素，无 overlay div、无 JS 坐标复制。
   - **激活 pane 的实线粗 border 始终显示**（包括 edge 悬停/调整大小期间，不再被隐藏）；`data-edge-mode="extend|resize"`。
     被调整节点含 active pane 时 fade 方向指向被拖边缘（水平边缘→右半、垂直边缘→下半；resize 配对的 next 侧→左/上半）。
@@ -465,6 +466,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   - 拖拽/调整期间 `.nl-root.is-resizing` / `.is-dragging` 禁用 transform transition，splitter 碰撞箱与节点不错位。
 - 点击 pane 内容只聚焦不滚动父 pipe（`pointerdown` 的 focus 路径 `reveal=false`，`applyDoc` 不自动
   scrollIntoView，`handle.focusPane()` 也不滚动）；否则部分可见的大 pane 会每次点击在顶部/底部对齐之间反复横跳。
+- **标题栏/条带自定义渲染**：`.nl-pane-title` 是 named inline-size container（`container-name: nl-pane-title`）；`renderPaneTitle` / `titleSlot` 注入的自定义控件应在空间不足时让标题文本先收缩（`.nl-pane-title-text` flex shrink），控件自身 `min-width:0`，可用 `@container nl-pane-title (...)` 做响应式收纳。shell 工具条已按此实现：标题文字先截断，随后隐藏 runtime select，Run/Clear 始终可见；tabs 的外层 `.nl-pipe-strip-tab` 仍由库控制最大宽度/省略号，`renderStripChip` 只替换内部内容。
 - **独占 pane hook**：`mountOptions.paneExclusive(pane)` 返回 true 的 pane 会标记 `.is-exclusive`，layout 跳过其拖拽/背景滚轮/键盘快捷键（Demo 对 iframe 启用，并让窗口快捷键让路）；iframe 的 sandbox 额外允许 `allow-pointer-lock allow-presentation`，让 FPS/3D 游戏可捕获鼠标。这是 host hook 而不是 core schema/独占模式字段。
 - **空布局提示**：`NO PANES` 的 `#empty-hint` 在 root settings 打开时由 CSS `:has(.nl-pipe.is-root.is-settings-open)` 隐藏，不会透在设置面板底下。
 - **双击标题**：双击 pane 标题栏（`.nl-pane-header`）或 pipe 标题/chip，切换 **Full niri**（目标 100%

@@ -214,6 +214,56 @@ test("shell editor toggle falls back to the native plain textarea for new JS she
   await expect(cmShell).toBeVisible();
 });
 
+test("shell title toolbar stays usable when the pane becomes narrow", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Alt+Shift+E");
+  await expect(page.locator(".nl-pane .nl-shell-editor .cm-editor")).toHaveCount(1);
+  const shellPane = page.locator(".nl-pane.pane-kind-shell").last();
+  const shellId = await shellPane.getAttribute("data-pane-id");
+  const pipeId = await page.evaluate((id) => {
+    const handle = window.__niriDemo.handle;
+    return handle.geometry.byId.get(id!)!.parentId!;
+  }, shellId);
+  const setWidth = async (width: number) => {
+    await page.evaluate(({ id, w }) => {
+      const demo = window.__niriDemo;
+      demo.history.apply({ type: "set-node-size", nodeId: id, size: w });
+      demo.handle.update(demo.history.doc);
+    }, { id: pipeId, w: width });
+    await page.waitForTimeout(120);
+  };
+  const boxes = async () => {
+    const pane = (await shellPane.boundingBox())!;
+    const run = (await shellPane.locator(".nl-shell-run").boundingBox())!;
+    const clear = (await shellPane.locator(".nl-shell-clear").boundingBox())!;
+    return { pane, run, clear };
+  };
+
+  await setWidth(330);
+  await expect(shellPane.locator(".nl-shell-runtime")).toBeVisible();
+  let layout = await boxes();
+  expect(layout.run.x).toBeGreaterThanOrEqual(layout.pane.x);
+  expect(layout.run.x + layout.run.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+  expect(layout.clear.x + layout.clear.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+
+  await setWidth(210);
+  await expect(shellPane.locator(".nl-shell-runtime")).toBeHidden();
+  await expect(shellPane.locator(".nl-shell-run")).toBeVisible();
+  await expect(shellPane.locator(".nl-shell-clear")).toBeVisible();
+  layout = await boxes();
+  expect(layout.run.x).toBeGreaterThanOrEqual(layout.pane.x);
+  expect(layout.run.x + layout.run.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+  expect(layout.clear.x + layout.clear.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+  // Run remains clickable (executes the default niri.addPane code).
+  const beforePanes = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
+  await shellPane.locator(".nl-shell-run").click();
+  await expect
+    .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))
+    .toBe(beforePanes + 1);
+});
+
 test("CodeMirror shell highlights JS, completes niri API and loads lazily", async ({ page }) => {
   await open(page);
   const scriptRequests: string[] = [];

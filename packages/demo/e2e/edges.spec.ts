@@ -757,7 +757,44 @@ test("diagonal corner drag resizes pane and owning pipe across both axes in one 
     };
   });
   const box = (await page.locator('.nl-pane[data-pane-id="source"]').boundingBox())!;
-  // Top-right corner: drag right (grow root-x column width) and up (grow pane height).
+  // All four corners expose diagonal resize cursors (and the splitter's
+  // horizontal/vertical cursor comes back in the middle of the edge).
+  for (const [corner, expected] of [
+    ["nw", "nwse-resize"],
+    ["ne", "nesw-resize"],
+    ["sw", "nesw-resize"],
+    ["se", "nwse-resize"],
+  ] as const) {
+    const x = corner.includes("w") ? box.x + 4 : box.x + box.width - 4;
+    const y = corner.includes("n") ? box.y + 4 : box.y + box.height - 4;
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(50);
+    const cursor = await page.evaluate(
+      ({ x: px, y: py }) => {
+        const el = document.elementFromPoint(px, py);
+        return {
+          cursor: el ? getComputedStyle(el).cursor : null,
+          attr: document.querySelector(".nl-root")?.getAttribute("data-corner-cursor"),
+        };
+      },
+      { x, y },
+    );
+    expect(cursor).toEqual({ cursor: expected, attr: expected === "nwse-resize" ? "nwse" : "nesw" });
+  }
+  const edgeMid = await edgeCenter(page, SOURCE_EDGE);
+  await page.mouse.move(edgeMid.x, edgeMid.y);
+  await page.waitForTimeout(50);
+  expect(
+    await page.evaluate(() => document.querySelector(".nl-root")?.getAttribute("data-corner-cursor")),
+  ).toBeNull();
+  expect(
+    await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el ? getComputedStyle(el).cursor : null;
+    }, edgeMid),
+  ).toBe("row-resize");
+
+  // Bottom-right corner: drag right (grow root-x column width) and up (grow pane height).
   await page.mouse.move(box.x + box.width - 4, box.y + 4);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 4 + 40, box.y + 4 - 40, { steps: 8 });

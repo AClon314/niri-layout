@@ -59,9 +59,31 @@ export const SHELL_STYLES = /* css */ `
 .nl-shell-bar.is-in-title {
   justify-content: flex-end;
   overflow: hidden;
+  /* Never shrink the control group: the title text collapses first, then the
+     container query hides the runtime select before Run/Clear could clip. */
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
 }
 .nl-shell-bar.is-in-title .nl-shell-status { display: none; }
 .nl-shell-bar.is-in-title .nl-shell-tag { display: none; }
+/* Responsive toolbar in the pane title: first the title text collapses, then
+   the runtime select shrinks/hides before Run/Clear can ever be clipped. */
+.nl-shell-bar.is-in-title .nl-shell-runtime {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 128px;
+}
+.nl-shell-bar.is-in-title .nl-shell-btn {
+  flex: 0 0 auto;
+}
+@container nl-pane-title (max-width: 220px) {
+  .nl-shell-bar.is-in-title .nl-shell-runtime { display: none; }
+}
+@container nl-pane-title (max-width: 150px) {
+  .nl-shell-bar.is-in-title .nl-shell-btn { padding-inline: 4px; }
+}
 
 .nl-shell-tag {
   color: var(--_nl-shell-accent);

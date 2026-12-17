@@ -488,6 +488,21 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   const form = settings.locator(".nl-pipe-settings-form");
   await expect(form).toHaveCount(1);
   expect(await form.evaluate((node) => node.tagName)).toBe("FORM");
+  // Fields are grouped into root-only identity vs inherited traits sections.
+  await expect(settings.locator('fieldset[data-settings-section="identity"]')).toHaveCount(1);
+  await expect(settings.locator('fieldset[data-settings-section="inherited"]')).toHaveCount(1);
+  await expect(settings.locator('[data-settings-section="identity"] legend')).toHaveText(
+    "Root pipe only (not inherited)",
+  );
+  await expect(settings.locator('[data-settings-section="inherited"] legend')).toHaveText(
+    "Inherited traits (new child pipes inherit)",
+  );
+  await expect(
+    settings.locator('[data-settings-section="identity"] [data-settings-field]'),
+  ).toHaveCount(2);
+  await expect(
+    settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
+  ).toHaveCount(5);
   await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="flow"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="resizeMode"]')).toHaveCount(1);

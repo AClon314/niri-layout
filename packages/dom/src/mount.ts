@@ -1894,13 +1894,38 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       return node;
     };
 
-    form.appendChild(
+    const section = (key: string, legendText: string): HTMLFieldSetElement => {
+      const fieldset = el("fieldset", {
+        className: "nl-pipe-settings-fieldset",
+        attrs: { "data-settings-section": key },
+      }) as HTMLFieldSetElement;
+      fieldset.appendChild(
+        el("legend", { className: "nl-pipe-settings-legend", text: legendText }),
+      );
+      return fieldset;
+    };
+    const identitySection = section(
+      "identity",
+      t("dom.settings.fields.sections.identity"),
+    );
+    identitySection.appendChild(
       fieldRow("label", t("dom.settings.fields.label"), textInput(pipe.label ?? "", t("dom.settings.fields.labelPlaceholder"))),
     );
-    form.appendChild(
+    identitySection.appendChild(
       fieldRow("color", t("dom.settings.fields.color"), textInput(pipe.color ?? "", t("dom.settings.fields.colorPlaceholder"))),
     );
-    form.appendChild(
+    identitySection.appendChild(
+      el("p", {
+        className: "nl-pipe-settings-note muted",
+        text: t("dom.settings.fields.sections.identityNote"),
+      }),
+    );
+    form.appendChild(identitySection);
+    const inheritedSection = section(
+      "inherited",
+      t("dom.settings.fields.sections.inherited"),
+    );
+    inheritedSection.appendChild(
       fieldRow(
         "flow",
         t("dom.settings.fields.flow"),
@@ -1913,7 +1938,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         ),
       ),
     );
-    form.appendChild(
+    inheritedSection.appendChild(
       fieldRow(
         "resizeMode",
         t("dom.settings.fields.resizeMode"),
@@ -1939,8 +1964,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       },
     }) as HTMLInputElement;
     gapInput.value = pipe.gap === undefined ? "" : String(pipe.gap);
-    form.appendChild(fieldRow("gap", t("dom.settings.fields.gap"), gapInput));
-    form.appendChild(
+    inheritedSection.appendChild(fieldRow("gap", t("dom.settings.fields.gap"), gapInput));
+    inheritedSection.appendChild(
       fieldRow(
         "stripPosition",
         t("dom.settings.fields.stripPosition"),
@@ -1966,13 +1991,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       datalist.appendChild(option);
     }
     maxLengthWrap.appendChild(datalist);
-    form.appendChild(maxLengthWrap);
-    form.appendChild(
+    inheritedSection.appendChild(maxLengthWrap);
+    inheritedSection.appendChild(
       el("p", {
         className: "nl-pipe-settings-note muted",
         text: t("dom.settings.fields.note"),
       }),
     );
+    form.appendChild(inheritedSection);
     slot.replaceChildren(form);
   }
 

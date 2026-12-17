@@ -663,6 +663,14 @@ export const LAYOUT_STYLES = `
   overflow: hidden;
   white-space: nowrap;
   text-transform: none;
+  /* Named inline-size container: host controls mounted in a custom title can
+     respond with @container queries (e.g. the shell toolbar drops its select
+     before Run/Clear would be clipped). */
+  container-type: inline-size;
+  container-name: nl-pane-title;
+}
+.nl-root .nl-pane-title > :not(.nl-pane-title-text) {
+  min-width: 0;
 }
 .nl-root .nl-pane-title-text {
   flex: 1 1 auto;
@@ -765,6 +773,14 @@ export const LAYOUT_STYLES = `
 .nl-root[data-splitters="visible"] .nl-pipe:hover .nl-splitter::after { opacity: .85; }
 .nl-root[data-splitters="visible"] .nl-splitter.is-resizing::after,
 .nl-root[data-splitters="visible"] .nl-splitter:hover::after { opacity: 1; }
+
+/* Diagonal corner drag cursor: JS marks the corner under a mouse hover; the
+   modifier overrides explicit child cursors (splitter/header/buttons) while
+   the pointer is in a pane/pipe corner hit zone. */
+.nl-root[data-corner-cursor="nwse"],
+.nl-root[data-corner-cursor="nwse"] * { cursor: nwse-resize !important; }
+.nl-root[data-corner-cursor="nesw"],
+.nl-root[data-corner-cursor="nesw"] * { cursor: nesw-resize !important; }
 
 /* --- pipe settings tab --------------------------------------------------- */
 
@@ -990,6 +1006,26 @@ export const LAYOUT_STYLES = `
   flex: 0 0 auto;
 }
 .nl-root .nl-settings-embed-tab { cursor: pointer; }
+.nl-root .nl-pipe-settings-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--layout-ui-gap) * .7);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nl-root .nl-pipe-settings-fieldset + .nl-pipe-settings-fieldset {
+  padding-top: calc(var(--layout-ui-gap) * .6);
+  border-top: 1px solid var(--layout-pane-border);
+}
+.nl-root .nl-pipe-settings-legend {
+  padding: 0;
+  margin: 0 0 2px;
+  font: 600 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  color: var(--layout-pane-header-fg);
+  opacity: .9;
+}
 .nl-root .nl-pipe-settings-form {
   display: flex;
   flex-direction: column;

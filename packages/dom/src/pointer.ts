@@ -652,7 +652,37 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     return null;
   }
 
-  function beginCornerResize(event: PointerEvent, nodeId: NodeId, grabEl: HTMLElement): boolean {
+  function setCornerCursor(cursor: "nwse" | "nesw" | null): void {
+    if (cursor) host.root.dataset.cornerCursor = cursor;
+    else delete host.root.dataset.cornerCursor;
+  }
+
+  function cornerCursorFor(corner: string): "nwse" | "nesw" {
+    return corner === "nw" || corner === "se" ? "nwse" : "nesw";
+  }
+
+  function updateCornerCursor(event: PointerEvent): void {
+    if (drag || resize || cornerResize) return;
+    const target = event.target as Element | null;
+    if (
+      event.pointerType === "touch" ||
+      !(target instanceof Element) ||
+      !host.root.contains(target) ||
+      isInteractiveTarget(target)
+    ) {
+      setCornerCursor(null);
+      return;
+    }
+    const corner = findCornerNode(event.clientX, event.clientY);
+    setCornerCursor(corner ? cornerCursorFor(corner.corner) : null);
+  }
+
+  function beginCornerResize(
+    event: PointerEvent,
+    nodeId: NodeId,
+    grabEl: HTMLElement,
+    corner: string,
+  ): boolean {
     if (!resizeEnabled) return false;
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
@@ -707,6 +737,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       targets,
       moved: false,
     };
+    setCornerCursor(cornerCursorFor(corner));
     try {
       grabEl.setPointerCapture(event.pointerId);
     } catch {
@@ -746,6 +777,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     host.previewSizes(null);
     host.setResizing(false);
+    setCornerCursor(null);
     if (!commit || !state.moved) return;
     const sizes = state.targets
       .filter((target) => Math.abs(target.size - target.startExtent) >= 0.5)
@@ -878,7 +910,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           host.getNodeElement(cornerNode.nodeId) ??
           target.closest<HTMLElement>(".nl-pane, .nl-pipe") ??
           (target as HTMLElement);
-        if (beginCornerResize(event, cornerNode.nodeId, cornerEl)) return;
+        if (beginCornerResize(event, cornerNode.nodeId, cornerEl, cornerNode.corner)) return;
       }
     }
 
@@ -1001,7 +1033,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     if (resize && event.pointerId === resize.pointerId) {
       onResizePointerMove(event);
+      return;
     }
+    updateCornerCursor(event);
   };
 
   // --- unified node drag: pane header / strip chip / pipe label -----------
@@ -2387,6 +2421,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     finishDrag(false);
     finishResize(false);
     finishCornerResize(false);
+    setCornerCursor(null);
     stripSwipe = null;
     hoveredEdge = null;
     applyEdgeHighlight();
@@ -2411,6 +2446,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       finishDrag(false);
       finishResize(false);
       finishCornerResize(false);
+      setCornerCursor(null);
       stripSwipe = null;
       if (suppressTimer !== null) win.clearTimeout(suppressTimer);
       scheduler.cancel();
