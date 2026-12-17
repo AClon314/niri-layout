@@ -501,7 +501,7 @@ test("touch: tap, swipe, long-press drag, pane header drag and splitter resize",
   await page.evaluate(() => {
     document.querySelector<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] .nl-pipe-strip-tabs')!.scrollLeft = 0;
   });
-  const swipeChip = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab`).nth(1).boundingBox())!;
+  const swipeChip = (await page.locator(`${GRAPH_STRIP} .nl-pipe-strip-tab`).first().boundingBox())!;
   const sx = swipeChip.x + swipeChip.width / 2;
   const sy = swipeChip.y + swipeChip.height / 2;
   await touch("touchStart", sx, sy);
