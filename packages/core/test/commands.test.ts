@@ -12,6 +12,7 @@ import {
   layerRootPipe,
   resolveBounds,
   sameDoc,
+  resolvePipeTraits,
   validateCommand,
   type CommandBounds,
   type Layer,
@@ -1206,6 +1207,56 @@ describe("set-resize-mode", () => {
         mode: "bogus" as unknown as "extend",
       }),
     ).toBe('set-resize-mode: mode must be "extend" | "resize"');
+  });
+});
+
+describe("title double-click and new pane type commands", () => {
+  test("set-title-double-click updates global doc field and rejects invalid modes", () => {
+    const doc = baseDoc();
+    expect(applyCommand(doc, { type: "set-title-double-click", mode: "niri" })).toBe(doc);
+    const web = applyCommand(doc, { type: "set-title-double-click", mode: "web" });
+    expect(web.titleDoubleClick).toBe("web");
+    expect(applyCommand(web, { type: "set-title-double-click", mode: "web" })).toBe(web);
+    const screen = applyCommand(web, { type: "set-title-double-click", mode: "screen" });
+    expect(screen.titleDoubleClick).toBe("screen");
+    const niri = applyCommand(screen, { type: "set-title-double-click", mode: "niri" });
+    expect(niri.titleDoubleClick).toBeUndefined();
+    expect(
+      validateCommand(doc, {
+        type: "set-title-double-click",
+        mode: "bogus" as unknown as "niri",
+      }),
+    ).toBe('set-title-double-click: mode must be "niri" | "web" | "screen"');
+  });
+
+  test("set-pipe-new-pane-type is inherited with null reset and validates values", () => {
+    const doc = baseDoc();
+    expect(
+      applyCommand(doc, { type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "shell" }),
+    ).toBe(doc);
+    const graph = applyCommand(doc, {
+      type: "set-pipe-new-pane-type",
+      pipeId: "p1",
+      newPaneType: "graph",
+    });
+    expect((graph.nodes.p1 as Pipe).newPaneType).toBe("graph");
+    expect(resolvePipeTraits(graph, "p1").newPaneType).toBe("graph");
+    expect(
+      applyCommand(graph, { type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "graph" }),
+    ).toBe(graph);
+    const reset = applyCommand(graph, {
+      type: "set-pipe-new-pane-type",
+      pipeId: "p1",
+      newPaneType: null,
+    });
+    expect((reset.nodes.p1 as Pipe).newPaneType).toBeNull();
+    expect(resolvePipeTraits(reset, "p1").newPaneType).toBe("shell");
+    expect(
+      validateCommand(doc, { type: "set-pipe-new-pane-type", pipeId: "zzz", newPaneType: "graph" }),
+    ).toBe("set-pipe-new-pane-type: unknown pipe zzz");
+    expect(
+      validateCommand(doc, { type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "" }),
+    ).toBe("set-pipe-new-pane-type: newPaneType must be a non-empty string or null");
   });
 });
 

@@ -57,14 +57,20 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
   };
   return {
     kinds: [...(host?.kinds ?? [])],
-    addPane(kind = "list", options: ShellPaneOptions = {}): string {
+    addPane(kind, options: ShellPaneOptions = {}): string {
+      // Omitted kind is resolved by the host from the target pipe's inherited
+      // newPaneType trait (default JS shell); never hardcode a host kind here.
       const id = requireHost().addPane(kind, options);
-      if (!id) throw new Error(active.t("shell.errors.addPaneFailed", { kind }));
+      if (!id) {
+        throw new Error(active.t("shell.errors.addPaneFailed", { kind: kind ?? "default" }));
+      }
       return id;
     },
-    addPipe(kind = "list", options: Omit<ShellPaneOptions, "pipeId"> = {}): string {
+    addPipe(kind, options: Omit<ShellPaneOptions, "pipeId"> = {}): string {
       const id = requireHost().addPipe(kind, options);
-      if (!id) throw new Error(active.t("shell.errors.addPipeFailed", { kind }));
+      if (!id) {
+        throw new Error(active.t("shell.errors.addPipeFailed", { kind: kind ?? "default" }));
+      }
       return id;
     },
     runAction(actionId: string): boolean {

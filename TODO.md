@@ -55,6 +55,7 @@
 | M6.38 | 根字段表单 / 连体 resize bbox / 角点拖拽 / 独占 hook：settings 内嵌竖管默认固定 720px 受 root maxLength cap（窄屏铺满）；root `fields` tab 原生 HTML form（label/color/flow/resizeMode/gap/stripPosition/maxLength datalist）；新的子 pipe 继承 traits；edge 命中带 `--layout-edge-hit-size: calc(control * .65)` 按 density；resize 相邻两节点 CSS `.is-edge-pair` 连体外框虚线（无 overlay）；四对角点拖拽（pane + 最近祖先 pipe 双轴，`resize-nodes` 单 undo）；`Pane.paneType` 明确类型不再 fallback title；`paneExclusive` hook + iframe sandbox allow-pointer-lock；shell 编辑器 CodeMirror/plain textarea 切换；NO PANES hint 在 root settings 下隐藏 | ✅ | 2026-12-17 |
 | M6.39 | 精修：shell title 工具条响应式（`.nl-pane-title` container query，标题先省略→隐藏 runtime select，Run/Clear 始终可见；title slot 自定义渲染契约）；四角拖拽 diagonal cursor（`data-corner-cursor=nwse|nesw` 覆盖水平/垂直）；fields 原生表单按 `<fieldset>` 分 Root-only（label/color）与 Inherited traits（当时含 resizeMode，M6.40 改为全局） | ✅ | 2026-12-17 |
 | M6.40 | 精确修正：专用 `.nl-pane-title-slot[data-drag-handle]` + `PaneParts.titleSlot/titleText`；shell 标题槽修正（≤220px 隐藏 select，≤150px Run/Clear 变 24px 图标 ▶/⌫，窄 header resize 隐藏尾标，Run/Clear 永不裁切消失）；`resizeMode` 改为 `LayoutDoc.resizeMode` 全局属性 + `set-resize-mode` 命令（不继承）；`maxLength` 无限制统一用 `null`（拒绝 `"none"`/空串，UI 留空=null，datalist 移除 none）；`[data-drag-handle]` 拖拽契约 + 独占 iframe 标题槽可拖拽（local mock 徽标可移动 pane） | ✅ | 2026-12-17 |
+| M6.41 | 全局 fields 增 `titleDoubleClick`（`LayoutDoc.titleDoubleClick?: "niri"|"web"|"screen"` 默认 niri + `set-title-double-click`，双击 title bar/条带标题按全局动作 Full niri / Web fill / Screen；root niri/screen 回退原生全屏，标题槽交互控件不触发）；继承 fields 增 `newPaneType`（`Pipe.newPaneType?: string|null` 默认 `"shell"`，`set-pipe-new-pane-type`，`MountOptions.paneTypes` 提供选项）；统一所有新建 tab/pane 语义（demo `resolveNewPaneKind` + `insertNewPane`/`addPipeOfKind` 覆盖空布局点击/Alt+T/settings +/strip +/JS shell；popout/TUI 同 trait；shell-web runner 省略 kind 透传 undefined 不再硬编码 list）；顺手修复 groupPanes 跨层移动后遗留无效 activePaneId | ✅ | 2026-12-17 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 
@@ -73,7 +74,7 @@
 - [x] 只有 active 层可交互（其它层 `inert` + `pointer-events:none`）。
 - [x] **Pipe** 取代 column：`flowAxis` 畅通（可滚动）、交叉轴固定（子节点铺满）。
 - [x] `Pipe.flow: "scroll" | "tabs"`：默认 `scroll` 按 size 堆叠滚动；`tabs` 只呈现一个当前 tab（activePane 所在子节点，否则第一个）并填满 inner（扣 strip），其他 tab 隐藏但保留 DOM，通过 strip 切换。`size:"fill"` 仍表示平分剩余空间（与 flow 无关）。
-- [x] **继承 traits**：`flow` / `gap` / `stripPosition` / `maxLength` 省略=继承父 pipe，显式覆盖，`null` 对前三者重置默认、对 maxLength 表示无限制；`resolvePipeTraits` 用 WeakMap(不可变 doc) 缓存；新插入子 pipe 默认继承；`maxLength` 默认 `"100%"`，无限制统一用 `null`（不用 `"none"`/`""`；`%` 相对父可见 DOM 长度，支持 px/vw/vh/vmin/vmax 等）。`resizeMode` 是 `LayoutDoc.resizeMode` 全局文档属性（默认 `"extend"`，`set-resize-mode`），不继承。
+- [x] **继承 traits**：`flow` / `gap` / `stripPosition` / `maxLength` / `newPaneType` 省略=继承父 pipe，显式覆盖，`null` 对 flow/gap/stripPosition 重置默认、对 newPaneType 重置默认 `"shell"`、对 maxLength 表示无限制；`resolvePipeTraits` 用 WeakMap(不可变 doc) 缓存；新插入子 pipe 默认继承；`maxLength` 默认 `"100%"`，无限制统一用 `null`（不用 `"none"`/`""`；`%` 相对父可见 DOM 长度，支持 px/vw/vh/vmin/vmax 等）；`newPaneType` 默认 `"shell"`（JS shell），统一驱动空白处点击、顶栏/Alt+T、strip/settings +、shell 省略 kind、pop-out 与 TUI 新建。`resizeMode` / `titleDoubleClick` 是 `LayoutDoc` 全局文档属性（默认 `"extend"` / `"niri"`，`set-resize-mode` / `set-title-double-click`），不继承。
 - [x] **Size**：`number | "fit" | "fill"`；省略 size 时：沿 x 轴默认 ~50% 可见长度（横向滚动列），沿 y 轴默认 `"fit"`（内容高度）。
 - [x] `"fit"` 由 DOM 测量回填（`.nl-pane-content` 自然高度 + header），无测量环境用 min/default 兜底。
 - [x] **Pipe = TabGroup**：一个 Pipe 独占一个标签组，`label`/`color` 是组身份；scroll 模式子节点沿
@@ -112,8 +113,8 @@ packages/demo/{index.html,src/{main,layoutDoc,term,perf}.ts,perf.html,e2e/*.spec
 ```ts
 LayoutDoc { version: 3, layers: Layer[], nodes: Record<NodeId, Pipe|Pane>, activeLayerId }
 Layer   { id, rootId, activePaneId, style?, detached? }
-LayoutDoc { version, resizeMode?, layers, nodes, activeLayerId }
-Pipe    { kind:"pipe", id, flowAxis, children, size?, flow?, minSize?, label, color?, gap?, stripPosition?, maxLength? }
+LayoutDoc { version, resizeMode?, titleDoubleClick?, layers, nodes, activeLayerId }
+Pipe    { kind:"pipe", id, flowAxis, children, size?, flow?, minSize?, label, color?, gap?, stripPosition?, maxLength?, newPaneType? }
 Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 ```
 

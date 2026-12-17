@@ -70,6 +70,29 @@ describe("@niri-layout/shell-web runtime", () => {
     expect(host.actionsSeen).toEqual(["help"]);
   });
 
+  test("omitted kind is forwarded as undefined so the host resolves newPaneType", () => {
+    const seen: Array<string | undefined> = [];
+    const host: ShellHost = {
+      kinds: ["shell"],
+      addPane(kind) {
+        seen.push(kind);
+        return "resolved";
+      },
+      addPipe(kind) {
+        seen.push(kind);
+        return "pipe";
+      },
+      runAction() {
+        return true;
+      },
+      closeAll() {},
+    };
+    const api = createNiriShellApi(host);
+    expect(api.addPane()).toBe("resolved");
+    expect(api.addPipe()).toBe("pipe");
+    expect(seen).toEqual([undefined, undefined]);
+  });
+
   test("missing bridge yields actionable message; bridge errors append to output", async () => {
     const host = makeHost();
     const missing = await runShellCode("nodejs", "return 1", host);

@@ -170,6 +170,26 @@ describe("TUI session parity with Web flows", () => {
     );
   });
 
+  test("newPaneType trait drives TUI add-pane/add-pipe and sets paneType", () => {
+    const base = seedDoc();
+    const root = base.layers.find((layer) => layer.id === base.activeLayerId)!.rootId;
+    const doc = applyCommand(base, {
+      type: "set-pipe-new-pane-type",
+      pipeId: root,
+      newPaneType: "graph",
+    });
+    const session = createTermSession(doc, 110, 32);
+    const countPanes = () =>
+      Object.values(session.history.doc.nodes).filter((node) => node.kind === "pane");
+    type(session, "\u001bt");
+    const addedPane = getNode(session.history.doc, activePane(session)!) as { paneType?: string };
+    expect(addedPane.paneType).toBe("graph");
+    type(session, "\u001bT");
+    const addedPipePane = getNode(session.history.doc, activePane(session)!) as { paneType?: string };
+    expect(addedPipePane.paneType).toBe("graph");
+    expect(countPanes().length).toBeGreaterThan(0);
+  });
+
   test("layers: overlay toggle, layer next/prev, layers panel and help panel", () => {
     const session = createTermSession(undefined, 110, 32);
     expect(session.history.doc.layers.length).toBe(2);

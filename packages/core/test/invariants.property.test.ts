@@ -102,7 +102,7 @@ interface PlanItem {
 }
 
 const planItemArb: fc.Arbitrary<PlanItem> = fc.record({
-  op: fc.nat(25),
+  op: fc.nat(29),
   a: fc.nat(11),
   b: fc.nat(11),
   c: fc.nat(5),
@@ -130,7 +130,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
   const anyNodeId = pick(nodeIds, item.a) ?? "missing";
   const index = item.b - 2;
 
-  switch (item.op % 28) {
+  switch (item.op % 30) {
     case 0:
       return { type: "insert-pane", pane: makePane(fresh("N")), parentId: pipeId, index };
     case 1:
@@ -331,6 +331,17 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
         index,
       };
     }
+    case 28:
+      return {
+        type: "set-title-double-click",
+        mode: item.flag ? "bogus" : item.c % 3 === 0 ? "web" : item.c % 3 === 1 ? "screen" : "niri",
+      } as LayoutCommand;
+    case 29:
+      return {
+        type: "set-pipe-new-pane-type",
+        pipeId: item.flag ? "missing" : pipeId,
+        newPaneType: item.b % 3 === 0 ? null : item.c % 2 === 0 ? "graph" : "",
+      };
     default:
       return {
         type: "focus-pane",

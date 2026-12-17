@@ -21,6 +21,7 @@ export {
   type LayoutHandle,
   type MountOptions,
   type PaneHeaderContext,
+  type PaneTypeOption,
   type PaneParts,
   type PipeSettingsHostContext,
   type PipeSettingsTab,

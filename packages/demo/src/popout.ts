@@ -27,6 +27,7 @@ import {
   loadShellEditorMode,
   makePane,
   paneKindOf,
+  resolveNewPaneKind,
   type PaneKind,
 } from "./layoutDoc.ts";
 import { createDemoPaneHooks } from "./demoHooks.ts";
@@ -36,6 +37,14 @@ const root = document.getElementById("root");
 if (!(root instanceof HTMLElement)) throw new Error("popout: missing #root");
 const i18n = createAppI18n(loadLocale());
 syncDocumentLocale(i18n);
+function paneTypeChoices(): Array<{ id: string; label: string }> {
+  return ALL_PANE_KINDS.map((kind) => ({
+    id: kind,
+    label: i18n.has(`demo.panes.kinds.${kind}.label`)
+      ? i18n.t(`demo.panes.kinds.${kind}.label`)
+      : kind,
+  }));
+}
 document.title = i18n.t("demo.app.popoutTitle");
 root.setAttribute("aria-label", i18n.t("demo.app.popoutRootAria"));
 
@@ -134,12 +143,15 @@ function targetPipeIdForActivePane(): NodeId | null {
   return info.root.id;
 }
 
-function addPaneFromShell(kind: string, options?: { id?: string; title?: string; size?: Pane["size"]; pipeId?: string }): string | null {
+function addPaneFromShell(kind: string | undefined, options?: { id?: string; title?: string; size?: Pane["size"]; pipeId?: string }): string | null {
   const targetPipeId = options?.pipeId ?? targetPipeIdForActivePane();
   if (!handle || !targetPipeId) return null;
-  const target = handle.doc.nodes[targetPipeId];
+  const doc = handle.doc;
+  const target = doc.nodes[targetPipeId];
   if (!target || target.kind !== "pipe") return null;
-  const pane = nextPane((kind as PaneKind) ?? "list", options);
+  // Explicit kind wins; omitted resolves the target pipe's inherited trait.
+  const resolvedKind = kind ?? resolveNewPaneKind(doc, targetPipeId);
+  const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
   postCommand({
     type: "insert-pane",
@@ -151,11 +163,13 @@ function addPaneFromShell(kind: string, options?: { id?: string; title?: string;
   return pane.id;
 }
 
-function addPipeFromShell(kind: string, options?: { title?: string; size?: Pane["size"] }): string | null {
+function addPipeFromShell(kind: string | undefined, options?: { title?: string; size?: Pane["size"] }): string | null {
   if (!handle) return null;
-  const info = activeLayerRoot(handle.doc);
+  const doc = handle.doc;
+  const info = activeLayerRoot(doc);
   if (!info) return null;
-  const pane = nextPane((kind as PaneKind) ?? "list", options);
+  const resolvedKind = kind ?? resolveNewPaneKind(doc, info.root.id);
+  const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
   paneSeq += 1;
   const pipeId = `pop-pipe-${paneSeq}`;
@@ -173,16 +187,16 @@ function addPipeFromShell(kind: string, options?: { title?: string; size?: Pane[
 const shellHost: ShellHost = {
   kinds: ALL_PANE_KINDS,
   actions: ["add-pane", "add-pipe", "close-pane"],
-  addPane: (kind, options) => addPaneFromShell(kind ?? "list", options),
-  addPipe: (kind, options) => addPipeFromShell(kind ?? "list", options),
+  addPane: (kind, options) => addPaneFromShell(kind, options),
+  addPipe: (kind, options) => addPipeFromShell(kind, options),
   runAction: (actionId) => {
     if (!handle) return false;
     if (actionId === "add-pane") {
-      addPaneFromShell("shell");
+      addPaneFromShell(undefined);
       return true;
     }
     if (actionId === "add-pipe") {
-      addPipeFromShell("shell");
+      addPipeFromShell(undefined);
       return true;
     }
     if (actionId === "close-pane") {
@@ -224,9 +238,10 @@ const hooks = createDemoPaneHooks({
 
 function addPaneToPipe(pipeId: NodeId): void {
   if (!handle) return;
-  const pipe = handle.doc.nodes[pipeId];
+  const doc = handle.doc;
+  const pipe = doc.nodes[pipeId];
   if (!pipe || pipe.kind !== "pipe") return;
-  const pane = nextPane("shell");
+  const pane = nextPane(resolveNewPaneKind(doc, pipeId));
   if (!pane) return;
   postCommand({
     type: "insert-pane",
@@ -250,6 +265,7 @@ function renamePipe(pipeId: NodeId): void {
 mountPopoutPage(root, {
   ...hooks,
   paneExclusive: (pane) => paneKindOf(pane) === "iframe",
+  paneTypes: paneTypeChoices,
   bounds: DEMO_BOUNDS,
   interactive: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },
   theme: themeMode,

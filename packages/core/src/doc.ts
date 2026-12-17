@@ -60,6 +60,13 @@ export const DEFAULT_MAX_LENGTH = "100%";
 export type ResizeMode = "extend" | "resize";
 export const DEFAULT_RESIZE_MODE: ResizeMode = "extend";
 
+/** What double-clicking a pane/pipe title does; global to the document. */
+export type TitleDoubleClickAction = "niri" | "web" | "screen";
+export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
+
+/** Default host pane type inherited by pipes when `newPaneType` is unset/null. */
+export const DEFAULT_NEW_PANE_TYPE = "shell";
+
 /**
  * How a node claims space along its parent's `flowAxis`:
  * - `number` 固定像素
@@ -137,6 +144,13 @@ export interface Pipe {
    * explicit CSS length = override (use `"100%"` to reset to the default cap).
    */
   maxLength?: MaxLength | null;
+  /**
+   * Host-defined `paneType` used when a caller creates a new pane/tab without
+   * specifying an explicit kind. Inherited pipe trait: omitted = inherit,
+   * `null` = reset to the schema default (`"shell"`), explicit = override.
+   * Empty string is not a valid "no value" — use `null`.
+   */
+  newPaneType?: string | null;
 }
 
 export type LayoutNode = Pipe | Pane;
@@ -170,6 +184,12 @@ export interface LayoutDoc {
    * Global document property — not per pipe, not inherited.
    */
   resizeMode?: ResizeMode;
+  /**
+   * Global title double-click action: `"niri"` (default Full niri; root pipe
+   * falls back to native fullscreen), `"web"` (Web fill), or `"screen"`
+   * (native Fullscreen API + Full niri for non-root nodes). Not inherited.
+   */
+  titleDoubleClick?: TitleDoubleClickAction;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -202,6 +222,7 @@ export interface PipeInput {
   gap?: number | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
+  newPaneType?: string | null;
   children?: NodeInput[];
 }
 
@@ -218,6 +239,8 @@ export interface LayerInput {
 export interface CreateLayoutInput {
   /** Global splitter resize mode (default `"extend"`). */
   resizeMode?: ResizeMode;
+  /** Global title double-click action (default `"niri"`). */
+  titleDoubleClick?: TitleDoubleClickAction;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -260,6 +283,7 @@ export function createPipe(input: {
   gap?: number | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
+  newPaneType?: string | null;
   children?: NodeId[];
 }): Pipe {
   const pipe: Pipe = {
@@ -285,6 +309,9 @@ export function createPipe(input: {
   }
   if (input.maxLength === null || isMaxLengthValue(input.maxLength)) {
     pipe.maxLength = input.maxLength;
+  }
+  if (input.newPaneType === null || (typeof input.newPaneType === "string" && input.newPaneType.length > 0)) {
+    pipe.newPaneType = input.newPaneType;
   }
   return pipe;
 }
@@ -377,6 +404,7 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       ...(node.gap !== undefined ? { gap: node.gap } : {}),
       ...(node.stripPosition !== undefined ? { stripPosition: node.stripPosition } : {}),
       ...(node.maxLength !== undefined ? { maxLength: node.maxLength } : {}),
+      ...(node.newPaneType !== undefined ? { newPaneType: node.newPaneType } : {}),
     });
     nodes[pipe.id] = pipe;
     if (pipe.label === undefined) unlabelledPipes.push(pipe.id);
@@ -433,9 +461,18 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
     input.resizeMode === "resize" || input.resizeMode === "extend"
       ? input.resizeMode
       : undefined;
+  const titleAction: TitleDoubleClickAction | undefined =
+    input.titleDoubleClick === "niri" ||
+    input.titleDoubleClick === "web" ||
+    input.titleDoubleClick === "screen"
+      ? input.titleDoubleClick
+      : undefined;
   return {
     version: LAYOUT_VERSION,
     ...(mode === "resize" ? { resizeMode: mode } : {}),
+    ...(titleAction && titleAction !== DEFAULT_TITLE_DOUBLE_CLICK
+      ? { titleDoubleClick: titleAction }
+      : {}),
     layers,
     nodes,
     activeLayerId,
@@ -492,6 +529,8 @@ export interface PipeTraits {
   stripPosition: StripPosition;
   /** Effective child max-length CSS token; `null` means unlimited. */
   maxLength: MaxLength | null;
+  /** Host paneType used for new panes/tabs created without explicit kind. */
+  newPaneType: string;
 }
 
 interface TreeIndex {
@@ -516,11 +555,24 @@ const DEFAULT_PIPE_TRAITS: PipeTraits = {
   gap: null,
   stripPosition: "bottom",
   maxLength: DEFAULT_MAX_LENGTH,
+  newPaneType: DEFAULT_NEW_PANE_TYPE,
 };
 
 /** Global splitter resize mode of a document (default `"extend"`). */
 export function resolveResizeMode(doc: LayoutDoc): ResizeMode {
   return doc.resizeMode === "resize" ? "resize" : DEFAULT_RESIZE_MODE;
+}
+
+/** Global title double-click action of a document (default `"niri"`). */
+export function resolveTitleDoubleClick(doc: LayoutDoc): TitleDoubleClickAction {
+  return doc.titleDoubleClick === "web" || doc.titleDoubleClick === "screen"
+    ? doc.titleDoubleClick
+    : DEFAULT_TITLE_DOUBLE_CLICK;
+}
+
+/** Resolved new-pane paneType for a target pipe (default `"shell"`). */
+export function resolveNewPaneType(doc: LayoutDoc, pipeId: NodeId): string {
+  return resolvePipeTraits(doc, pipeId).newPaneType;
 }
 
 /**
@@ -606,7 +658,7 @@ function traitCacheFor(doc: LayoutDoc): TraitCache {
 
 /**
  * Resolve a pipe's inherited traits (`flow`, `gap`, `stripPosition`,
- * `maxLength`) by walking up through ancestors. Omitted fields inherit;
+ * `maxLength`, `newPaneType`) by walking up through ancestors. Omitted fields inherit;
  * `null` resets to the schema/root default for flow/gap/stripPosition and means
  * unlimited for maxLength; explicit values override. Results are memoized per
  * document in a WeakMap — documents are immutable, so no reactive signal graph
@@ -649,7 +701,13 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
           ? "bottom"
           : current.stripPosition;
     const maxLength = current.maxLength === undefined ? traits.maxLength : current.maxLength;
-    traits = { flow, gap, stripPosition, maxLength };
+    const newPaneType =
+      current.newPaneType === undefined
+        ? traits.newPaneType
+        : current.newPaneType === null
+          ? DEFAULT_NEW_PANE_TYPE
+          : current.newPaneType;
+    traits = { flow, gap, stripPosition, maxLength, newPaneType };
     cache.resolved.set(current.id, traits);
   }
   cache.resolved.set(pipeId, traits);

@@ -6,7 +6,9 @@ import {
   deserialize,
   repair,
   resolvePipeTraits,
+  resolveNewPaneType,
   resolveResizeMode,
+  resolveTitleDoubleClick,
   serialize,
   validate,
   validateCommand,
@@ -70,30 +72,35 @@ describe("inherited pipe traits", () => {
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
+      newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "inherit")).toEqual({
       flow: "tabs",
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
+      newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "override")).toEqual({
       flow: "scroll",
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
+      newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "grand")).toEqual({
       flow: "scroll",
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
+      newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "reset")).toEqual({
       flow: "scroll",
       gap: null,
       stripPosition: "bottom",
       maxLength: "100%",
+      newPaneType: "shell",
     });
     // Computed values are cached per immutable document, not stored on nodes.
     expect(resolvePipeTraits(doc, "inherit")).toBe(resolvePipeTraits(doc, "inherit"));
@@ -218,6 +225,7 @@ describe("inherited pipe traits", () => {
       gap: 16,
       stripPosition: "top",
       maxLength: "100%",
+      newPaneType: "shell",
     });
     const reset = applyCommand(inserted, {
       type: "set-pipe-meta",
@@ -232,6 +240,85 @@ describe("inherited pipe traits", () => {
     const withGap = applyCommand(doc, { type: "set-pipe-meta", pipeId: "root", gap: 22 });
     expect(resolvePipeTraits(withGap, "root").gap).toBe(22);
     expect(applyCommand(withGap, { type: "set-pipe-meta", pipeId: "root", gap: 22 })).toBe(withGap);
+  });
+
+  test("newPaneType is inherited, resets on null and defaults to shell", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            newPaneType: "blank",
+            children: [
+              {
+                kind: "pipe",
+                id: "inherit",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "a" }],
+              },
+              {
+                kind: "pipe",
+                id: "override",
+                flowAxis: "y",
+                newPaneType: "graph",
+                children: [{ kind: "pane", id: "b" }],
+              },
+              {
+                kind: "pipe",
+                id: "reset",
+                flowAxis: "y",
+                newPaneType: null,
+                children: [{ kind: "pane", id: "c" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(resolvePipeTraits(doc, "root").newPaneType).toBe("blank");
+    expect(resolvePipeTraits(doc, "inherit").newPaneType).toBe("blank");
+    expect(resolvePipeTraits(doc, "override").newPaneType).toBe("graph");
+    expect(resolvePipeTraits(doc, "reset").newPaneType).toBe("shell");
+    expect(resolveNewPaneType(doc, "override")).toBe("graph");
+    expect(serialize(doc)).toContain('"newPaneType":"graph"');
+    expect(serialize(doc)).toContain('"newPaneType":null');
+    const bad = JSON.parse(serialize(doc)) as { nodes: Record<string, Record<string, unknown>> };
+    bad.nodes.root!.newPaneType = "";
+    expect(validate(bad).errors).toContain("nodes.root.newPaneType: expected a non-empty string or null");
+    const repaired = repair(bad);
+    expect((repaired.nodes.root as Pipe).newPaneType).toBeUndefined();
+  });
+
+  test("titleDoubleClick is a global document property, validated and serialized", () => {
+    expect(resolveTitleDoubleClick(createLayout())).toBe("niri");
+    const doc = createLayout({
+      titleDoubleClick: "screen",
+      layers: [
+        { id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } },
+      ],
+    });
+    expect(doc.titleDoubleClick).toBe("screen");
+    expect(resolveTitleDoubleClick(doc)).toBe("screen");
+    expect(serialize(doc)).toContain('"titleDoubleClick":"screen"');
+    const raw = JSON.parse(serialize(doc)) as { titleDoubleClick?: unknown };
+    raw.titleDoubleClick = "maximize";
+    expect(validate(raw).errors).toContain('titleDoubleClick: expected "niri" | "web" | "screen"');
+    expect(repair(raw).titleDoubleClick).toBeUndefined();
+    const web = applyCommand(doc, { type: "set-title-double-click", mode: "web" });
+    expect(web.titleDoubleClick).toBe("web");
+    expect(applyCommand(web, { type: "set-title-double-click", mode: "web" })).toBe(web);
+    const niri = applyCommand(web, { type: "set-title-double-click", mode: "niri" });
+    expect(niri.titleDoubleClick).toBeUndefined();
+    expect(applyCommand(niri, { type: "set-title-double-click", mode: "niri" })).toBe(niri);
+    expect(
+      validateCommand(doc, {
+        type: "set-title-double-click",
+        mode: "bogus" as unknown as "niri",
+      }),
+    ).toBe('set-title-double-click: mode must be "niri" | "web" | "screen"');
   });
 
   test("resizeMode is global on the document, not a pipe trait and not inherited", () => {

@@ -488,8 +488,8 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   const form = settings.locator(".nl-pipe-settings-form");
   await expect(form).toHaveCount(1);
   expect(await form.evaluate((node) => node.tagName)).toBe("FORM");
-  // Fields are grouped into root-only identity, global (resizeMode), and
-  // inherited traits (flow/gap/stripPosition/maxLength).
+  // Fields are grouped into root-only identity, global (resizeMode/titleDoubleClick),
+  // and inherited traits (flow/gap/stripPosition/maxLength/newPaneType).
   for (const section of ["identity", "global", "inherited"]) {
     await expect(settings.locator(`fieldset[data-settings-section="${section}"]`)).toHaveCount(1);
   }
@@ -507,10 +507,10 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   ).toHaveCount(2);
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(1);
+  ).toHaveCount(2);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
-  ).toHaveCount(4);
+  ).toHaveCount(5);
   await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="flow"]')).toHaveCount(1);
   await expect(
@@ -518,6 +518,29 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   ).toHaveCount(1);
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="stripPosition"]')).toHaveCount(1);
+  const titleClick = settings.locator('select[data-settings-field="titleDoubleClick"]');
+  await expect(titleClick).toHaveValue("niri");
+  expect(
+    await titleClick.locator("option").evaluateAll((options) =>
+      options.map((option) => [
+        (option as HTMLOptionElement).value,
+        (option as HTMLOptionElement).textContent,
+      ]),
+    ),
+  ).toEqual([
+    ["niri", "Full niri"],
+    ["web", "Web fill"],
+    ["screen", "Screen (native fullscreen)"],
+  ]);
+  const newPaneSelect = settings.locator('select[data-settings-field="newPaneType"]');
+  await expect(newPaneSelect).toHaveValue("shell");
+  await expect(newPaneSelect.locator("option")).toHaveCount(15);
+  await expect(newPaneSelect.locator("option:checked")).toHaveText("JS shell");
+  expect(
+    await newPaneSelect.locator("option").evaluateAll((options) =>
+      options.map((option) => (option as HTMLOptionElement).value),
+    ),
+  ).toContain("blank");
   const maxInput = settings.locator('input[data-settings-field="maxLength"]');
   await expect(maxInput).toHaveCount(1);
   await expect(maxInput).toHaveAttribute("list", "nl-pipe-field-root-maxlength-list");
@@ -562,13 +585,16 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
 
   await settings.locator('select[data-settings-field="flow"]').selectOption("tabs");
   await settings.locator('select[data-settings-field="resizeMode"]').selectOption("resize");
+  await titleClick.selectOption("web");
   await settings.locator('input[data-settings-field="gap"]').fill("14");
   await settings.locator('input[data-settings-field="gap"]').press("Enter");
   await settings.locator('select[data-settings-field="stripPosition"]').selectOption("top");
+  await newPaneSelect.selectOption("blank");
   await page.waitForTimeout(120);
   const fields = await page.evaluate(() => {
     const doc = window.__niriDemo.doc() as unknown as {
       resizeMode?: string;
+      titleDoubleClick?: string;
       nodes: Record<string, unknown>;
     };
     const root = doc.nodes.root as unknown as Record<string, unknown>;
@@ -576,9 +602,11 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       flow: root.flow,
       rootResizeMode: root.resizeMode,
       resizeMode: doc.resizeMode,
+      titleDoubleClick: doc.titleDoubleClick,
       gap: root.gap,
       stripPosition: root.stripPosition,
       maxLength: root.maxLength,
+      newPaneType: root.newPaneType,
       ser: window.__niriDemo.serialize(),
     };
   });
@@ -586,12 +614,16 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     flow: "tabs",
     rootResizeMode: undefined,
     resizeMode: "resize",
+    titleDoubleClick: "web",
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
+    newPaneType: "blank",
   });
   expect(fields.ser).toContain('"resizeMode":"resize"');
+  expect(fields.ser).toContain('"titleDoubleClick":"web"');
   expect(fields.ser).toContain('"maxLength":"480px"');
+  expect(fields.ser).toContain('"newPaneType":"blank"');
   expect(fields.ser).toContain('"stripPosition":"top"');
 
   // Close settings and create a new nested pipe: geometry resolves inherited traits from root.
@@ -617,6 +649,8 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       gap: box.gap,
       stripPosition: box.stripPosition,
       maxLength: box.maxLength,
+      newPaneType: box.newPaneType,
+      paneType: (doc.nodes[(doc.nodes[newId] as { children: string[] }).children[0]!] as { paneType?: string }).paneType,
     };
   }, beforeIds);
   expect(inherited).not.toBeNull();
@@ -626,5 +660,121 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
+    newPaneType: "blank",
+    paneType: "blank",
   });
+});
+
+test("newPaneType trait drives every default new-pane entry point", async ({ page }) => {
+  await open(page);
+  const root = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
+  const activeBlankCount = () =>
+    page.evaluate(() => {
+      const doc = window.__niriDemo.doc() as {
+        layers: Array<{ id: string; rootId: string }>;
+        activeLayerId: string;
+        nodes: Record<string, { kind: string; paneType?: string; children?: string[] }>;
+      };
+      const layer = doc.layers.find((item) => item.id === doc.activeLayerId);
+      if (!layer) return 0;
+      let count = 0;
+      const walk = (id: string): void => {
+        const node = doc.nodes[id];
+        if (!node) return;
+        if (node.kind === "pane") {
+          if (node.paneType === "blank") count += 1;
+        } else {
+          for (const child of node.children ?? []) walk(child);
+        }
+      };
+      walk(layer.rootId);
+      return count;
+    });
+  const activePaneTypes = () =>
+    page.evaluate(() => {
+      const doc = window.__niriDemo.doc() as {
+        layers: Array<{ id: string; rootId: string }>;
+        activeLayerId: string;
+        nodes: Record<string, { kind: string; paneType?: string; children?: string[] }>;
+      };
+      const layer = doc.layers.find((item) => item.id === doc.activeLayerId);
+      if (!layer) return [];
+      const types: Array<string | undefined> = [];
+      const walk = (id: string): void => {
+        const node = doc.nodes[id];
+        if (!node) return;
+        if (node.kind === "pane") types.push(node.paneType);
+        else for (const child of node.children ?? []) walk(child);
+      };
+      walk(layer.rootId);
+      return types;
+    });
+
+  // Configure the inherited trait programmatically (equivalent to fields) and
+  // exercise all callers: empty-space click, settings + Pane, Alt+T,
+  // Alt+Shift+T, strip "+", and JS shell niri.addPane()/addPipe() omitted kind.
+  await clearLayout(page);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-pipe-new-pane-type", pipeId: "root", newPaneType: "blank" });
+    demo.handle.update(demo.history.doc);
+  });
+  await page.waitForTimeout(100);
+  const layoutBox = (await page.locator("#layout").boundingBox())!;
+  await page.mouse.click(layoutBox.x + layoutBox.width / 2, layoutBox.y + layoutBox.height * 0.45);
+  await expect.poll(activePaneTypes).toEqual(["blank"]);
+
+  // Settings "+ Pane" on root inserts using the root trait.
+  await root.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
+  const settings = root.locator(":scope > .nl-pipe-settings");
+  await expect(settings).toBeVisible();
+  await settings.locator('[data-settings-action="add-pane"]').click();
+  await page.waitForTimeout(100);
+  expect(await activePaneTypes()).toEqual(["blank", "blank"]);
+  await page.keyboard.press("Escape");
+
+  // Alt+T inserts into the active owner pipe (inherits trait); Alt+Shift+T
+  // creates a new pipe whose first pane also uses the inherited trait.
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Alt+Shift+t");
+  await page.waitForTimeout(100);
+  expect(await activePaneTypes()).toEqual(["blank", "blank", "blank", "blank"]);
+
+  // Strip "+" appends using the target pipe's inherited trait.
+  const beforeStripAdd = (await activePaneTypes()).length;
+  await page.locator(".nl-layer.is-active .nl-pipe-strip-add").last().click();
+  await expect.poll(async () => (await activePaneTypes()).length).toBe(beforeStripAdd + 1);
+  expect((await activePaneTypes()).every((type) => type === "blank")).toBe(true);
+
+  // JS shell omitted kinds resolve the target pipe trait; explicit kind wins.
+  await page.keyboard.press("Alt+Shift+E");
+  const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shell.locator(".nl-shell-editor .cm-editor")).toHaveCount(1);
+  const blankBeforeShellAdd = await activeBlankCount();
+  await replaceShellCode(page, shell, "return niri.addPane();");
+  await shell.locator(".nl-shell-run").click();
+  await expect.poll(activeBlankCount).toBe(blankBeforeShellAdd + 1);
+
+  const pipesBeforeShellAdd = await page.evaluate(
+    () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pipe").length,
+  );
+  await replaceShellCode(page, shell, "return niri.addPipe();");
+  await shell.locator(".nl-shell-run").click();
+  await expect
+    .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pipe").length))
+    .toBe(pipesBeforeShellAdd + 1);
+  expect(await activeBlankCount()).toBe(blankBeforeShellAdd + 2);
+
+  await replaceShellCode(page, shell, 'return niri.addPane("graph");');
+  await shell.locator(".nl-shell-run").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.values(window.__niriDemo.doc().nodes).filter(
+          (node) => node.kind === "pane" && (node as { paneType?: string }).paneType === "graph",
+        ).length,
+      ),
+    )
+    .toBeGreaterThanOrEqual(1);
 });

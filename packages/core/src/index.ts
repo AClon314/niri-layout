@@ -7,7 +7,9 @@
  */
 export {
   DEFAULT_MAX_LENGTH,
+  DEFAULT_NEW_PANE_TYPE,
   DEFAULT_RESIZE_MODE,
+  DEFAULT_TITLE_DOUBLE_CLICK,
   LAYOUT_VERSION,
   activeLayer,
   activePaneId,
@@ -44,8 +46,10 @@ export {
   parentPipeOf,
   pathOf,
   resetIdCounter,
+  resolveNewPaneType,
   resolvePipeTraits,
   resolveResizeMode,
+  resolveTitleDoubleClick,
   type Axis,
   type CreateLayoutInput,
   type Layer,
@@ -67,6 +71,7 @@ export {
   type PipeTraits,
   type ResizeMode,
   type Size,
+  type TitleDoubleClickAction,
 } from "./doc.ts";
 
 export {

@@ -375,6 +375,29 @@ describe("resize-pair and resize mode history", () => {
   });
 });
 
+describe("global title double-click and newPaneType history", () => {
+  test("undo/redo restore both global fields and per-pipe inherited trait", () => {
+    const initial = baseDoc();
+    const history = createHistory(initial);
+    expect(history.apply({ type: "set-title-double-click", mode: "screen" })).toBe(true);
+    expect(history.doc.titleDoubleClick).toBe("screen");
+    expect(
+      history.apply({ type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "graph" }),
+    ).toBe(true);
+    expect((history.doc.nodes.p1 as Pipe).newPaneType).toBe("graph");
+    expect(history.undo()).toBe(true);
+    expect((history.doc.nodes.p1 as Pipe).newPaneType).toBeUndefined();
+    expect(history.doc.titleDoubleClick).toBe("screen");
+    expect(history.undo()).toBe(true);
+    expect(history.doc.titleDoubleClick).toBeUndefined();
+    expect(history.doc).toBe(initial);
+    expect(history.redo()).toBe(true);
+    expect(history.redo()).toBe(true);
+    expect(history.doc.titleDoubleClick).toBe("screen");
+    expect((history.doc.nodes.p1 as Pipe).newPaneType).toBe("graph");
+  });
+});
+
 describe("history labels and futureEntries", () => {
   test("labels survive undo/redo and futureEntries exposes the redo stack", () => {
     const initial = baseDoc();

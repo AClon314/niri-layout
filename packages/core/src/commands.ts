@@ -29,6 +29,8 @@ import {
   parentPipeOf,
   resolvePipeTraits,
   resolveResizeMode,
+  DEFAULT_NEW_PANE_TYPE,
+  type TitleDoubleClickAction,
   type Layer,
   type LayerId,
   type LayerStyle,
@@ -86,6 +88,8 @@ export type LayoutCommand =
   | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
   | { type: "set-pipe-flow"; pipeId: PipeId; flow: "scroll" | "tabs" | null }
   | { type: "set-resize-mode"; mode: ResizeMode }
+  | { type: "set-title-double-click"; mode: TitleDoubleClickAction }
+  | { type: "set-pipe-new-pane-type"; pipeId: PipeId; newPaneType: string | null }
   | { type: "set-pipe-strip-position"; pipeId: PipeId; position: StripPosition | null }
   | { type: "set-pipe-max-length"; pipeId: PipeId; maxLength: MaxLength | null }
   | {
@@ -428,6 +432,23 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         return 'set-resize-mode: mode must be "extend" | "resize"';
       }
       return null;
+    case "set-title-double-click":
+      if (command.mode !== "niri" && command.mode !== "web" && command.mode !== "screen") {
+        return 'set-title-double-click: mode must be "niri" | "web" | "screen"';
+      }
+      return null;
+    case "set-pipe-new-pane-type": {
+      if (!getPipe(doc, command.pipeId)) {
+        return `set-pipe-new-pane-type: unknown pipe ${command.pipeId}`;
+      }
+      if (
+        command.newPaneType !== null &&
+        (typeof command.newPaneType !== "string" || command.newPaneType.length === 0)
+      ) {
+        return "set-pipe-new-pane-type: newPaneType must be a non-empty string or null";
+      }
+      return null;
+    }
     case "set-pipe-strip-position": {
       if (!getPipe(doc, command.pipeId)) {
         return `set-pipe-strip-position: unknown pipe ${command.pipeId}`;
@@ -615,6 +636,10 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-pipe-flow ${command.pipeId} ${command.flow}`;
     case "set-resize-mode":
       return `set-resize-mode ${command.mode}`;
+    case "set-title-double-click":
+      return `set-title-double-click ${command.mode}`;
+    case "set-pipe-new-pane-type":
+      return `set-pipe-new-pane-type ${command.pipeId} ${command.newPaneType ?? "default"}`;
     case "set-pipe-strip-position":
       return `set-pipe-strip-position ${command.pipeId} ${command.position}`;
     case "set-pipe-max-length":
@@ -729,6 +754,10 @@ export function applyCommand(
       return setPipeFlow(doc, command.pipeId, command.flow);
     case "set-resize-mode":
       return setResizeMode(doc, command.mode);
+    case "set-title-double-click":
+      return setTitleDoubleClick(doc, command.mode);
+    case "set-pipe-new-pane-type":
+      return setPipeNewPaneType(doc, command.pipeId, command.newPaneType);
     case "set-pipe-strip-position":
       return setPipeStripPosition(doc, command.pipeId, command.position);
     case "set-pipe-max-length":
@@ -1156,7 +1185,9 @@ function groupPanes(
   }
   const touched = [...remainingByParent.keys()].filter((sourceId) => sourceId !== parentId);
   normalizeTouchedPipes(nodes, touched, doc, bounds);
-  return { ...doc, nodes };
+  // Grouped panes may come from other layers; keep valid focus untouched but
+  // repair any layer whose activePaneId was moved out of its subtree.
+  return { ...doc, nodes, layers: repairLayerFocus(doc.layers, nodes) };
 }
 
 function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
@@ -1200,6 +1231,31 @@ function setResizeMode(doc: LayoutDoc, mode: ResizeMode): LayoutDoc {
   const next = { ...doc };
   delete next.resizeMode;
   return next;
+}
+
+function setTitleDoubleClick(doc: LayoutDoc, mode: TitleDoubleClickAction): LayoutDoc {
+  const current = doc.titleDoubleClick ?? "niri";
+  if (current === mode) return doc;
+  if (mode === "niri") {
+    if (doc.titleDoubleClick === undefined) return doc;
+    const next = { ...doc };
+    delete next.titleDoubleClick;
+    return next;
+  }
+  return { ...doc, titleDoubleClick: mode };
+}
+
+function setPipeNewPaneType(
+  doc: LayoutDoc,
+  pipeId: PipeId,
+  newPaneType: string | null,
+): LayoutDoc {
+  const pipe = getPipe(doc, pipeId);
+  if (!pipe) return doc;
+  const target = newPaneType ?? DEFAULT_NEW_PANE_TYPE;
+  if (resolvePipeTraits(doc, pipeId).newPaneType === target) return doc;
+  const next: Pipe = { ...pipe, newPaneType };
+  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
 
 function setPipeStripPosition(
@@ -1543,6 +1599,12 @@ function sanitizePipe(pipe: Pipe, labelFallback?: string): Pipe {
   }
   if (pipe.maxLength === null || isMaxLengthValue(pipe.maxLength)) {
     out.maxLength = pipe.maxLength;
+  }
+  if (
+    pipe.newPaneType === null ||
+    (typeof pipe.newPaneType === "string" && pipe.newPaneType.length > 0)
+  ) {
+    out.newPaneType = pipe.newPaneType;
   }
   return out;
 }

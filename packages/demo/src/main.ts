@@ -60,6 +60,7 @@ import {
   makePane,
   paneKindOf,
   saveShellEditorMode,
+  resolveNewPaneKind,
   escapeHtml,
   type PaneKind,
   type ShellEditorMode,
@@ -102,6 +103,14 @@ const hasKey = (key: string): boolean => i18n.has(key);
 const tx = (key: string, fallback: string, params?: MessageParams): string =>
   hasKey(key) ? i18n.t(key, params) : fallback;
 syncDocumentLocale(i18n);
+
+/** Pane kinds offered by the settings `newPaneType` select (labels follow locale). */
+function paneTypeChoices(): Array<{ id: string; label: string }> {
+  return ALL_PANE_KINDS.map((kind) => ({
+    id: kind,
+    label: tx(`demo.panes.kinds.${kind}.label`, kind),
+  }));
+}
 
 const SAVE_DEBOUNCE_MS = 200;
 const THEME_STORAGE_KEY = "niri-layout-demo/theme";
@@ -578,16 +587,7 @@ function surfaceKindSummary(): string {
 
 // --- generated ids --------------------------------------------------------
 
-let paneSeq = 0;
-
-/** Default pane creation is a JS shell so hosts can launch other pane kinds from it. */
-function newPane(): Pane {
-  paneSeq += 1;
-  return makePane("shell", (id) => id in history.doc.nodes);
-}
-
 function newPaneOfKind(kind: PaneKind): Pane {
-  paneSeq += 1;
   return makePane(kind, (id) => id in history.doc.nodes);
 }
 
@@ -688,32 +688,73 @@ function focusActivePane(): void {
 
 // --- toolbar actions ------------------------------------------------------
 
-function addPane(): void {
-  addPaneWith(newPane());
+interface PaneInsertionTarget {
+  /** Pipe whose inherited newPaneType trait chooses the default pane kind. */
+  traitPipeId: NodeId;
+  /** Pipe receiving insert-pane (or the root receiving a wrapper insert-pipe). */
+  parentId: NodeId;
+  /** New panes go into a fresh vertical pipe when active sits directly in root. */
+  wrapNewPipe: boolean;
+  index: number;
 }
 
-function addPaneWith(pane: Pane, targetPipeId?: NodeId): string | null {
-  const doc = history.doc;
+interface InsertPaneRequest {
+  /** Explicit pane kind; omitted resolves the target pipe's newPaneType trait. */
+  kind?: string;
+  targetPipeId?: NodeId;
+  options?: PaneLaunchOptions;
+}
+
+function insertionTarget(doc: LayoutDoc, targetPipeId?: NodeId): PaneInsertionTarget | null {
   const root = rootPipeOf(doc);
   if (!root) return null;
   if (targetPipeId !== undefined) {
     const target = getPipe(doc, targetPipeId);
     if (!target) throw new Error(`unknown pipe "${targetPipeId}"`);
-    const changed = commit(`insert-pane ${pane.id} → ${targetPipeId}`, [
-      { type: "insert-pane", pane, parentId: targetPipeId, index: target.children.length },
-      { type: "focus-pane", paneId: pane.id },
-    ]);
-    return changed ? pane.id : null;
+    return {
+      traitPipeId: target.id,
+      parentId: target.id,
+      wrapNewPipe: false,
+      index: target.children.length,
+    };
   }
   const active = activePaneIdOf(doc);
   const owner = ownerPipeOfPane(doc, active);
+  const position = active ? findNodePosition(doc, active) : null;
   // Panes belong in a group pipe. When the active pane sits directly in the
   // horizontal root (e.g. right after Close all) or there is no pane yet, create a
   // fresh vertical pipe (default width = half the root viewport) around it.
   if (!owner || owner.id === root.id) {
-    const position = active ? findNodePosition(doc, active) : null;
     const index =
       position && position.parentId === root.id ? position.index + 1 : root.children.length;
+    return {
+      traitPipeId: root.id,
+      parentId: root.id,
+      wrapNewPipe: true,
+      index,
+    };
+  }
+  return {
+    traitPipeId: owner.id,
+    parentId: owner.id,
+    wrapNewPipe: false,
+    index: position ? position.index + 1 : owner.children.length,
+  };
+}
+
+/**
+ * Single creation primitive for every "new tab/pane" entry point in the demo:
+ * empty-space click, Alt+T/toolbar add, strip/settings "+", JS shell
+ * niri.addPane()/addPipe() and pop-out windows. Explicit kinds win; otherwise
+ * the target pipe's inherited `newPaneType` trait is used (default JS shell).
+ */
+function insertNewPane(request: InsertPaneRequest = {}): string | null {
+  const doc = history.doc;
+  const target = insertionTarget(doc, request.targetPipeId);
+  if (!target) return null;
+  const kind = request.kind ?? resolveNewPaneKind(doc, target.traitPipeId);
+  const pane = launchedPane(kind, request.options ?? {});
+  if (target.wrapNewPipe) {
     const pipe = createPipe({
       id: uniqueNodeId("pipe"),
       flowAxis: "y",
@@ -721,26 +762,27 @@ function addPaneWith(pane: Pane, targetPipeId?: NodeId): string | null {
       children: [pane.id],
     });
     const changed = commit(`insert-pipe ${pipe.id} (pane ${pane.id})`, [
-      { type: "insert-pipe", pipe, parentId: root.id, index, panes: [pane] },
+      { type: "insert-pipe", pipe, parentId: target.parentId, index: target.index, panes: [pane] },
       { type: "focus-pane", paneId: pane.id },
     ]);
     return changed ? pane.id : null;
   }
-  const position = active ? findNodePosition(doc, active) : null;
-  const index = position ? position.index + 1 : undefined;
   const changed = commit(`insert-pane ${pane.id}`, [
-    {
-      type: "insert-pane",
-      pane,
-      parentId: owner.id,
-      ...(index !== undefined ? { index } : {}),
-    },
+    { type: "insert-pane", pane, parentId: target.parentId, index: target.index },
     { type: "focus-pane", paneId: pane.id },
   ]);
   return changed ? pane.id : null;
 }
 
-/** Used by the renderer's group strip "+" button (and pop-out PiP mounts). */
+function addPane(): void {
+  insertNewPane();
+}
+
+/** Used by the renderer's group strip "+" / settings "+ Pane" (and pop-out mounts). */
+function addPaneToPipe(pipeId: NodeId): void {
+  insertNewPane({ targetPipeId: pipeId });
+}
+
 /** Group strip name button: rename this pipe (pipeName is host-owned). */
 function renamePipe(pipeId: NodeId): void {
   const pipe = getPipe(history.doc, pipeId);
@@ -752,15 +794,12 @@ function renamePipe(pipeId: NodeId): void {
   commit(`set-pipe-meta ${pipeId} ${label}`, [{ type: "set-pipe-meta", pipeId, label }]);
 }
 
-function addPaneToPipe(pipeId: NodeId): void {
-  addPaneWith(newPane(), pipeId);
-}
-
-function addPipeOfKind(kind: PaneKind = "shell", options: Omit<PaneLaunchOptions, "pipeId"> = {}): string | null {
+function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneLaunchOptions, "pipeId"> = {}): string | null {
   const doc = history.doc;
   const root = rootPipeOf(doc);
   if (!root) return null;
-  const pane = launchedPane(kind, options);
+  const resolvedKind = kind ?? resolveNewPaneKind(doc, root.id);
+  const pane = launchedPane(resolvedKind, options);
   const pipe = createPipe({
     id: uniqueNodeId("pipe"),
     flowAxis: "y",
@@ -776,15 +815,15 @@ function addPipeOfKind(kind: PaneKind = "shell", options: Omit<PaneLaunchOptions
 }
 
 function addPipe(): void {
-  addPipeOfKind("shell");
+  addPipeOfKind();
 }
 
 function addHistoryPane(): void {
-  addPaneWith(newPaneOfKind("history"));
+  insertNewPane({ kind: "history" });
 }
 
 function addShellPane(): void {
-  addPaneWith(newPaneOfKind("shell"));
+  insertNewPane({ kind: "shell" });
 }
 
 function jumpHistoryTo(target: number): void {
@@ -1295,6 +1334,7 @@ function popoutMountOptions() {
     renderPaneTitle: demoHooks.renderPaneTitle,
     renderPaneActions: demoHooks.renderPaneActions,
     paneClass: demoHooks.paneClass,
+    paneTypes: paneTypeChoices,
     bounds: DEMO_BOUNDS,
     interactive: INTERACTION,
     i18n,
@@ -2231,9 +2271,12 @@ const demoShellHost: ShellHost = {
   kinds: ALL_PANE_KINDS,
   actions: ACTIONS.map((action) => action.id),
   addPane: (targetKind, options) =>
-    addPaneWith(launchedPane(targetKind ?? "list", options ?? {}), options?.pipeId),
-  addPipe: (targetKind, options) =>
-    addPipeOfKind((targetKind ?? "list") as PaneKind, options ?? {}),
+    insertNewPane({
+      ...(targetKind !== undefined ? { kind: targetKind } : {}),
+      ...(options?.pipeId !== undefined ? { targetPipeId: options.pipeId } : {}),
+      options: options ?? {},
+    }),
+  addPipe: (targetKind, options) => addPipeOfKind(targetKind, options ?? {}),
   runAction: (actionId) => {
     const action = actionById.get(actionId);
     if (!action) throw new Error(`unknown action "${actionId}"`);
@@ -2348,6 +2391,7 @@ handle = mountLayout(layoutEl, {
   renderPaneTitle: demoHooks.renderPaneTitle,
   renderPaneActions: demoHooks.renderPaneActions,
   paneClass: demoHooks.paneClass,
+  paneTypes: paneTypeChoices,
   paneExclusive: (pane) => paneKindOf(pane) === "iframe",
 });
 

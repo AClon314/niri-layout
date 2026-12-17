@@ -60,6 +60,14 @@ export function validate(doc: unknown): ValidationResult {
   ) {
     errors.push('resizeMode: expected "extend" | "resize"');
   }
+  if (
+    doc.titleDoubleClick !== undefined &&
+    doc.titleDoubleClick !== "niri" &&
+    doc.titleDoubleClick !== "web" &&
+    doc.titleDoubleClick !== "screen"
+  ) {
+    errors.push('titleDoubleClick: expected "niri" | "web" | "screen"');
+  }
   if (!Array.isArray(doc.layers)) {
     errors.push("layers: expected an array");
   } else if (doc.layers.length === 0) {
@@ -163,6 +171,13 @@ export function validate(doc: unknown): ValidationResult {
       errors.push(
         `nodes.${key}.maxLength: expected a CSS length (e.g. "100%" | "100vw") | null (unlimited)`,
       );
+    }
+    if (
+      value.newPaneType !== undefined &&
+      value.newPaneType !== null &&
+      (typeof value.newPaneType !== "string" || value.newPaneType.length === 0)
+    ) {
+      errors.push(`nodes.${key}.newPaneType: expected a non-empty string or null`);
     }
   }
 
@@ -318,6 +333,12 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
       if (isMaxLengthValue(value.maxLength) || value.maxLength === null) {
         pipe.maxLength = value.maxLength;
       }
+      if (
+        value.newPaneType === null ||
+        (typeof value.newPaneType === "string" && value.newPaneType.length > 0)
+      ) {
+        pipe.newPaneType = value.newPaneType;
+      }
       nodes[id] = pipe;
     }
   }
@@ -431,6 +452,11 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     ...(raw.resizeMode === "resize" || raw.resizeMode === "extend"
       ? { resizeMode: raw.resizeMode }
       : {}),
+    ...(raw.titleDoubleClick === "niri" ||
+    raw.titleDoubleClick === "web" ||
+    raw.titleDoubleClick === "screen"
+      ? { titleDoubleClick: raw.titleDoubleClick }
+      : {}),
     layers,
     nodes,
     activeLayerId,
@@ -449,6 +475,7 @@ export function clone(doc: LayoutDoc): LayoutDoc {
   return {
     version: LAYOUT_VERSION,
     ...(doc.resizeMode ? { resizeMode: doc.resizeMode } : {}),
+    ...(doc.titleDoubleClick ? { titleDoubleClick: doc.titleDoubleClick } : {}),
     layers: doc.layers.map((layer) => ({
       ...layer,
       ...(layer.style ? { style: { ...layer.style } } : {}),
@@ -478,6 +505,7 @@ export function serialize(doc: LayoutDoc): string {
       if (node.gap !== undefined) out.gap = node.gap;
       if (node.stripPosition !== undefined) out.stripPosition = node.stripPosition;
       if (node.maxLength !== undefined) out.maxLength = node.maxLength;
+      if (node.newPaneType !== undefined) out.newPaneType = node.newPaneType;
       nodes[id] = out;
     } else {
       const out: Record<string, unknown> = { kind: "pane", id: node.id };
@@ -492,6 +520,7 @@ export function serialize(doc: LayoutDoc): string {
   return JSON.stringify({
     version: doc.version,
     ...(doc.resizeMode ? { resizeMode: doc.resizeMode } : {}),
+    ...(doc.titleDoubleClick ? { titleDoubleClick: doc.titleDoubleClick } : {}),
     layers: doc.layers.map((layer) => ({
       id: layer.id,
       rootId: layer.rootId,

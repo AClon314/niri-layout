@@ -45,8 +45,8 @@ function initialCode(title: string | undefined, paneId: string, host: ShellHost)
   return [
     `// ${title ?? paneId}`,
     '// Add a pane next to the active one — "blank" is a distraction-free canvas.',
-    "// niri.addPane(kind, { id?, title?, size?, pipeId? })",
-    "// niri.addPipe(kind, { title?, size? })  // new column/pipe",
+    "// niri.addPane(kind?, { id?, title?, size?, pipeId? })  // kind omitted = pipe newPaneType",
+    "// niri.addPipe(kind?, { title?, size? })  // new column/pipe (inherits newPaneType)",
     `// kinds: ${kinds}`,
     "// Other helpers: niri.runAction(id) / niri.close_all()",
     'const id = niri.addPane("blank", { title: "blank · from shell" });',

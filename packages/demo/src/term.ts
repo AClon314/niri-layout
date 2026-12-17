@@ -1372,9 +1372,13 @@ export function createTermSession(
     if (!layer || !root) return;
     const active = layer.activePaneId;
     const owner = active ? nearestPipe(doc, active) : null;
+    // Inherited newPaneType trait chooses the new pane kind (default shell).
+    const traitPipeId = !owner || owner.id === root.id || !active ? root.id : owner.id;
+    const paneType = resolvePipeTraits(doc, traitPipeId).newPaneType;
     const pane: Pane = createPane({
       id: uniqueId("p"),
-      title: `shell · term ${doc.layers.length}`,
+      title: `${paneType} · term ${doc.layers.length}`,
+      paneType,
     });
     if (!owner || owner.id === root.id || !active) {
       const position = active ? findNodePosition(doc, active) : null;
@@ -1425,7 +1429,12 @@ export function createTermSession(
     const layer = activeLayer(doc);
     const root = layer ? getPipe(doc, layer.rootId) : null;
     if (!layer || !root) return;
-    const pane: Pane = createPane({ id: uniqueId("p"), title: "shell · term column" });
+    const paneType = resolvePipeTraits(doc, root.id).newPaneType;
+    const pane: Pane = createPane({
+      id: uniqueId("p"),
+      title: `${paneType} · term column`,
+      paneType,
+    });
     const pipe = createPipe({
       id: uniqueId("pipe"),
       flowAxis: "y",

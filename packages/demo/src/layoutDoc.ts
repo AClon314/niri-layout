@@ -11,11 +11,14 @@
  * parent would make measurement circular.
  */
 import {
+  DEFAULT_NEW_PANE_TYPE,
   LAYOUT_VERSION,
   createLayout,
+  resolvePipeTraits,
   type CommandBounds,
   type LayerStyle,
   type LayoutDoc,
+  type NodeId,
   type Pane,
 } from "@niri-layout/core";
 import { blenderPaneBodyHtml } from "./blenderScenario.ts";
@@ -316,6 +319,19 @@ export const ALL_PANE_KINDS: readonly PaneKind[] = [
 ];
 
 const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
+
+/**
+ * Resolve the inherited `newPaneType` trait of a pipe to a concrete demo
+ * pane kind. Single source of truth for empty-space click, toolbar add,
+ * strip/settings "+", JS shell `niri.addPane()`/`addPipe()`, pop-out windows
+ * and TUI pane creation. Defaults to JS shell (`"shell"`); an unknown host
+ * type falls back to the default kind.
+ */
+export function resolveNewPaneKind(doc: LayoutDoc, pipeId: NodeId): PaneKind {
+  const raw = resolvePipeTraits(doc, pipeId).newPaneType;
+  if (raw && KIND_SET.has(raw)) return raw as PaneKind;
+  return KIND_SET.has(DEFAULT_NEW_PANE_TYPE) ? (DEFAULT_NEW_PANE_TYPE as PaneKind) : "shell";
+}
 
 /** Titles are `"<kind> · <slug>"`; the prefix survives persistence. */
 const SEPARATOR = "·";

@@ -285,6 +285,48 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   await page.locator(ROOT_STRIP + " .nl-pipe-strip-label").dblclick();
   await page.waitForTimeout(160);
   expect(await page.evaluate(() => (window as unknown as { __fsCalls: number }).__fsCalls)).toBe(1);
+
+  // Global titleDoubleClick property changes what double-clicking a title does:
+  // "web" → Web fill; "screen" → Full niri + native Fullscreen API request.
+  const sourceHeader = source.locator(".nl-pane-header");
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-title-double-click", mode: "web" });
+    demo.handle.update(demo.history.doc);
+  });
+  await sourceHeader.dblclick();
+  await page.waitForTimeout(180);
+  await expect(page.locator(".nl-root")).toHaveClass(/is-fill-active/);
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-fill-mode", "web");
+  await expect(source).toHaveClass(/is-fill-target/);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(160);
+  await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
+
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-title-double-click", mode: "screen" });
+    demo.handle.update(demo.history.doc);
+  });
+  await sourceHeader.dblclick();
+  await page.waitForTimeout(180);
+  await expect(page.locator(".nl-root")).toHaveClass(/is-fill-active/);
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-fill-screen", "true");
+  expect(await page.evaluate(() => (window as unknown as { __fsCalls: number }).__fsCalls)).toBe(2);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(160);
+  await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
+
+  // Resetting to the default "niri" action returns to Full niri.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-title-double-click", mode: "niri" });
+    demo.handle.update(demo.history.doc);
+  });
+  await sourceHeader.dblclick();
+  await page.waitForTimeout(180);
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-fill-mode", "niri");
+  await page.keyboard.press("Escape");
 });
 
 test("root tab strip stays fixed while activating an off-screen root branch", async ({ page }) => {

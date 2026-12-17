@@ -185,6 +185,8 @@ export interface NodeBox {
   gap?: number;
   /** Pipe: resolved inherited max child length token; `null` = unlimited. */
   maxLength?: MaxLength | null;
+  /** Pipe: resolved inherited host paneType for new tabs/panes. */
+  newPaneType?: string;
   /** Pipe: tab-group identity copied from the node. */
   label?: string;
   color?: string;
@@ -396,6 +398,7 @@ function layoutHiddenNode(input: {
     resizeMode: resolveResizeMode(doc),
     gap: traits.gap ?? options.gap,
     maxLength: traits.maxLength,
+    newPaneType: traits.newPaneType,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
     ...(pipe.color !== undefined ? { color: pipe.color } : {}),
   };
@@ -556,6 +559,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       resizeMode: resolveResizeMode(doc),
       gap,
       maxLength: traits.maxLength,
+      newPaneType: traits.newPaneType,
       ...(pipe.label !== undefined ? { label: pipe.label } : {}),
       ...(pipe.color !== undefined ? { color: pipe.color } : {}),
     };
@@ -688,6 +692,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     resizeMode: resolveResizeMode(doc),
     gap,
     maxLength: traits.maxLength,
+    newPaneType: traits.newPaneType,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
     ...(pipe.color !== undefined ? { color: pipe.color } : {}),
   };

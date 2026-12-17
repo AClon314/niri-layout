@@ -2340,6 +2340,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     const header = target.closest<HTMLElement>(".nl-pane-header");
     if (header) {
+      // Title-slot controls (address input, shell buttons, etc.) keep their
+      // own double-click behavior; only title chrome triggers the fill action.
+      if (isInteractiveTarget(target)) return;
       const paneEl = target.closest<HTMLElement>(".nl-pane");
       const paneId = paneEl?.dataset.nodeId ?? paneEl?.dataset.paneId;
       if (paneId) {

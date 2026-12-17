@@ -26,8 +26,11 @@ import {
   layerOfRootPipe,
   planPipeExpand,
   resolveMaxLengthPx,
+  resolveNewPaneType,
   resolvePipeTraits,
   resolveResizeMode,
+  resolveTitleDoubleClick,
+  DEFAULT_NEW_PANE_TYPE,
   scrollPlanForNode,
   scrollPlanForPane,
   type CommandBounds,
@@ -135,6 +138,12 @@ export interface PipeParts {
   strip: HTMLElement | null;
 }
 
+/** Host-defined pane type choices shown in the settings `newPaneType` select. */
+export interface PaneTypeOption {
+  id: string;
+  label?: string;
+}
+
 export interface MountOptions {
   doc: LayoutDoc;
   options?: Partial<LayoutOptions>;
@@ -175,6 +184,12 @@ export interface MountOptions {
   paneExclusive?: (pane: Pane) => boolean;
   /** Group strip "+" button: host adds a pane to that pipe. */
   onAddPane?: (context: { pipeId: NodeId }) => void;
+  /**
+   * Host pane types offered by the root fields `newPaneType` select. Pass a
+   * function to refresh labels when i18n/locale changes (the settings panel
+   * re-renders on i18n revision changes).
+   */
+  paneTypes?: ReadonlyArray<PaneTypeOption> | (() => ReadonlyArray<PaneTypeOption>);
   /** Group strip name tab (pipeName) click: host notification (settings tab opens automatically). */
   onPipeLabelClick?: (pipeId: NodeId) => void;
   /** Rename action inside the built-in pipe settings tab. */
@@ -1350,6 +1365,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       emit({ type: "set-resize-mode", mode: control.value });
       return;
     }
+    if (
+      field === "titleDoubleClick" &&
+      (control.value === "niri" || control.value === "web" || control.value === "screen")
+    ) {
+      emit({ type: "set-title-double-click", mode: control.value });
+      return;
+    }
+    if (field === "newPaneType" && control.value.length > 0) {
+      emit({ type: "set-pipe-new-pane-type", pipeId, newPaneType: control.value });
+      return;
+    }
     if (field === "stripPosition") {
       const value = control.value;
       if (value === "bottom" || value === "top" || value === "left" || value === "right") {
@@ -1953,6 +1979,20 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       ),
     );
     globalSection.appendChild(
+      fieldRow(
+        "titleDoubleClick",
+        t("dom.settings.fields.titleDoubleClick"),
+        select(
+          [
+            ["niri", t("dom.settings.fields.titleDoubleClickOptions.niri")],
+            ["web", t("dom.settings.fields.titleDoubleClickOptions.web")],
+            ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
+          ],
+          resolveTitleDoubleClick(currentDoc),
+        ),
+      ),
+    );
+    globalSection.appendChild(
       el("p", {
         className: "nl-pipe-settings-note muted",
         text: t("dom.settings.fields.sections.globalNote"),
@@ -2020,6 +2060,30 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     maxLengthWrap.appendChild(datalist);
     inheritedSection.appendChild(maxLengthWrap);
+    const rawPaneTypes =
+      typeof mountOptions.paneTypes === "function"
+        ? mountOptions.paneTypes()
+        : (mountOptions.paneTypes ?? []);
+    const paneTypeChoices: Array<[string, string]> = [];
+    const seenPaneTypes = new Set<string>();
+    for (const choice of rawPaneTypes) {
+      if (!choice || typeof choice.id !== "string" || choice.id.length === 0) continue;
+      if (seenPaneTypes.has(choice.id)) continue;
+      seenPaneTypes.add(choice.id);
+      paneTypeChoices.push([choice.id, choice.label ?? choice.id]);
+    }
+    for (const required of [traits.newPaneType, DEFAULT_NEW_PANE_TYPE]) {
+      if (seenPaneTypes.has(required)) continue;
+      seenPaneTypes.add(required);
+      paneTypeChoices.push([required, required]);
+    }
+    inheritedSection.appendChild(
+      fieldRow(
+        "newPaneType",
+        t("dom.settings.fields.newPaneType"),
+        select(paneTypeChoices, traits.newPaneType),
+      ),
+    );
     inheritedSection.appendChild(
       el("p", {
         className: "nl-pipe-settings-note muted",
@@ -2077,7 +2141,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
     const key = `i18n:${i18nRevision()}|tab:${activeTab}|center:${cameraCenterMode}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
       .map((tab) => `${tab.id}:${tab.label}`)
-      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|flow:${resolvePipeTraits(currentDoc, record.id).flow}|resize:${resolveResizeMode(currentDoc)}|gap:${pipe.gap ?? ""}|max:${resolvePipeTraits(currentDoc, record.id).maxLength ?? "null"}|${[...settingsSelection]
+      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|flow:${resolvePipeTraits(currentDoc, record.id).flow}|resize:${resolveResizeMode(currentDoc)}|titleClick:${resolveTitleDoubleClick(currentDoc)}|gap:${pipe.gap ?? ""}|max:${resolvePipeTraits(currentDoc, record.id).maxLength ?? "null"}|newPane:${resolveNewPaneType(currentDoc, record.id)}|${[...settingsSelection]
       .sort()
       .join(",")}|${children
       .map((id) => {
@@ -3123,7 +3187,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   function activateDefaultFill(nodeId: NodeId): void {
     const node = currentDoc.nodes[nodeId];
     if (!node) return;
-    if (node.kind === "pipe" && layerOfRootPipe(currentDoc, nodeId)) {
+    const action = resolveTitleDoubleClick(currentDoc);
+    const isRoot = node.kind === "pipe" && layerOfRootPipe(currentDoc, nodeId);
+    if (action === "web") {
+      toggleFillAction(nodeId, "web");
+      return;
+    }
+    if (action === "screen") {
+      if (isRoot) {
+        void requestNativeFullscreen().catch(() => {
+          // Fullscreen denied / unsupported: stay as-is.
+        });
+      } else {
+        activateScreenFill(nodeId);
+      }
+      return;
+    }
+    if (isRoot) {
       void requestNativeFullscreen().catch(() => {
         // Fullscreen denied / unsupported: stay as-is.
       });
