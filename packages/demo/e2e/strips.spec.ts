@@ -200,6 +200,21 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
   ]);
 });
 
+test("strip + separator shadow appears only when the tabs actually overflow", async ({ page }) => {
+  await open(page);
+  const strip = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip');
+  const add = strip.locator(".nl-pipe-strip-add");
+  await expect(strip).not.toHaveAttribute("data-tabs-overflow", "true");
+  await expect(add).toHaveCSS("box-shadow", "none");
+  for (let index = 0; index < 12; index += 1) {
+    await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-add').click();
+  }
+  await expect(strip).toHaveAttribute("data-tabs-overflow", "true");
+  await expect
+    .poll(() => add.evaluate((element) => getComputedStyle(element).boxShadow))
+    .not.toBe("none");
+});
+
 test("singleton pipe shows its member title but keeps pipeName for when it grows", async ({
   page,
 }) => {

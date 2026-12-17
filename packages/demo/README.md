@@ -58,12 +58,12 @@ circular.
 | `+100 panes` | 100 `insert-pane` commands as one undo step (`applyBatch`) |
 | `+8 iframes` | 8 sandboxed iframe panes as one undo step (`srcdoc` local mock; gradual stress 8→16→undo) |
 | `Close all` (root manager) / `niri.close_all()` | clears the active root pipe (no demo toolbar Clear button) |
-| `Copy JSON` / `Import JSON` (root manager) | `serialize` / `deserialize` (+ repaired-issue warning) |
-| root manager host buttons | `Keys` (shortcut sheet), `Import JSON`, `Layers` |
+| `Copy JSON` / `Import JSON` (manager `import json` tab) | `serialize` / `deserialize` (+ repaired-issue warning) |
+| manager tabs | embedded vertical tabs pipe: `tabs` (current batch manager), `keys` (shortcut editor), `import json` (import doc); root action row injects `Layers`; scrollable body with fixed strip |
 | `Theme` | cycles Auto → Day ink → Night OLED → Warm (persisted separately) |
 | `Density` | cycles Auto → Compact → Default → Touch (typography + spacing + control size; persisted separately) |
 | `Drag: title/whole DOM` | cycles drag preview style (`label` chip ↔ whole pane/pipe DOM clone; persisted separately) |
-| `Keys` (root manager) | opens the VSCode-style shortcut settings sheet (`Alt+/`; search, record, conflict, reset) |
+| `keys` (manager tab / `Alt+/`) | opens the VSCode-style shortcut editor in the manager (search, record, conflict, reset) |
 | empty layout click | NO PANES: clicking blank layout space inserts a pane (`Alt+T` also works) |
 | drag pane onto another pane | two hit layers, only the inner diamond is visible (accent color, four highlight segments): matching-axis outer zones reorder/join in the current parent pipe using the existing pipe edge insertion line (no hint/overlay); mismatched outer zones union with the diamond and emit `group-panes`; inner diamond (75% width/height, ~28% area) always creates a nested pipe even same-axis (Shift hoists via edge line). Same-direction new pipes preserve original implicit pane widths/heights (`paneSizes`/`paneSize`); combining inherits target width; Ungroup and dragging a pane out of a two-pane group flatten singletons into the parent |
 
@@ -76,13 +76,14 @@ Defaults follow niri with **Alt as Mod** (Super on Wayland):
 
 - `Alt+H/J/K/L` or `Alt+Arrows` focus the nearest pane; `Alt+Shift+H/J/K/L` / arrows move the pane
   (along its pipe, or into the neighbouring sibling pipe / group); `Alt+Ctrl+H/L` moves the whole owning pipe.
+  `Alt+ArrowLeft/Right` is always claimed so browser Back/Forward never navigates.
 - `Alt+Minus` / `Alt+Equal` resize the owning slot; `Esc` cancels a gesture.
 - `Alt+T` add pane · `Alt+Shift+T` add pipe · `Alt+Q` / `Alt+Shift+Q` close pane/pipe · `Alt+E` history pane · `Alt+Shift+E` JS shell pane.
 - `Alt+R` cycle group meta · `Alt+S` cycle strip edge · `Alt+Shift+W` toggle flow · `Alt+U/I` next/previous layer · `Alt+O` overlay · `Alt+Shift+O` Layers.
 - `Alt+Y` theme · `Alt+D` density · `Alt+G` drag preview · `Alt+?` (or `?`) help · `Alt+Z` / `Alt+Shift+Z` undo/redo · `Alt+/` shortcut settings.
 - In the JS shell CodeMirror 6 editor: `Ctrl/Cmd+Enter` runs, `Ctrl/Cmd+Space` or typing `.` / `("` opens completion (niri API, pane kinds, host actions, options); the editor chunk is loaded on first shell mount and falls back to a textarea if loading fails.
 - TUI (`src/term.ts`) uses the same Alt vocabulary (parsed from ESC prefix / CSI modifiers) and has headless tests in `test/term.test.ts` (`bun test`).
-- Pointer: drag a pane header or tab (4px threshold, ghost, drop indicator, edge auto-scroll; dragging a pane outside the layout wraps it in a new pipe), click a splitter once to arm and again to toggle `extend`/`resize`, drag a splitter, click a tab, click the strip `+`, click the pane header `×` (bottom-right, right of the pane size tail) to close that pane. Manager `Strip:` cycles the tab strip bottom → top → left → right (core command `set-pipe-strip-position`); vertical strips scroll/drag along y.
+- Pointer: drag a pane header or tab (4px threshold, ghost, drop indicator, edge auto-scroll; dragging a pane outside the layout wraps it in a new pipe), click a splitter once to arm and again to toggle `extend`/`resize`, drag a splitter, click a tab, click the strip `+` (separator shadow only when chips overflow), click the pane header `×` (bottom-right, right of the pane size tail) to close that pane. Manager `Strip` is a `<select>` for bottom/top/left/right (core command `set-pipe-strip-position`); vertical strips scroll/drag along y. Manager panel is a protected runtime embedded vertical tabs pipe (tabs/keys/import json): its body scrolls like a pipe body, it cannot be dissolved and its tabs cannot be dragged out/into other pipes.
 
 ## Persistence & perf
 

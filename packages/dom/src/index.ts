@@ -22,6 +22,7 @@ export {
   type PaneHeaderContext,
   type PaneParts,
   type PipeManagerHostContext,
+  type PipeManagerTab,
   type PipeParts,
   type StripChipContext,
 } from "./mount.ts";

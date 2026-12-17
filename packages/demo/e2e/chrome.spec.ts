@@ -18,27 +18,68 @@ async function openRootManager(page: Page) {
   return manager;
 }
 
-test("root manager hosts Keys/Import JSON/Layers; Layers lives inside the layout top layer", async ({
+test("root manager is an embedded vertical tabs pipe (tabs / keys / import json) and hosts Layers inside the layout", async ({
   page,
 }) => {
   await open(page);
   const manager = await openRootManager(page);
+  const embed = manager.locator(".nl-pipe-manager-embed");
+  await expect(embed).toHaveAttribute("data-flow", "y");
+  await expect(embed).toHaveAttribute("data-flow-mode", "tabs");
+  await expect(embed).toHaveAttribute("data-protected", "true");
+  await expect(embed).not.toHaveAttribute("data-node-id");
+  await expect(manager.locator("[data-manager-embed-tab]")).toHaveText([
+    "tabs",
+    "keys",
+    "import json",
+  ]);
   await expect(manager.locator('[data-manager-action="close-all"]')).toHaveCount(1);
-  await expect(manager.locator('[data-host-manager-action="keys"]')).toHaveText("Keys");
-  await expect(manager.locator('[data-host-manager-action="import"]')).toHaveText("Import JSON");
-  await expect(manager.locator('[data-host-manager-action="layers"]')).toHaveText("Layers");
 
-  await manager.locator('[data-host-manager-action="keys"]').click();
-  await expect(page.locator("#shortcuts-sheet")).toBeVisible();
-  await page.locator("#shortcuts-close").click();
-  await expect(page.locator("#shortcuts-sheet")).toBeHidden();
+  // Runtime manager tabs cannot be dragged out / into another pipe, and the
+  // embedded manager pipe is not a doc node that can be dissolved.
+  const beforeDrag = await page.evaluate(() => window.__niriDemo.serialize());
+  const keyTab = manager.locator('[data-manager-embed-tab="keys"]');
+  const keyBox = (await keyTab.boundingBox())!;
+  await page.mouse.move(keyBox.x + keyBox.width / 2, keyBox.y + keyBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(keyBox.x + 110, keyBox.y + 140, { steps: 6 });
+  await page.mouse.up();
+  await expect(manager).toBeVisible();
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDrag);
+  expect(
+    await page.evaluate(() =>
+      (window.__niriDemo.history as unknown as { apply: (command: unknown) => boolean }).apply({
+        type: "dissolve-pipe",
+        pipeId: "keys",
+      }),
+    ),
+  ).toBe(false);
 
-  await manager.locator('[data-host-manager-action="import"]').click();
-  await expect(page.locator("#import-sheet")).toBeVisible();
+  await keyTab.click();
+  await expect(manager.locator('[data-manager-panel="keys"]')).toBeVisible();
+  await expect(manager.locator("#shortcuts-list .shortcut-row").first()).toBeVisible();
+  await expect(manager.locator("#shortcuts-search")).toBeVisible();
+  const embedBody = manager.locator(".nl-pipe-manager-embed > .nl-pipe-body");
+  await expect(embedBody).toHaveAttribute("data-flow", "y");
+  await expect
+    .poll(() => embedBody.evaluate((element) => element.scrollHeight - element.clientHeight))
+    .toBeGreaterThan(120);
+  const rowBox = (await manager.locator(".shortcut-row").first().boundingBox())!;
+  await page.mouse.move(rowBox.x + 60, rowBox.y + rowBox.height / 2);
+  await page.mouse.wheel(0, 260);
+  await expect.poll(() => embedBody.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+  // The embedded strip stays fixed while its body scrolls (same pipe layout).
+  await expect(manager.locator(".nl-pipe-manager-embed > .nl-pipe-strip")).toBeVisible();
+
+  await manager.locator('[data-manager-embed-tab="import"]').click();
+  await expect(manager.locator("#import-text")).toBeVisible();
   await page.locator("#import-cancel").click();
-  await expect(page.locator("#import-sheet")).toBeHidden();
+  await expect(manager).toHaveCount(0);
 
-  await manager.locator('[data-host-manager-action="layers"]').click();
+  const reopened = await openRootManager(page);
+  await expect(reopened.locator('[data-manager-embed-tab="tabs"]')).toHaveClass(/is-active/);
+  await expect(reopened.locator('[data-host-manager-action="layers"]')).toHaveText("Layers");
+  await reopened.locator('[data-host-manager-action="layers"]').click();
   const layers = page.locator("#layers");
   await expect(layers).toBeVisible();
   expect(await page.evaluate(() => {
@@ -67,6 +108,17 @@ test("NO PANES: clicking empty layout space adds a pane and active border is not
   await expect(page.locator(".nl-layer.is-active .nl-pane")).toHaveCount(0);
 
   const layout = page.locator("#layout");
+  // Empty layout never becomes a scroll container (transformed hidden layers
+  // must not create overflow panning on #layout).
+  expect(
+    await page.evaluate(() => {
+      const el = document.querySelector("#layout") as HTMLElement;
+      const before = { top: el.scrollTop, left: el.scrollLeft, overflow: getComputedStyle(el).overflow };
+      el.scrollTop = 300;
+      el.scrollLeft = 300;
+      return { ...before, topAfter: el.scrollTop, leftAfter: el.scrollLeft };
+    }),
+  ).toMatchObject({ top: 0, left: 0, overflow: "clip", topAfter: 0, leftAfter: 0 });
   const box = (await layout.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.45);
   await expect(page.locator(".nl-layer.is-active .nl-pane").first()).toBeVisible();

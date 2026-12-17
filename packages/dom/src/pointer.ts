@@ -708,6 +708,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const chip = target.closest<HTMLElement>(CHIPS);
     if (chip) {
       suppressClick = false;
+      // Embedded manager tabs are runtime/保护 tabs, never draggable doc chips.
+      if (chip.closest(".nl-pipe-manager")) return;
       const pipeId = chip.dataset.pipeId;
       const childId = chip.dataset.childId;
       if (!pipeId || !childId) return;
@@ -1586,6 +1588,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
     if (outside || !(under instanceof Element) || !host.root.contains(under)) {
       target = { kind: "detach" };
+    } else if (under.closest(".nl-pipe-manager")) {
+      // The runtime manager panel is not a drop target for doc nodes.
+      target = null;
     } else {
       const strip = under.closest<HTMLElement>(".nl-pipe-strip");
       if (strip?.dataset.pipeId) {
@@ -2186,6 +2191,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       event.preventDefault();
       return;
     }
+    // Manager body scrolling stays native (pipe-body[data-flow="y"]).
+    if (target.closest(".nl-pipe-manager")) return;
     scrollFlowAxisFromBackground(event, target);
   };
 
@@ -2226,13 +2233,16 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const active = activeLayer(docNow)?.activePaneId ?? null;
-    if (!active) return;
-    const box = geometry.byId.get(active);
+    const box = active ? geometry.byId.get(active) : undefined;
     const direction = directionFromKey(event);
 
     if (direction) {
-      // Alt ≈ niri Mod (Super on Wayland). Alt+hjkl/arrows focus, Alt+Shift
-      // moves the pane, Alt+Ctrl moves the owning pipe left/right.
+      // Alt ≈ niri Mod (Super on Wayland). Claim the combination even when
+      // no neighbour exists, otherwise browser Alt+Left/Right navigates back.
+      event.preventDefault();
+      if (!active) return;
+      // Alt+hjkl/arrows focus, Alt+Shift moves the pane, Alt+Ctrl moves the
+      // owning pipe left/right.
       if (event.ctrlKey) {
         if (direction !== "left" && direction !== "right") return;
         const owningPipeId = box?.parentId ?? null;
@@ -2258,7 +2268,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
 
-    if (event.ctrlKey) return;
+    if (!active || event.ctrlKey) return;
     const key = event.key;
     if (key === "-" || key === "_" || key === "=" || key === "+") {
       const base = config.resizeStep ?? 40;

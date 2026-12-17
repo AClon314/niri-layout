@@ -166,6 +166,9 @@ export const LAYOUT_STYLES = `
 .nl-root {
   position: relative;
   overflow: hidden;
+  /* Root is never a scroller (all pipes scroll in their own bodies); clip
+     defects from transformed hidden layers so the page/layout cannot pan. */
+  overflow: clip;
   border-radius: var(--layout-root-radius);
   background: var(--layout-bg);
   color: var(--layout-fg);
@@ -370,6 +373,10 @@ export const LAYOUT_STYLES = `
   height: var(--layout-control-size);
   border-left: 0;
   border-top: 1px solid var(--layout-pane-border);
+  box-shadow: none;
+}
+.nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip[data-tabs-overflow="true"] > .nl-pipe-strip-add,
+.nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip[data-tabs-overflow="true"] > .nl-pipe-strip-add {
   box-shadow: 0 -8px 10px -7px rgb(0 0 0 / .55);
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-drop-line,
@@ -496,9 +503,12 @@ export const LAYOUT_STYLES = `
   position: relative;
   z-index: 2;
   font: 600 var(--layout-font-size)/1 var(--layout-font-family);
-  box-shadow: -8px 0 10px -7px rgb(0 0 0 / .55);
+  box-shadow: none;
   touch-action: manipulation;
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+.nl-root .nl-pipe-strip[data-tabs-overflow="true"] > .nl-pipe-strip-add {
+  box-shadow: -8px 0 10px -7px rgb(0 0 0 / .55);
 }
 .nl-root .nl-pipe-strip-add:hover,
 .nl-root .nl-pipe-strip-add:focus-visible {
@@ -748,15 +758,71 @@ export const LAYOUT_STYLES = `
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--layout-ui-gap) * .8);
-  padding: calc(var(--layout-ui-gap) + 2px);
   background: var(--layout-pane-bg);
   color: inherit;
   font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   touch-action: pan-y;
+}
+/* Manager content is an embedded vertical (flowAxis: "y") tabs pipe: body
+   hosts one manager section, the strip switches tabs / keys / import JSON. */
+.nl-root .nl-pipe.nl-pipe-manager-embed {
+  position: relative;
+  inset: auto;
+  top: auto;
+  left: auto;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  transform: none;
+  contain: none;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+}
+.nl-root .nl-pipe-manager-embed > .nl-pipe-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  background: var(--layout-pane-bg);
+}
+.nl-root .nl-pipe-manager-embed > .nl-pipe-body > .nl-pipe-track {
+  min-height: 100%;
+  box-sizing: border-box;
+  margin: var(--layout-scroll-padding, 4px);
+}
+.nl-root .nl-pipe-manager-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--layout-ui-gap) * .8);
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: calc(var(--layout-ui-gap) + 2px);
+}
+.nl-root .nl-pipe-manager-embed > .nl-pipe-strip {
+  flex: 0 0 auto;
+}
+.nl-root .nl-manager-embed-tab { cursor: pointer; }
+.nl-root .nl-pipe-manager-select {
+  appearance: auto;
+  border: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-control-radius);
+  background: var(--layout-tab-bg);
+  color: inherit;
+  min-height: var(--layout-control-size);
+  padding: 0 calc(var(--layout-ui-gap) + 2px);
+  font: 500 var(--layout-font-size-sm)/1.2 var(--layout-font-family);
+  cursor: pointer;
+}
+.nl-root .nl-pipe-manager-select:hover,
+.nl-root .nl-pipe-manager-select:focus-visible {
+  border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
+  background: var(--layout-tab-active);
+  outline: none;
 }
 .nl-root .nl-pipe-manager-head {
   display: flex;

@@ -70,7 +70,8 @@
         "stripCycle": {
           "label": "Strip: {position}",
           "title": "Cycle tab strip edge: bottom → top → left → right"
-        }
+        },
+        "stripSelectAria": "Strip position"
       },
       "stripPositions": {
         "bottom": "Bottom",
@@ -96,7 +97,11 @@
         "closeSelected": "Close selected",
         "closeOthers": "Close others",
         "closeAll": "Close all"
-      }
+      },
+      "tabs": {
+        "list": "tabs"
+      },
+      "tabsAriaLabel": "Manager sections"
     },
     "drop": {
       "hoist": "Hoist into {pipe}",
@@ -501,14 +506,6 @@
       }
     },
     "hostManagerActions": {
-      "keys": {
-        "label": "Keys",
-        "title": "Open keyboard shortcut settings (Alt+/)"
-      },
-      "import": {
-        "label": "Import JSON",
-        "title": "Import a layout JSON document"
-      },
       "layers": {
         "label": "Layers",
         "title": "Show/hide the layer z stack (Alt+Shift+O)"
@@ -589,7 +586,7 @@
         "ariaLabel": "Filter shortcuts"
       },
       "reset": "Reset all",
-      "note": "Defaults follow niri with Alt as Mod (Super on Wayland): Alt+H/J/K/L focus, Alt+Shift+H/J/K/L move pane, Alt+T/Q add/close, Alt+Z undo. Click a keybinding, then press the new combination. Esc cancels recording; Ctrl+Backspace clears the selected binding. Overrides persist in localStorage; shortcuts are ignored while typing in inputs, textareas and the shell pane.",
+      "note": "Defaults follow niri with Alt as Mod (Super on Wayland): Alt+H/J/K/L focus, Alt+Shift+H/J/K/L move pane, Alt+T/Q add/close, Alt+Z undo. Alt+ArrowLeft/Right is claimed so browser Back/Forward never fires. Click a keybinding, then press the new combination. Esc cancels recording; Ctrl+Backspace clears the selected binding. Overrides persist in localStorage; shortcuts are ignored while typing in inputs, textareas and the shell pane.",
       "empty": "No shortcuts match this filter.",
       "key": {
         "title": "Click, then press a key combination (Esc cancels)",
@@ -617,7 +614,7 @@
       "sections": {
         "keyboard": {
           "title": "Keyboard",
-          "focus": "Alt+H/J/K/L or Alt+Arrows: focus the nearest pane (geometry based, crosses nested pipes / groups; niri Alt ≈ Super)",
+          "focus": "Alt+H/J/K/L or Alt+Arrows: focus the nearest pane (geometry based, crosses nested pipes / groups; niri Alt ≈ Super). Alt+ArrowLeft/Right is claimed by the layout so browser Back/Forward never fires.",
           "move": "Alt+Shift+H/J/K/L or Alt+Shift+Arrows: move the active pane along its pipe or into the neighbouring sibling pipe (group)",
           "movePipe": "Alt+Control+H/L: move the whole owning pipe one slot inside its parent pipe",
           "resize": "Alt+Minus / Alt+Equal: resize the slot that owns the active pane (2 cells in TUI, resizeStep in Web)",
@@ -631,11 +628,11 @@
           "title": "Pointer",
           "dragPane": "Drag a pane header to move the pane into any pipe or nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers: the outer X reorders/joins on the matching axis, while the inner diamond always creates a new nested child pipe; Shift hoists into the nearest matching-axis ancestor. Dropping outside the layout wraps the pane into a new pipe.",
           "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the manager tab is pinned and not closable).",
-          "managerTab": "Click the pipeName tab to open the pipe's manager: select tabs for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and Strip actions. Esc closes it. The root manager also hosts Keys, Import JSON and Layers.",
-          "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe.",
+          "managerTab": "Click the pipeName tab to open the manager pane, an embedded vertical tabs pipe with sections tabs / keys / import json. tabs selects members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
+          "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe. Wheel over non-interactive background (gaps, padding, empty panes) scrolls the nearest pipe along its flowAxis; the pinned \"+\" separator shadow appears only when chips overflow.",
           "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. Add pane / add pipe default to a JS shell; blank panes have an empty body for distraction-free screenshots.",
           "add": "Click the strip “+” to insert a new pane into that pipe. Drag strip chips to reorder, join another pipe, or drag outside the layout to detach a pane into a new pipe.",
-          "edges": "Hover or drag an edge: active panes always show a thick accent border; resize mode marks the peer with a dashed bbox, extend fades toward the active side. Single-pane pipes also have a trailing resize edge.",
+          "edges": "Hover or drag an edge: active panes always show a thick accent border; resize mode marks the peer with a dashed bbox, extend fades toward the active side. Every pipe's last child has a trailing edge that is extend-only (never arms/toggles resizeMode).",
           "clickEdge": "First click arms the edge; a second click toggles extend ↔ resize. Any drag movement cancels the click and resizes in the current mode; Esc dismisses the armed edge.",
           "longPress": "Hold still and release after ~500ms to toggle the owning pipe between flow: scroll and flow: tabs; holding then dragging resizes instead.",
           "doubleClick": "Double-click a title to Full niri that pane or pipe. Double-click the root pipe's title to request native fullscreen.",
@@ -762,6 +759,14 @@
     "locales": {
       "en_US": "English",
       "zh_CN": "简体中文"
+    },
+    "managerTabs": {
+      "keys": {
+        "label": "keys"
+      },
+      "import": {
+        "label": "import json"
+      }
     }
   }
 }

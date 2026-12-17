@@ -200,6 +200,34 @@ test("wheel over non-interactive background scrolls along the pipe flowAxis", as
     .toBeGreaterThan(beforeNested);
 });
 
+test("Alt+ArrowLeft at the layout edge is claimed and never navigates browser history", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.evaluate(() => history.pushState({}, "", "/?alt-probe"));
+  const before = page.url();
+  const prevented = await page.evaluate(() => {
+    const pane = document.querySelector('.nl-pane[data-pane-id="graph"]') as HTMLElement;
+    pane.focus();
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    pane.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+  await page.locator('.nl-pane[data-pane-id="graph"]').focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await page.waitForTimeout(200);
+  expect(page.url()).toBe(before);
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("data-pane-id"))).toBe("graph");
+});
+
 test("100 panes are one undo step", async ({ page }) => {
   await page.goto("/");
   const before = await snapshot(page);

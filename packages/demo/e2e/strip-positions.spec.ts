@@ -15,7 +15,13 @@ async function cycleStrip(page: Page, pipeId: string): Promise<void> {
   const manager = page.locator(`.nl-pipe.is-manager-open[data-node-id="${pipeId}"]`);
   const alreadyOpen = (await manager.count()) > 0;
   if (!alreadyOpen) await label.click();
-  await page.locator(`.nl-pipe.is-manager-open .nl-pipe-manager [data-manager-action="strip-cycle"]`).click();
+  const select = page.locator(
+    `.nl-pipe.is-manager-open .nl-pipe-manager select[data-manager-strip]`,
+  );
+  const order = ["bottom", "top", "left", "right"] as const;
+  const current = (await select.inputValue()) as (typeof order)[number];
+  const next = order[(order.indexOf(current) + 1) % order.length]!;
+  await select.selectOption(next);
   await page.waitForTimeout(120);
   if (!alreadyOpen) {
     await label.click();

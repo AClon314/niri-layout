@@ -70,7 +70,7 @@
             <h3>Keyboard</h3>
             <dl class="keys">
               <dt><kbd>Alt</kbd> + <kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> / <kbd>Alt</kbd> + arrows</dt>
-              <dd>Focus the nearest pane (geometry based, crosses nested pipes / groups). niri uses Super as Mod; web/TUI use Alt</dd>
+              <dd>Focus the nearest pane (geometry based, crosses nested pipes / groups). niri uses Super as Mod; web/TUI use Alt. Alt+ArrowLeft/Right is claimed by the layout so browser Back/Forward never fires</dd>
               <dt><kbd>Alt</kbd><kbd>Shift</kbd> + <kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> / arrows</dt>
               <dd>Move the active pane along its pipe, or into the neighbouring sibling pipe (group)</dd>
               <dt><kbd>Alt</kbd><kbd>Ctrl</kbd> + <kbd>H</kbd>/<kbd>L</kbd> / arrows</dt>
@@ -99,19 +99,19 @@
               <dt>Click a group strip chip</dt>
               <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (manager tab is pinned/not closable)</dd>
               <dt>Click the pipeName tab</dt>
-              <dd>Open the pipe's manager tab: tick tabs for <strong>Close selected</strong>, or use <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and <strong>Strip</strong> (cycle tab strip edge: bottom → top → left → right). The root pipe's manager also hosts <strong>Keys</strong>, <strong>Import JSON</strong> and <strong>Layers</strong>; Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
+              <dd>Open the manager pane: an embedded vertical tabs pipe with sections <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong>. The <strong>tabs</strong> section ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
               <dt>Wheel over pipeName · drag pipeName</dt>
               <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
               <dt>Empty layout (NO PANES) · add pane / pipe</dt>
               <dd>Click any empty layout space to insert a pane immediately, or press Alt+T. Default new panes are JS shells: Alt+T / Alt+Shift+T / strip + / manager + Pane create a shell whose default code is a runnable <code>niri.addPane("blank", …)</code> example (other kinds include graph/code/list/diag/log/viewport/outliner/properties/timeline/toolbar/iframe/palette/history/shell/blank; <code>niri.addPipe(kind, opts)</code> adds a column). A <code>blank</code> pane has an empty body for distraction-free screenshots. Alt+T creates a vertical group (~50% root width, niri column) when the active pane is on the root or there is none; Alt+Shift+T adds another ~50% column. Inside a vertical group, pane heights follow their content. Rebind in the Keys sheet (Alt+/)</dd>
               <dt>Click the strip “+”</dt>
-              <dd>Insert a new pane into that pipe (<code>onAddPane({ pipeId })</code>) — pinned on the right, its own background</dd>
+              <dd>Insert a new pane into that pipe (<code>onAddPane({ pipeId })</code>) — pinned on the right, its own background and a separator shadow that appears only when the chips actually overflow</dd>
               <dt>Drag a strip chip</dt>
               <dd>Reorder within the group, drop on another pipe/strip to join it, or drag outside the layout to detach a pane into a new pipe (<code>wrap-pane</code>). Works horizontally and vertically: on left/right strips chips stack and drag along the vertical axis. Touch: long-press (~320ms) then drag; swipe along the strip axis to scroll</dd>
               <dt>Click the strip name tab</dt>
               <dd>Open the pipe's pinned manager tab (layer roots default to <code>niri</code>, nested pipes to <code>Group N</code>); use its Rename button to rename the pipe</dd>
               <dt>Hover / drag an edge</dt>
-              <dd>Edges are invisible hit-boxes by default (show with <code>showSplitters</code> / CSS). Active pane always has a thick accent outer border. In <code>resize</code> mode the peer node gets a dashed rounded bbox while the active side stays solid (active border or whole-pipe solid bbox); in <code>extend</code> when the adjusted node is not active, a dashed gradient fades in toward the active pane's side (0–50% transparent → 33% at the near edge). Single-pane pipes also have a trailing edge to resize their height/width</dd>
+              <dd>Edges are invisible hit-boxes by default (show with <code>showSplitters</code> / CSS). Active pane always has a thick accent outer border. In <code>resize</code> mode the peer node gets a dashed rounded bbox while the active side stays solid (active border or whole-pipe solid bbox); in <code>extend</code> when the adjusted node is not active, a dashed gradient fades in toward the active pane's side (0–50% transparent → 33% at the near edge). Every pipe's last child has a trailing edge for resizing along <code>flowAxis</code>, always extend-only (cannot arm/toggle mode)</dd>
               <dt>Click / drag an edge</dt>
               <dd>First click only <strong>arms</strong> the edge (highlight persists, splitter bar shows); a second click on the same armed edge toggles <code>extend</code> ↔ <code>resize</code>. Any drag movement (≥2px) cancels the click: an unarmed drag just resizes in the current mode without switching. Click elsewhere or press <code>Esc</code> to dismiss the armed edge. Drag behavior: <code>extend</code> grows the previous sibling; <code>resize</code> moves previous +/- and next -/+ keeping their total</dd>
               <dt>Long-press an edge</dt>
@@ -121,7 +121,7 @@
               <dt>Three-finger touch</dt>
               <dd>Scroll the horizontal root pipe (enabled by default; native Touch/Pointer events, no third-party gesturing library)</dd>
               <dt>Wheel / trackpad</dt>
-              <dd>Native scrolling: root pipe horizontally, nested pipes vertically; over a strip, vertical wheel scrolls its chips sideways</dd>
+              <dd>Native scrolling: root pipe horizontally, nested pipes vertically; over a strip, vertical wheel scrolls its chips sideways. Over non-interactive background (gaps, padding, blank canvas) the wheel scrolls the nearest pipe along its <code>flowAxis</code> even when the delta is orthogonal</dd>
             </dl>
           </section>
           <section>
@@ -201,60 +201,6 @@
               translator into <code>mountLayout</code>, <code>mountShellPane</code> and pop-out mounts.
             </p>
           </section>
-        </div>
-      </div>
-    </div>
-
-    <div id="shortcuts-sheet" class="overlay" hidden>
-      <div class="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
-        <header class="sheet-head">
-          <h2 id="shortcuts-title">Keyboard shortcuts</h2>
-          <button id="shortcuts-close" class="btn btn-icon" type="button" aria-label="Close shortcuts">×</button>
-        </header>
-        <div class="sheet-body shortcuts-body">
-          <div class="shortcuts-toolbar">
-            <input
-              id="shortcuts-search"
-              class="shortcuts-search"
-              type="search"
-              placeholder="Filter commands by name, category or key…"
-              aria-label="Filter shortcuts"
-              spellcheck="false"
-            />
-            <button id="shortcuts-reset" class="btn" type="button">Reset all</button>
-          </div>
-          <p class="muted shortcuts-note">
-            Click a keybinding, then press the new combination. <kbd>Esc</kbd> cancels recording;
-            <kbd>Ctrl</kbd>+<kbd>Backspace</kbd> clears the selected binding. Overrides persist in
-            <code>localStorage</code>; shortcuts are ignored while typing in inputs, textareas and the shell pane.
-          </p>
-          <div id="shortcuts-list" class="shortcuts-list" role="list"></div>
-        </div>
-      </div>
-    </div>
-
-    <div id="import-sheet" class="overlay" hidden>
-      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="import-title">
-        <header class="sheet-head">
-          <h2 id="import-title">Import layout JSON</h2>
-          <button id="import-close" class="btn btn-icon" type="button" aria-label="Close import">×</button>
-        </header>
-        <div class="sheet-body">
-          <p class="muted">
-            Parsed with <code>deserialize()</code>; invalid parts are repaired by
-            <code>repair()</code> and reported instead of throwing. Only the current schema is accepted.
-          </p>
-          <textarea
-            id="import-text"
-            class="import-text"
-            spellcheck="false"
-            placeholder='{"version":3,"layers":[{"id":"workbench","rootId":"root","activePaneId":null}],"nodes":{"root":{"kind":"pipe","id":"root","flowAxis":"x","children":[]}},"activeLayerId":"workbench"}'
-          ></textarea>
-          <div class="sheet-actions">
-            <button id="import-apply" class="btn btn-primary" type="button">Load layout</button>
-            <button id="import-fill" class="btn" type="button">Fill with current</button>
-            <button id="import-cancel" class="btn" type="button">Cancel</button>
-          </div>
         </div>
       </div>
     </div>

@@ -119,7 +119,9 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, manager, shell and hel
   await expect(manager.locator('[data-manager-action="rename"]')).toHaveText("重命名");
   await expect(manager.locator('[data-manager-action="close-all"]')).toHaveText("全部关闭");
   await expect(manager.locator(".nl-pipe-manager-count")).toHaveText(/个标签页/);
-  await expect(manager.locator('[data-host-manager-action="keys"]')).toHaveText("按键");
+  await expect(manager.locator('[data-manager-embed-tab="tabs"]')).toHaveText("标签页");
+  await expect(manager.locator('[data-manager-embed-tab="keys"]')).toHaveText("快捷键");
+  await expect(manager.locator('[data-manager-embed-tab="import"]')).toHaveText("导入 JSON");
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
   ).toHaveAttribute("title", "向此分组添加窗格");
@@ -159,7 +161,8 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, manager, shell and hel
 test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+/");
-  await expect(page.locator("#shortcuts-sheet")).toBeVisible();
+  const keyPanel = page.locator('.nl-pipe-manager [data-manager-panel="keys"]');
+  await expect(keyPanel).toBeVisible();
   const keyText = async (id: string) =>
     (await page.locator(`.shortcut-row[data-shortcut-id="${id}"] .shortcut-key-btn`).textContent()) ?? "";
   expect(await keyText("add-pane")).toContain("Alt+T");
@@ -168,7 +171,8 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   expect(await keyText("pipe-flow")).toContain("Alt+Shift+W");
   expect(await keyText("undo")).toContain("Alt+Z");
   expect(await keyText("strip-cycle")).toContain("Alt+S");
-  await page.locator("#shortcuts-close").click();
+  await page.keyboard.press("Escape");
+  await expect(keyPanel).toHaveCount(0);
   // Alt+Q closes the active pane.
   const before = await paneCount(page);
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 10, y: 10 } });

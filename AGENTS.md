@@ -32,9 +32,13 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   [.nl-pipe-strip-add 固定 +]`；`+` 绝不能放进滚动容器里；`.nl-pipe[data-strip-position]` 切换 flex 方向/order。管理 tab 是 runtime UI：点击打开
   `.nl-pipe-manager`（`.nl-pipe.is-manager-open` 隐藏 body，面板在 pipe 内、不进 doc），支持勾选批量关闭/
   Open/Close selected/Close others/Close all/Rename/+ Pane，以及 actions 行：Full niri / Web fill / Screen /
-  Expand / Ungroup / Strip 循环切换；管理 tab 不可关闭；激活时用不透明 `--layout-manager-tab-active-bg`（覆盖滚动 chips）。
-  `managerPipeId` 是 runtime 状态，不要写进 `LayoutDoc`。宿主扩展用 `renderPipeManagerActions` 往 actions 行加按钮
-  （cleanup 在面板关闭/重绘时调用）；`pipeName` 显示保留原始大小写（不要在 CSS 强制 uppercase）。
+  Expand / Ungroup / Strip `<select>`；管理 tab 不可关闭；激活时用不透明 `--layout-manager-tab-active-bg`（覆盖滚动 chips）。
+  管理器内容本身是内嵌竖向 tabs pipe（复用 `.nl-pipe` / `.nl-pipe-body[data-flow="y"]` 原生滚动 / `.nl-pipe-track` /
+  `.nl-pipe-strip`）：tabs `tabs`（当前批量管理）/ `keys` / `import json`；`pipeManagerTabs` 宿主钩子追加 tabs。
+  `managerPipeId` / `managerActiveTab` 是 runtime 状态，不要写进 `LayoutDoc`；内嵌 pipe 为 `data-protected="true"`，
+  无 doc `data-node-id`，tabs 无 `data-pipe-id`/`data-child-id`，pointer 禁止拖动/作为 drop target，命令不可解散它；
+  真实 doc 增删仍作用于底层 pipe。宿主扩展用 `renderPipeManagerActions` 往 actions 行加按钮、用 `pipeManagerTabs`
+  加管理 tabs（cleanup 在面板关闭/重绘时调用）；`pipeName` 显示保留原始大小写（不要在 CSS 强制 uppercase）。
 - 沿 `flowAxis` 排布、交叉轴铺满；`size: number | "fit" | "fill"`（`fill` 平分剩余）；
   `flow` 只有 `"scroll"`（默认）和 `"tabs"`：`tabs` 只呈现包含 layer activePane 的子节点（否则第一个），
   其余子节点保留 DOM 但隐藏（`.is-tab-hidden`），几何用 `hidden:true` 零尺寸占位 box，
@@ -395,8 +399,9 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     content - inner` 两边都扣了 2×inset）。所有子节点布局、splitter、drop indicator、Expand 都继续基于 `inner`，
     不要再额外减 padding；`Intrinsic` pipe extent 也要加 `2 × scrollPadding`。Fill 合成几何用加宽的 wrapper
     viewport 抵消 wrapper 自身 inset，让 fill 目标外盒仍精确等于 root/viewport。
-43. **demo 顶栏与 root manager 分工**：顶栏不再放 Group/Clear/Keys/Import/Layers；这些入口在 root manager 通过
-    `renderPipeManagerActions` 注入（`data-host-manager-action="keys|import|layers"`）。`Layers` 面板 DOM 是 `.nl-root`
+43. **demo 顶栏与 root manager 分工**：顶栏不再放 Group/Clear/Keys/Import/Layers；管理面板是内嵌竖向 tabs pipe，
+    `tabs` / `keys` / `import json` 通过 `pipeManagerTabs` 提供（后两者 demo 宿主 tab），root 仅通过
+    `renderPipeManagerActions` 注入 `layers`（`data-host-manager-action="layers"`）。`Layers` 面板 DOM 是 `.nl-root`
     的顶层子元素（`#layout > #layers`，z-index 15），不是 `#stage` 的兄弟。空 root（NO PANES）点击空白直接
     `addPane()`；`clear` 动作已移除，清空走 root manager Close all 或 JS shell `niri.close_all()`/`closeAll()`。
     顶栏空布局点击守卫要排除 `#layers`、manager、strip 交互控件与表单控件。
@@ -412,7 +417,7 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     `.cm-content[contenteditable]` 必须被快捷键/pointer typing guard 视为输入区；补全 source 保留 JS 语言自身
     snippets/局部变量 + niri/console/print/kinds/actions/options keys。
 
-45. **默认快捷键 = Alt 作为 niri Mod/Super**：`packages/demo/src/keymap.ts` 定义 `Alt+H/J/K/L` 焦点、`Alt+Shift+...` 移动 pane、`Alt+Control+H/L` 移动 pipe、`Alt+Minus/Equal` resize、`Alt+T/Q` 增删、`Alt+Z/Shift+Z` undo/redo 等；DOM 内置键盘（`pointer.ts`）和 TUI 解析器消费同一语义。`pointer.ts` 不再用 Ctrl 移动或 Alt+Arrow resize；TUI 用 ESC 前缀解析 Alt、CSI modifier 解析 Alt+Shift+Arrows；`term.ts` 不 import keymap（保持只 import core），但 `demo/test/term.test.ts` 强制 keymap parity。不要恢复旧的裸 N/X/F/R/T/D/G 作为布局默认（`?` 和 `1-9`/`[`/`]` 保留为帮助/图层/pipe fallback）。
+45. **默认快捷键 = Alt 作为 niri Mod/Super**：`packages/demo/src/keymap.ts` 定义 `Alt+H/J/K/L` 焦点、`Alt+Shift+...` 移动 pane、`Alt+Control+H/L` 移动 pipe、`Alt+Minus/Equal` resize、`Alt+T/Q` 增删、`Alt+Z/Shift+Z` undo/redo 等；DOM 内置键盘（`pointer.ts`）和 TUI 解析器消费同一语义。`pointer.ts` 不再用 Ctrl 移动或 Alt+Arrow resize；TUI 用 ESC 前缀解析 Alt、CSI modifier 解析 Alt+Shift+Arrows；`term.ts` 不 import keymap（保持只 import core），但 `demo/test/term.test.ts` 强制 keymap parity。不要恢复旧的裸 N/X/F/R/T/D/G 作为布局默认（`?` 和 `1-9`/`[`/`]` 保留为帮助/图层/pipe fallback）。`Alt+ArrowLeft/Right` 即使没有邻居或空布局也必须在 pointer `onKeyDown` 里 `preventDefault()` 接管（demo window 也兜底），否则浏览器会后退/前进；不要改默认 Mod 为 Ctrl（Ctrl+T/W/H/J/K/L 与浏览器冲突更大）。
 46. **i18n 纯 JSON + 注入，不引框架**：`@niri-layout/i18n` 只提供 JSON 词典和零依赖 helper（nested lookup、`{var}`、`one/other`、locale normalize/fallback、prototype pollution 防护、`revision`）；DOM/shell/demo 只接受 `{ t, locale?, revision? }`。默认 en_US 保证原有测试/宿主不变；DOM 的 stripKey/managerKey 必须包含 `i18n.revision`，locale 切换时 demo 调 `i18n.setLocale` + `handle.invalidate()` 才能重建 manager/strip 文本；splitter title/容器 aria 在 render 时刷新。`LayoutDoc` 中的 pane title、command/action id、CSS class、localStorage key、mock data 不翻译；新增 UI 文案必须同时补 en_US/zh_CN 并保持 key/placeholder parity（`i18n` 测试会查）。
 47. **iframe pane 是 demo/host 层能力，不进 core schema**：标题 detail 为 http(s) 时作为真实 `src`，否则本地确定性 `srcdoc`；iframe 必须 `sandbox`（真实 URL 不给 allow-same-origin；mock srcdoc 只 allow-same-origin）、`loading="lazy"`、`referrerpolicy="no-referrer"`；非激活 iframe 由 CSS `pointer-events:none` 让第一次点击先激活 pane；嵌入内容不冒泡布局键盘/拖拽事件，这是嵌入边界限制。不要给 Pane 加通用 url 字段；压测使用 `+8 iframes`（单步 undo）和 `e2e/scenarios.spec.ts` 的 8→16→undo 渐进流程，不把几十个 iframe 放进常规 seed/perf。
 48. **双场景 demo**：`scenarios.ts` 是 scenario registry；`layoutDoc.ts` 保持 code-graph 默认 seed 与 pane kind 单一注册表 `ALL_PANE_KINDS`，`blenderScenario.ts` 是纯 core 类型 + 确定性 SVG/CSS mock（无外部资源/WebGL）；切换 scenario 必须 `closeAllSurfaces()` + `history.reset(scenarioSeed(id))` + 持久化 scenario key；code-graph 默认 seed id/结构不能改，否则旧 e2e 全崩。Blender 可复用新 pane kinds（viewport/outliner/properties/timeline/toolbar），这些也必须在 `ALL_PANE_KINDS`/`SLUGS`/`paneBodyHtml` 中注册。
@@ -420,6 +425,8 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
 
 50. **背景滚轮按 flowAxis 滚动**：pointer `onWheel` 除 strip 标签/轨道外，对没有可交互内容的背景区域（gap、layer padding、空 pane 画布、非 button/input 的 header 空白）把滚轮主 delta 映射到最近可滚动 pipe 的 `flowAxis`（横向 root 上竖向滚轮会滚 `scrollLeft`），并 `preventDefault()`；若内部滚动元素能在该方向消费滚轮、或事件与 pipe 同轴且目标在 scroller 内，则不拦截交给原生滚动。不要拦截 `.nl-pipe-strip` / `.nl-pipe-manager` / 表单控件 / `.cm-editor` / iframe。
 51. **单成员 pipe 的显示名**：`nodeTitle` / TUI `chipName` 遇到 `children.length === 1` 的非 root/嵌套 pipe 时递归显示唯一成员的 title（pane.title，或继续深入 singleton pipe）；不要改写或清空 `pipe.label`。第二个子节点加入后 strip 出现/父 chip 回显原 `pipeName`（默认仍是 `Group N`）。root 管理 tab 仍显示 root 自己的 pipeName。
+
+52. **管理面板内嵌 pipe 复用机制但保持 protected runtime**：`.nl-pipe-manager` 内是 `.nl-pipe.nl-pipe-manager-embed[data-flow="y"][data-flow-mode="tabs"][data-protected="true"]`，body 用 `data-flow="y"` 走原生 `overflow-y:auto` 滚动，track 用 `.nl-pipe-track`，strip 用 `.nl-pipe-strip` + `.nl-pipe-strip-tabs`。它**不是** `LayoutDoc` 的节点，没有 `data-node-id`；内置/宿主 tabs 无 `data-pipe-id`/`data-child-id`，pointer 的 chip 拖拽/drop target 必须忽略 `.nl-pipe-manager`，`dissolve-pipe` 等 doc 命令也无法指向它。不要为了“复用”把管理面板塞进 doc 或引入 core schema 字段；`managerActiveTab` 只保存在 mount runtime，重绘/关闭菜单时清理 host render cleanup。`Strip` 动作是 `<select data-manager-strip>`（bottom/top/left/right），不是循环按钮。根 `.nl-root` 必须 `overflow:hidden; overflow:clip`，否则空布局时隐藏 overlay 的 transform 会让 `#layout` 产生 12px 可滚动溢出；strip `+` 阴影由 rAF 测量的 `data-tabs-overflow="true"` 控制，不要在 render 内同步读 `scrollWidth`。
 
 ## 测试
 
@@ -439,20 +446,21 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
   末尾子节点 trailing edge（extend-only）、触屏 tap 两段激活；
   `manager-actions.spec.ts` 覆盖默认 root niri、不透明管理 tab、Full niri 不溢出、Web fill/Screen 区分、
   Expand 尺寸/滚动保持/Esc 恢复、flow:tabs 隐藏 DOM/切换、Ungroup + undo、圆角变量覆盖；
-  `workbench.spec.ts` 覆盖顶栏清理、两套 dragPreview、快捷键重绑/持久化/Reset、历史 pane、JS shell
+  `workbench.spec.ts` 覆盖顶栏清理、两套 dragPreview、快捷键在 manager keys tab 重绑/持久化/Reset、历史 pane、JS shell
   （browser 执行/typing guard/无 bridge 报错；CodeMirror 高亮/niri 补全/懒加载 async chunk）、pane/pipe parts 与 pane 头栏按钮、pane 拖出自动 wrap + 两个
   单成员 pipe 重组、默认新增 = JS shell + `niri.addPane()` 启动其它 pane、X 菱形方向生成竖向/横向子 pipe、
   X 高亮按同向 action 是否相同（action 相同→整块 X 楔形；不同→仅内菱形 kite 小段、外 X 用 edge 线）、reorder 用管道 edge 插入线无 hint、
   同轴内嵌多层 strip + 匹配轴外层重排、同向新建 pipe 保留原 pane 宽度、Shift+菱形 hoist 到最近同轴祖先、
   两 pane 组拖出一个 pane 自动 ungroup、root drop-target 只涂 body、组合/解体宽度记忆；
   `strip-positions.spec.ts` 覆盖 root 条带四边循环几何、纵向条带 chip 拖拽重排/splitter 不盖条带、嵌套顶条带；
-  `chrome.spec.ts` 覆盖 root manager 宿主按钮（Keys/Import JSON/Layers）、Layers 面板在 `.nl-root` 顶层、
+  `chrome.spec.ts` 覆盖内嵌竖向 tabs pipe（tabs/keys/import json、可滚动、protected 不可解散/拖出）与 root Layers 注入、Layers 面板在 `.nl-root` 顶层、
+  空布局不产生滚动溢出、
   NO PANES 点击空白新增 pane + 激活 border 不被滚动区裁切、pipeName 保留大小写、JS shell `close_all()`；
   `helpers.ts` 提供 root manager Close all 清空与宿主按钮点击 helper；
   `themes.spec.ts` 覆盖 auto 日夜跟随 prefers-color-scheme、三套主题循环/持久化/键盘 T；
   `design.spec.ts` 覆盖 density 预设/独立变量覆盖/按钮 32px、统一 gap + 每 pipe gap 继承、flow 继承与显式覆盖、
   相机动画默认/曲线/关闭、pipeName 滚轮激活时相机跟随、activate(target, options) 的 Pipe/Pane 解析与 camera 策略；
-  `scenarios.spec.ts` 覆盖 code-graph↔blender 场景与 mock 面板、iframe srcdoc/沙箱/8→16 渐进压测/undo 清理、en_US↔zh_CN 纯 JSON i18n（chrome/manager/strip/splitter/shell/help/persist）、Alt 默认快捷键与 Keys sheet。
+  `scenarios.spec.ts` 覆盖 code-graph↔blender 场景与 mock 面板、iframe srcdoc/沙箱/8→16 渐进压测/undo 清理、en_US↔zh_CN 纯 JSON i18n（chrome/manager/strip/splitter/shell/help/persist）、Alt 默认快捷键与 manager keys tab；`interactions/strips` 还覆盖背景 flowAxis 滚轮、Alt+ArrowLeft 不导航、strip `+` 只在溢出时显示阴影。
   `demo/test/term.test.ts` 覆盖 TUI parser（ESC/CSI/多键）、Web/TUI keymap parity、focus/move/resize/flow/strip 四边/增删/图层/面板与 CLI scripted 烟测。
   core `traits.test.ts` 覆盖 resolvePipeTraits（含 stripPosition）、三态继承/缓存、gap 几何与序列化；
   `strip-and-size.test.ts` 覆盖 stripPosition 四边几何/inner/scroll/drop/expand 与 group/wrap/dissolve/move 尺寸记忆。

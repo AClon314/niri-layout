@@ -80,8 +80,10 @@ test("element drag preview clones the whole pane and pipe DOM", async ({ page })
 test("global shortcut settings sheet rebinds, persists and runs actions", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Alt+/");
-  const sheet = page.locator("#shortcuts-sheet");
+  const manager = page.locator(".nl-pipe.is-manager-open .nl-pipe-manager");
+  const sheet = manager.locator('[data-manager-panel="keys"]');
   await expect(sheet).toBeVisible();
+  await expect(manager.locator('[data-manager-embed-tab="keys"]')).toHaveClass(/is-active/);
   const rows = sheet.locator(".shortcut-row");
   expect(await rows.count()).toBeGreaterThan(10);
   await page.locator("#shortcuts-search").fill("History pane");
@@ -93,8 +95,8 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   await page.keyboard.press("Control+Alt+n");
   await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
-  await page.locator("#shortcuts-close").click();
-  await expect(sheet).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(manager).toHaveCount(0);
   const before = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
   await page.keyboard.press("Control+Alt+n");
   await expect
@@ -102,9 +104,11 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
     .toBe(before + 1);
   // Opening again and Reset all restores default Alt+T.
   await page.keyboard.press("Alt+/");
+  await expect(manager).toBeVisible();
   await page.locator("#shortcuts-reset").click();
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toBeNull();
-  await page.locator("#shortcuts-close").click();
+  await page.keyboard.press("Escape");
+  await expect(manager).toHaveCount(0);
   await page.keyboard.press("Alt+t");
   await expect
     .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length))

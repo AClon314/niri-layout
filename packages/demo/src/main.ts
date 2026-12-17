@@ -261,18 +261,9 @@ const helpEl = need("#help");
 const helpButton = need<HTMLButtonElement>("#help-button");
 const helpCloseEl = need<HTMLButtonElement>("#help-close");
 
-const importEl = need("#import-sheet");
-const importTextEl = need<HTMLTextAreaElement>("#import-text");
-const importApplyEl = need<HTMLButtonElement>("#import-apply");
-const importFillEl = need<HTMLButtonElement>("#import-fill");
-const importCancelEl = need<HTMLButtonElement>("#import-cancel");
-const importCloseEl = need<HTMLButtonElement>("#import-close");
-
-const shortcutsEl = need("#shortcuts-sheet");
-const shortcutsListEl = need("#shortcuts-list");
-const shortcutsSearchEl = need<HTMLInputElement>("#shortcuts-search");
-const shortcutsResetEl = need<HTMLButtonElement>("#shortcuts-reset");
-const shortcutsCloseEl = need<HTMLButtonElement>("#shortcuts-close");
+let importDraft = "";
+let shortcutsListEl: HTMLElement | null = null;
+let shortcutsSearchEl: HTMLInputElement | null = null;
 
 // --- i18n chrome refresh ---------------------------------------------------
 
@@ -348,22 +339,8 @@ function refreshI18nChrome(): void {
     const node = document.querySelector<HTMLElement>(selector);
     if (node) node.setAttribute(attr, t(key));
   };
-  setText("#shortcuts-title", "demo.shortcuts.title");
-  setAttr("#shortcuts-close", "aria-label", "demo.shortcuts.closeAria");
-  setAttr("#shortcuts-search", "placeholder", "demo.shortcuts.search.placeholder");
-  setAttr("#shortcuts-search", "aria-label", "demo.shortcuts.search.ariaLabel");
-  setText("#shortcuts-reset", "demo.shortcuts.reset");
-  setText("#import-title", "demo.importSheet.title");
-  setAttr("#import-close", "aria-label", "demo.importSheet.closeAria");
   setText("#help-title", "demo.help.title");
   setAttr("#help-close", "aria-label", "demo.help.closeAria");
-  const importNote = importEl.querySelector<HTMLElement>(".sheet-body > p.muted");
-  if (importNote) importNote.textContent = t("demo.importSheet.note");
-  setText("#import-apply", "demo.importSheet.apply");
-  setText("#import-fill", "demo.importSheet.fill");
-  setText("#import-cancel", "demo.importSheet.cancel");
-  const shortcutsNote = shortcutsEl.querySelector<HTMLElement>(".shortcuts-note");
-  if (shortcutsNote) shortcutsNote.textContent = t("demo.shortcuts.note");
   refreshHelpLocalized();
 
   for (const [id, button] of actionButtons) {
@@ -416,7 +393,6 @@ function setAppLocale(next: AppLocale): void {
   renderStatus();
   renderLayers();
   window.dispatchEvent(new Event(DEMO_HISTORY_EVENT));
-  if (!shortcutsEl.hidden) renderShortcuts();
 }
 
 // --- boot: restore from localStorage or seed ------------------------------
@@ -1005,14 +981,13 @@ async function copyJson(): Promise<void> {
     await navigator.clipboard.writeText(json);
     notify(t("demo.notifications.jsonCopied"), "info");
   } catch {
-    importTextEl.value = json;
-    openSheet(importEl);
+    openImportTab(json);
     notify(t("demo.notifications.clipboardBlocked"), "warn");
   }
 }
 
-function applyImport(): void {
-  const raw = importTextEl.value.trim();
+function applyImport(rawInput: string): void {
+  const raw = rawInput.trim();
   if (raw.length === 0) {
     notify(t("demo.notifications.nothingToImport"), "warn");
     return;
@@ -1025,7 +1000,8 @@ function applyImport(): void {
   renderStatus();
   renderLayers();
   scheduleSave();
-  closeSheet(importEl);
+  importDraft = "";
+  handle.openPipeManager(null);
   focusActivePane();
   if (errors.length > 0) {
     notify(t("demo.notifications.importedWithIssues", { count: errors.length, first: errors[0] ?? "" }), "warn");
@@ -1425,7 +1401,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Paste a layout doc and load it",
     category: "Layout",
     defaultKeys: actionKeys("import"),
-    run: () => openSheet(importEl),
+    run: () => openImportTab(),
   },
   {
     id: "strip-cycle",
@@ -1941,16 +1917,7 @@ function openSheet(element: HTMLElement): void {
   closeSheet(openOverlay);
   openOverlay = element;
   element.hidden = false;
-  if (element === importEl) {
-    importTextEl.focus();
-    importTextEl.select();
-  } else if (element === shortcutsEl) {
-    renderShortcuts();
-    shortcutsSearchEl.focus();
-    shortcutsSearchEl.select();
-  } else {
-    helpCloseEl.focus();
-  }
+  helpCloseEl.focus();
 }
 
 function closeSheet(element: HTMLElement | null): void {
@@ -1966,6 +1933,78 @@ function toggleHelp(): void {
     return;
   }
   openSheet(helpEl);
+}
+
+function openRootManagerTab(tabId: string): void {
+  const root = rootPipeOf(history.doc);
+  if (!root) return;
+  handle.openPipeManager(root.id, tabId);
+}
+
+function openImportTab(draft?: string): void {
+  if (draft !== undefined) importDraft = draft;
+  openRootManagerTab("import");
+}
+
+function renderImportPanel(slot: HTMLElement): () => void {
+  const wrap = div("manager-tab-panel import-panel");
+  const note = document.createElement("p");
+  note.className = "muted";
+  note.innerHTML = t("demo.importSheet.note");
+  const textarea = document.createElement("textarea");
+  textarea.id = "import-text";
+  textarea.className = "import-text";
+  textarea.spellcheck = false;
+  textarea.placeholder =
+    '{"version":3,"layers":[{"id":"workbench","rootId":"root","activePaneId":null}],"nodes":{"root":{"kind":"pipe","id":"root","flowAxis":"x","children":[]}},"activeLayerId":"workbench"}';
+  textarea.value = importDraft;
+  const actions = div("sheet-actions");
+  const apply = document.createElement("button");
+  apply.type = "button";
+  apply.id = "import-apply";
+  apply.className = "btn btn-primary";
+  apply.textContent = t("demo.importSheet.apply");
+  const fill = document.createElement("button");
+  fill.type = "button";
+  fill.id = "import-fill";
+  fill.className = "btn";
+  fill.textContent = t("demo.importSheet.fill");
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.id = "import-cancel";
+  cancel.className = "btn";
+  cancel.textContent = t("demo.importSheet.cancel");
+  actions.append(apply, fill, cancel);
+  wrap.append(note, textarea, actions);
+  slot.replaceChildren(wrap);
+  const onInput = (): void => {
+    importDraft = textarea.value;
+  };
+  textarea.addEventListener("input", onInput);
+  const onApply = (): void => applyImport(textarea.value);
+  const onFill = (): void => {
+    textarea.value = serialize(history.doc);
+    importDraft = textarea.value;
+  };
+  const onCancel = (): void => {
+    handle.openPipeManager(null);
+    focusActivePane();
+  };
+  apply.addEventListener("click", onApply);
+  fill.addEventListener("click", onFill);
+  cancel.addEventListener("click", onCancel);
+  requestAnimationFrame(() => {
+    if (document.body.contains(textarea)) {
+      textarea.focus();
+      textarea.select();
+    }
+  });
+  return () => {
+    textarea.removeEventListener("input", onInput);
+    apply.removeEventListener("click", onApply);
+    fill.removeEventListener("click", onFill);
+    cancel.removeEventListener("click", onCancel);
+  };
 }
 
 // --- JS shell state + optional lazy CodeMirror 6 editor -------------------
@@ -2051,6 +2090,20 @@ handle = mountLayout(layoutEl, {
   onPipeRenameRequest(pipeId) {
     renamePipe(pipeId);
   },
+  pipeManagerTabs(_pipe, _context) {
+    return [
+      {
+        id: "keys",
+        label: t("demo.managerTabs.keys.label"),
+        render: (slot) => renderShortcutsPanel(slot),
+      },
+      {
+        id: "import",
+        label: t("demo.managerTabs.import.label"),
+        render: (slot) => renderImportPanel(slot),
+      },
+    ];
+  },
   renderPipeManagerActions(pipe, slot, context) {
     if (!context.root) return;
     const addHostButton = (
@@ -2072,8 +2125,6 @@ handle = mountLayout(layoutEl, {
       slot.appendChild(button);
       return button;
     };
-    addHostButton("keys", t("demo.hostManagerActions.keys.label"), t("demo.hostManagerActions.keys.title"), toggleShortcuts);
-    addHostButton("import", t("demo.hostManagerActions.import.label"), t("demo.hostManagerActions.import.title"), () => openSheet(importEl));
     const layersBtn = addHostButton(
       "layers",
       t("demo.hostManagerActions.layers.label"),
@@ -2159,36 +2210,64 @@ window.addEventListener("resize", () => {
 helpButton.addEventListener("click", toggleHelp);
 helpCloseEl.addEventListener("click", () => closeSheet(helpEl));
 chipDismissEl.addEventListener("click", hideChip);
-importCloseEl.addEventListener("click", () => closeSheet(importEl));
-importCancelEl.addEventListener("click", () => closeSheet(importEl));
-importApplyEl.addEventListener("click", applyImport);
-importFillEl.addEventListener("click", () => {
-  importTextEl.value = serialize(history.doc);
+helpEl.addEventListener("pointerdown", (event) => {
+  if (event.target === helpEl) closeSheet(helpEl);
 });
-shortcutsCloseEl.addEventListener("click", () => closeSheet(shortcutsEl));
-shortcutsResetEl.addEventListener("click", () => {
-  shortcuts.reset();
-  renderShortcuts();
-});
-shortcutsSearchEl.addEventListener("input", () => renderShortcuts());
-
-for (const overlay of [helpEl, importEl, shortcutsEl]) {
-  overlay.addEventListener("pointerdown", (event) => {
-    if (event.target === overlay) closeSheet(overlay);
-  });
-}
 
 // --- shortcuts sheet ------------------------------------------------------
 
 let recordingShortcut: string | null = null;
 
+function renderShortcutsPanel(slot: HTMLElement): () => void {
+  const wrap = div("manager-tab-panel shortcuts-panel");
+  const toolbar = div("shortcuts-toolbar");
+  const search = document.createElement("input");
+  search.id = "shortcuts-search";
+  search.className = "shortcuts-search";
+  search.type = "search";
+  search.spellcheck = false;
+  search.placeholder = t("demo.shortcuts.search.placeholder");
+  search.setAttribute("aria-label", t("demo.shortcuts.search.ariaLabel"));
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.id = "shortcuts-reset";
+  reset.className = "btn";
+  reset.textContent = t("demo.shortcuts.reset");
+  toolbar.append(search, reset);
+  const note = div("muted shortcuts-note", t("demo.shortcuts.note"));
+  const list = document.createElement("div");
+  list.id = "shortcuts-list";
+  list.className = "shortcuts-list";
+  list.setAttribute("role", "list");
+  wrap.append(toolbar, note, list);
+  slot.replaceChildren(wrap);
+  shortcutsListEl = list;
+  shortcutsSearchEl = search;
+  recordingShortcut = null;
+  const onSearch = (): void => renderShortcuts();
+  const onReset = (): void => {
+    shortcuts.reset();
+    renderShortcuts();
+  };
+  search.addEventListener("input", onSearch);
+  reset.addEventListener("click", onReset);
+  renderShortcuts();
+  return () => {
+    if (shortcutsListEl === list) shortcutsListEl = null;
+    if (shortcutsSearchEl === search) shortcutsSearchEl = null;
+    recordingShortcut = null;
+  };
+}
+
 function toggleShortcuts(): void {
-  if (!shortcutsEl.hidden) {
-    closeSheet(shortcutsEl);
+  const root = rootPipeOf(history.doc);
+  if (!root) return;
+  if (handle.pipeManager === root.id) {
+    handle.openPipeManager(null);
     focusActivePane();
     return;
   }
-  openSheet(shortcutsEl);
+  handle.openPipeManager(root.id, "keys");
 }
 
 function localizedShortcut(record: { id: string; title: string; category: string; hint?: string }): {
@@ -2206,6 +2285,7 @@ function localizedShortcut(record: { id: string; title: string; category: string
 }
 
 function renderShortcuts(): void {
+  if (!shortcutsListEl || !shortcutsSearchEl) return;
   const query = shortcutsSearchEl.value.trim().toLowerCase();
   const conflictMap = new Map<string, string[]>();
   for (const conflict of shortcuts.conflicts()) conflictMap.set(conflict.combo, conflict.actionIds);
@@ -2334,10 +2414,18 @@ window.addEventListener("keydown", (event) => {
       closeSheet(openOverlay);
       focusActivePane();
       event.preventDefault();
+    } else if (handle && handle.pipeManager !== null) {
+      handle.openPipeManager(null);
+      focusActivePane();
+      event.preventDefault();
     }
     return;
   }
   if (typing) return;
+  // Keep browser Back/Forward off the demo while Alt is the layout Mod.
+  if (event.altKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    event.preventDefault();
+  }
 
   const actionId = shortcuts.match(event);
   if (!actionId) return;
