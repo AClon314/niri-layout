@@ -297,8 +297,56 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   await expect(await frame.getAttribute("srcdoc")).toContain("iframe");
   await expect(pane.locator(".demo-iframe-source")).toHaveText("local mock");
 
+  // Exclusive panes still drag by their title slot handles (address input and
+  // reload stay interactive; the local mock badge drags the pane).
+  await expect(pane.locator(".nl-pane-title-slot")).toHaveAttribute("data-drag-handle", "true");
+  const iframeId = (await pane.getAttribute("data-pane-id"))!;
+  const parentBefore = await page.evaluate((id) => {
+    const doc = window.__niriDemo.doc() as {
+      nodes: Record<string, { id: string; kind: string; children?: string[] }>;
+    };
+    const position = Object.values(doc.nodes).find(
+      (node) => node.kind === "pipe" && node.children?.includes(id),
+    );
+    return position?.id ?? null;
+  }, iframeId);
+  const badge = (await pane.locator(".demo-iframe-source").boundingBox())!;
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(badge.x + 18, badge.y - 12, { steps: 4 });
+  await page.mouse.move(viewport.width / 2, 18, { steps: 12 });
+  await expect(page.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const doc = window.__niriDemo.doc() as {
+          nodes: Record<string, { id: string; kind: string; children?: string[] }>;
+        };
+        const parent = Object.values(doc.nodes).find(
+          (node) => node.kind === "pipe" && node.children?.includes(id),
+        );
+        return parent ? { id: parent.id, children: parent.children } : null;
+      }, iframeId),
+    )
+    .toMatchObject({ children: [iframeId] });
+  expect(
+    await page.evaluate((id) => {
+      const doc = window.__niriDemo.doc() as {
+        nodes: Record<string, { id: string; kind: string; children?: string[] }>;
+      };
+      const parent = Object.values(doc.nodes).find(
+        (node) => node.kind === "pipe" && node.children?.includes(id),
+      );
+      return parent?.id ?? null;
+    }, iframeId),
+  ).not.toBe(parentBefore);
+  const movedPane = page.locator(`.nl-pane[data-pane-id="${iframeId}"]`);
+  await expect(movedPane).toBeVisible();
+
   // Closing the pane removes its iframe DOM.
-  await pane.locator(".pane-close-btn").click();
+  await movedPane.locator(".pane-close-btn").click();
   await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(0);
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(0);
 });

@@ -82,7 +82,30 @@ export const SHELL_STYLES = /* css */ `
   .nl-shell-bar.is-in-title .nl-shell-runtime { display: none; }
 }
 @container nl-pane-title (max-width: 150px) {
-  .nl-shell-bar.is-in-title .nl-shell-btn { padding-inline: 4px; }
+  .nl-shell-bar.is-in-title { gap: 3px; }
+  /* At the minimum pane width (120px) the title slot has ~64px beside the
+     close action. Collapse Run/Clear to compact icon buttons so they stay
+     visible and clickable instead of clipping. */
+  .nl-shell-bar.is-in-title .nl-shell-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    min-width: 24px;
+    padding: 0;
+    font-size: 0;
+    line-height: 1;
+  }
+  .nl-shell-bar.is-in-title .nl-shell-run::before {
+    content: "▶";
+    font-size: 11px;
+    line-height: 1;
+  }
+  .nl-shell-bar.is-in-title .nl-shell-clear::before {
+    content: "⌫";
+    font-size: 12px;
+    line-height: 1;
+  }
 }
 
 .nl-shell-tag {

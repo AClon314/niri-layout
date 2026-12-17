@@ -50,7 +50,7 @@ export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
       if (kind === "shell") {
         const titleSlot =
           slot.closest<HTMLElement>(".nl-pane")?.querySelector<HTMLElement>(
-            ":scope > .nl-pane-header > .nl-pane-title",
+            ":scope > .nl-pane-header > .nl-pane-title > .nl-pane-title-slot",
           ) ?? undefined;
         const loadEditor =
           env.loadEditor && (env.shouldLoadEditor?.() ?? true) ? env.loadEditor : undefined;

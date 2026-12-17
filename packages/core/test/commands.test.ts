@@ -1190,35 +1190,22 @@ describe("resize-pair", () => {
   });
 });
 
-describe("set-pipe-resize-mode", () => {
-  test("toggles between extend (default, omitted) and resize", () => {
+describe("set-resize-mode", () => {
+  test("sets one global document resize mode; extend resets to omitted default", () => {
     const doc = baseDoc();
-    expect(applyCommand(doc, { type: "set-pipe-resize-mode", pipeId: "p1", mode: "extend" })).toBe(doc);
-    const resized = applyCommand(doc, {
-      type: "set-pipe-resize-mode",
-      pipeId: "p1",
-      mode: "resize",
-    });
-    expect((resized.nodes.p1 as Pipe).resizeMode).toBe("resize");
-    expect(
-      applyCommand(resized, { type: "set-pipe-resize-mode", pipeId: "p1", mode: "resize" }),
-    ).toBe(resized);
-    const back = applyCommand(resized, {
-      type: "set-pipe-resize-mode",
-      pipeId: "p1",
-      mode: "extend",
-    });
-    expect((back.nodes.p1 as Pipe).resizeMode).toBe("extend");
-    expect(validateCommand(doc, { type: "set-pipe-resize-mode", pipeId: "zzz", mode: "extend" })).toBe(
-      "set-pipe-resize-mode: unknown pipe zzz",
-    );
+    expect(applyCommand(doc, { type: "set-resize-mode", mode: "extend" })).toBe(doc);
+    const resized = applyCommand(doc, { type: "set-resize-mode", mode: "resize" });
+    expect(resized.resizeMode).toBe("resize");
+    expect(applyCommand(resized, { type: "set-resize-mode", mode: "resize" })).toBe(resized);
+    const back = applyCommand(resized, { type: "set-resize-mode", mode: "extend" });
+    expect(back.resizeMode).toBeUndefined();
+    expect(applyCommand(back, { type: "set-resize-mode", mode: "extend" })).toBe(back);
     expect(
       validateCommand(doc, {
-        type: "set-pipe-resize-mode",
-        pipeId: "p1",
+        type: "set-resize-mode",
         mode: "bogus" as unknown as "extend",
       }),
-    ).toBe('set-pipe-resize-mode: mode must be "extend" | "resize" | null');
+    ).toBe('set-resize-mode: mode must be "extend" | "resize"');
   });
 });
 

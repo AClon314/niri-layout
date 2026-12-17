@@ -7,6 +7,7 @@
  */
 export {
   DEFAULT_MAX_LENGTH,
+  DEFAULT_RESIZE_MODE,
   LAYOUT_VERSION,
   activeLayer,
   activePaneId,
@@ -44,6 +45,7 @@ export {
   pathOf,
   resetIdCounter,
   resolvePipeTraits,
+  resolveResizeMode,
   type Axis,
   type CreateLayoutInput,
   type Layer,
@@ -63,6 +65,7 @@ export {
   type PipeId,
   type PipeInput,
   type PipeTraits,
+  type ResizeMode,
   type Size,
 } from "./doc.ts";
 

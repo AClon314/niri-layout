@@ -114,7 +114,11 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   }
   runtimeSelect.value = current.runtime;
   const runBtn = button("nl-shell-btn nl-shell-btn-primary nl-shell-run", t("shell.toolbar.run"));
+  runBtn.setAttribute("aria-label", t("shell.toolbar.run"));
+  runBtn.title = t("shell.toolbar.run");
   const clearBtn = button("nl-shell-btn nl-shell-clear", t("shell.toolbar.clear"));
+  clearBtn.setAttribute("aria-label", t("shell.toolbar.clear"));
+  clearBtn.title = t("shell.toolbar.clear");
   const status = document.createElement("span");
   status.className = "nl-shell-status";
   bar.append(tag, runtimeSelect, runBtn, clearBtn, status);

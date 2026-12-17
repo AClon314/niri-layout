@@ -488,11 +488,16 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   const form = settings.locator(".nl-pipe-settings-form");
   await expect(form).toHaveCount(1);
   expect(await form.evaluate((node) => node.tagName)).toBe("FORM");
-  // Fields are grouped into root-only identity vs inherited traits sections.
-  await expect(settings.locator('fieldset[data-settings-section="identity"]')).toHaveCount(1);
-  await expect(settings.locator('fieldset[data-settings-section="inherited"]')).toHaveCount(1);
+  // Fields are grouped into root-only identity, global (resizeMode), and
+  // inherited traits (flow/gap/stripPosition/maxLength).
+  for (const section of ["identity", "global", "inherited"]) {
+    await expect(settings.locator(`fieldset[data-settings-section="${section}"]`)).toHaveCount(1);
+  }
   await expect(settings.locator('[data-settings-section="identity"] legend')).toHaveText(
     "Root pipe only (not inherited)",
+  );
+  await expect(settings.locator('[data-settings-section="global"] legend')).toHaveText(
+    "Global (not inherited)",
   );
   await expect(settings.locator('[data-settings-section="inherited"] legend')).toHaveText(
     "Inherited traits (new child pipes inherit)",
@@ -501,11 +506,16 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     settings.locator('[data-settings-section="identity"] [data-settings-field]'),
   ).toHaveCount(2);
   await expect(
+    settings.locator('[data-settings-section="global"] [data-settings-field]'),
+  ).toHaveCount(1);
+  await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
-  ).toHaveCount(5);
+  ).toHaveCount(4);
   await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="flow"]')).toHaveCount(1);
-  await expect(settings.locator('select[data-settings-field="resizeMode"]')).toHaveCount(1);
+  await expect(
+    settings.locator('[data-settings-section="global"] select[data-settings-field="resizeMode"]'),
+  ).toHaveCount(1);
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="stripPosition"]')).toHaveCount(1);
   const maxInput = settings.locator('input[data-settings-field="maxLength"]');
@@ -514,7 +524,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   const listOptions = await settings.locator("datalist option").evaluateAll((options) =>
     options.map((option) => (option as HTMLOptionElement).value),
   );
-  expect(listOptions).toEqual(["100%", "100vw", "100vh", "100vmin", "100vmax", "none"]);
+  expect(listOptions).toEqual(["100%", "100vw", "100vh", "100vmin", "100vmax"]);
 
   // Invalid maxLength is rejected by native validation and leaves the doc intact.
   await maxInput.fill("50ch");
@@ -524,6 +534,23 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     "CSS length",
   );
   expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as { maxLength?: string }).maxLength)).toBeUndefined();
+
+  // Empty input maps to the serialized no-limit state `null` (never "none"),
+  // and clearing the root cap lets the centered settings pipe return to 720px.
+  await maxInput.fill("");
+  await maxInput.press("Enter");
+  await page.waitForTimeout(120);
+  expect(
+    await page.evaluate(() =>
+      Object.prototype.hasOwnProperty.call(window.__niriDemo.doc().nodes.root, "maxLength")
+        ? (window.__niriDemo.doc().nodes.root as { maxLength?: string | null }).maxLength
+        : "missing",
+    ),
+  ).toBeNull();
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toContain('"maxLength":null');
+  await expect
+    .poll(() => page.evaluate(() => document.querySelector(".nl-settings-inner-wrap")!.getBoundingClientRect().width))
+    .toBeCloseTo(720, 0);
 
   await maxInput.fill("480px");
   await maxInput.press("Enter");
@@ -540,10 +567,15 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   await settings.locator('select[data-settings-field="stripPosition"]').selectOption("top");
   await page.waitForTimeout(120);
   const fields = await page.evaluate(() => {
-    const root = window.__niriDemo.doc().nodes.root as unknown as Record<string, unknown>;
+    const doc = window.__niriDemo.doc() as unknown as {
+      resizeMode?: string;
+      nodes: Record<string, unknown>;
+    };
+    const root = doc.nodes.root as unknown as Record<string, unknown>;
     return {
       flow: root.flow,
-      resizeMode: root.resizeMode,
+      rootResizeMode: root.resizeMode,
+      resizeMode: doc.resizeMode,
       gap: root.gap,
       stripPosition: root.stripPosition,
       maxLength: root.maxLength,
@@ -552,11 +584,13 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   });
   expect(fields).toMatchObject({
     flow: "tabs",
+    rootResizeMode: undefined,
     resizeMode: "resize",
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
   });
+  expect(fields.ser).toContain('"resizeMode":"resize"');
   expect(fields.ser).toContain('"maxLength":"480px"');
   expect(fields.ser).toContain('"stripPosition":"top"');
 

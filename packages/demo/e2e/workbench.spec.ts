@@ -247,15 +247,47 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
   expect(layout.run.x).toBeGreaterThanOrEqual(layout.pane.x);
   expect(layout.run.x + layout.run.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
   expect(layout.clear.x + layout.clear.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+  // The toolbar stays right-aligned against the close action.
+  expect(layout.pane.x + layout.pane.width - (layout.clear.x + layout.clear.width)).toBeLessThan(80);
 
-  await setWidth(210);
-  await expect(shellPane.locator(".nl-shell-runtime")).toBeHidden();
+  await expect(shellPane.locator(".nl-pane-title-slot")).toHaveAttribute("data-drag-handle", "true");
+  await expect(shellPane.locator(".nl-pane-title-slot .nl-shell-bar")).toHaveCount(1);
+
+  for (const width of [210, 150, 120]) {
+    await setWidth(width);
+    await expect(shellPane.locator(".nl-shell-runtime")).toBeHidden();
+    await expect(shellPane.locator(".nl-shell-run")).toBeVisible();
+    await expect(shellPane.locator(".nl-shell-clear")).toBeVisible();
+    layout = await boxes();
+    expect(layout.run.x).toBeGreaterThanOrEqual(layout.pane.x);
+    expect(layout.run.x + layout.run.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+    expect(layout.clear.x).toBeGreaterThanOrEqual(layout.pane.x);
+    expect(layout.clear.x + layout.clear.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+    // Buttons collapse to icon-only at compact widths but stay fully inside.
+    expect(layout.run.width).toBeGreaterThanOrEqual(20);
+    expect(layout.clear.width).toBeGreaterThanOrEqual(20);
+    if (width <= 150) {
+      const icons = await shellPane.evaluate((pane) => {
+        const run = pane.querySelector(".nl-shell-run") as HTMLElement;
+        const clear = pane.querySelector(".nl-shell-clear") as HTMLElement;
+        return {
+          run: getComputedStyle(run, "::before").content,
+          clear: getComputedStyle(clear, "::before").content,
+          runFont: getComputedStyle(run).fontSize,
+        };
+      });
+      expect(icons.run).toContain("▶");
+      expect(icons.clear).toContain("⌫");
+      expect(icons.runFont).toBe("0px");
+    }
+  }
+  // During resizing the size tail must not squeeze Run/Clear away at narrow widths.
+  await setWidth(120);
+  await page.evaluate(() => document.querySelector(".nl-root")!.classList.add("is-resizing"));
+  await expect(shellPane.locator(".nl-pane-header-tail")).toBeHidden();
   await expect(shellPane.locator(".nl-shell-run")).toBeVisible();
   await expect(shellPane.locator(".nl-shell-clear")).toBeVisible();
-  layout = await boxes();
-  expect(layout.run.x).toBeGreaterThanOrEqual(layout.pane.x);
-  expect(layout.run.x + layout.run.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
-  expect(layout.clear.x + layout.clear.width).toBeLessThanOrEqual(layout.pane.x + layout.pane.width + 0.5);
+  await page.evaluate(() => document.querySelector(".nl-root")!.classList.remove("is-resizing"));
   // Run remains clickable (executes the default niri.addPane code).
   const beforePanes = await page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((n) => n.kind === "pane").length);
   await shellPane.locator(".nl-shell-run").click();
@@ -369,7 +401,17 @@ test("handle exposes stable pane/pipe parts and header action slot", async ({ pa
       emptyParts: handle.getPipeParts("source"),
     };
   });
-  expect(parts.paneKeys).toEqual(["actions", "body", "content", "header", "root", "tail", "title"]);
+  expect(parts.paneKeys).toEqual([
+    "actions",
+    "body",
+    "content",
+    "header",
+    "root",
+    "tail",
+    "title",
+    "titleSlot",
+    "titleText",
+  ]);
   expect(parts.headerClass).toBe("nl-pane-header");
   expect(parts.contentClass).toBe("nl-pane-content");
   expect(parts.actionButtons).toBe(1);

@@ -10,7 +10,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  *   release (no click arming/activation required); trailing edges are
  *   extend-only and never toggle mode;
  * - double-click toggles the adjusted child between `fit` and its inherited
- *   `maxLength` cap (`none` falls back to 100% of the parent visible length);
+ *   `maxLength` cap (`null` unlimited falls back to 100% of the parent visible length);
  * - hover/drag highlights are node-local CSS pseudo-elements (rounded dashed
  *   outline / directional dashed fade) so they follow scroll, resize previews
  *   and transitions without JS geometry overlays;
@@ -24,16 +24,17 @@ interface EdgeDoc {
 
 async function edgeDoc(page: Page, pipeId: string): Promise<EdgeDoc> {
   return page.evaluate((id) => {
-    const doc = window.__niriDemo.doc();
-    const pipe = doc.nodes[id] as
-      | { kind: string; resizeMode?: string; children: string[] }
-      | undefined;
+    const doc = window.__niriDemo.doc() as {
+      resizeMode?: string;
+      nodes: Record<string, { kind: string; size?: number | "fit" | "fill"; children?: string[] }>;
+    };
+    const pipe = doc.nodes[id];
     const sizes: Record<string, number | "fit" | "fill" | undefined> = {};
     for (const childId of pipe?.children ?? []) {
-      const node = doc.nodes[childId] as { size?: number | "fit" | "fill" } | undefined;
-      sizes[childId] = node?.size;
+      sizes[childId] = doc.nodes[childId]?.size;
     }
-    return { mode: pipe?.resizeMode ?? "extend", sizes };
+    // Resize mode is a single global document property, not per pipe.
+    return { mode: doc.resizeMode ?? "extend", sizes };
   }, pipeId);
 }
 
@@ -154,16 +155,14 @@ test("long-press toggles extend ↔ resize directly; drag changes both siblings 
   await page.waitForTimeout(140);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
   await expect(splitter).not.toHaveClass(/is-edge-armed/);
-  expect(await page.locator("#status-command").textContent()).not.toContain("set-pipe-resize-mode");
+  expect(await page.locator("#status-command").textContent()).not.toContain("set-resize-mode");
 
-  // Long-press without any prior click switches the owning pipe to resize.
+  // Long-press without any prior click switches the global layout to resize.
   await longPressEdge(page, SOURCE_EDGE);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
   await expect(splitter).toHaveAttribute("data-resize-mode", "resize");
   await expect(splitter).toHaveAttribute("title", /resize/);
-  await expect(page.locator("#status-command")).toContainText(
-    "set-pipe-resize-mode pipe-source resize",
-  );
+  await expect(page.locator("#status-command")).toContainText("set-resize-mode resize");
 
   const beforeSource = await paneHeight(page, "source");
   const beforeDiagnostics = await paneHeight(page, "diagnostics");
@@ -220,7 +219,7 @@ test("resize works with fill-sized panes and keeps the pair sum constant", async
   expect(after.sizes.symbols).toBeCloseTo(s1, 0);
 });
 
-test("double-click an edge toggles fit ↔ max-length; none falls back to 100%", async ({ page }) => {
+test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back to 100%", async ({ page }) => {
   await open(page);
   const before = await edgeDoc(page, "pipe-source");
   expect(before.sizes.source).toBeUndefined();
@@ -229,11 +228,11 @@ test("double-click an edge toggles fit ↔ max-length; none falls back to 100%",
   await doubleClickEdge(page, SOURCE_EDGE);
   expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
 
-  // Set maxLength to none while source is fit; double-click still uses the
-  // 100% fallback rather than leaving the node unbounded.
+  // Set maxLength to null (unlimited) while source is fit; double-click still
+  // uses the 100% fallback rather than leaving the node unbounded.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: "none" });
+    demo.history.apply({ type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: null });
     demo.handle.update(demo.history.doc);
   });
   await page.waitForTimeout(180);

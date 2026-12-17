@@ -57,7 +57,7 @@ function docWith(maxLength: string | null | undefined, childSize: number | "fit"
 }
 
 describe("max-length inherited trait", () => {
-  test("defaults to 100%, inherits, overrides, resets on null, and supports none", () => {
+  test("defaults to 100%, inherits, overrides, and uses null for unlimited", () => {
     const doc = createLayout({
       layers: [
         {
@@ -78,14 +78,14 @@ describe("max-length inherited trait", () => {
                 kind: "pipe",
                 id: "override",
                 flowAxis: "y",
-                maxLength: "none",
+                maxLength: null,
                 children: [{ kind: "pane", id: "b" }],
               },
               {
                 kind: "pipe",
                 id: "reset",
                 flowAxis: "y",
-                maxLength: null,
+                maxLength: "100%",
                 children: [{ kind: "pane", id: "c" }],
               },
             ],
@@ -95,22 +95,22 @@ describe("max-length inherited trait", () => {
     });
     expect(resolvePipeTraits(doc, "root").maxLength).toBe("100vw");
     expect(resolvePipeTraits(doc, "inherit").maxLength).toBe("100vw");
-    expect(resolvePipeTraits(doc, "override").maxLength).toBe("none");
+    expect(resolvePipeTraits(doc, "override").maxLength).toBeNull();
     expect(resolvePipeTraits(doc, "reset").maxLength).toBe("100%");
     expect(computeGeometry(doc, OPTIONS).byId.get("root")?.maxLength).toBe("100vw");
   });
 
-  test("resolves CSS lengths and the single no-limit spelling none", () => {
+  test("resolves CSS lengths and null as unlimited", () => {
     expect(resolveMaxLengthPx("100%", 360, OPTIONS)).toBe(360);
     expect(resolveMaxLengthPx("50%", 360, OPTIONS)).toBe(180);
     expect(resolveMaxLengthPx("100vw", 360, OPTIONS)).toBe(800);
     expect(resolveMaxLengthPx("50vh", 360, OPTIONS)).toBe(300);
     expect(resolveMaxLengthPx("320px", 360, OPTIONS)).toBe(320);
-    expect(resolveMaxLengthPx("none", 360, OPTIONS)).toBe(Number.POSITIVE_INFINITY);
+    expect(resolveMaxLengthPx(null, 360, OPTIONS)).toBe(Number.POSITIVE_INFINITY);
     expect(resolveMaxLengthPx(undefined, 360, OPTIONS)).toBe(360);
   });
 
-  test("geometry caps children at max-length by default and none removes the cap", () => {
+  test("geometry caps children at max-length by default and null removes the cap", () => {
     const defaultGeo = computeGeometry(docWith(undefined, 2000), OPTIONS);
     const col = defaultGeo.byId.get("col")!;
     expect(col.width).toBe(800); // 100% of the root's visible inner width
@@ -121,7 +121,7 @@ describe("max-length inherited trait", () => {
     const viewport = computeGeometry(docWith("100vw", 2000), { ...OPTIONS, viewportWidth: 500 });
     expect(viewport.byId.get("col")!.width).toBe(500);
 
-    const unlimited = computeGeometry(docWith("none", 2000), OPTIONS);
+    const unlimited = computeGeometry(docWith(null, 2000), OPTIONS);
     expect(unlimited.byId.get("col")!.width).toBe(2000);
   });
 
@@ -168,23 +168,43 @@ describe("max-length inherited trait", () => {
     expect(
       validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "12em" }),
     ).toContain("CSS length");
-    const none = applyCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "none" });
-    expect((none.nodes.root as Pipe).maxLength).toBe("none");
-    expect(applyCommand(none, { type: "set-pipe-max-length", pipeId: "root", maxLength: "none" })).toBe(
-      none,
-    );
-    const reset = applyCommand(none, { type: "set-pipe-max-length", pipeId: "root", maxLength: null });
-    expect((reset.nodes.root as Pipe).maxLength).toBeNull();
+    expect(
+      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "none" as never }),
+    ).toContain("CSS length");
+    const unlimited = applyCommand(doc, {
+      type: "set-pipe-max-length",
+      pipeId: "root",
+      maxLength: null,
+    });
+    expect((unlimited.nodes.root as Pipe).maxLength).toBeNull();
+    expect(resolvePipeTraits(unlimited, "root").maxLength).toBeNull();
+    expect(
+      applyCommand(unlimited, { type: "set-pipe-max-length", pipeId: "root", maxLength: null }),
+    ).toBe(unlimited);
+    const reset = applyCommand(unlimited, {
+      type: "set-pipe-max-length",
+      pipeId: "root",
+      maxLength: "100%",
+    });
+    expect((reset.nodes.root as Pipe).maxLength).toBe("100%");
     expect(resolvePipeTraits(reset, "root").maxLength).toBe("100%");
-    const { doc: roundtrip, errors } = deserialize(serialize(none));
+    const { doc: roundtrip, errors } = deserialize(serialize(unlimited));
     expect(errors).toEqual([]);
-    expect((roundtrip.nodes.root as Pipe).maxLength).toBe("none");
+    expect((roundtrip.nodes.root as Pipe).maxLength).toBeNull();
     expect(validate(roundtrip).ok).toBe(true);
     expect(
       validate({
         version: "0.1.0",
         layers: [{ id: "l", rootId: "r", activePaneId: null }],
         nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", label: "niri", children: [], maxLength: "bad" } },
+        activeLayerId: "l",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validate({
+        version: "0.1.0",
+        layers: [{ id: "l", rootId: "r", activePaneId: null }],
+        nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", label: "niri", children: [], maxLength: "none" } },
         activeLayerId: "l",
       }).ok,
     ).toBe(false);

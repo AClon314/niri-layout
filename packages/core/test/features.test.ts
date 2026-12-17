@@ -132,7 +132,7 @@ describe("vertical scroll plans", () => {
           kind: "pipe",
           id: "root",
           flowAxis: "y",
-          maxLength: "none",
+          maxLength: null,
           children: [
             { kind: "pipe", id: "col", flowAxis: "x", size: 200, children: [{ kind: "pane", id: "a", size: "fit" }, { kind: "pane", id: "b", size: "fit" }, { kind: "pane", id: "c", size: "fit" }] },
           ],

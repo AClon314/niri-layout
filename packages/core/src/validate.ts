@@ -53,6 +53,13 @@ export function validate(doc: unknown): ValidationResult {
   if (doc.version !== LAYOUT_VERSION) {
     errors.push(`version: expected ${LAYOUT_VERSION}, got ${String(doc.version)}`);
   }
+  if (
+    doc.resizeMode !== undefined &&
+    doc.resizeMode !== "extend" &&
+    doc.resizeMode !== "resize"
+  ) {
+    errors.push('resizeMode: expected "extend" | "resize"');
+  }
   if (!Array.isArray(doc.layers)) {
     errors.push("layers: expected an array");
   } else if (doc.layers.length === 0) {
@@ -129,13 +136,8 @@ export function validate(doc: unknown): ValidationResult {
     if (value.color !== undefined && typeof value.color !== "string") {
       errors.push(`nodes.${key}.color: expected string`);
     }
-    if (
-      value.resizeMode !== undefined &&
-      value.resizeMode !== null &&
-      value.resizeMode !== "extend" &&
-      value.resizeMode !== "resize"
-    ) {
-      errors.push(`nodes.${key}.resizeMode: expected "extend" | "resize" | null`);
+    if (value.resizeMode !== undefined) {
+      errors.push(`nodes.${key}.resizeMode: resizeMode is a global document property`);
     }
     if (
       value.gap !== undefined &&
@@ -159,7 +161,7 @@ export function validate(doc: unknown): ValidationResult {
       !isMaxLengthValue(value.maxLength)
     ) {
       errors.push(
-        `nodes.${key}.maxLength: expected a CSS length (e.g. "100%" | "100vw") | "none" | null`,
+        `nodes.${key}.maxLength: expected a CSS length (e.g. "100%" | "100vw") | null (unlimited)`,
       );
     }
   }
@@ -309,9 +311,6 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
       if (isFiniteNonNegative(value.minSize)) pipe.minSize = value.minSize;
       if (typeof value.label === "string") pipe.label = value.label;
       if (typeof value.color === "string") pipe.color = value.color;
-      if (value.resizeMode === "extend" || value.resizeMode === "resize" || value.resizeMode === null) {
-        pipe.resizeMode = value.resizeMode;
-      }
       if (value.gap === null || isFiniteNonNegative(value.gap)) pipe.gap = value.gap;
       if (isStripPosition(value.stripPosition) || value.stripPosition === null) {
         pipe.stripPosition = value.stripPosition;
@@ -427,7 +426,15 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     ? rawActiveLayer
     : layers.at(-1)!.id;
 
-  return { version: LAYOUT_VERSION, layers, nodes, activeLayerId };
+  return {
+    version: LAYOUT_VERSION,
+    ...(raw.resizeMode === "resize" || raw.resizeMode === "extend"
+      ? { resizeMode: raw.resizeMode }
+      : {}),
+    layers,
+    nodes,
+    activeLayerId,
+  };
 }
 
 // --- serialization --------------------------------------------------------
@@ -441,6 +448,7 @@ export function clone(doc: LayoutDoc): LayoutDoc {
   }
   return {
     version: LAYOUT_VERSION,
+    ...(doc.resizeMode ? { resizeMode: doc.resizeMode } : {}),
     layers: doc.layers.map((layer) => ({
       ...layer,
       ...(layer.style ? { style: { ...layer.style } } : {}),
@@ -467,7 +475,6 @@ export function serialize(doc: LayoutDoc): string {
       if (node.minSize !== undefined) out.minSize = node.minSize;
       if (node.label !== undefined) out.label = node.label;
       if (node.color !== undefined) out.color = node.color;
-      if (node.resizeMode !== undefined) out.resizeMode = node.resizeMode;
       if (node.gap !== undefined) out.gap = node.gap;
       if (node.stripPosition !== undefined) out.stripPosition = node.stripPosition;
       if (node.maxLength !== undefined) out.maxLength = node.maxLength;
@@ -484,6 +491,7 @@ export function serialize(doc: LayoutDoc): string {
   }
   return JSON.stringify({
     version: doc.version,
+    ...(doc.resizeMode ? { resizeMode: doc.resizeMode } : {}),
     layers: doc.layers.map((layer) => ({
       id: layer.id,
       rootId: layer.rootId,

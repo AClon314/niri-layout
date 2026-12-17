@@ -13,7 +13,7 @@
 | pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
 | extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见；fade opacity 50%） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
 | resize pair（两 pane / 两 pipe） | 两相邻节点连接成**一个外框圆角虚线 bbox**：共享边无边框、各延伸半 gap、只留外侧圆角；active 侧仍可叠加方向渐变 | `.is-edge-pair[data-edge-side="trailing|leading"]::after` + root `data-edge-axis`；`.is-edge-target.is-edge-peer` / `.is-edge-fade[data-edge-dir]` | 整节点/整 pipe 包裹，不散列内部 pane；纯 CSS 连接，无 JS overlay div/坐标复制 |
-| edge 长按 / 双击 | 普通单击无动作；长按松手直接切 `extend↔resize`；双击切 `fit` ↔ `maxLength`；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
+| edge 长按 / 双击 | 普通单击无动作；长按松手直接切全局 `LayoutDoc.resizeMode` `extend↔resize`；双击切 `fit` ↔ `maxLength`（null 无限制回退 100%）；角点 hover 显示 diagonal cursor（nwse/nesw），`[data-drag-handle]` 优先拖 pane；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]`、`.nl-root[data-corner-cursor]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |
@@ -93,7 +93,7 @@
   进入 root niri 的 settings panel（内嵌竖向 tabs pipe：`tabs` / `keys` / `import json`；`data-host-settings-action="layers"`），
   Clear 由 root settings **Close all** 或 JS shell `niri.close_all()` 取代。
 - Layers 面板本身是 `.nl-root` 的顶层 DOM 子节点（`#layout > #layers`，z-index 15），独立于 `.nl-layer` 栈；
-  Keys / Import JSON 现在是 settings panel 的内嵌 tabs；settings panel 是 protected runtime 面板，不可解散/拖出。内嵌竖向 pipe 默认固定 720px 阅读宽并由 root maxLength 上限夹取（窄屏自动铺满），可拖左右边缘手柄调整宽度且保持居中（双击恢复 720px）；root 另有 `fields` 原生表单 tab，分 Root-only（label/color）与 Inherited traits（flow/resizeMode/gap/stripPosition/maxLength）两组；内嵌 tab 与 pane 标题栏 reorder 共用文档拖拽的 4px 阈值/主题化 ghost，拖出设置管道即取消。
+  Keys / Import JSON 现在是 settings panel 的内嵌 tabs；settings panel 是 protected runtime 面板，不可解散/拖出。内嵌竖向 pipe 默认固定 720px 阅读宽并由 root maxLength 上限夹取（窄屏自动铺满），可拖左右边缘手柄调整宽度且保持居中（双击恢复 720px）；root 另有 `fields` 原生表单 tab，分 Root-only（label/color）、Global（resizeMode，文档级不继承）与 Inherited traits（flow/gap/stripPosition/maxLength；maxLength 留空=null 无限制）三组；内嵌 tab 与 pane 标题栏 reorder 共用文档拖拽的 4px 阈值/主题化 ghost，拖出设置管道即取消。
 - 空布局（NO PANES）点击空白区域直接新增 pane；同时 `--layout-scroll-padding` 在 track 内留出 4px 边距，
   避免激活外 border 被滚动容器上下裁切。
 | 低 | 深层嵌套底部多 strip + pane header 同色叠在一起 | 通过 `stripPosition` 可把组条带上移/侧移；后续可再加 strip 与 pane header 字形差异（分组色 rail、normal-case 等） |
@@ -117,9 +117,9 @@ flowchart TD
   PREV --> REL["pointerup: resize-pair（resize+next）或 resize-node（extend/尾边）"]
   DRAG -- no --> REL2["release: move <2px"]
   REL2 --> HOLD{"held ≥500ms?"}
-  HOLD -- yes --> MODE["emit set-pipe-resize-mode extend↔resize (直接生效, no arm)"]
+  HOLD -- yes --> MODE["emit set-resize-mode extend↔resize (全局文档属性, 直接生效, no arm)"]
   HOLD -- no --> NOOP["plain click: inert"]
-  ED --> DBL["dblclick: set-node-size fit ↔ maxLength (none→100% 父可见长度)"]
+  ED --> DBL["dblclick: set-node-size fit ↔ maxLength (null 无限制→100% 父可见长度)"]
   ED -. hover/drag .-> CLS["真实节点 .is-edge-target / .is-edge-peer / .is-edge-fade + data-edge-dir; root .is-edge-active"]
 ```
 

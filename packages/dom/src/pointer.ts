@@ -41,6 +41,7 @@ import {
   type Size,
   resolveMaxLengthPx,
   resolvePipeTraits,
+  resolveResizeMode,
 } from "@niri-layout/core";
 import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
@@ -513,8 +514,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const trailing = edge.dataset.trailing === "true" || index === visible.length - 1;
     const nextBox = trailing ? undefined : visible[index + 1];
     const docNow = host.getDoc();
-    const traits = resolvePipeTraits(docNow, parentBox.id);
-    const mode = resize ? resize.mode : trailing ? "extend" : traits.resizeMode;
+    const mode = resize ? resize.mode : trailing ? "extend" : resolveResizeMode(docNow);
     const activePaneId = activeLayer(docNow)?.activePaneId ?? null;
     const activeBox = activePaneId ? geometry.byId.get(activePaneId) : undefined;
     const containsActive = (id: NodeId): boolean =>
@@ -631,6 +631,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   function findCornerNode(clientX: number, clientY: number): { nodeId: NodeId; corner: string } | null {
     const hit = cornerHitSize();
+    const top = doc.elementFromPoint(clientX, clientY);
+    // Explicit/opted-in drag handles (title text, custom title slot, badges)
+    // always drag/click the pane instead of starting a diagonal corner resize.
+    if (top instanceof Element && top.closest("[data-drag-handle]")) return null;
     const stack = typeof doc.elementsFromPoint === "function" ? doc.elementsFromPoint(clientX, clientY) : [];
     for (const raw of stack) {
       if (!(raw instanceof HTMLElement)) continue;
@@ -668,7 +672,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       event.pointerType === "touch" ||
       !(target instanceof Element) ||
       !host.root.contains(target) ||
-      isInteractiveTarget(target)
+      isInteractiveTarget(target) ||
+      Boolean(target.closest("[data-drag-handle]"))
     ) {
       setCornerCursor(null);
       return;
@@ -847,6 +852,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       suppressClick = false;
       // Embedded settings-panel tabs are protected runtime tabs, never doc chips.
       if (chip.closest(".nl-pipe-settings") || chip.closest(".nl-settings-panel")) return;
+      // Custom chip content may embed its own control/opt-out region; keep
+      // that interaction local instead of starting a chip drag/activation.
+      if (target !== chip) {
+        const nested = target.closest(
+          "input, textarea, select, button, a[href], [contenteditable='true'], [data-no-drag]",
+        );
+        if (nested && nested !== chip) return;
+      }
       const pipeId = chip.dataset.pipeId;
       const childId = chip.dataset.childId;
       if (!pipeId || !childId) return;
@@ -936,7 +949,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!dragEnabled) return;
     const canStart = dragSource === "pane" || inHeader;
     if (!canStart) return;
-    if (host.isPaneExclusive(paneId)) return;
+    if (host.isPaneExclusive(paneId) && !inHeader) return;
 
     const docNow = host.getDoc();
     const paneNode = docNow.nodes[paneId];
@@ -1820,7 +1833,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const startExtent = axis === "x" ? box.width : box.height;
     const nextStartExtent = nextBox ? (axis === "x" ? nextBox.width : nextBox.height) : 0;
     const docNow = host.getDoc();
-    const mode = trailing ? "extend" : resolvePipeTraits(docNow, parentBox.id).resizeMode;
+    const mode = trailing ? "extend" : resolveResizeMode(docNow);
     event.preventDefault();
     event.stopPropagation();
     const state: ResizeState = {
@@ -1963,16 +1976,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       state.nextNodeId !== null
     ) {
       const current = host.getDoc();
-      if (current.nodes[state.parentPipeId]?.kind === "pipe") {
-        host.emit({
-          type: "set-pipe-resize-mode",
-          pipeId: state.parentPipeId,
-          mode:
-            resolvePipeTraits(current, state.parentPipeId).resizeMode === "resize"
-              ? "extend"
-              : "resize",
-        });
-      }
+      host.emit({
+        type: "set-resize-mode",
+        mode: resolveResizeMode(current) === "resize" ? "extend" : "resize",
+      });
       finishHighlight();
     }
   }
@@ -2040,6 +2047,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     const tab = target.closest<HTMLElement>(CHIPS);
     if (tab) {
+      if (target !== tab) {
+        const nested = target.closest(
+          "input, textarea, select, button, a[href], [contenteditable='true'], [data-no-drag]",
+        );
+        if (nested && nested !== tab) return;
+      }
       const childId = tab.dataset.childId;
       const pipeId = tab.dataset.pipeId;
       if (!childId || !pipeId) return;
@@ -2303,7 +2316,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           innerExtent,
           geometry.options,
         );
-        // maxLength "none" falls back to 100% of the parent's visible length.
+        // maxLength null (unlimited) falls back to 100% of the parent's visible length.
         const targetSize = Math.round(
           Number.isFinite(cap) && cap > 0 ? cap : Math.max(1, innerExtent),
         );

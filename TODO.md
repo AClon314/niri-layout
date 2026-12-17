@@ -47,13 +47,14 @@
 | M6.30 双场景 / iframe / i18n / Alt 快捷键 / TUI parity / 原语重构 | 完成 | demo 新增 code-graph + mock Blender 双场景（viewport/outliner/properties/timeline/toolbar，scenario 持久化）；新增 iframe pane（真实 URL/本地 srcdoc、sandbox、lazy、非激活 pointer-events:none）与 `+8 iframes` 渐进压测（8→16→undo e2e）；默认快捷键重设计为 Alt ≈ niri Mod（`keymap.ts` 共享，DOM/TUI 同语义，TUI ESC/CSI parser + keymap parity 测试）；TUI 使用 box.inner/stripRect/四边 stripPosition/flowMode，支持增删 pane/pipe、resize、flow/meta/strip、layers/help 面板、隐藏层与可分享 `createTermSession`；`@niri-layout/i18n` 纯 JSON en_US/zh_CN + 零依赖 createI18n，DOM/shell-web/shell-codemirror/demo 支持注入与实时切换（DOM revision 缓存失效，demo lang 选择器）；原语重构：core WeakMap TreeIndex + InNodes/subtree/parentPipeOf 共享原语、mutable helpers 统一 commands/validate/navigate、boundsFromOptions overrides、shell Size/editorOptions 工厂、ALL_PANE_KINDS 单一注册表；对抗评审结论：暂不拆 core/dom 大包，不先做 blanket 性能重写，以渐进 iframe 压测 + TreeIndex 消除线性扫描；字典纯数据校验/tests；bun test 342 pass，e2e 94 pass（新增 scenarios.spec 4 tests）；对抗评审：不先拆 core/dom 包/不做 blanket 重写，采用 TreeIndex + 渐进 iframe 压测；当前机器 perf：2000 pane geom 0.70ms / mount 55.7ms / update p50 14.20ms / scroll-drag p95 33.4ms（需后续针对 2000-pane 做 profile，不阻塞本次） |
 | M6.31 | 交互细节补齐：背景区域滚轮按 flowAxis 滚动；每个 pipe 末尾子节点 trailing edge 仅 extend 不可切模式；singleton pipe 在父 strip/子 chip 显示唯一成员 title、保留 pipeName 待新成员加入恢复；e2e 覆盖 | ✅ | 2026-12-16 |
 | M6.32 | 设置面板升级为内嵌竖向 tabs pipe（`.nl-pipe` / `nl-pipe-body[data-flow=y]` 原生滚动 / `nl-pipe-track` / strip），分区 `tabs` / `keys` / `import json`；runtime-only `data-protected`，不可 dissolve、tabs 不可拖出/加入其它 pipe；Strip 按钮改 `<select>`；strip `+` 仅溢出时显示阴影；空布局 `.nl-root overflow:clip` 不再可滚；Alt+ArrowLeft/Right 接管避免浏览器前进后退；e2e 覆盖 | ✅ | 2026-12-17 |
-| M6.33 | 视觉/交互打磨：primary 按钮对比度、下伸部 line-height、设置 3 tabs 变 protected fit-content panes、长按 edge 直接切 extend↔resize（移除点击预激活）、双击 edge 切 fit↔maxLength、统一 `--layout-radius`、node-local CSS 圆角虚线/渐变 edge 高亮、`maxLength` 可继承 trait（默认100%，none 唯一无限制写法，支持 %/px/vw/vh/vmin/vmax）、demo 顶栏类型+数量+`+` 批量插入 | ✅ | 2026-12-17 |
+| M6.33 | 视觉/交互打磨：primary 按钮对比度、下伸部 line-height、设置 3 tabs 变 protected fit-content panes、长按 edge 直接切 extend↔resize（移除点击预激活）、双击 edge 切 fit↔maxLength、统一 `--layout-radius`、node-local CSS 圆角虚线/渐变 edge 高亮、`maxLength` 可继承 trait（默认100%，支持 %/px/vw/vh/vmin/vmax；无限制写法后期 M6.40 改为 null）、demo 顶栏类型+数量+`+` 批量插入 | ✅ | 2026-12-17 |
 | M6.34 | 对抗审计：resize 高亮从 JS overlay div 迁到真实节点 CSS `::after`（滚动/过渡/预览自动跟随）；移除 `.nl-pane-drop-x` 死几何/三角计算；drop indicator/line/hint 跨帧复用；CSS 半径单一 token；其余 splitter hitbox/drop hit-test/camera 保留 JS 的证据与边界 | ✅ | 2026-12-17 |
 | M6.35 | 精修：去掉顶栏 +100 panes；active pane 粗 border 始终显示；pipe 宽度 resize fade 按边缘方向（右/下/左/上）；tail 尺寸仅 `.is-resizing` 显示；settings pipe 改为 stacked fit-content panes（同竖向多 pane）支持内部 reorder/resize、拖出取消；JS shell 单行工具条/无可见 footer/空输出隐藏/140px 编辑器；iframe 底部地址栏 + datalist 预设（Three.js、niri Pages/GitHub、OSM 等）+ 刷新 + 关闭清理；验证 iframe 离屏策略 | ✅ | 2026-12-17 |
 | M6.36 | 修复/渐进：ghost 主题化；fade opacity 50%；iframe 标题栏地址/刷新 + body 填满；shell 工具条移入标题栏；四种 pop-out 改为弹出当前 active root 分支（临时 carrier 层，关闭恢复槽位/size/焦点，导出剔除 carrier）；`renderPaneTitle` false fallback；`set-node-size:null` 清 token；空布局单成员 pipe 拖跨轴 root 空白保持 pipe+wrapper；Copy/Import JSON 仅 LayoutTree（maxLength round-trip，shortcuts 独立） | ✅ | 2026-12-17 |
 | M6.37 | 版本统一：`LAYOUT_VERSION` 读 package.json `version`（`"0.1.0"`，storage key `niri-layout-demo/v0.1.0`）；相机 Center/Center follow（嵌套 pipe 逐层 scrollPlanForNode 居中，持续跟随不拦截手动滚动）；settings 外层舞台 + 默认 50% 居中内嵌竖向 pipe，左右边缘手柄调整宽度保持居中/双击恢复；settings tab/title reorder 与文档 title 同 ghost/阈值且拖出取消；pane 四边框改 inset box-shadow（去掉 demo top/bottom border 0 hack）并修隐藏 0×0 测量回写；shell `addPane(kind, {title})` 显式 kind 优先于 title 前缀（修 iframe 被误判 blank） | ✅ | 2026-12-17 |
 | M6.38 | 根字段表单 / 连体 resize bbox / 角点拖拽 / 独占 hook：settings 内嵌竖管默认固定 720px 受 root maxLength cap（窄屏铺满）；root `fields` tab 原生 HTML form（label/color/flow/resizeMode/gap/stripPosition/maxLength datalist）；新的子 pipe 继承 traits；edge 命中带 `--layout-edge-hit-size: calc(control * .65)` 按 density；resize 相邻两节点 CSS `.is-edge-pair` 连体外框虚线（无 overlay）；四对角点拖拽（pane + 最近祖先 pipe 双轴，`resize-nodes` 单 undo）；`Pane.paneType` 明确类型不再 fallback title；`paneExclusive` hook + iframe sandbox allow-pointer-lock；shell 编辑器 CodeMirror/plain textarea 切换；NO PANES hint 在 root settings 下隐藏 | ✅ | 2026-12-17 |
-| M6.39 | 精修：shell title 工具条响应式（`.nl-pane-title` container query，标题先省略→隐藏 runtime select，Run/Clear 始终可见；title slot 自定义渲染契约）；四角拖拽 diagonal cursor（`data-corner-cursor=nwse|nesw` 覆盖水平/垂直）；fields 原生表单按 `<fieldset>` 分 Root-only（label/color）与 Inherited traits（flow/resizeMode/gap/stripPosition/maxLength） | ✅ | 2026-12-17 |
+| M6.39 | 精修：shell title 工具条响应式（`.nl-pane-title` container query，标题先省略→隐藏 runtime select，Run/Clear 始终可见；title slot 自定义渲染契约）；四角拖拽 diagonal cursor（`data-corner-cursor=nwse|nesw` 覆盖水平/垂直）；fields 原生表单按 `<fieldset>` 分 Root-only（label/color）与 Inherited traits（当时含 resizeMode，M6.40 改为全局） | ✅ | 2026-12-17 |
+| M6.40 | 精确修正：专用 `.nl-pane-title-slot[data-drag-handle]` + `PaneParts.titleSlot/titleText`；shell 标题槽修正（≤220px 隐藏 select，≤150px Run/Clear 变 24px 图标 ▶/⌫，窄 header resize 隐藏尾标，Run/Clear 永不裁切消失）；`resizeMode` 改为 `LayoutDoc.resizeMode` 全局属性 + `set-resize-mode` 命令（不继承）；`maxLength` 无限制统一用 `null`（拒绝 `"none"`/空串，UI 留空=null，datalist 移除 none）；`[data-drag-handle]` 拖拽契约 + 独占 iframe 标题槽可拖拽（local mock 徽标可移动 pane） | ✅ | 2026-12-17 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 
@@ -72,7 +73,7 @@
 - [x] 只有 active 层可交互（其它层 `inert` + `pointer-events:none`）。
 - [x] **Pipe** 取代 column：`flowAxis` 畅通（可滚动）、交叉轴固定（子节点铺满）。
 - [x] `Pipe.flow: "scroll" | "tabs"`：默认 `scroll` 按 size 堆叠滚动；`tabs` 只呈现一个当前 tab（activePane 所在子节点，否则第一个）并填满 inner（扣 strip），其他 tab 隐藏但保留 DOM，通过 strip 切换。`size:"fill"` 仍表示平分剩余空间（与 flow 无关）。
-- [x] **继承 traits**：`flow` / `resizeMode` / `gap` / `stripPosition` / `maxLength` 省略=继承父 pipe，显式覆盖，`null` 重置默认；`resolvePipeTraits` 用 WeakMap(不可变 doc) 缓存；新插入子 pipe 默认继承；`maxLength` 默认 `"100%"`，`"none"` 是唯一无限制写法（`%` 相对父可见 DOM 长度，支持 px/vw/vh/vmin/vmax 等）。
+- [x] **继承 traits**：`flow` / `gap` / `stripPosition` / `maxLength` 省略=继承父 pipe，显式覆盖，`null` 对前三者重置默认、对 maxLength 表示无限制；`resolvePipeTraits` 用 WeakMap(不可变 doc) 缓存；新插入子 pipe 默认继承；`maxLength` 默认 `"100%"`，无限制统一用 `null`（不用 `"none"`/`""`；`%` 相对父可见 DOM 长度，支持 px/vw/vh/vmin/vmax 等）。`resizeMode` 是 `LayoutDoc.resizeMode` 全局文档属性（默认 `"extend"`，`set-resize-mode`），不继承。
 - [x] **Size**：`number | "fit" | "fill"`；省略 size 时：沿 x 轴默认 ~50% 可见长度（横向滚动列），沿 y 轴默认 `"fit"`（内容高度）。
 - [x] `"fit"` 由 DOM 测量回填（`.nl-pane-content` 自然高度 + header），无测量环境用 min/default 兜底。
 - [x] **Pipe = TabGroup**：一个 Pipe 独占一个标签组，`label`/`color` 是组身份；scroll 模式子节点沿
@@ -111,7 +112,8 @@ packages/demo/{index.html,src/{main,layoutDoc,term,perf}.ts,perf.html,e2e/*.spec
 ```ts
 LayoutDoc { version: 3, layers: Layer[], nodes: Record<NodeId, Pipe|Pane>, activeLayerId }
 Layer   { id, rootId, activePaneId, style?, detached? }
-Pipe    { kind:"pipe", id, flowAxis, children, size?, flow?, minSize?, label, color?, resizeMode?, gap? }
+LayoutDoc { version, resizeMode?, layers, nodes, activeLayerId }
+Pipe    { kind:"pipe", id, flowAxis, children, size?, flow?, minSize?, label, color?, gap?, stripPosition?, maxLength? }
 Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 ```
 

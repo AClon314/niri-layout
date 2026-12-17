@@ -28,6 +28,7 @@ import {
   nextRootPipeLabel,
   parentPipeOf,
   resolvePipeTraits,
+  resolveResizeMode,
   type Layer,
   type LayerId,
   type LayerStyle,
@@ -40,6 +41,7 @@ import {
   type PaneId,
   type Pipe,
   type PipeId,
+  type ResizeMode,
   type Size,
   type StripPosition,
 } from "./doc.ts";
@@ -83,7 +85,7 @@ export type LayoutCommand =
     }
   | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
   | { type: "set-pipe-flow"; pipeId: PipeId; flow: "scroll" | "tabs" | null }
-  | { type: "set-pipe-resize-mode"; pipeId: PipeId; mode: "extend" | "resize" | null }
+  | { type: "set-resize-mode"; mode: ResizeMode }
   | { type: "set-pipe-strip-position"; pipeId: PipeId; position: StripPosition | null }
   | { type: "set-pipe-max-length"; pipeId: PipeId; maxLength: MaxLength | null }
   | {
@@ -421,13 +423,11 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         return 'set-pipe-flow: flow must be "scroll" | "tabs" | null';
       }
       return null;
-    case "set-pipe-resize-mode": {
-      if (!getPipe(doc, command.pipeId)) return `set-pipe-resize-mode: unknown pipe ${command.pipeId}`;
-      if (command.mode !== "extend" && command.mode !== "resize" && command.mode !== null) {
-        return 'set-pipe-resize-mode: mode must be "extend" | "resize" | null';
+    case "set-resize-mode":
+      if (command.mode !== "extend" && command.mode !== "resize") {
+        return 'set-resize-mode: mode must be "extend" | "resize"';
       }
       return null;
-    }
     case "set-pipe-strip-position": {
       if (!getPipe(doc, command.pipeId)) {
         return `set-pipe-strip-position: unknown pipe ${command.pipeId}`;
@@ -448,7 +448,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         return `set-pipe-max-length: unknown pipe ${command.pipeId}`;
       }
       if (command.maxLength !== null && !isMaxLengthValue(command.maxLength)) {
-        return 'set-pipe-max-length: maxLength must be a CSS length (e.g. "100%" | "100vw" | "none") or null';
+        return 'set-pipe-max-length: maxLength must be a CSS length (e.g. "100%" | "100vw") or null (unlimited)';
       }
       return null;
     }
@@ -613,12 +613,12 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-node-size ${command.nodeId} ${command.size === null ? "default" : String(command.size)}`;
     case "set-pipe-flow":
       return `set-pipe-flow ${command.pipeId} ${command.flow}`;
-    case "set-pipe-resize-mode":
-      return `set-pipe-resize-mode ${command.pipeId} ${command.mode}`;
+    case "set-resize-mode":
+      return `set-resize-mode ${command.mode}`;
     case "set-pipe-strip-position":
       return `set-pipe-strip-position ${command.pipeId} ${command.position}`;
     case "set-pipe-max-length":
-      return `set-pipe-max-length ${command.pipeId} ${command.maxLength ?? "100%"}`;
+      return `set-pipe-max-length ${command.pipeId} ${command.maxLength ?? "unlimited"}`;
     case "set-pipe-meta":
       return `set-pipe-meta ${command.pipeId}`;
     case "insert-pipe":
@@ -727,8 +727,8 @@ export function applyCommand(
       return setNodeSize(doc, command.nodeId, command.size);
     case "set-pipe-flow":
       return setPipeFlow(doc, command.pipeId, command.flow);
-    case "set-pipe-resize-mode":
-      return setPipeResizeMode(doc, command.pipeId, command.mode);
+    case "set-resize-mode":
+      return setResizeMode(doc, command.mode);
     case "set-pipe-strip-position":
       return setPipeStripPosition(doc, command.pipeId, command.position);
     case "set-pipe-max-length":
@@ -1194,17 +1194,12 @@ function setPipeFlow(doc: LayoutDoc, pipeId: PipeId, flow: "scroll" | "tabs" | n
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
 
-function setPipeResizeMode(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  mode: "extend" | "resize" | null,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  const target = mode ?? "extend";
-  if (resolvePipeTraits(doc, pipeId).resizeMode === target) return doc;
-  const next: Pipe = { ...pipe, resizeMode: mode };
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
+function setResizeMode(doc: LayoutDoc, mode: ResizeMode): LayoutDoc {
+  if (resolveResizeMode(doc) === mode) return doc;
+  if (mode === "resize") return { ...doc, resizeMode: "resize" };
+  const next = { ...doc };
+  delete next.resizeMode;
+  return next;
 }
 
 function setPipeStripPosition(
@@ -1227,8 +1222,7 @@ function setPipeMaxLength(
 ): LayoutDoc {
   const pipe = getPipe(doc, pipeId);
   if (!pipe) return doc;
-  const target = maxLength ?? "100%";
-  if (resolvePipeTraits(doc, pipeId).maxLength === target) return doc;
+  if (resolvePipeTraits(doc, pipeId).maxLength === maxLength) return doc;
   const next: Pipe = { ...pipe, maxLength };
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
@@ -1535,9 +1529,6 @@ function sanitizePipe(pipe: Pipe, labelFallback?: string): Pipe {
   if (pipe.size !== undefined) out.size = pipe.size;
   if (pipe.minSize !== undefined) out.minSize = pipe.minSize;
   if (pipe.color !== undefined) out.color = pipe.color;
-  if (pipe.resizeMode === "extend" || pipe.resizeMode === "resize" || pipe.resizeMode === null) {
-    out.resizeMode = pipe.resizeMode;
-  }
   if (pipe.gap === null || (typeof pipe.gap === "number" && Number.isFinite(pipe.gap))) {
     out.gap = pipe.gap;
   }

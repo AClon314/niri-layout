@@ -457,6 +457,7 @@ export const LAYOUT_STYLES = `
   touch-action: none;
   transition: background 120ms ease, opacity 120ms ease, color 120ms ease;
 }
+.nl-root .nl-pipe-strip-tab > :not(.nl-pipe-strip-tab-text) { min-width: 0; max-width: 100%; }
 .nl-root .nl-pipe-strip-tab-text {
   line-height: 1.35;
   overflow: hidden;
@@ -652,6 +653,8 @@ export const LAYOUT_STYLES = `
   cursor: grab;
   user-select: none;
   touch-action: none;
+  container-type: inline-size;
+  container-name: nl-pane-header;
 }
 .nl-root .nl-pane-title {
   order: 1;
@@ -665,12 +668,9 @@ export const LAYOUT_STYLES = `
   text-transform: none;
   /* Named inline-size container: host controls mounted in a custom title can
      respond with @container queries (e.g. the shell toolbar drops its select
-     before Run/Clear would be clipped). */
+     and switches to icon buttons before Run/Clear could be clipped). */
   container-type: inline-size;
   container-name: nl-pane-title;
-}
-.nl-root .nl-pane-title > :not(.nl-pane-title-text) {
-  min-width: 0;
 }
 .nl-root .nl-pane-title-text {
   flex: 1 1 auto;
@@ -679,6 +679,27 @@ export const LAYOUT_STYLES = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Dedicated host slot: renderPaneTitle / titleSlot children live here instead
+   of mixing with the default text. It is a drag handle (data-drag-handle) and
+   takes the full title row whenever it has content; interactive descendants
+   still opt out of drags via isInteractiveTarget / [data-no-drag]. */
+.nl-root .nl-pane-title-slot {
+  display: none;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--layout-ui-gap) * .75);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.nl-root .nl-pane-title-slot:not(:empty) { display: flex; }
+.nl-root .nl-pane-title:has(> .nl-pane-title-slot:not(:empty)) > .nl-pane-title-text,
+.nl-root .nl-pane-title[data-custom-title="true"] > .nl-pane-title-text {
+  display: none;
+}
+.nl-root .nl-pane-title-slot > * { min-width: 0; }
 .nl-root .nl-pane.is-active .nl-pane-title { color: var(--layout-accent); }
 /* Keep the size tail left of the action slot so a host-supplied close
    button (renderPaneActions) sits at the bottom-right corner. */
@@ -714,6 +735,11 @@ export const LAYOUT_STYLES = `
 }
 /* Show width×height only while a pane/pipe is actually being resized. */
 .nl-root.is-resizing .nl-pane-header-tail { display: flex; }
+/* On narrow panes the size readout is auxiliary: hide it while resizing so it
+   never squeezes the title/toolbar controls out of the header. */
+@container nl-pane-header (max-width: 360px) {
+  .nl-root.is-resizing .nl-pane-header-tail { display: none; }
+}
 
 /* --- resize handles ----------------------------------------------------- */
 

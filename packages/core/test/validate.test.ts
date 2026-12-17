@@ -506,30 +506,36 @@ describe("clone", () => {
   });
 });
 
-describe("pipe resizeMode persistence", () => {
-  test("validate rejects bad resizeMode and repair/serialize round-trip preserves it", () => {
+describe("global resizeMode persistence", () => {
+  test("serializes at document level, rejects per-pipe resizeMode, and repairs bad values", () => {
     const doc = createLayout({
+      resizeMode: "resize",
       layers: [{
         id: "L",
         root: {
           kind: "pipe",
           id: "root",
           flowAxis: "x",
-          children: [{ kind: "pipe", id: "g", flowAxis: "y", resizeMode: "resize", children: [{ kind: "pane", id: "p" }] }],
+          children: [{ kind: "pipe", id: "g", flowAxis: "y", children: [{ kind: "pane", id: "p" }] }],
         },
       }],
     });
-    expect((doc.nodes.g as { resizeMode?: string }).resizeMode).toBe("resize");
+    expect(doc.resizeMode).toBe("resize");
+    expect((doc.nodes.g as { resizeMode?: string }).resizeMode).toBeUndefined();
     const text = serialize(doc);
     expect(text).toContain('"resizeMode":"resize"');
     const repaired = repair(JSON.parse(text));
-    expect((repaired.nodes.g as { resizeMode?: string }).resizeMode).toBe("resize");
+    expect(repaired.resizeMode).toBe("resize");
     expect(serialize(repaired)).toBe(text);
 
-    const raw = JSON.parse(text) as { nodes: Record<string, Record<string, unknown>> };
-    raw.nodes.g!.resizeMode = "stretch";
-    expect(validate(raw).errors).toContain('nodes.g.resizeMode: expected "extend" | "resize" | null');
+    const raw = JSON.parse(text) as { resizeMode?: unknown; nodes: Record<string, Record<string, unknown>> };
+    raw.resizeMode = "stretch";
+    raw.nodes.g!.resizeMode = "resize";
+    const errors = validate(raw).errors;
+    expect(errors).toContain('resizeMode: expected "extend" | "resize"');
+    expect(errors).toContain("nodes.g.resizeMode: resizeMode is a global document property");
     const dropped = repair(raw);
+    expect(dropped.resizeMode).toBeUndefined();
     expect((dropped.nodes.g as { resizeMode?: string }).resizeMode).toBeUndefined();
   });
 });

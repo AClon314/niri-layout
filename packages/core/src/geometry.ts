@@ -33,6 +33,7 @@ import {
   isMaxLengthValue,
   pathOf,
   resolvePipeTraits,
+  resolveResizeMode,
   type Axis,
   type LayerId,
   type LayoutDoc,
@@ -41,6 +42,7 @@ import {
   type NodeId,
   type PaneId,
   type Pipe,
+  type ResizeMode,
   type Size,
   type StripPosition,
 } from "./doc.ts";
@@ -79,17 +81,18 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOptions = {
 
 /**
  * Resolve a `maxLength` token to pixels along a parent's visible flow-axis
- * extent. `"none"` returns `Infinity`; percentages use `parentExtent`; viewport
- * units use the layout viewport size. Unknown/omitted values fall back to the
- * schema default (`100%`).
+ * extent. `null` means unlimited and returns `Infinity`; percentages use
+ * `parentExtent`; viewport units use the layout viewport size. Unknown/omitted
+ * values (including `undefined` = inherit) fall back to the schema default
+ * (`100%`).
  */
 export function resolveMaxLengthPx(
   value: MaxLength | null | undefined,
   parentExtent: number,
   optionsInput: Partial<LayoutOptions> = {},
 ): number {
+  if (value === null) return Number.POSITIVE_INFINITY;
   const token = typeof value === "string" && isMaxLengthValue(value) ? value : DEFAULT_MAX_LENGTH;
-  if (token === "none") return Number.POSITIVE_INFINITY;
   const options = defaultLayoutOptions(optionsInput);
   if (token === "0") return 0;
   const match = /^(\d+(?:\.\d+)?|\.\d+)([a-z%]+)$/.exec(token);
@@ -176,12 +179,12 @@ export interface NodeBox {
   inner: Rect;
   /** Pipe: resolved inherited flow mode. */
   flowMode?: "scroll" | "tabs";
-  /** Pipe: resolved inherited splitter resize mode. */
-  resizeMode?: "extend" | "resize";
+  /** Pipe: global splitter resize mode. */
+  resizeMode?: ResizeMode;
   /** Pipe: resolved effective gap between its children in px. */
   gap?: number;
-  /** Pipe: resolved inherited max child length token (CSS length or "none"). */
-  maxLength?: MaxLength;
+  /** Pipe: resolved inherited max child length token; `null` = unlimited. */
+  maxLength?: MaxLength | null;
   /** Pipe: tab-group identity copied from the node. */
   label?: string;
   color?: string;
@@ -390,7 +393,7 @@ function layoutHiddenNode(input: {
     inner: { x, y, width: 0, height: 0 },
     hidden: true,
     flowMode: traits.flow,
-    resizeMode: traits.resizeMode,
+    resizeMode: resolveResizeMode(doc),
     gap: traits.gap ?? options.gap,
     maxLength: traits.maxLength,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
@@ -550,7 +553,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       stripRect,
       inner,
       flowMode: traits.flow,
-      resizeMode: traits.resizeMode,
+      resizeMode: resolveResizeMode(doc),
       gap,
       maxLength: traits.maxLength,
       ...(pipe.label !== undefined ? { label: pipe.label } : {}),
@@ -682,7 +685,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     stripRect,
     inner,
     flowMode: traits.flow,
-    resizeMode: traits.resizeMode,
+    resizeMode: resolveResizeMode(doc),
     gap,
     maxLength: traits.maxLength,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),

@@ -310,8 +310,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
     }
     case 25:
       return {
-        type: "set-pipe-resize-mode",
-        pipeId,
+        type: "set-resize-mode",
         mode: item.flag ? "resize" : "extend",
       };
     case 26:

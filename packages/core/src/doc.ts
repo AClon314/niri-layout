@@ -35,23 +35,30 @@ export type StripPosition = "bottom" | "top" | "left" | "right";
 
 /**
  * Cap on a child's extent along its parent pipe's flow axis. A CSS length
- * (`"100%"`, `"100vw"`, `"100vh"`, `"320px"`, …) or the single explicit
- * no-limit state `"none"`. `"100%"` is relative to the parent pipe's visible
- * flow-axis extent; viewport units use `LayoutOptions.viewportWidth/Height`.
- * The only spelling for "no limit" is `"none"` (never `""` or a bare null).
+ * (`"100%"`, `"100vw"`, `"100vh"`, `"320px"`, …). `"100%"` is relative to the
+ * parent pipe's visible flow-axis extent; viewport units use
+ * `LayoutOptions.viewportWidth/Height`.
+ *
+ * Empty/no-limit state is `null` on the optional pipe field (never `"none"` or
+ * `""`): omitted/undefined inherits from the parent, `null` means unlimited,
+ * and a CSS length string is an explicit cap (including `"100%"` to reset a
+ * nested pipe to the default cap).
  */
 export type MaxLength = string;
 
-/** True for a valid `maxLength` token (CSS length subset or `"none"`). */
+/** True for a valid `maxLength` CSS length token (never `"none"`/`""`). */
 export function isMaxLengthValue(value: unknown): value is MaxLength {
   if (typeof value !== "string") return false;
-  if (value === "none") return true;
   return /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|vw|vh|vmin|vmax|dvw|dvh|svw|svh|lvw|lvh))$/.test(
     value,
   );
 }
 
 export const DEFAULT_MAX_LENGTH = "100%";
+
+/** Splitter resize behavior; global to the document (no inheritance chain). */
+export type ResizeMode = "extend" | "resize";
+export const DEFAULT_RESIZE_MODE: ResizeMode = "extend";
 
 /**
  * How a node claims space along its parent's `flowAxis`:
@@ -110,16 +117,6 @@ export interface Pipe {
   /** Tab-group colour token (raised as `--group-color` on the strip). */
   color?: string;
   /**
-   * How dragging a splitter between two children resizes them.
-   * - `"extend"` (default): only the previous sibling grows/shrinks; the next
-   *   one keeps its size.
-   * - `"resize"`: both adjacent siblings change (`previous +/-`, `next -/+`)
-   *   keeping their combined length constant.
-   *
-   * Inherited the same way as `flow` when omitted; `null` resets to `"extend"`.
-   */
-  resizeMode?: "extend" | "resize" | null;
-  /**
    * Gap between this pipe's children along its flow axis, in px. Inherited
    * when omitted; `null` resets to the root layout gap (`--layout-gap` /
    * `LayoutOptions.gap`). Pane/pipe spacing uses one unified model: every
@@ -135,10 +132,9 @@ export interface Pipe {
   /**
    * Maximum extent (along this pipe's `flowAxis`) that each child may claim,
    * expressed as a CSS length (`"100%"` relative to this pipe's visible inner
-   * flow extent, or viewport units like `"100vw"`), or `"none"` for no limit.
-   * Inherited pipe trait: omitted = inherit, `null` = reset to the default
-   * `"100%"`, explicit value = override. The only no-limit spelling is
-   * `"none"`.
+   * flow extent, or viewport units like `"100vw"`).
+   * Inherited pipe trait: omitted = inherit, `null` = no limit (unlimited),
+   * explicit CSS length = override (use `"100%"` to reset to the default cap).
    */
   maxLength?: MaxLength | null;
 }
@@ -167,6 +163,13 @@ export interface Layer {
 /** The complete serializable layout state. */
 export interface LayoutDoc {
   version: typeof LAYOUT_VERSION;
+  /**
+   * Global splitter resize behavior for the whole layout:
+   * `"extend"` (default, omitted): only the previous sibling changes;
+   * `"resize"`: both adjacent siblings change keeping their sum constant.
+   * Global document property — not per pipe, not inherited.
+   */
+  resizeMode?: ResizeMode;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -196,7 +199,6 @@ export interface PipeInput {
   minSize?: number;
   label?: string;
   color?: string;
-  resizeMode?: "extend" | "resize" | null;
   gap?: number | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
@@ -214,6 +216,8 @@ export interface LayerInput {
 }
 
 export interface CreateLayoutInput {
+  /** Global splitter resize mode (default `"extend"`). */
+  resizeMode?: ResizeMode;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -253,7 +257,6 @@ export function createPipe(input: {
   minSize?: number;
   label?: string;
   color?: string;
-  resizeMode?: "extend" | "resize" | null;
   gap?: number | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
@@ -270,9 +273,6 @@ export function createPipe(input: {
   if (isFiniteNumber(input.minSize)) pipe.minSize = input.minSize;
   if (input.label !== undefined) pipe.label = input.label;
   if (input.color !== undefined) pipe.color = input.color;
-  if (input.resizeMode === "extend" || input.resizeMode === "resize" || input.resizeMode === null) {
-    pipe.resizeMode = input.resizeMode;
-  }
   if (input.gap === null || isFiniteNumber(input.gap)) pipe.gap = input.gap;
   if (
     input.stripPosition === "bottom" ||
@@ -374,7 +374,6 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       ...(node.minSize !== undefined ? { minSize: node.minSize } : {}),
       ...(node.label !== undefined ? { label: node.label } : {}),
       ...(node.color !== undefined ? { color: node.color } : {}),
-      ...(node.resizeMode !== undefined ? { resizeMode: node.resizeMode } : {}),
       ...(node.gap !== undefined ? { gap: node.gap } : {}),
       ...(node.stripPosition !== undefined ? { stripPosition: node.stripPosition } : {}),
       ...(node.maxLength !== undefined ? { maxLength: node.maxLength } : {}),
@@ -430,7 +429,17 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       ? preferred
       : (layers.at(-1)?.id ?? "layer1");
 
-  return { version: LAYOUT_VERSION, layers, nodes, activeLayerId };
+  const mode: ResizeMode | undefined =
+    input.resizeMode === "resize" || input.resizeMode === "extend"
+      ? input.resizeMode
+      : undefined;
+  return {
+    version: LAYOUT_VERSION,
+    ...(mode === "resize" ? { resizeMode: mode } : {}),
+    layers,
+    nodes,
+    activeLayerId,
+  };
 }
 
 // --- queries --------------------------------------------------------------
@@ -477,13 +486,12 @@ export function layerOfRootPipe(doc: LayoutDoc, pipeId: NodeId): Layer | null {
 /** Resolved, inherited attributes of a pipe. Never stored on the node. */
 export interface PipeTraits {
   flow: "scroll" | "tabs";
-  resizeMode: "extend" | "resize";
   /** Effective gap in px, or `null` to use the layout root default gap. */
   gap: number | null;
   /** Effective tab-strip edge. */
   stripPosition: StripPosition;
-  /** Effective child max length token (`"none"` = unlimited). */
-  maxLength: MaxLength;
+  /** Effective child max-length CSS token; `null` means unlimited. */
+  maxLength: MaxLength | null;
 }
 
 interface TreeIndex {
@@ -505,11 +513,15 @@ const treeIndexes = new WeakMap<LayoutDoc, TreeIndex>();
 const traitCaches = new WeakMap<LayoutDoc, TraitCache>();
 const DEFAULT_PIPE_TRAITS: PipeTraits = {
   flow: "scroll",
-  resizeMode: "extend",
   gap: null,
   stripPosition: "bottom",
   maxLength: DEFAULT_MAX_LENGTH,
 };
+
+/** Global splitter resize mode of a document (default `"extend"`). */
+export function resolveResizeMode(doc: LayoutDoc): ResizeMode {
+  return doc.resizeMode === "resize" ? "resize" : DEFAULT_RESIZE_MODE;
+}
 
 /**
  * WeakMap-cached tree index for an immutable document. Parent/position maps
@@ -593,11 +605,12 @@ function traitCacheFor(doc: LayoutDoc): TraitCache {
 }
 
 /**
- * Resolve a pipe's inherited traits (`flow`, `resizeMode`, `gap`) by walking
- * up through ancestors. Omitted fields inherit; `null` resets to the schema /
- * root default; explicit values override. Results are memoized per document in
- * a WeakMap — documents are immutable, so no reactive signal graph is needed:
- * a new document gets a fresh cache and re-renders geometry/decorations once.
+ * Resolve a pipe's inherited traits (`flow`, `gap`, `stripPosition`,
+ * `maxLength`) by walking up through ancestors. Omitted fields inherit;
+ * `null` resets to the schema/root default for flow/gap/stripPosition and means
+ * unlimited for maxLength; explicit values override. Results are memoized per
+ * document in a WeakMap — documents are immutable, so no reactive signal graph
+ * is needed: a new document gets a fresh cache and re-renders once.
  */
 export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
   const cache = traitCacheFor(doc);
@@ -627,12 +640,6 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
     const current = stack[index]!;
     const flow =
       current.flow === undefined ? traits.flow : current.flow === null ? "scroll" : current.flow;
-    const resizeMode =
-      current.resizeMode === undefined
-        ? traits.resizeMode
-        : current.resizeMode === null
-          ? "extend"
-          : current.resizeMode;
     const gap =
       current.gap === undefined ? traits.gap : current.gap === null ? null : current.gap;
     const stripPosition =
@@ -641,13 +648,8 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
         : current.stripPosition === null
           ? "bottom"
           : current.stripPosition;
-    const maxLength =
-      current.maxLength === undefined
-        ? traits.maxLength
-        : current.maxLength === null
-          ? DEFAULT_MAX_LENGTH
-          : current.maxLength;
-    traits = { flow, resizeMode, gap, stripPosition, maxLength };
+    const maxLength = current.maxLength === undefined ? traits.maxLength : current.maxLength;
+    traits = { flow, gap, stripPosition, maxLength };
     cache.resolved.set(current.id, traits);
   }
   cache.resolved.set(pipeId, traits);

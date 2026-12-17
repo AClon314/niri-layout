@@ -6,6 +6,7 @@ import {
   deserialize,
   repair,
   resolvePipeTraits,
+  resolveResizeMode,
   serialize,
   validate,
   validateCommand,
@@ -24,7 +25,6 @@ function nestedDoc(): LayoutDoc {
           id: "root",
           flowAxis: "x",
           flow: "tabs",
-          resizeMode: "resize",
           gap: 14,
           stripPosition: "top",
           children: [
@@ -39,7 +39,6 @@ function nestedDoc(): LayoutDoc {
               id: "override",
               flowAxis: "y",
               flow: "scroll",
-              resizeMode: "extend",
               gap: 4,
               stripPosition: "left",
               children: [
@@ -52,7 +51,6 @@ function nestedDoc(): LayoutDoc {
               id: "reset",
               flowAxis: "y",
               flow: null,
-              resizeMode: null,
               gap: null,
               stripPosition: null,
               children: [{ kind: "pane", id: "d" }],
@@ -69,35 +67,30 @@ describe("inherited pipe traits", () => {
     const doc = nestedDoc();
     expect(resolvePipeTraits(doc, "root")).toEqual({
       flow: "tabs",
-      resizeMode: "resize",
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "inherit")).toEqual({
       flow: "tabs",
-      resizeMode: "resize",
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "override")).toEqual({
       flow: "scroll",
-      resizeMode: "extend",
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "grand")).toEqual({
       flow: "scroll",
-      resizeMode: "extend",
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
     });
     expect(resolvePipeTraits(doc, "reset")).toEqual({
       flow: "scroll",
-      resizeMode: "extend",
       gap: null,
       stripPosition: "bottom",
       maxLength: "100%",
@@ -126,12 +119,12 @@ describe("inherited pipe traits", () => {
     });
     const root = geo.byId.get("root")!;
     expect(root.flowMode).toBe("tabs");
-    expect(root.resizeMode).toBe("resize");
+    expect(root.resizeMode).toBe("extend");
     expect(root.gap).toBe(14);
     expect(root.stripPosition).toBe("top");
     const inherit = geo.byId.get("inherit")!;
     expect(inherit.flowMode).toBe("tabs");
-    expect(inherit.resizeMode).toBe("resize");
+    expect(inherit.resizeMode).toBe("extend");
     expect(inherit.gap).toBe(14);
     expect(inherit.stripPosition).toBe("top");
     const override = geo.byId.get("override")!;
@@ -200,7 +193,6 @@ describe("inherited pipe traits", () => {
             id: "root",
             flowAxis: "x",
             flow: "tabs",
-            resizeMode: "resize",
             gap: 16,
             stripPosition: "top",
             children: [{ kind: "pane", id: "a" }],
@@ -223,7 +215,6 @@ describe("inherited pipe traits", () => {
     });
     expect(resolvePipeTraits(inserted, "child")).toEqual({
       flow: "tabs",
-      resizeMode: "resize",
       gap: 16,
       stripPosition: "top",
       maxLength: "100%",
@@ -243,12 +234,55 @@ describe("inherited pipe traits", () => {
     expect(applyCommand(withGap, { type: "set-pipe-meta", pipeId: "root", gap: 22 })).toBe(withGap);
   });
 
+  test("resizeMode is global on the document, not a pipe trait and not inherited", () => {
+    const doc = createLayout({
+      resizeMode: "resize",
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              {
+                kind: "pipe",
+                id: "col",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "a" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(resolveResizeMode(doc)).toBe("resize");
+    expect(doc.resizeMode).toBe("resize");
+    expect("resizeMode" in resolvePipeTraits(doc, "root")).toBe(false);
+    expect("resizeMode" in resolvePipeTraits(doc, "col")).toBe(false);
+    const geo = computeGeometry(doc, {
+      gap: 8,
+      padding: 0,
+      viewportWidth: 800,
+      viewportHeight: 600,
+      headerSize: 20,
+      minPaneWidth: 50,
+      minPaneHeight: 50,
+      minPipeSize: 50,
+      maxPipeSize: 2400,
+      defaultPaneExtent: 100,
+      defaultPipeSize: 400,
+    });
+    expect(geo.byId.get("root")!.resizeMode).toBe("resize");
+    expect(geo.byId.get("col")!.resizeMode).toBe("resize");
+    expect(resolveResizeMode(createLayout())).toBe("extend");
+  });
+
   test("validate/repair/serialize preserve null and explicit inherited fields", () => {
     const doc = nestedDoc();
     expect(validate(doc).ok).toBe(true);
     const text = serialize(doc);
     expect(text).toContain('"flow":null');
-    expect(text).toContain('"resizeMode":null');
     expect(text).toContain('"gap":null');
     expect(text).toContain('"stripPosition":"top"');
     expect(text).toContain('"stripPosition":"left"');
@@ -260,17 +294,14 @@ describe("inherited pipe traits", () => {
     const bad = JSON.parse(text) as { nodes: Record<string, Record<string, unknown>> };
     bad.nodes.root!.gap = -5;
     bad.nodes.root!.flow = "stretch";
-    bad.nodes.root!.resizeMode = "stretch";
     bad.nodes.root!.stripPosition = "diagonal";
     const errors = validate(bad).errors;
     expect(errors.join("\n")).toContain("nodes.root.gap");
     expect(errors.join("\n")).toContain("nodes.root.flow");
-    expect(errors.join("\n")).toContain("nodes.root.resizeMode");
     expect(errors.join("\n")).toContain("nodes.root.stripPosition");
     const repaired = repair(bad);
     expect((repaired.nodes.root as Pipe).gap).toBeUndefined();
     expect((repaired.nodes.root as Pipe).flow).toBeUndefined();
-    expect((repaired.nodes.root as Pipe).resizeMode).toBeUndefined();
     expect((repaired.nodes.root as Pipe).stripPosition).toBeUndefined();
   });
 });

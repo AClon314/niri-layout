@@ -156,7 +156,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     expect(result.rootGap).toBe(8);
   });
 
-  test("inherited flow/resizeMode: a new child pipe inherits tabs from its parent; explicit scroll breaks it", async ({ page }) => {
+  test("inherited flow: a new child pipe inherits tabs from its parent; explicit scroll breaks it", async ({ page }) => {
     await open(page);
     const state = await page.evaluate(() => {
       const demo = (window as unknown as { __niriDemo: { handle: { doc: any; update(doc: any): void; geometry: any } } }).__niriDemo;

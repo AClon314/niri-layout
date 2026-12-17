@@ -27,6 +27,7 @@ import {
   planPipeExpand,
   resolveMaxLengthPx,
   resolvePipeTraits,
+  resolveResizeMode,
   scrollPlanForNode,
   scrollPlanForPane,
   type CommandBounds,
@@ -116,7 +117,12 @@ export interface PaneParts {
   body: HTMLElement;
   content: HTMLElement;
   header: HTMLElement;
+  /** Full title row (container query scope). */
   title: HTMLElement;
+  /** Default `pane.title ?? pane.id` text node (hidden while custom title/slot is active). */
+  titleText: HTMLElement;
+  /** Dedicated host custom-title slot; also a drag handle (`data-drag-handle`). */
+  titleSlot: HTMLElement;
   actions: HTMLElement;
   tail: HTMLElement;
 }
@@ -351,6 +357,8 @@ interface PaneRecord {
   content: HTMLElement;
   header: HTMLElement;
   title: HTMLElement;
+  titleText: HTMLElement;
+  titleSlot: HTMLElement;
   actions: HTMLElement;
   tail: HTMLElement;
   pane: Pane;
@@ -1339,7 +1347,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       return;
     }
     if (field === "resizeMode" && (control.value === "extend" || control.value === "resize")) {
-      emit({ type: "set-pipe-resize-mode", pipeId, mode: control.value });
+      emit({ type: "set-resize-mode", mode: control.value });
       return;
     }
     if (field === "stripPosition") {
@@ -1368,6 +1376,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     if (field === "maxLength") {
       const value = control.value.trim();
+      if (value.length === 0) {
+        // Empty input maps to the serialized no-limit state `null` (never "none").
+        control.setCustomValidity("");
+        emit({ type: "set-pipe-max-length", pipeId, maxLength: null });
+        return;
+      }
       if (!isMaxLengthValue(value)) {
         control.setCustomValidity(t("dom.settings.fields.maxLengthInvalid"));
         control.reportValidity();
@@ -1921,6 +1935,30 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       }),
     );
     form.appendChild(identitySection);
+    const globalSection = section(
+      "global",
+      t("dom.settings.fields.sections.global"),
+    );
+    globalSection.appendChild(
+      fieldRow(
+        "resizeMode",
+        t("dom.settings.fields.resizeMode"),
+        select(
+          [
+            ["extend", "extend"],
+            ["resize", "resize"],
+          ],
+          resolveResizeMode(currentDoc),
+        ),
+      ),
+    );
+    globalSection.appendChild(
+      el("p", {
+        className: "nl-pipe-settings-note muted",
+        text: t("dom.settings.fields.sections.globalNote"),
+      }),
+    );
+    form.appendChild(globalSection);
     const inheritedSection = section(
       "inherited",
       t("dom.settings.fields.sections.inherited"),
@@ -1935,19 +1973,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             ["tabs", "tabs"],
           ],
           traits.flow,
-        ),
-      ),
-    );
-    inheritedSection.appendChild(
-      fieldRow(
-        "resizeMode",
-        t("dom.settings.fields.resizeMode"),
-        select(
-          [
-            ["extend", "extend"],
-            ["resize", "resize"],
-          ],
-          traits.resizeMode,
         ),
       ),
     );
@@ -1979,13 +2004,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       ),
     );
     const maxLengthListId = `${idBase}-maxlength-list`;
-    const maxLengthInput = textInput(traits.maxLength, t("dom.settings.fields.maxLengthPlaceholder"));
+    const maxLengthInput = textInput(
+      traits.maxLength ?? "",
+      t("dom.settings.fields.maxLengthPlaceholder"),
+    );
     maxLengthInput.setAttribute("list", maxLengthListId);
     maxLengthInput.setAttribute("aria-label", t("dom.settings.fields.maxLength"));
     const maxLengthWrap = fieldRow("maxLength", t("dom.settings.fields.maxLength"), maxLengthInput);
     const datalist = document.createElement("datalist");
     datalist.id = maxLengthListId;
-    for (const value of ["100%", "100vw", "100vh", "100vmin", "100vmax", "none"]) {
+    for (const value of ["100%", "100vw", "100vh", "100vmin", "100vmax"]) {
       const option = document.createElement("option");
       option.value = value;
       datalist.appendChild(option);
@@ -2049,7 +2077,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
     const key = `i18n:${i18nRevision()}|tab:${activeTab}|center:${cameraCenterMode}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
       .map((tab) => `${tab.id}:${tab.label}`)
-      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|flow:${resolvePipeTraits(currentDoc, record.id).flow}|resize:${resolvePipeTraits(currentDoc, record.id).resizeMode}|gap:${pipe.gap ?? ""}|max:${resolvePipeTraits(currentDoc, record.id).maxLength}|${[...settingsSelection]
+      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|flow:${resolvePipeTraits(currentDoc, record.id).flow}|resize:${resolveResizeMode(currentDoc)}|gap:${pipe.gap ?? ""}|max:${resolvePipeTraits(currentDoc, record.id).maxLength ?? "null"}|${[...settingsSelection]
       .sort()
       .join(",")}|${children
       .map((id) => {
@@ -2425,7 +2453,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   function syncSplitters(record: PipeRecord, box: NodeBox): void {
     const axis = box.flowAxis ?? "x";
     const limit = mountOptions.maxSplitterChildren ?? 12;
-    const resizeMode = box.resizeMode ?? resolvePipeTraits(currentDoc, record.id).resizeMode;
+    const resizeMode = resolveResizeMode(currentDoc);
     const wanted = new Map<
       NodeId,
       {
@@ -2567,13 +2595,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       record.height = box.height;
     }
     const label = pane.title ?? pane.id;
-    if (!record.customTitle) {
-      const textEl = record.title.querySelector<HTMLElement>(":scope > .nl-pane-title-text");
-      if (textEl) {
-        if (textEl.textContent !== label) textEl.textContent = label;
-      } else {
-        record.title.replaceChildren(el("span", { className: "nl-pane-title-text", text: label }));
-      }
+    if (!record.customTitle && record.titleText.textContent !== label) {
+      record.titleText.textContent = label;
     }
     if (record.el.getAttribute("aria-label") !== label) record.el.setAttribute("aria-label", label);
     const tailText = box.autoSize
@@ -2619,6 +2642,15 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     body.appendChild(content);
     const header = el("div", { className: "nl-pane-header" });
     const title = el("span", { className: "nl-pane-title" });
+    const titleText = el("span", {
+      className: "nl-pane-title-text",
+      attrs: { "data-drag-handle": "true" },
+    });
+    const titleSlot = el("span", {
+      className: "nl-pane-title-slot",
+      attrs: { "data-drag-handle": "true" },
+    });
+    title.append(titleText, titleSlot);
     const actions = el("span", { className: "nl-pane-header-actions" });
     const tail = el("span", { className: "nl-pane-header-tail" });
     header.append(title, actions, tail);
@@ -2633,6 +2665,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       content,
       header,
       title,
+      titleText,
+      titleSlot,
       actions,
       tail,
       pane,
@@ -2656,28 +2690,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   function syncPaneChrome(record: PaneRecord, pane: Pane): void {
-    record.titleCleanup?.();
-    record.titleCleanup = undefined;
-    record.title.replaceChildren();
-    if (mountOptions.renderPaneTitle) {
-      const result = mountOptions.renderPaneTitle(pane, record.title);
-      if (result === false) {
+    const label = pane.title ?? pane.id;
+    // The slot can hold host content mounted from renderPane (e.g. shell
+    // toolbar) while renderPaneTitle declined. Preserve that content across
+    // pane-object updates and only refresh the default text. Custom title
+    // hooks (iframe address bar) rebuild their slot on pane updates.
+    const preserveSlot =
+      !record.customTitle && record.titleSlot.childElementCount > 0;
+    record.titleText.textContent = label;
+    if (!preserveSlot) {
+      record.titleCleanup?.();
+      record.titleCleanup = undefined;
+      record.titleSlot.replaceChildren();
+      if (mountOptions.renderPaneTitle) {
+        const result = mountOptions.renderPaneTitle(pane, record.titleSlot);
+        if (result === false) {
+          record.customTitle = false;
+          delete record.title.dataset.customTitle;
+        } else {
+          record.customTitle = true;
+          record.title.dataset.customTitle = "true";
+          if (typeof result === "function") record.titleCleanup = result;
+        }
+      } else {
         record.customTitle = false;
         delete record.title.dataset.customTitle;
-        record.title.replaceChildren(
-          el("span", { className: "nl-pane-title-text", text: pane.title ?? pane.id }),
-        );
-      } else {
-        record.customTitle = true;
-        record.title.dataset.customTitle = "true";
-        if (typeof result === "function") record.titleCleanup = result;
       }
-    } else {
-      record.customTitle = false;
-      delete record.title.dataset.customTitle;
-      record.title.appendChild(
-        el("span", { className: "nl-pane-title-text", text: pane.title ?? pane.id }),
-      );
     }
     record.actionsCleanup?.();
     record.actionsCleanup = undefined;
@@ -3244,6 +3282,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         content: record.content,
         header: record.header,
         title: record.title,
+        titleText: record.titleText,
+        titleSlot: record.titleSlot,
         actions: record.actions,
         tail: record.tail,
       };
