@@ -73,6 +73,7 @@ export type LayoutCommand =
     }
   | { type: "focus-pane"; paneId: PaneId }
   | { type: "resize-node"; nodeId: NodeId; size: number }
+  | { type: "resize-nodes"; sizes: Array<{ nodeId: NodeId; size: number }> }
   | {
       type: "resize-pair";
       firstId: NodeId;
@@ -365,6 +366,27 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (!Number.isFinite(command.size)) return "resize-node: size must be finite";
       return null;
     }
+    case "resize-nodes": {
+      if (!Array.isArray(command.sizes)) return "resize-nodes: sizes must be an array";
+      const seen = new Set<NodeId>();
+      for (const entry of command.sizes) {
+        if (
+          !entry ||
+          typeof entry !== "object" ||
+          typeof entry.nodeId !== "string" ||
+          !doc.nodes[entry.nodeId]
+        ) {
+          return `resize-nodes: unknown node ${typeof entry?.nodeId === "string" ? entry.nodeId : ""}`;
+        }
+        if (seen.has(entry.nodeId)) return `resize-nodes: duplicate node ${entry.nodeId}`;
+        seen.add(entry.nodeId);
+        if (!parentPipeOf(doc, entry.nodeId)) {
+          return `resize-nodes: ${entry.nodeId} is not sized by a parent pipe`;
+        }
+        if (!Number.isFinite(entry.size)) return "resize-nodes: size must be finite";
+      }
+      return null;
+    }
     case "resize-pair": {
       if (!doc.nodes[command.firstId]) return `resize-pair: unknown node ${command.firstId}`;
       if (!doc.nodes[command.secondId]) return `resize-pair: unknown node ${command.secondId}`;
@@ -583,6 +605,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `focus-pane ${command.paneId}`;
     case "resize-node":
       return `resize-node ${command.nodeId} ${Math.round(command.size)}px`;
+    case "resize-nodes":
+      return `resize-nodes ${command.sizes.map((entry) => `${entry.nodeId}:${Math.round(entry.size)}px`).join(" ")}`;
     case "resize-pair":
       return `resize-pair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
     case "set-node-size":
@@ -667,6 +691,20 @@ export function applyCommand(
       const parent = parentPipeOf(doc, command.nodeId);
       if (!node || !parent) return doc;
       return setNodeSize(doc, command.nodeId, clampNodeSize(node, parent.flowAxis, command.size, bounds));
+    }
+    case "resize-nodes": {
+      let next = doc;
+      for (const entry of command.sizes) {
+        const node = next.nodes[entry.nodeId];
+        const parent = parentPipeOf(next, entry.nodeId);
+        if (!node || !parent) continue;
+        next = setNodeSize(
+          next,
+          entry.nodeId,
+          clampNodeSize(node, parent.flowAxis, entry.size, bounds),
+        );
+      }
+      return next;
     }
     case "resize-pair": {
       const firstNode = doc.nodes[command.firstId];
@@ -1474,6 +1512,7 @@ function withInserted<T>(items: readonly T[], index: number, value: T): T[] {
 function sanitizePane(pane: Pane): Pane {
   const out: Pane = { kind: "pane", id: pane.id };
   if (pane.title !== undefined) out.title = pane.title;
+  if (typeof pane.paneType === "string") out.paneType = pane.paneType;
   if (pane.minWidth !== undefined && Number.isFinite(pane.minWidth)) out.minWidth = pane.minWidth;
   if (pane.minHeight !== undefined && Number.isFinite(pane.minHeight)) out.minHeight = pane.minHeight;
   if (pane.size !== undefined) out.size = pane.size;

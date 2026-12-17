@@ -26,6 +26,8 @@ export interface DemoPaneHookEnv {
   shellStore: ShellStateStore;
   shellHost: ShellHost;
   loadEditor?: ShellEditorLoader;
+  /** Optional live preference: false forces the native plain-text fallback. */
+  shouldLoadEditor?: () => boolean;
   /** Main window supplies the live history pane renderer. */
   renderHistory?: (pane: Pane, slot: HTMLElement) => void | (() => void);
   /** Close button in the pane header (main commits, popouts post a command). */
@@ -50,12 +52,14 @@ export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
           slot.closest<HTMLElement>(".nl-pane")?.querySelector<HTMLElement>(
             ":scope > .nl-pane-header > .nl-pane-title",
           ) ?? undefined;
+        const loadEditor =
+          env.loadEditor && (env.shouldLoadEditor?.() ?? true) ? env.loadEditor : undefined;
         return mountShellPane(slot, {
           pane,
           i18n: env.i18n,
           host: env.shellHost,
           store: env.shellStore,
-          ...(env.loadEditor ? { loadEditor: env.loadEditor } : {}),
+          ...(loadEditor ? { loadEditor } : {}),
           ...(titleSlot ? { titleSlot } : {}),
         });
       }

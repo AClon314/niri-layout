@@ -190,6 +190,30 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
   await expect(shellPane).toHaveCount(0);
 });
 
+test("shell editor toggle falls back to the native plain textarea for new JS shells", async ({ page }) => {
+  await open(page);
+  const toggle = page.locator('#actions button[data-action="shell-editor"]');
+  await expect(toggle).toContainText("CodeMirror");
+  await toggle.click();
+  await expect(toggle).toContainText("plain textarea");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shellEditor"))).toBe("plain");
+  await page.keyboard.press("Alt+Shift+E");
+  const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shellPane).toBeVisible();
+  await expect(shellPane.locator(".cm-editor")).toHaveCount(0);
+  const textarea = shellPane.locator("textarea.nl-shell-code");
+  await expect(textarea).toBeVisible();
+  await textarea.fill('return 21 * 2;');
+  await shellPane.locator(".nl-shell-run").click();
+  await expect(shellPane.locator(".nl-shell-output")).toContainText("42");
+  // Toggle back: a newly mounted shell uses CodeMirror again.
+  await toggle.click();
+  await expect(toggle).toContainText("CodeMirror");
+  await page.keyboard.press("Alt+Shift+E");
+  const cmShell = page.locator(".nl-pane").filter({ has: page.locator(".cm-editor") }).last();
+  await expect(cmShell).toBeVisible();
+});
+
 test("CodeMirror shell highlights JS, completes niri API and loads lazily", async ({ page }) => {
   await open(page);
   const scriptRequests: string[] = [];
@@ -433,12 +457,13 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
     "blank · from shell",
   );
   expect(
-    await page.evaluate(() =>
-      Object.values(window.__niriDemo.doc().nodes).find(
-        (node) => node.kind === "pane" && node.title === "blank · from shell",
-      )?.kind,
-    ),
-  ).toBe("pane");
+    await page.evaluate(() => {
+      const node = Object.values(window.__niriDemo.doc().nodes).find(
+        (item) => item.kind === "pane" && item.title === "blank · from shell",
+      ) as { paneType?: string } | undefined;
+      return node?.paneType;
+    }),
+  ).toBe("iframe");
 });
 
 test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe", async ({ page }) => {

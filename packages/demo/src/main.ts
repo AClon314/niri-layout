@@ -56,9 +56,13 @@ import {
   OVERLAY_HIDDEN,
   OVERLAY_SHOWN,
   STORAGE_KEY,
+  loadShellEditorMode,
   makePane,
+  paneKindOf,
+  saveShellEditorMode,
   escapeHtml,
   type PaneKind,
+  type ShellEditorMode,
 } from "./layoutDoc.ts";
 import {
   SCENARIOS,
@@ -168,6 +172,8 @@ let densityMode: DensityMode = loadDensityMode();
 let densityButton: HTMLButtonElement | null = null;
 let dragPreviewMode: DragPreviewMode = loadDragPreviewMode();
 let dragPreviewButton: HTMLButtonElement | null = null;
+let shellEditorMode: ShellEditorMode = loadShellEditorMode();
+let shellEditorButton: HTMLButtonElement | null = null;
 
 function themeLabel(theme: ThemeName, mode: ThemeMode): string {
   if (mode === "day") return t("demo.themes.day");
@@ -211,6 +217,15 @@ function applyDragPreviewButton(): void {
   dragPreviewButton.textContent = t("demo.dragPreview.button", { label: dragPreviewLabel() });
   dragPreviewButton.classList.toggle("is-on", dragPreviewMode === "element");
   dragPreviewButton.title = t("demo.dragPreview.buttonTitle");
+}
+
+function applyShellEditorButton(): void {
+  if (!shellEditorButton) return;
+  shellEditorButton.textContent = t("demo.shellEditor.button", {
+    label: t(shellEditorMode === "plain" ? "demo.shellEditor.plain" : "demo.shellEditor.codeMirror"),
+  });
+  shellEditorButton.classList.toggle("is-on", shellEditorMode === "auto");
+  shellEditorButton.title = t("demo.shellEditor.buttonTitle");
 }
 
 applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
@@ -807,6 +822,15 @@ function togglePipeFlow(): void {
   }
   const flow = resolvePipeTraits(doc, pipe.id).flow === "tabs" ? "scroll" : "tabs";
   commit(`set-pipe-flow ${pipe.id} ${flow}`, [{ type: "set-pipe-flow", pipeId: pipe.id, flow }]);
+}
+
+function cycleShellEditor(): void {
+  shellEditorMode = shellEditorMode === "auto" ? "plain" : "auto";
+  saveShellEditorMode(shellEditorMode);
+  applyShellEditorButton();
+  lastCommand = `shell-editor · ${shellEditorMode}`;
+  renderStatus();
+  notify(t("demo.notifications.shellEditor", { mode: shellEditorMode }), "info");
 }
 
 function cycleTheme(): void {
@@ -1591,6 +1615,14 @@ const ACTIONS: readonly ToolbarAction[] = [
     run: cycleDragPreview,
   },
   {
+    id: "shell-editor",
+    label: "Editor: CodeMirror",
+    hint: "Toggle shell editor for new JS shells: CodeMirror 6 when available ↔ plain native textarea fallback",
+    category: "View",
+    defaultKeys: actionKeys("shell-editor"),
+    run: cycleShellEditor,
+  },
+  {
     id: "shortcuts",
     label: "Keys",
     hint: "Open the keyboard shortcut settings (Mod+/)",
@@ -1828,6 +1860,7 @@ function buildToolbar(): void {
 
   addDivider();
   addButton("drag-preview");
+  addButton("shell-editor");
   addDivider();
   addManyPanesControl();
   addDivider();
@@ -1844,7 +1877,9 @@ function buildToolbar(): void {
 
   flowButton = actionButtons.get("pipe-flow") ?? null;
   dragPreviewButton = actionButtons.get("drag-preview") ?? null;
+  shellEditorButton = actionButtons.get("shell-editor") ?? null;
   applyDragPreviewButton();
+  applyShellEditorButton();
 }
 
 // --- layers panel ---------------------------------------------------------
@@ -1940,6 +1975,7 @@ function renderStatus(): void {
   }
 
   applyDragPreviewButton();
+  applyShellEditorButton();
 
   if (sizeSelect) {
     const target = sizeTargetOf(doc);
@@ -2213,6 +2249,7 @@ const demoHooks = createDemoPaneHooks({
   shellStore: shellStateStore,
   shellHost: demoShellHost,
   loadEditor: loadCodeMirrorEditor,
+  shouldLoadEditor: () => shellEditorMode === "auto",
   renderHistory: (pane, slot) =>
     renderHistoryPane(pane, slot, {
       history,
@@ -2311,10 +2348,12 @@ handle = mountLayout(layoutEl, {
   renderPaneTitle: demoHooks.renderPaneTitle,
   renderPaneActions: demoHooks.renderPaneActions,
   paneClass: demoHooks.paneClass,
+  paneExclusive: (pane) => paneKindOf(pane) === "iframe",
 });
 
 handle.onUpdate(() => emitHistoryEvent());
 applyDragPreviewButton();
+applyShellEditorButton();
 
 // Host layers panel lives at the top of the niri layout root (above every layer)
 // rather than as a sibling overlay outside the renderer.
@@ -2593,6 +2632,10 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
   }
 
+  // Exclusive panes own raw input (e.g. iframe games); let their own handlers
+  // see the keyboard event instead of firing layout/demo shortcuts.
+  const activePane = activePaneOf(history.doc);
+  if (activePane && paneKindOf(activePane) === "iframe") return;
   const actionId = shortcuts.match(event);
   if (!actionId) return;
   const action = actionById.get(actionId);

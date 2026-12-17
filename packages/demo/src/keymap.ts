@@ -50,6 +50,7 @@ export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = 
   theme: ["Alt+Y"],
   density: ["Alt+D"],
   "drag-preview": ["Alt+G"],
+  "shell-editor": [],
   shortcuts: ["Alt+/"],
   help: ["Alt+?", "?"],
 };

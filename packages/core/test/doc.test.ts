@@ -24,6 +24,9 @@ import {
   nextId,
   paneCount,
   parentOf,
+  repair,
+  serialize,
+  clone,
   pathOf,
   resetIdCounter,
   type Layer,
@@ -474,5 +477,25 @@ describe("default pipeName", () => {
     expect(LAYOUT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(LAYOUT_VERSION).toBe("0.1.0");
     expect(createLayout().version).toBe(LAYOUT_VERSION);
+  });
+
+  test("host paneType survives creation, clone, serialize and repair", () => {
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [{ kind: "pane", id: "p", title: "custom title", paneType: "iframe" }],
+        },
+      }],
+    });
+    expect((doc.nodes.p as PaneInput | undefined)?.paneType).toBe("iframe");
+    const parsed = JSON.parse(serialize(doc)) as LayoutDoc;
+    expect((parsed.nodes.p as { paneType?: string }).paneType).toBe("iframe");
+    const repaired = repair(parsed);
+    expect((repaired.nodes.p as { paneType?: string }).paneType).toBe("iframe");
+    expect((clone(doc).nodes.p as { paneType?: string }).paneType).toBe("iframe");
   });
 });

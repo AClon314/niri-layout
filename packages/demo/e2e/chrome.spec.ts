@@ -32,33 +32,36 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   await expect(innerPipe).toHaveAttribute("data-flow", "y");
   await expect(innerPipe).toHaveAttribute("data-protected", "true");
   await expect(innerPipe).not.toHaveAttribute("data-node-id");
-  // The inner vertical pipe defaults to 50% width and stays horizontally centered.
+  // The inner vertical pipe defaults to a fixed 720px reading width and stays
+  // horizontally centered; narrow viewports cap it to the root width.
   const centered = await page.evaluate(() => {
     const stage = document.querySelector(".nl-pipe-settings-embed") as HTMLElement;
     const wrap = document.querySelector(".nl-settings-inner-wrap") as HTMLElement;
     const stageRect = stage.getBoundingClientRect();
     const wrapRect = wrap.getBoundingClientRect();
     return {
+      width: wrapRect.width,
       ratio: wrapRect.width / stageRect.width,
       leftGap: wrapRect.left - stageRect.left,
       rightGap: stageRect.right - wrapRect.right,
     };
   });
-  expect(Math.abs(centered.ratio - 0.5)).toBeLessThan(0.03);
+  expect(Math.abs(centered.width - 720)).toBeLessThan(2);
   expect(Math.abs(centered.leftGap - centered.rightGap)).toBeLessThan(3);
   await expect(settings.locator("[data-settings-embed-tab]")).toHaveText([
     "tabs",
+    "fields",
     "keys",
     "import json",
   ]);
   // The three settings tabs are protected runtime panes (fit-content height)
   // stacked/scrollable in a normal vertical pipe: all visible at once.
   const settingsPanes = settings.locator(".nl-settings-pane");
-  await expect(settingsPanes).toHaveCount(3);
-  for (const id of ["tabs", "keys", "import"]) {
+  await expect(settingsPanes).toHaveCount(4);
+  for (const id of ["tabs", "fields", "keys", "import"]) {
     await expect(settings.locator(`.nl-settings-pane[data-settings-panel="${id}"]`)).toBeVisible();
   }
-  await expect(settings.locator(".nl-settings-splitter")).toHaveCount(3);
+  await expect(settings.locator(".nl-settings-splitter")).toHaveCount(4);
   await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(0);
   const hiddenPaneCount = await settingsPanes.evaluateAll((panes) =>
     panes.map((pane) => ({
@@ -67,6 +70,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
     })),
   );
   expect(hiddenPaneCount).toEqual([
+    { protected: "true", nodeId: null },
     { protected: "true", nodeId: null },
     { protected: "true", nodeId: null },
     { protected: "true", nodeId: null },
@@ -182,6 +186,17 @@ test("NO PANES: clicking empty layout space adds a pane and active border is not
       return { ...before, topAfter: el.scrollTop, leftAfter: el.scrollLeft };
     }),
   ).toMatchObject({ top: 0, left: 0, overflow: "clip", topAfter: 0, leftAfter: 0 });
+  // Opening root settings on an empty layout hides the NO PANES helper beneath.
+  const rootLabel = page.locator(
+    '.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await rootLabel.click();
+  await expect(page.locator(".nl-pipe-settings")).toBeVisible();
+  await expect(page.locator("#empty-hint")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-pipe-settings")).toHaveCount(0);
+  await expect(page.locator("#empty-hint")).toBeVisible();
+
   const box = (await layout.boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.45);
   await expect(page.locator(".nl-layer.is-active .nl-pane").first()).toBeVisible();
@@ -305,7 +320,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   const bodyBox = (await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").boundingBox())!;
   await page.mouse.move(chipBox.x + chipBox.width / 2, chipBox.y + chipBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(chipBox.x + 40, bodyBox.y + 160, { steps: 10 });
+  await page.mouse.move(chipBox.x + 40, bodyBox.y + 24, { steps: 10 });
   // Same drag ghost/threshold feedback as document title/chip drags.
   await expect(page.locator(".nl-drag-ghost")).toHaveText("keys");
   await expect(settings.locator('[data-settings-drop="before"]')).toHaveCount(1);
@@ -322,8 +337,8 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       ),
     };
   });
-  expect(order.panes).toEqual(["keys", "tabs", "import"]);
-  expect(order.chips).toEqual(["keys", "tabs", "import"]);
+  expect(order.panes).toEqual(["keys", "tabs", "fields", "import"]);
+  expect(order.chips).toEqual(["keys", "tabs", "fields", "import"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
 
   // Dragging a settings chip outside the embedded body cancels (no detach, no
@@ -345,7 +360,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       doc: window.__niriDemo.serialize(),
     };
   });
-  expect(afterOutside.panes).toEqual(["keys", "tabs", "import"]);
+  expect(afterOutside.panes).toEqual(["keys", "tabs", "fields", "import"]);
   expect(afterOutside.pipes).toBe(9);
   expect(afterOutside.doc).toBe(beforeDoc);
 
@@ -373,7 +388,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       doc: window.__niriDemo.serialize(),
     };
   });
-  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "import"]);
+  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "fields", "import"]);
   expect(afterHeaderOutside.ghosts).toBe(0);
   expect(afterHeaderOutside.doc).toBe(beforeDoc);
 });
@@ -391,13 +406,15 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
       const stageRect = stage.getBoundingClientRect();
       const wrapRect = wrap.getBoundingClientRect();
       return {
+        width: wrapRect.width,
+        stage: stageRect.width,
         ratio: wrapRect.width / stageRect.width,
         leftGap: wrapRect.left - stageRect.left,
         rightGap: stageRect.right - wrapRect.right,
       };
     });
   const initial = await geometry();
-  expect(Math.abs(initial.ratio - 0.5)).toBeLessThan(0.03);
+  expect(Math.abs(initial.width - 720)).toBeLessThan(2);
   expect(Math.abs(initial.leftGap - initial.rightGap)).toBeLessThan(3);
 
   const rightHandle = settings.locator('[data-settings-width-handle="right"]');
@@ -410,7 +427,7 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
   await page.mouse.up();
   await page.waitForTimeout(60);
   const wider = await geometry();
-  expect(wider.ratio).toBeGreaterThan(initial.ratio + 0.08);
+  expect(wider.width).toBeGreaterThan(initial.width + 150);
   expect(Math.abs(wider.leftGap - wider.rightGap)).toBeLessThan(3);
 
   // Left handle shrinks symmetrically while keeping the pipe centered.
@@ -424,14 +441,141 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
   await page.mouse.up();
   await page.waitForTimeout(60);
   const narrower = await geometry();
-  expect(narrower.ratio).toBeLessThan(wider.ratio - 0.04);
-  expect(narrower.ratio).toBeGreaterThanOrEqual(0.2);
+  expect(narrower.width).toBeLessThan(wider.width - 80);
   expect(Math.abs(narrower.leftGap - narrower.rightGap)).toBeLessThan(3);
 
+  // Double-click resets the explicit width back to the 720px default.
   await rightHandle.dblclick();
   await page.waitForTimeout(60);
   const reset = await geometry();
-  expect(Math.abs(reset.ratio - 0.5)).toBeLessThan(0.03);
+  expect(Math.abs(reset.width - 720)).toBeLessThan(2);
   expect(Math.abs(reset.leftGap - reset.rightGap)).toBeLessThan(3);
+
+  // Root maxLength caps the settings pipe width (also centered).
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-pipe-max-length", pipeId: "root", maxLength: "500px" });
+    demo.handle.update(demo.history.doc);
+  });
+  await page.waitForTimeout(100);
+  const capped = await geometry();
+  expect(Math.abs(capped.width - 500)).toBeLessThan(2);
+  expect(Math.abs(capped.leftGap - capped.rightGap)).toBeLessThan(3);
+
+  // Narrow/phone viewport: 100% root maxLength -> settings fill the available width.
+  // Undo restores the original root without an explicit maxLength property.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.undo();
+    demo.handle.update(demo.history.doc);
+  });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.waitForTimeout(180);
+  const narrow = await geometry();
+  expect(narrow.ratio).toBeGreaterThan(0.97);
+  expect(Math.abs(narrow.leftGap - narrow.rightGap)).toBeLessThan(3);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(120);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
+});
+
+test("root fields form uses native controls, validates maxLength/datalist, and its traits are inherited by new pipes", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("fields");
+  const form = settings.locator(".nl-pipe-settings-form");
+  await expect(form).toHaveCount(1);
+  expect(await form.evaluate((node) => node.tagName)).toBe("FORM");
+  await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
+  await expect(settings.locator('select[data-settings-field="flow"]')).toHaveCount(1);
+  await expect(settings.locator('select[data-settings-field="resizeMode"]')).toHaveCount(1);
+  await expect(settings.locator('input[data-settings-field="gap"]')).toHaveCount(1);
+  await expect(settings.locator('select[data-settings-field="stripPosition"]')).toHaveCount(1);
+  const maxInput = settings.locator('input[data-settings-field="maxLength"]');
+  await expect(maxInput).toHaveCount(1);
+  await expect(maxInput).toHaveAttribute("list", "nl-pipe-field-root-maxlength-list");
+  const listOptions = await settings.locator("datalist option").evaluateAll((options) =>
+    options.map((option) => (option as HTMLOptionElement).value),
+  );
+  expect(listOptions).toEqual(["100%", "100vw", "100vh", "100vmin", "100vmax", "none"]);
+
+  // Invalid maxLength is rejected by native validation and leaves the doc intact.
+  await maxInput.fill("50ch");
+  await maxInput.press("Enter");
+  await page.waitForTimeout(80);
+  expect(await maxInput.evaluate((node) => (node as HTMLInputElement).validationMessage)).toContain(
+    "CSS length",
+  );
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as { maxLength?: string }).maxLength)).toBeUndefined();
+
+  await maxInput.fill("480px");
+  await maxInput.press("Enter");
+  await page.waitForTimeout(120);
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as { maxLength?: string }).maxLength)).toBe("480px");
+  await expect
+    .poll(() => page.evaluate(() => document.querySelector(".nl-settings-inner-wrap")!.getBoundingClientRect().width))
+    .toBeCloseTo(480, 0);
+
+  await settings.locator('select[data-settings-field="flow"]').selectOption("tabs");
+  await settings.locator('select[data-settings-field="resizeMode"]').selectOption("resize");
+  await settings.locator('input[data-settings-field="gap"]').fill("14");
+  await settings.locator('input[data-settings-field="gap"]').press("Enter");
+  await settings.locator('select[data-settings-field="stripPosition"]').selectOption("top");
+  await page.waitForTimeout(120);
+  const fields = await page.evaluate(() => {
+    const root = window.__niriDemo.doc().nodes.root as unknown as Record<string, unknown>;
+    return {
+      flow: root.flow,
+      resizeMode: root.resizeMode,
+      gap: root.gap,
+      stripPosition: root.stripPosition,
+      maxLength: root.maxLength,
+      ser: window.__niriDemo.serialize(),
+    };
+  });
+  expect(fields).toMatchObject({
+    flow: "tabs",
+    resizeMode: "resize",
+    gap: 14,
+    stripPosition: "top",
+    maxLength: "480px",
+  });
+  expect(fields.ser).toContain('"maxLength":"480px"');
+  expect(fields.ser).toContain('"stripPosition":"top"');
+
+  // Close settings and create a new nested pipe: geometry resolves inherited traits from root.
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(80);
+  const beforeIds = await page.evaluate(() => {
+    const root = window.__niriDemo.doc().nodes.root as { children: string[] };
+    return [...root.children];
+  });
+  await page.keyboard.press("Alt+Shift+t");
+  await page.waitForTimeout(160);
+  const inherited = await page.evaluate((known) => {
+    const handle = window.__niriDemo.handle;
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const newId = root.children.find((id) => !known.includes(id));
+    if (!newId) return null;
+    const box = handle.geometry.byId.get(newId)!;
+    return {
+      id: newId,
+      flow: box.flowMode,
+      resizeMode: box.resizeMode,
+      gap: box.gap,
+      stripPosition: box.stripPosition,
+      maxLength: box.maxLength,
+    };
+  }, beforeIds);
+  expect(inherited).not.toBeNull();
+  expect(inherited).toMatchObject({
+    flow: "tabs",
+    resizeMode: "resize",
+    gap: 14,
+    stripPosition: "top",
+    maxLength: "480px",
+  });
 });

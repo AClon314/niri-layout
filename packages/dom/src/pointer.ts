@@ -28,6 +28,7 @@ import {
   movePipeCommandFor,
   neighborPane,
   nodeSizeLimits,
+  parentPipeOf,
   resizeCommandFor,
   type CommandBounds,
   type LayoutCommand,
@@ -44,7 +45,7 @@ import {
 import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
 import { createAutoScroller, type AutoScroller } from "./scroll.ts";
-import { isInteractiveTarget, setTranslate, stripAxis } from "./dom.ts";
+import { isInteractiveTarget, readVar, setTranslate, stripAxis } from "./dom.ts";
 import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
 
 export interface InteractionHost {
@@ -76,6 +77,8 @@ export interface InteractionHost {
   /** Collapse the temporary in-layout Expand state; returns whether it did. */
   collapseExpanded(): boolean;
   clampSize(value: number): number;
+  /** Host hook: this pane owns raw input (e.g. iframe game/editor). */
+  isPaneExclusive(paneId: PaneId): boolean;
 }
 
 export interface InteractionConfig {
@@ -192,6 +195,27 @@ interface ResizeState {
   lastClientY: number;
 }
 
+interface CornerAxisTarget {
+  nodeId: NodeId;
+  axis: "x" | "y";
+  startExtent: number;
+  sign: 1 | -1;
+  min: number;
+  max: number;
+  size: number;
+}
+
+interface CornerResizeState {
+  pointerId: number;
+  grabEl: HTMLElement;
+  startClientX: number;
+  startClientY: number;
+  lastClientX: number;
+  lastClientY: number;
+  targets: CornerAxisTarget[];
+  moved: boolean;
+}
+
 interface StripSwipeState {
   pointerId: number;
   scroller: HTMLElement;
@@ -245,6 +269,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   let drag: NodeDragState | null = null;
   let resize: ResizeState | null = null;
+  let cornerResize: CornerResizeState | null = null;
   let stripSwipe: StripSwipeState | null = null;
   let suppressClick = false;
   let suppressTimer: number | null = null;
@@ -353,6 +378,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       frameQueued = false;
       if (drag?.started) updateDrag();
       else if (resize) updateResize();
+      else if (cornerResize) updateCornerResize();
     });
   }
 
@@ -393,9 +419,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   function clearEdgeHighlightClasses(): void {
     for (const node of edgeHighlightTargets) {
-      node.classList.remove("is-edge-target", "is-edge-peer", "is-edge-fade", "is-edge-active-target");
+      node.classList.remove(
+        "is-edge-target",
+        "is-edge-peer",
+        "is-edge-fade",
+        "is-edge-active-target",
+        "is-edge-pair",
+      );
       delete node.dataset.edgeRole;
       delete node.dataset.edgeDir;
+      delete node.dataset.edgeSide;
+      node.style.removeProperty("--_nl-edge-pair-gap");
     }
     edgeHighlightTargets = [];
   }
@@ -404,6 +438,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     clearEdgeHighlightClasses();
     host.root.classList.remove("is-edge-active");
     delete host.root.dataset.edgeMode;
+    delete host.root.dataset.edgeAxis;
   }
 
   function markEdgeTarget(
@@ -503,6 +538,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         afterActive ? "active" : "peer",
         afterActive ? edgeLeadingDir(axis) : undefined,
       );
+      // Connected-pair bbox: mark both adjacent nodes (and the gap) so CSS can
+      // draw one outer rounded dashed frame across the pair.
+      const pairGap = parentBox.gap ?? geometry.options.gap;
+      host.root.dataset.edgeAxis = axis;
+      for (const [indexSide, id] of [
+        ["trailing", nodeId],
+        ["leading", nextBox.id],
+      ] as const) {
+        const pairEl = host.getNodeElement(id);
+        if (!pairEl) continue;
+        pairEl.classList.add("is-edge-pair");
+        pairEl.dataset.edgeSide = indexSide;
+        pairEl.style.setProperty("--_nl-edge-pair-gap", `${pairGap}px`);
+      }
     } else {
       const activeInside = containsActive(nodeId);
       markEdgeTarget(
@@ -570,6 +619,138 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!node) return;
     if (node.kind === "pane") host.emit({ type: "remove-pane", paneId: childId });
     else host.emit({ type: "remove-pipe", pipeId: childId });
+  }
+
+  // --- corner diagonal resize ---------------------------------------------
+
+  function cornerHitSize(): number {
+    // Smaller than the edge hit band so normal header/content clicks near a
+    // corner still activate/drag the pane instead of starting a diagonal resize.
+    return Math.max(8, readVar(host.root, "--layout-control-size", 32) * 0.35);
+  }
+
+  function findCornerNode(clientX: number, clientY: number): { nodeId: NodeId; corner: string } | null {
+    const hit = cornerHitSize();
+    const stack = typeof doc.elementsFromPoint === "function" ? doc.elementsFromPoint(clientX, clientY) : [];
+    for (const raw of stack) {
+      if (!(raw instanceof HTMLElement)) continue;
+      if (raw.closest(".nl-pipe-settings")) continue;
+      if (!raw.matches(".nl-pane, .nl-pipe")) continue;
+      if (raw.classList.contains("is-root") || raw.classList.contains("is-tab-hidden")) continue;
+      const nodeId = raw.dataset.nodeId ?? raw.dataset.paneId;
+      if (!nodeId) continue;
+      const rect = raw.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      const left = clientX - rect.left <= hit;
+      const right = rect.right - clientX <= hit;
+      const top = clientY - rect.top <= hit;
+      const bottom = rect.bottom - clientY <= hit;
+      if ((left || right) && (top || bottom)) {
+        return { nodeId, corner: `${top ? "n" : "s"}${left ? "w" : "e"}` };
+      }
+    }
+    return null;
+  }
+
+  function beginCornerResize(event: PointerEvent, nodeId: NodeId, grabEl: HTMLElement): boolean {
+    if (!resizeEnabled) return false;
+    const docNow = host.getDoc();
+    const geometry = host.getGeometry();
+    const bounds = host.getBounds();
+    const targets: CornerAxisTarget[] = [];
+    for (const axis of ["x", "y"] as const) {
+      let box = geometry.byId.get(nodeId);
+      let targetBox: NodeBox | undefined;
+      let parentBox: NodeBox | undefined;
+      while (box?.parentId) {
+        const parent = geometry.byId.get(box.parentId);
+        if (!parent || parent.flowAxis === null) break;
+        if (parent.flowAxis === axis) {
+          targetBox = box;
+          parentBox = parent;
+          break;
+        }
+        box = parent;
+      }
+      if (!targetBox || !parentBox) continue;
+      const node = docNow.nodes[targetBox.id];
+      if (!node || !parentPipeOf(docNow, targetBox.id)) continue;
+      const targetEl = host.getNodeElement(targetBox.id);
+      const rect = targetEl?.getBoundingClientRect();
+      const trailing = rect
+        ? axis === "x"
+          ? event.clientX >= rect.left + rect.width / 2
+          : event.clientY >= rect.top + rect.height / 2
+        : true;
+      const limits = nodeSizeLimits(node, axis, bounds);
+      const startExtent = axis === "x" ? targetBox.width : targetBox.height;
+      targets.push({
+        nodeId: targetBox.id,
+        axis,
+        startExtent,
+        sign: trailing ? 1 : -1,
+        min: limits.min,
+        max: limits.max,
+        size: startExtent,
+      });
+    }
+    if (targets.length === 0) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    cornerResize = {
+      pointerId: event.pointerId,
+      grabEl,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      lastClientX: event.clientX,
+      lastClientY: event.clientY,
+      targets,
+      moved: false,
+    };
+    try {
+      grabEl.setPointerCapture(event.pointerId);
+    } catch {
+      // best effort
+    }
+    return true;
+  }
+
+  function updateCornerResize(): void {
+    const state = cornerResize;
+    if (!state?.moved) return;
+    const dx = state.lastClientX - state.startClientX;
+    const dy = state.lastClientY - state.startClientY;
+    const preview: Array<{ nodeId: NodeId; size: number }> = [];
+    for (const target of state.targets) {
+      const delta = target.axis === "x" ? dx : dy;
+      const desired = Math.round(target.startExtent + target.sign * delta);
+      target.size = Math.max(target.min, Math.min(target.max, desired));
+      preview.push({ nodeId: target.nodeId, size: target.size });
+    }
+    host.previewSizes(preview);
+  }
+
+  function finishCornerResize(commit: boolean): void {
+    const state = cornerResize;
+    if (!state) return;
+    cornerResize = null;
+    scheduler.cancel();
+    frameQueued = false;
+    stopAutoScroll();
+    try {
+      if (state.grabEl.hasPointerCapture(state.pointerId)) {
+        state.grabEl.releasePointerCapture(state.pointerId);
+      }
+    } catch {
+      // already released
+    }
+    host.previewSizes(null);
+    host.setResizing(false);
+    if (!commit || !state.moved) return;
+    const sizes = state.targets
+      .filter((target) => Math.abs(target.size - target.startExtent) >= 0.5)
+      .map((target) => ({ nodeId: target.nodeId, size: Math.round(target.size) }));
+    if (sizes.length > 0) host.emit({ type: "resize-nodes", sizes });
   }
 
   // --- pointer down -------------------------------------------------------
@@ -690,6 +871,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
 
+    if (!isInteractiveTarget(target)) {
+      const cornerNode = findCornerNode(event.clientX, event.clientY);
+      if (cornerNode) {
+        const cornerEl =
+          host.getNodeElement(cornerNode.nodeId) ??
+          target.closest<HTMLElement>(".nl-pane, .nl-pipe") ??
+          (target as HTMLElement);
+        if (beginCornerResize(event, cornerNode.nodeId, cornerEl)) return;
+      }
+    }
+
     const splitter = target.closest<HTMLElement>(".nl-splitter");
     if (splitter && resizeEnabled) {
       beginResize(event, splitter);
@@ -712,6 +904,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!dragEnabled) return;
     const canStart = dragSource === "pane" || inHeader;
     if (!canStart) return;
+    if (host.isPaneExclusive(paneId)) return;
 
     const docNow = host.getDoc();
     const paneNode = docNow.nodes[paneId];
@@ -787,6 +980,23 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         scheduleFrame();
         return;
       }
+      return;
+    }
+    if (cornerResize && event.pointerId === cornerResize.pointerId) {
+      const state = cornerResize;
+      state.lastClientX = event.clientX;
+      state.lastClientY = event.clientY;
+      if (!state.moved) {
+        const distance = Math.hypot(
+          event.clientX - state.startClientX,
+          event.clientY - state.startClientY,
+        );
+        if (distance < threshold) return;
+        state.moved = true;
+        host.setResizing(true);
+      }
+      event.preventDefault();
+      scheduleFrame();
       return;
     }
     if (resize && event.pointerId === resize.pointerId) {
@@ -1740,6 +1950,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       finishDrag(true);
       return;
     }
+    if (cornerResize && event.pointerId === cornerResize.pointerId) {
+      finishCornerResize(true);
+      return;
+    }
     if (stripSwipe && event.pointerId === stripSwipe.pointerId) {
       stripSwipe = null;
       return;
@@ -1750,6 +1964,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   const onPointerCancel = (event: PointerEvent): void => {
     if (drag && event.pointerId === drag.pointerId) finishDrag(false);
     if (stripSwipe && event.pointerId === stripSwipe.pointerId) stripSwipe = null;
+    if (cornerResize && event.pointerId === cornerResize.pointerId) finishCornerResize(false);
     if (resize && event.pointerId === resize.pointerId) finishResize(false);
   };
 
@@ -1762,6 +1977,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       finishDrag(false);
     } else if (resize && event.pointerId === resize.pointerId && event.target === resize.grabEl) {
       finishResize(false);
+    } else if (
+      cornerResize &&
+      event.pointerId === cornerResize.pointerId &&
+      event.target === cornerResize.grabEl
+    ) {
+      finishCornerResize(false);
     }
   };
 
@@ -1832,7 +2053,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (event.defaultPrevented) return;
     if (
       target.closest(
-        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
+        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pane.is-exclusive, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
       )
     ) {
       return;
@@ -1930,9 +2151,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
-      if (drag?.started || resize || drag) {
+      if (drag?.started || resize || drag || cornerResize) {
         finishDrag(false);
         finishResize(false);
+        finishCornerResize(false);
         event.preventDefault();
         return;
       }
@@ -1956,6 +2178,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const active = activeLayer(docNow)?.activePaneId ?? null;
+    if (active && host.isPaneExclusive(active)) return;
     const box = active ? geometry.byId.get(active) : undefined;
     const direction = directionFromKey(event);
 
@@ -2163,6 +2386,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function onWindowBlur(): void {
     finishDrag(false);
     finishResize(false);
+    finishCornerResize(false);
     stripSwipe = null;
     hoveredEdge = null;
     applyEdgeHighlight();
@@ -2173,18 +2397,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return Boolean(drag?.started);
     },
     get resizing() {
-      return resize !== null;
+      return resize !== null || cornerResize !== null;
     },
     cancel() {
-      const had = Boolean(drag || resize);
+      const had = Boolean(drag || resize || cornerResize);
       finishDrag(false);
       finishResize(false);
+      finishCornerResize(false);
       stripSwipe = null;
       return had;
     },
     destroy() {
       finishDrag(false);
       finishResize(false);
+      finishCornerResize(false);
       stripSwipe = null;
       if (suppressTimer !== null) win.clearTimeout(suppressTimer);
       scheduler.cancel();

@@ -30,6 +30,23 @@ export const DEMO_BOUNDS: Partial<CommandBounds> = {
   defaultPipeSize: 420,
 };
 
+export const SHELL_EDITOR_STORAGE_KEY = "niri-layout-demo/shellEditor";
+export type ShellEditorMode = "auto" | "plain";
+export function loadShellEditorMode(): ShellEditorMode {
+  try {
+    return window.localStorage.getItem(SHELL_EDITOR_STORAGE_KEY) === "plain" ? "plain" : "auto";
+  } catch {
+    return "auto";
+  }
+}
+export function saveShellEditorMode(mode: ShellEditorMode): void {
+  try {
+    window.localStorage.setItem(SHELL_EDITOR_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const LAYER_WORKBENCH = "workbench";
 export const LAYER_OVERLAY = "overlay";
 
@@ -83,8 +100,8 @@ export function seedDoc(): LayoutDoc {
               flowAxis: "y",
               size: 360,
               children: [
-                { kind: "pane", id: "graph", title: "graph · call graph", size: "fill" },
-                { kind: "pane", id: "symbols", title: "list · symbols", size: "fill" },
+                { kind: "pane", id: "graph", title: "graph · call graph", paneType: "graph", size: "fill" },
+                { kind: "pane", id: "symbols", title: "list · symbols", paneType: "list", size: "fill" },
               ],
             },
             // 2. scroll pipe with size:"fit" panes (they only take what they need).
@@ -94,9 +111,9 @@ export function seedDoc(): LayoutDoc {
               flowAxis: "y",
               size: 430,
               children: [
-                { kind: "pane", id: "source", title: "code · resolver.ts" },
-                { kind: "pane", id: "diagnostics", title: "diag · problems" },
-                { kind: "pane", id: "imports", title: "list · imports" },
+                { kind: "pane", id: "source", title: "code · resolver.ts", paneType: "code" },
+                { kind: "pane", id: "diagnostics", title: "diag · problems", paneType: "diag" },
+                { kind: "pane", id: "imports", title: "list · imports", paneType: "list" },
               ],
             },
             // 3. right-hand column: an unlabelled y-pipe holding two labelled
@@ -116,9 +133,9 @@ export function seedDoc(): LayoutDoc {
                   label: "Editors",
                   color: "#4aa8ff",
                   children: [
-                    { kind: "pane", id: "editor-inspect", title: "code · inspect" },
-                    { kind: "pane", id: "editor-model", title: "code · model" },
-                    { kind: "pane", id: "editor-tests", title: "code · tests" },
+                    { kind: "pane", id: "editor-inspect", title: "code · inspect", paneType: "code" },
+                    { kind: "pane", id: "editor-model", title: "code · model", paneType: "code" },
+                    { kind: "pane", id: "editor-tests", title: "code · tests", paneType: "code" },
                   ],
                 },
                 {
@@ -129,8 +146,8 @@ export function seedDoc(): LayoutDoc {
                   label: "Docs",
                   color: "#5eead4",
                   children: [
-                    { kind: "pane", id: "doc-readme", title: "code · README" },
-                    { kind: "pane", id: "doc-changelog", title: "log · changelog" },
+                    { kind: "pane", id: "doc-readme", title: "code · README", paneType: "code" },
+                    { kind: "pane", id: "doc-changelog", title: "log · changelog", paneType: "log" },
                   ],
                 },
               ],
@@ -142,8 +159,8 @@ export function seedDoc(): LayoutDoc {
               flowAxis: "y",
               size: 340,
               children: [
-                { kind: "pane", id: "timeline", title: "log · session timeline", minHeight: 260 },
-                { kind: "pane", id: "notes", title: "list · notes" },
+                { kind: "pane", id: "timeline", title: "log · session timeline", paneType: "log", minHeight: 260 },
+                { kind: "pane", id: "notes", title: "list · notes", paneType: "list" },
               ],
             },
             // 5. numeric size on the pipe → a fixed-width rail.
@@ -152,7 +169,7 @@ export function seedDoc(): LayoutDoc {
               id: "pipe-rail",
               flowAxis: "y",
               size: 240,
-              children: [{ kind: "pane", id: "outline", title: "list · outline" }],
+              children: [{ kind: "pane", id: "outline", title: "list · outline", paneType: "list" }],
             },
           ],
         },
@@ -168,8 +185,8 @@ export function seedDoc(): LayoutDoc {
           id: "overlay-root",
           flowAxis: "y",
           children: [
-            { kind: "pane", id: "palette", title: "palette · command palette", size: "fill" },
-            { kind: "pane", id: "recent", title: "list · recent commands", size: "fill" },
+            { kind: "pane", id: "palette", title: "palette · command palette", paneType: "palette", size: "fill" },
+            { kind: "pane", id: "recent", title: "list · recent commands", paneType: "list", size: "fill" },
           ],
         },
       },
@@ -303,23 +320,10 @@ const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
 /** Titles are `"<kind> · <slug>"`; the prefix survives persistence. */
 const SEPARATOR = "·";
 
-/** Generated ids look like `iframe-12` or `pop-2-iframe-12`: keep their
- * launch kind even when a host supplies an arbitrary custom title. */
-function kindFromGeneratedId(id: string): PaneKind | null {
-  const parts = id.split("-");
-  for (let index = parts.length - 1; index > 0; index -= 1) {
-    if (!/^\d+$/.test(parts[index]!)) continue;
-    const previous = parts[index - 1];
-    if (previous && KIND_SET.has(previous)) return previous as PaneKind;
-  }
-  return null;
-}
-
-export function paneKindOf(pane: { id: string; title?: string }): PaneKind {
-  const generated = kindFromGeneratedId(pane.id);
-  if (generated) return generated;
-  const head = (pane.title ?? "").split(/[^a-zA-Z]+/)[0]?.toLowerCase() ?? "";
-  if (KIND_SET.has(head)) return head as PaneKind;
+/** Explicit host pane type wins; never infer the implementation from title text. */
+export function paneKindOf(pane: { id: string; paneType?: string }): PaneKind {
+  const explicit = pane.paneType;
+  if (explicit && KIND_SET.has(explicit)) return explicit as PaneKind;
   return KINDS[hashString(pane.id) % KINDS.length] ?? "list";
 }
 
@@ -356,7 +360,7 @@ export function makePane(kind: PaneKind, taken: (id: string) => boolean = () => 
     const id = `${kind}-${paneSeq}`;
     if (taken(id)) continue;
     const slug = pick(SLUGS[kind], makeRng(hashString(id)));
-    return { kind: "pane", id, title: `${kind} ${SEPARATOR} ${slug}` };
+    return { kind: "pane", id, title: `${kind} ${SEPARATOR} ${slug}`, paneType: kind };
   }
 }
 
@@ -791,7 +795,7 @@ export function parseIframeAddress(raw: string): { ok: true; url: string } | { o
 function iframeHtml(pane: Pane): string {
   const { src, srcdoc } = iframeSource(pane);
   const attrs = src
-    ? `src="${escapeHtml(src)}" sandbox="allow-scripts allow-forms allow-popups"`
+    ? `src="${escapeHtml(src)}" sandbox="allow-scripts allow-forms allow-popups allow-pointer-lock allow-presentation"`
     : `srcdoc="${escapeHtml(srcdoc ?? "")}" sandbox="allow-same-origin"`;
   return (
     `<div class="demo demo-iframe" data-pane="${escapeHtml(pane.id)}">` +
@@ -941,7 +945,7 @@ export function renderPaneContent(pane: Pane, slot: HTMLElement): void | (() => 
     }
     frame.removeAttribute("srcdoc");
     frame.setAttribute("src", parsed.url);
-    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-pointer-lock allow-presentation");
     setSourceLabel("external url");
   };
   const onAddress = (event: Event): void => {

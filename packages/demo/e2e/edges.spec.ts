@@ -96,7 +96,15 @@ function pseudoState(page: Page, selector: string) {
     return {
       borderStyle: style.borderTopStyle,
       borderWidth: style.borderTopWidth,
+      topWidth: style.borderTopWidth,
+      rightWidth: style.borderRightWidth,
+      bottomWidth: style.borderBottomWidth,
+      leftWidth: style.borderLeftWidth,
       radius: style.borderTopLeftRadius,
+      topLeftRadius: style.borderTopLeftRadius,
+      topRightRadius: style.borderTopRightRadius,
+      bottomLeftRadius: style.borderBottomLeftRadius,
+      bottomRightRadius: style.borderBottomRightRadius,
       mask: style.maskImage,
       opacity: style.opacity,
       pointerEvents: style.pointerEvents,
@@ -321,6 +329,23 @@ test("edges are hidden visually by default, but stay interactive and can be show
   await expect.poll(() => pseudoBackground(SOURCE_EDGE)).toContain("255, 0, 0");
 });
 
+test("splitter drag hit-box uses the density-derived CSS variable calc", async ({ page }) => {
+  await open(page);
+  const edge = page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-splitter').first();
+  const thickness = async () => (await edge.boundingBox())!.height;
+  const normal = await thickness();
+  // CSS: calc(var(--layout-control-size) * 0.65) = 20.8px at default 32px controls.
+  expect(normal).toBeGreaterThan(19);
+  await page.evaluate(() => window.__niriDemo.handle.setDensity("compact"));
+  await page.waitForTimeout(80);
+  const compact = await thickness();
+  expect(compact).toBeLessThan(normal - 2);
+  await page.evaluate(() => window.__niriDemo.handle.setDensity("touch"));
+  await page.waitForTimeout(80);
+  const touch = await thickness();
+  expect(touch).toBeGreaterThan(normal + 5);
+});
+
 test("active pane border returns after edge hover; extend highlight is a rounded dashed fade on the node", async ({
   page,
 }) => {
@@ -433,7 +458,7 @@ test("active pane inside a pipe: resizing pipe width fades the edge-facing half 
   expect(pseudo?.mask).toContain("to right");
 });
 
-test("resize pair uses one rounded dashed style: peer outline + active-side fade, with no overlay divs", async ({
+test("resize pair joins into one connected dashed bbox with no overlay divs", async ({
   page,
 }) => {
   await open(page);
@@ -445,41 +470,57 @@ test("resize pair uses one rounded dashed style: peer outline + active-side fade
   await hoverEdge(page, SOURCE_EDGE);
 
   const states = await page.evaluate(() => {
+    const root = document.querySelector(".nl-root") as HTMLElement;
     const source = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
     const diag = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
     return {
+      rootAxis: root.dataset.edgeAxis,
       source: {
         classes: [...source.classList],
         role: source.dataset.edgeRole,
         dir: source.dataset.edgeDir,
+        side: source.dataset.edgeSide,
+        gap: source.style.getPropertyValue("--_nl-edge-pair-gap"),
       },
       diag: {
         classes: [...diag.classList],
         role: diag.dataset.edgeRole,
         dir: diag.dataset.edgeDir,
+        side: diag.dataset.edgeSide,
+        gap: diag.style.getPropertyValue("--_nl-edge-pair-gap"),
       },
       overlays: document.querySelectorAll(".nl-resize-bbox, .nl-resize-fade, .nl-fade-line").length,
     };
   });
+  expect(states.rootAxis).toBe("y");
   expect(states.source.role).toBe("peer");
-  expect(states.source.classes).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-peer"]));
+  expect(states.source.classes).toEqual(
+    expect.arrayContaining(["is-edge-target", "is-edge-peer", "is-edge-pair"]),
+  );
   expect(states.source.dir).toBeUndefined();
+  expect(states.source.side).toBe("trailing");
   expect(states.diag.role).toBe("active");
   expect(states.diag.classes).toEqual(
-    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
+    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target", "is-edge-pair"]),
   );
   expect(states.diag.dir).toBe("up");
+  expect(states.diag.side).toBe("leading");
+  expect(states.source.gap).toBe(states.diag.gap);
+  expect(parseFloat(states.source.gap)).toBeGreaterThan(0);
   expect(states.overlays).toBe(0);
 
   const peerPseudo = await pseudoState(page, '.nl-pane[data-pane-id="source"]');
   const activePseudo = await pseudoState(page, '.nl-pane[data-pane-id="diagnostics"]');
   expect(peerPseudo?.borderStyle).toBe("dashed");
   expect(peerPseudo?.borderWidth).toBe("2px");
-  expect(parseFloat(peerPseudo?.radius ?? "0")).toBeGreaterThan(0);
+  expect(parseFloat(peerPseudo?.topLeftRadius ?? "0")).toBeGreaterThan(0);
+  expect(peerPseudo?.bottomWidth).toBe("0px");
   expect(peerPseudo?.mask).toBe("none");
   expect(peerPseudo?.pointerEvents).toBe("none");
   expect(activePseudo?.borderStyle).toBe("dashed");
-  expect(activePseudo?.radius).toBe(peerPseudo?.radius);
+  expect(activePseudo?.topWidth).toBe("0px");
+  expect(activePseudo?.topLeftRadius).toBe("0px");
+  expect(parseFloat(activePseudo?.bottomLeftRadius ?? "0")).toBeGreaterThan(0);
   expect(activePseudo?.mask).toContain("linear-gradient");
 
   // Dragging keeps classes on the real resized nodes and updates geometry
@@ -490,9 +531,9 @@ test("resize pair uses one rounded dashed style: peer outline + active-side fade
   await page.mouse.move(x, y + 24, { steps: 4 });
   await page.waitForTimeout(80);
   expect(await page.locator(".nl-resize-bbox, .nl-resize-fade").count()).toBe(0);
-  expect(await page.locator('.nl-pane[data-pane-id="source"].is-edge-peer').count()).toBe(1);
+  expect(await page.locator('.nl-pane[data-pane-id="source"].is-edge-peer.is-edge-pair').count()).toBe(1);
   expect(
-    await page.locator('.nl-pane[data-pane-id="diagnostics"].is-edge-active-target').count(),
+    await page.locator('.nl-pane[data-pane-id="diagnostics"].is-edge-active-target.is-edge-pair').count(),
   ).toBe(1);
   await page.mouse.up();
   await page.waitForTimeout(160);
@@ -513,22 +554,39 @@ test("resize pair between two pipes highlights the whole pipes, not descendant p
   await hoverEdge(page, ROOT_EDGE);
 
   const states = await page.evaluate(() => {
+    const root = document.querySelector(".nl-root") as HTMLElement;
     const graph = document.querySelector('.nl-pipe[data-node-id="pipe-graph"]') as HTMLElement;
     const source = document.querySelector('.nl-pipe[data-node-id="pipe-source"]') as HTMLElement;
     return {
-      graph: { classes: [...graph.classList], role: graph.dataset.edgeRole, dir: graph.dataset.edgeDir },
-      source: { classes: [...source.classList], role: source.dataset.edgeRole, dir: source.dataset.edgeDir },
+      rootAxis: root.dataset.edgeAxis,
+      graph: {
+        classes: [...graph.classList],
+        role: graph.dataset.edgeRole,
+        dir: graph.dataset.edgeDir,
+        side: graph.dataset.edgeSide,
+      },
+      source: {
+        classes: [...source.classList],
+        role: source.dataset.edgeRole,
+        dir: source.dataset.edgeDir,
+        side: source.dataset.edgeSide,
+      },
       paneTargets: document.querySelectorAll(".nl-pane.is-edge-target").length,
       overlays: document.querySelectorAll(".nl-resize-bbox, .nl-resize-fade").length,
     };
   });
+  expect(states.rootAxis).toBe("x");
   expect(states.graph.role).toBe("active");
   expect(states.graph.classes).toEqual(
-    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
+    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target", "is-edge-pair"]),
   );
   expect(states.graph.dir).toBe("right");
+  expect(states.graph.side).toBe("trailing");
   expect(states.source.role).toBe("peer");
-  expect(states.source.classes).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-peer"]));
+  expect(states.source.classes).toEqual(
+    expect.arrayContaining(["is-edge-target", "is-edge-peer", "is-edge-pair"]),
+  );
+  expect(states.source.side).toBe("leading");
   expect(states.paneTargets).toBe(0);
   expect(states.overlays).toBe(0);
 
@@ -538,7 +596,12 @@ test("resize pair between two pipes highlights the whole pipes, not descendant p
   expect(sourcePseudo?.borderStyle).toBe("dashed");
   expect(graphPseudo?.mask).toContain("linear-gradient");
   expect(sourcePseudo?.mask).toBe("none");
-  expect(graphPseudo?.radius).toBe(sourcePseudo?.radius);
+  expect(graphPseudo?.rightWidth).toBe("0px");
+  expect(sourcePseudo?.leftWidth).toBe("0px");
+  expect(parseFloat(graphPseudo?.topLeftRadius ?? "0")).toBeGreaterThan(0);
+  expect(graphPseudo?.topRightRadius).toBe("0px");
+  expect(sourcePseudo?.topLeftRadius).toBe("0px");
+  expect(parseFloat(sourcePseudo?.topRightRadius ?? "0")).toBeGreaterThan(0);
 
   await page.mouse.move(8, 8);
   await page.waitForTimeout(100);
@@ -677,6 +740,60 @@ test("holding then dragging resizes instead of toggling mode", async ({ page }) 
   expect(await paneHeight(page, "source")).toBeGreaterThan(before + 20);
   expect(doc.sizes.source).toBeGreaterThan(before + 20);
   await expect(page.locator("#status-command")).toContainText("resize-node source");
+});
+
+test("diagonal corner drag resizes pane and owning pipe across both axes in one undo step", async ({
+  page,
+}) => {
+  await open(page);
+  const before = await page.evaluate(() => {
+    const handle = window.__niriDemo.handle;
+    const doc = window.__niriDemo.doc();
+    return {
+      sourceSize: doc.nodes.source!.size,
+      sourceHeight: handle.geometry.byId.get("source")!.height,
+      pipeSize: doc.nodes["pipe-source"]!.size,
+      pipeWidth: handle.geometry.byId.get("pipe-source")!.width,
+    };
+  });
+  const box = (await page.locator('.nl-pane[data-pane-id="source"]').boundingBox())!;
+  // Top-right corner: drag right (grow root-x column width) and up (grow pane height).
+  await page.mouse.move(box.x + box.width - 4, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4 + 40, box.y + 4 - 40, { steps: 8 });
+  await expect(page.locator(".nl-root")).toHaveClass(/is-resizing/);
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+  await page.waitForTimeout(220);
+  const after = await page.evaluate(() => {
+    const handle = window.__niriDemo.handle;
+    const doc = window.__niriDemo.doc();
+    return {
+      sourceSize: doc.nodes.source!.size,
+      sourceHeight: handle.geometry.byId.get("source")!.height,
+      pipeSize: doc.nodes["pipe-source"]!.size,
+      pipeWidth: handle.geometry.byId.get("pipe-source")!.width,
+      status: document.querySelector("#status-command")?.textContent ?? "",
+    };
+  });
+  expect(after.sourceHeight).toBeGreaterThan(before.sourceHeight + 20);
+  expect(after.pipeWidth).toBeGreaterThan(before.pipeWidth + 20);
+  expect(typeof after.sourceSize).toBe("number");
+  expect(typeof after.pipeSize).toBe("number");
+  expect(after.status).toContain("resize-nodes");
+
+  // Single undo restores both axes.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await page.waitForTimeout(180);
+  const undone = await page.evaluate(() => {
+    const handle = window.__niriDemo.handle;
+    return {
+      sourceHeight: handle.geometry.byId.get("source")!.height,
+      pipeWidth: handle.geometry.byId.get("pipe-source")!.width,
+    };
+  });
+  expect(undone.sourceHeight).toBeCloseTo(before.sourceHeight, 0);
+  expect(undone.pipeWidth).toBeCloseTo(before.pipeWidth, 0);
 });
 
 test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fit/max-length", async ({

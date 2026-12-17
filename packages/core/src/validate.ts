@@ -78,6 +78,9 @@ export function validate(doc: unknown): ValidationResult {
       if (value.title !== undefined && typeof value.title !== "string") {
         errors.push(`nodes.${key}.title: expected string`);
       }
+      if (value.paneType !== undefined && typeof value.paneType !== "string") {
+        errors.push(`nodes.${key}.paneType: expected string`);
+      }
       for (const field of ["minWidth", "minHeight"] as const) {
         const min = value[field];
         if (min !== undefined && !isFiniteNonNegative(min)) {
@@ -283,6 +286,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     if (value.kind === "pane") {
       const pane: Pane = { kind: "pane", id };
       if (typeof value.title === "string") pane.title = value.title;
+      if (typeof value.paneType === "string") pane.paneType = value.paneType;
       if (isFiniteNonNegative(value.minWidth)) pane.minWidth = value.minWidth;
       if (isFiniteNonNegative(value.minHeight)) pane.minHeight = value.minHeight;
       const size = sanitizeSize(value.size);
@@ -471,6 +475,7 @@ export function serialize(doc: LayoutDoc): string {
     } else {
       const out: Record<string, unknown> = { kind: "pane", id: node.id };
       if (node.title !== undefined) out.title = node.title;
+      if (node.paneType !== undefined) out.paneType = node.paneType;
       if (node.minWidth !== undefined) out.minWidth = node.minWidth;
       if (node.minHeight !== undefined) out.minHeight = node.minHeight;
       if (node.size !== undefined) out.size = node.size;

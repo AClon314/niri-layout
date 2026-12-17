@@ -1095,6 +1095,46 @@ describe("group-panes", () => {
   });
 });
 
+describe("resize-nodes", () => {
+  test("applies multiple sizes in one command, clamps, and is a no-op when unchanged", () => {
+    const doc = baseDoc();
+    const cmd: LayoutCommand = {
+      type: "resize-nodes",
+      sizes: [
+        { nodeId: "p1", size: 400 },
+        { nodeId: "a", size: 150 },
+      ],
+    };
+    expect(validateCommand(doc, cmd)).toBeNull();
+    const next = applyCommand(doc, cmd);
+    expect((next.nodes.p1 as Pipe).size).toBe(400);
+    expect((next.nodes.a as Pane).size).toBe(150);
+    expect(next).not.toBe(doc);
+    expect(applyCommand(next, cmd)).toBe(next);
+    const clamped = applyCommand(doc, {
+      type: "resize-nodes",
+      sizes: [
+        { nodeId: "p1", size: 5000 },
+        { nodeId: "a", size: 1 },
+      ],
+    });
+    expect((clamped.nodes.p1 as Pipe).size).toBe(2400);
+    expect((clamped.nodes.a as Pane).size).toBeGreaterThanOrEqual(50);
+    expect(
+      validateCommand(doc, {
+        type: "resize-nodes",
+        sizes: [
+          { nodeId: "p1", size: 400 },
+          { nodeId: "p1", size: 420 },
+        ],
+      }),
+    ).toContain("duplicate");
+    expect(validateCommand(doc, { type: "resize-nodes", sizes: [{ nodeId: "root", size: 300 }] })).toContain(
+      "not sized",
+    );
+  });
+});
+
 describe("resize-pair", () => {
   test("resizes two sibling nodes atomically and clamps both", () => {
     const doc = baseDoc();

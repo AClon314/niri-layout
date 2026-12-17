@@ -1546,6 +1546,11 @@ kbd {
   pointer-events: none;
   color: var(--fg-faint);
 }
+/* Opening the root settings panel on an empty layout covers the canvas; the
+   "No panes" helper underneath must not show through the panel. */
+#stage:has(.nl-layer.is-active .nl-pipe.is-root.is-settings-open) #empty-hint {
+  display: none;
+}
 
 .empty-hint h1 {
   margin: 0 0 6px;

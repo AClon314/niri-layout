@@ -170,6 +170,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(settings.locator('[data-settings-action="close-all"]')).toHaveText("全部关闭");
   await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签页/);
   await expect(settings.locator('[data-settings-embed-tab="tabs"]')).toHaveText("标签页");
+  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("字段");
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
   await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveText("导入 JSON");
   await expect(
@@ -239,7 +240,17 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   await page.locator("#add-count-button").click();
   const pane = page.locator(".nl-pane.pane-kind-iframe").last();
   await expect(pane).toBeVisible();
+  // The host marks iframe panes exclusive: active embed keeps pointer input and
+  // layout/demo shortcuts do not fire while it is focused.
+  await expect(pane).toHaveAttribute("data-exclusive", "true");
+  const nodesBeforeShortcut = await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length)).toBe(
+    nodesBeforeShortcut,
+  );
   const frame = pane.locator(".demo-iframe-frame");
+  expect(await frame.evaluate((node) => getComputedStyle(node).pointerEvents)).toBe("auto");
   await expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
   await expect(frame).toHaveAttribute("loading", "lazy");
   await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
@@ -268,7 +279,10 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   await url.press("Enter");
   await expect(frame).toHaveAttribute("src", sentinel);
   await expect(frame).not.toHaveAttribute("srcdoc", /./);
-  await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+  await expect(frame).toHaveAttribute(
+    "sandbox",
+    "allow-scripts allow-forms allow-popups allow-pointer-lock allow-presentation",
+  );
   await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
   await expect(pane.locator(".demo-iframe-source")).toHaveText("external url");
 

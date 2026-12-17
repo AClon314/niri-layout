@@ -33,6 +33,7 @@ export function blenderSeedDoc(): LayoutDoc {
             {
               kind: "pane",
               id: "blender-toolbar",
+              paneType: "toolbar",
               title: "toolbar · tools",
               size: 64,
               minWidth: 48,
@@ -49,6 +50,7 @@ export function blenderSeedDoc(): LayoutDoc {
                 {
                   kind: "pane",
                   id: "blender-viewport",
+              paneType: "viewport",
                   title: "viewport · user perspective",
                   size: "fill",
                   minWidth: 360,
@@ -57,6 +59,7 @@ export function blenderSeedDoc(): LayoutDoc {
                 {
                   kind: "pane",
                   id: "blender-timeline",
+              paneType: "timeline",
                   title: "timeline · frame 1 / 250",
                   size: 150,
                   minWidth: 320,
@@ -76,6 +79,7 @@ export function blenderSeedDoc(): LayoutDoc {
                 {
                   kind: "pane",
                   id: "blender-outliner",
+              paneType: "outliner",
                   title: "outliner · scene collection",
                   size: 240,
                   minWidth: 220,
@@ -84,6 +88,7 @@ export function blenderSeedDoc(): LayoutDoc {
                 {
                   kind: "pane",
                   id: "blender-properties",
+              paneType: "properties",
                   title: "properties · object transform",
                   size: "fill",
                   minWidth: 220,
@@ -114,14 +119,13 @@ function escapeHtml(value: string): string {
 type BlenderPaneKind = "viewport" | "outliner" | "properties" | "timeline" | "toolbar";
 
 function blenderPaneKindOf(pane: Pane): BlenderPaneKind | null {
-  const head = (pane.title ?? "").split(/[^a-zA-Z]+/)[0]?.toLowerCase() ?? "";
-  switch (head) {
+  switch (pane.paneType) {
     case "viewport":
     case "outliner":
     case "properties":
     case "timeline":
     case "toolbar":
-      return head;
+      return pane.paneType;
     default:
       return null;
   }

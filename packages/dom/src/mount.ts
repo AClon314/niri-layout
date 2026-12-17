@@ -20,10 +20,12 @@ import {
   firstPaneInSubtree,
   focusTargetInSubtree,
   isAncestor,
+  isMaxLengthValue,
   isRootPipe,
   layerOfNode,
   layerOfRootPipe,
   planPipeExpand,
+  resolveMaxLengthPx,
   resolvePipeTraits,
   scrollPlanForNode,
   scrollPlanForPane,
@@ -159,6 +161,12 @@ export interface MountOptions {
   /** Post-render pipeline hook: inspect/adjust the rendered DOM after each render. */
   onAfterRender?: (context: AfterRenderContext) => void;
   paneClass?: (pane: Pane) => string | undefined;
+  /**
+   * Host hook: return true when this pane owns raw input (game iframe, editor,
+   * canvas…). Exclusive panes keep layout drag/drag/background-wheel and
+   * layout keyboard shortcuts out of the way; Escape/fill/expand still work.
+   */
+  paneExclusive?: (pane: Pane) => boolean;
   /** Group strip "+" button: host adds a pane to that pipe. */
   onAddPane?: (context: { pipeId: NodeId }) => void;
   /** Group strip name tab (pipeName) click: host notification (settings tab opens automatically). */
@@ -229,6 +237,9 @@ export interface MountOptions {
 }
 
 export type FillMode = "niri" | "web";
+
+/** Default fixed reading width of the centered inner settings pipe. */
+const DEFAULT_SETTINGS_WIDTH = 720;
 
 export interface FillState {
   nodeId: NodeId;
@@ -347,6 +358,7 @@ interface PaneRecord {
   titleCleanup?: (() => void) | undefined;
   actionsCleanup?: (() => void) | undefined;
   customTitle: boolean;
+  exclusive: boolean;
   classes: string[];
   x: number;
   y: number;
@@ -388,7 +400,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const settingsActiveTab = new Map<NodeId, string>();
   const settingsPaneOrder = new Map<NodeId, string[]>();
   const settingsPaneSizes = new Map<string, number>();
-  const settingsPaneWidths = new Map<NodeId, number>();
+  const settingsPaneWidths = new Map<NodeId, number>(); // px; default 720 capped by root maxLength
   let suppressSettingsClick = false;
   let fillNodeId: NodeId | null = null;
   let fillMode: FillMode = "niri";
@@ -1301,10 +1313,82 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     afterSettingsMutation();
   }
 
+  function onSettingsFieldChange(
+    field: string,
+    control: HTMLInputElement | HTMLSelectElement,
+    pipeId: NodeId,
+  ): void {
+    const pipe = currentDoc.nodes[pipeId];
+    if (!pipe || pipe.kind !== "pipe") return;
+    const emit = (command: LayoutCommand): void => {
+      mountOptions.onCommand?.(command);
+      render();
+    };
+    if (field === "label") {
+      const value = control.value.trim();
+      emit({ type: "set-pipe-meta", pipeId, label: value.length > 0 ? value : null });
+      return;
+    }
+    if (field === "color") {
+      const value = control.value.trim();
+      emit({ type: "set-pipe-meta", pipeId, color: value.length > 0 ? value : null });
+      return;
+    }
+    if (field === "flow" && (control.value === "scroll" || control.value === "tabs")) {
+      emit({ type: "set-pipe-flow", pipeId, flow: control.value });
+      return;
+    }
+    if (field === "resizeMode" && (control.value === "extend" || control.value === "resize")) {
+      emit({ type: "set-pipe-resize-mode", pipeId, mode: control.value });
+      return;
+    }
+    if (field === "stripPosition") {
+      const value = control.value;
+      if (value === "bottom" || value === "top" || value === "left" || value === "right") {
+        emit({ type: "set-pipe-strip-position", pipeId, position: value });
+      }
+      return;
+    }
+    if (field === "gap") {
+      const raw = control.value.trim();
+      if (raw.length === 0) {
+        control.setCustomValidity("");
+        emit({ type: "set-pipe-meta", pipeId, gap: null });
+        return;
+      }
+      const gap = Number(raw);
+      if (!Number.isFinite(gap) || gap < 0) {
+        control.setCustomValidity(t("dom.settings.fields.gapInvalid"));
+        control.reportValidity();
+        return;
+      }
+      control.setCustomValidity("");
+      emit({ type: "set-pipe-meta", pipeId, gap });
+      return;
+    }
+    if (field === "maxLength") {
+      const value = control.value.trim();
+      if (!isMaxLengthValue(value)) {
+        control.setCustomValidity(t("dom.settings.fields.maxLengthInvalid"));
+        control.reportValidity();
+        return;
+      }
+      control.setCustomValidity("");
+      emit({ type: "set-pipe-max-length", pipeId, maxLength: value });
+    }
+  }
+
   function onSettingsChange(event: Event, pipeId: NodeId): void {
     const target = event.target;
     const pipe = currentDoc.nodes[pipeId];
     if (!pipe || pipe.kind !== "pipe") return;
+    if (
+      (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) &&
+      target.dataset.settingsField
+    ) {
+      onSettingsFieldChange(target.dataset.settingsField, target, pipeId);
+      return;
+    }
     if (target instanceof HTMLSelectElement && target.dataset.settingsStrip !== undefined) {
       const position = target.value;
       if (
@@ -1359,6 +1443,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     });
     panel.addEventListener("click", (event) => onSettingsClick(event as MouseEvent, record.id));
     panel.addEventListener("change", (event) => onSettingsChange(event, record.id));
+    panel.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      const active = doc.activeElement;
+      if (active instanceof HTMLElement && form.contains(active)) active.blur();
+    });
     record.el.appendChild(panel);
     record.settings = panel;
     record.settingsKey = "";
@@ -1368,6 +1459,28 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     pane: HTMLElement;
     content: HTMLElement;
     splitter: HTMLElement;
+  }
+
+  function settingsWidthLimits(recordId: NodeId): { panelWidth: number; maxWidth: number } {
+    const layer = layerOfNode(currentDoc, recordId);
+    const rootId = layer?.rootId ?? recordId;
+    const rootBox = geometry.byId.get(rootId);
+    const fallbackWidth = container.clientWidth || DEFAULT_SETTINGS_WIDTH;
+    const panelWidth = Math.max(
+      0,
+      rootBox ? rootBox.inner.width + geometry.options.scrollPadding * 2 : fallbackWidth,
+    );
+    const maxLength = resolvePipeTraits(currentDoc, rootId).maxLength;
+    const cap = resolveMaxLengthPx(maxLength, panelWidth, geometry.options);
+    const maxWidth = Math.max(0, Math.min(panelWidth, Number.isFinite(cap) ? cap : panelWidth));
+    return { panelWidth, maxWidth };
+  }
+
+  function syncSettingsWidth(panel: HTMLElement, recordId: NodeId): void {
+    const { panelWidth, maxWidth } = settingsWidthLimits(recordId);
+    const stored = settingsPaneWidths.get(recordId);
+    const width = Math.max(0, Math.min(stored ?? DEFAULT_SETTINGS_WIDTH, maxWidth, panelWidth));
+    panel.style.setProperty("--nl-settings-width", px(width));
   }
 
   function copySettingsGhostVars(ghost: HTMLElement): void {
@@ -1428,7 +1541,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         event.preventDefault();
         event.stopPropagation();
         settingsPaneWidths.delete(record.id);
-        innerWrap.style.width = "50%";
+        syncSettingsWidth(panel, record.id);
         return;
       }
       const splitter = target.closest<HTMLElement>(".nl-settings-splitter");
@@ -1460,14 +1573,15 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         const panelRect = panel.getBoundingClientRect();
         const center = panelRect.left + panelRect.width / 2;
         const startX = event.clientX;
-        const minWidth = Math.min(panelRect.width, 300);
+        const limits = settingsWidthLimits(record.id);
+        const maxWidth = Math.max(0, Math.min(panelRect.width, limits.maxWidth));
+        const minWidth = Math.min(240, maxWidth);
         let moved = false;
         const applyWidth = (clientX: number): void => {
           const half = side === "right" ? clientX - center : center - clientX;
-          const width = Math.max(minWidth, Math.min(panelRect.width, Math.max(1, half * 2)));
-          const ratio = panelRect.width > 0 ? width / panelRect.width : 0.5;
-          innerWrap.style.width = `${(ratio * 100).toFixed(3)}%`;
-          settingsPaneWidths.set(record.id, ratio);
+          const width = Math.max(minWidth, Math.min(maxWidth, Math.max(1, half * 2)));
+          settingsPaneWidths.set(record.id, width);
+          panel.style.setProperty("--nl-settings-width", px(width));
         };
         widthHandle.classList.add("is-resizing");
         embed.classList.add("is-settings-width-resizing");
@@ -1732,10 +1846,141 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     panel.addEventListener("dblclick", onDoubleClick);
   }
 
+  function renderPipeFieldsPane(slot: HTMLElement, pipe: Pipe, recordId: NodeId): void {
+    const traits = resolvePipeTraits(currentDoc, recordId);
+    const form = el("form", {
+      className: "nl-pipe-settings-form",
+      attrs: { novalidate: "true", "data-settings-form": "pipe" },
+    }) as HTMLFormElement;
+    const idBase = `nl-pipe-field-${recordId}`;
+    let seq = 0;
+    const fieldRow = (
+      key: string,
+      labelText: string,
+      control: HTMLInputElement | HTMLSelectElement,
+    ): HTMLElement => {
+      seq += 1;
+      const id = `${idBase}-${key}-${seq}`;
+      control.id = id;
+      control.classList.add("nl-pipe-settings-field-control");
+      control.dataset.settingsField = key;
+      const label = el("label", {
+        className: "nl-pipe-settings-field",
+        attrs: { for: id },
+      });
+      label.append(
+        el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
+        control,
+      );
+      return label;
+    };
+    const textInput = (value: string, placeholder: string): HTMLInputElement => {
+      const input = el("input", {
+        className: "nl-pipe-settings-field-control",
+        attrs: { type: "text", placeholder, spellcheck: "false", autocomplete: "off" },
+      }) as HTMLInputElement;
+      input.value = value;
+      return input;
+    };
+    const select = (options: Array<[string, string]>, value: string): HTMLSelectElement => {
+      const node = el("select", { className: "nl-pipe-settings-field-control" }) as HTMLSelectElement;
+      for (const [optionValue, label] of options) {
+        const option = document.createElement("option");
+        option.value = optionValue;
+        option.textContent = label;
+        node.appendChild(option);
+      }
+      node.value = value;
+      return node;
+    };
+
+    form.appendChild(
+      fieldRow("label", t("dom.settings.fields.label"), textInput(pipe.label ?? "", t("dom.settings.fields.labelPlaceholder"))),
+    );
+    form.appendChild(
+      fieldRow("color", t("dom.settings.fields.color"), textInput(pipe.color ?? "", t("dom.settings.fields.colorPlaceholder"))),
+    );
+    form.appendChild(
+      fieldRow(
+        "flow",
+        t("dom.settings.fields.flow"),
+        select(
+          [
+            ["scroll", "scroll"],
+            ["tabs", "tabs"],
+          ],
+          traits.flow,
+        ),
+      ),
+    );
+    form.appendChild(
+      fieldRow(
+        "resizeMode",
+        t("dom.settings.fields.resizeMode"),
+        select(
+          [
+            ["extend", "extend"],
+            ["resize", "resize"],
+          ],
+          traits.resizeMode,
+        ),
+      ),
+    );
+    const gapInput = el("input", {
+      className: "nl-pipe-settings-field-control",
+      attrs: {
+        type: "number",
+        min: "0",
+        step: "1",
+        inputmode: "numeric",
+        placeholder: t("dom.settings.fields.gapPlaceholder", {
+          gap: Math.round(geometry.options.gap),
+        }),
+      },
+    }) as HTMLInputElement;
+    gapInput.value = pipe.gap === undefined ? "" : String(pipe.gap);
+    form.appendChild(fieldRow("gap", t("dom.settings.fields.gap"), gapInput));
+    form.appendChild(
+      fieldRow(
+        "stripPosition",
+        t("dom.settings.fields.stripPosition"),
+        select(
+          (["bottom", "top", "left", "right"] as const).map((position) => [
+            position,
+            t(`dom.settings.stripPositions.${position}`),
+          ]),
+          traits.stripPosition,
+        ),
+      ),
+    );
+    const maxLengthListId = `${idBase}-maxlength-list`;
+    const maxLengthInput = textInput(traits.maxLength, t("dom.settings.fields.maxLengthPlaceholder"));
+    maxLengthInput.setAttribute("list", maxLengthListId);
+    maxLengthInput.setAttribute("aria-label", t("dom.settings.fields.maxLength"));
+    const maxLengthWrap = fieldRow("maxLength", t("dom.settings.fields.maxLength"), maxLengthInput);
+    const datalist = document.createElement("datalist");
+    datalist.id = maxLengthListId;
+    for (const value of ["100%", "100vw", "100vh", "100vmin", "100vmax", "none"]) {
+      const option = document.createElement("option");
+      option.value = value;
+      datalist.appendChild(option);
+    }
+    maxLengthWrap.appendChild(datalist);
+    form.appendChild(maxLengthWrap);
+    form.appendChild(
+      el("p", {
+        className: "nl-pipe-settings-note muted",
+        text: t("dom.settings.fields.note"),
+      }),
+    );
+    slot.replaceChildren(form);
+  }
+
   function renderSettingsPanel(record: PipeRecord): void {
     ensureSettingsPanel(record);
     const panel = record.settings;
     if (!panel) return;
+    syncSettingsWidth(panel, record.id);
     const pipe = currentDoc.nodes[record.id];
     if (!pipe || pipe.kind !== "pipe") return;
     const layer = layerOfNode(currentDoc, record.id);
@@ -1756,9 +2001,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const stripPosition = resolvePipeTraits(currentDoc, record.id).stripPosition;
     const hostTabs = (
       mountOptions.pipeSettingsTabs?.(pipe, { pipeId: record.id, root: rootPipe }) ?? []
-    ).filter((tab) => tab && tab.id && tab.id !== "tabs");
+    ).filter((tab) => tab && tab.id && tab.id !== "tabs" && tab.id !== "fields");
     const allTabs = [
       { id: "tabs", label: t("dom.settings.tabs.list") },
+      ...(rootPipe ? [{ id: "fields", label: t("dom.settings.tabs.fields") }] : []),
       ...hostTabs.map((tab) => ({ id: tab.id, label: tab.label })),
     ];
     let activeTab = settingsActiveTab.get(record.id) ?? "tabs";
@@ -1777,7 +2023,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
     const key = `i18n:${i18nRevision()}|tab:${activeTab}|center:${cameraCenterMode}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
       .map((tab) => `${tab.id}:${tab.label}`)
-      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...settingsSelection]
+      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|flow:${resolvePipeTraits(currentDoc, record.id).flow}|resize:${resolvePipeTraits(currentDoc, record.id).resizeMode}|gap:${pipe.gap ?? ""}|max:${resolvePipeTraits(currentDoc, record.id).maxLength}|${[...settingsSelection]
       .sort()
       .join(",")}|${children
       .map((id) => {
@@ -1814,9 +2060,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     });
     const embedTrack = el("div", { className: "nl-pipe-track nl-settings-stage" });
     const innerWrap = el("div", { className: "nl-settings-inner-wrap" });
-    const widthRatio = Math.max(0.2, Math.min(1, settingsPaneWidths.get(record.id) ?? 0.5));
-    innerWrap.style.width = `${(widthRatio * 100).toFixed(3)}%`;
-    innerWrap.dataset.settingsWidthRatio = String(widthRatio);
     const inner = el("div", {
       className: "nl-pipe nl-pipe-settings-pipe",
       attrs: {
@@ -1931,7 +2174,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     // Render every section, not just the focused tab; switching chips scrolls
     // to the existing pane and preserves all content/DOM state.
     for (const tab of orderedTabs) {
-      if (tab.id === "tabs") continue;
+      if (tab.id === "tabs" || tab.id === "fields") continue;
       const hostTab = hostTabs.find((item) => item.id === tab.id);
       if (!hostTab) continue;
       const cleanup = hostTab.render(settingsPanes.get(tab.id)!.content, {
@@ -2106,6 +2349,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     closeAll.disabled = children.length === 0;
     foot.append(closeSelected, closeOthers, closeAll);
     content.appendChild(foot);
+
+    const fieldsPane = settingsPanes.get("fields");
+    if (fieldsPane) renderPipeFieldsPane(fieldsPane.content, pipe, record.id);
   }
 
   function scheduleReveal(pipeId: NodeId): void {
@@ -2157,12 +2403,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const wanted = new Map<
       NodeId,
       {
-        left: number;
-        top: number;
-        width: number;
-        height: number;
         trailing: boolean;
         mode: "extend" | "resize";
+        boundary: number;
+        crossStart: number;
+        crossSize: number;
       }
     >();
     const visibleChildren = box.children.filter((child) => !child.hidden);
@@ -2172,7 +2417,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       return;
     }
     const inner = box.inner;
-    const hit = 8;
     const gap = box.gap ?? geometry.options.gap;
     for (let index = 0; index < visibleChildren.length; index += 1) {
       const child = visibleChildren[index]!;
@@ -2183,42 +2427,28 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         // Every pipe's last child (including a singleton or the single visible
         // tab) gets a trailing edge. It always resizes in extend mode: there
         // is no next sibling to pair with, so it never toggles resizeMode.
-        if (axis === "x") {
-          wanted.set(child.id, {
-            left: Math.max(0, x + child.width - hit),
-            top: y,
-            width: hit,
-            height: child.height,
-            trailing: true,
-            mode: "extend",
-          });
-        } else {
-          wanted.set(child.id, {
-            left: x,
-            top: Math.max(0, y + child.height - hit),
-            width: child.width,
-            height: hit,
-            trailing: true,
-            mode: "extend",
-          });
-        }
+        wanted.set(child.id, {
+          trailing: true,
+          mode: "extend",
+          boundary: axis === "x" ? x + child.width : y + child.height,
+          crossStart: axis === "x" ? y : x,
+          crossSize: axis === "x" ? child.height : child.width,
+        });
       } else if (axis === "x") {
         wanted.set(child.id, {
-          left: next.x - inner.x - gap / 2 - 4,
-          top: 0,
-          width: hit,
-          height: Math.max(0, inner.height),
           trailing: false,
           mode: resizeMode,
+          boundary: next.x - inner.x - gap / 2,
+          crossStart: 0,
+          crossSize: Math.max(0, inner.height),
         });
       } else {
         wanted.set(child.id, {
-          left: 0,
-          top: next.y - inner.y - gap / 2 - 4,
-          width: Math.max(0, inner.width),
-          height: hit,
           trailing: false,
           mode: resizeMode,
+          boundary: next.y - inner.y - gap / 2,
+          crossStart: 0,
+          crossSize: Math.max(0, inner.width),
         });
       }
     }
@@ -2250,10 +2480,21 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             ? "dom.splitter.tooltip.resize"
             : "dom.splitter.tooltip.extend",
       );
-      handle.style.left = px(placement.left);
-      handle.style.top = px(placement.top);
-      handle.style.width = px(placement.width);
-      handle.style.height = px(placement.height);
+      // The hit-box thickness itself is CSS (--layout-edge-hit-size calc by
+      // density); JS only places the boundary and centers/anchors the box.
+      if (axis === "x") {
+        handle.style.left = px(placement.boundary);
+        handle.style.top = px(placement.crossStart);
+        handle.style.width = "";
+        handle.style.height = px(placement.crossSize);
+        handle.style.transform = placement.trailing ? "translateX(-100%)" : "translateX(-50%)";
+      } else {
+        handle.style.left = px(placement.crossStart);
+        handle.style.top = px(placement.boundary);
+        handle.style.width = px(placement.crossSize);
+        handle.style.height = "";
+        handle.style.transform = placement.trailing ? "translateY(-100%)" : "translateY(-50%)";
+      }
     }
   }
 
@@ -2326,6 +2567,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         record.classes = next;
       }
     }
+    const exclusive = mountOptions.paneExclusive?.(pane) === true;
+    if (record.exclusive !== exclusive) {
+      record.exclusive = exclusive;
+      record.el.classList.toggle("is-exclusive", exclusive);
+      if (exclusive) record.el.dataset.exclusive = "true";
+      else delete record.el.dataset.exclusive;
+    }
     observePane(record, box.width);
   }
 
@@ -2371,6 +2619,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       measuredWidth: null,
       tailText: "",
       customTitle: false,
+      exclusive: false,
     };
     // Title/actions are populated before pane content so hosts can mount
     // header controls (e.g. shell toolbar / address field) into the slot.
@@ -2870,6 +3119,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             exitFill,
             collapseExpanded,
             clampSize: (value) => clampPipeSize(value, currentBounds()),
+            isPaneExclusive: (paneId) => {
+              const record = nodes.get(paneId);
+              return record?.kind === "pane" && record.exclusive;
+            },
           },
           { ...interactionConfig, i18n: activeI18n },
         );

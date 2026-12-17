@@ -66,6 +66,11 @@ export interface Pane {
   kind: "pane";
   id: PaneId;
   title?: string;
+  /**
+   * Host-defined renderer/content kind (opaque to core). The demo uses it for
+   * graph/code/iframe/shell/blank instead of inferring from the title text.
+   */
+  paneType?: string;
   minWidth?: number;
   minHeight?: number;
   size?: Size;
@@ -176,6 +181,7 @@ export interface PaneInput {
   kind?: "pane";
   id: PaneId;
   title?: string;
+  paneType?: string;
   minWidth?: number;
   minHeight?: number;
   size?: Size;
@@ -232,6 +238,7 @@ export function resetIdCounter(value = 0): void {
 export function createPane(input: PaneInput): Pane {
   const pane: Pane = { kind: "pane", id: input.id };
   if (input.title !== undefined) pane.title = input.title;
+  if (typeof input.paneType === "string") pane.paneType = input.paneType;
   if (isFiniteNumber(input.minWidth)) pane.minWidth = input.minWidth;
   if (isFiniteNumber(input.minHeight)) pane.minHeight = input.minHeight;
   if (input.size !== undefined) pane.size = input.size;

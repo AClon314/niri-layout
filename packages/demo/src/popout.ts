@@ -21,7 +21,14 @@ import {
   type ShellEditorLoader,
   type ShellHost,
 } from "@niri-layout/shell-web";
-import { ALL_PANE_KINDS, DEMO_BOUNDS, makePane, type PaneKind } from "./layoutDoc.ts";
+import {
+  ALL_PANE_KINDS,
+  DEMO_BOUNDS,
+  loadShellEditorMode,
+  makePane,
+  paneKindOf,
+  type PaneKind,
+} from "./layoutDoc.ts";
 import { createDemoPaneHooks } from "./demoHooks.ts";
 import { createAppI18n, loadLocale, syncDocumentLocale } from "./i18n.ts";
 
@@ -211,6 +218,7 @@ const hooks = createDemoPaneHooks({
   shellStore: createMemoryShellStateStore(),
   shellHost,
   loadEditor,
+  shouldLoadEditor: () => loadShellEditorMode() === "auto",
   closePane: (paneId) => postCommand({ type: "remove-pane", paneId }),
 });
 
@@ -241,6 +249,7 @@ function renamePipe(pipeId: NodeId): void {
 
 mountPopoutPage(root, {
   ...hooks,
+  paneExclusive: (pane) => paneKindOf(pane) === "iframe",
   bounds: DEMO_BOUNDS,
   interactive: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },
   theme: themeMode,

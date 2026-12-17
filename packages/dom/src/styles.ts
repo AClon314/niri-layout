@@ -8,7 +8,7 @@
  * ```
  * --layout-gap --layout-padding --layout-radius --layout-transition
  * --layout-font-family --layout-font-size --layout-font-size-sm --layout-font-size-xs
- * --layout-control-size --layout-ui-gap
+ * --layout-control-size --layout-edge-hit-size --layout-ui-gap
  * --layout-camera-duration --layout-camera-easing
  * --layout-header-size --layout-bg --layout-layer-bg --layout-pipe-bg
  * --layout-pane-bg --layout-pane-border --layout-pane-header-bg
@@ -108,6 +108,9 @@ export const LAYOUT_STYLES = `
   --layout-scroll-padding: 4px;
   --layout-header-size: var(--_nl-density-header);
   --layout-control-size: var(--_nl-density-control);
+  /* Splitter/edge drag hit-box thickness, derived from density by calc so
+     compact/default/touch scale automatically. */
+  --layout-edge-hit-size: calc(var(--layout-control-size) * 0.65);
   --layout-radius: 10px;
   --layout-transition: 150ms;
   --layout-camera-duration: 180ms;
@@ -593,6 +596,35 @@ export const LAYOUT_STYLES = `
   mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
 }
 
+/* Connected resize-pair bbox: the two adjacent nodes join into one outer
+   rounded dashed frame. Each pseudo extends half the shared gap toward the
+   other and drops the shared border, keeping vertical/horizontal sides
+   continuous without JS geometry overlays. */
+.nl-root[data-edge-mode="resize"][data-edge-axis="y"] .nl-pane.is-edge-pair[data-edge-side="trailing"]::after,
+.nl-root[data-edge-mode="resize"][data-edge-axis="y"] .nl-pipe.is-edge-pair[data-edge-side="trailing"]::after {
+  inset: 0 0 calc(var(--_nl-edge-pair-gap, 0px) / -2) 0;
+  border-width: 2px 2px 0 2px;
+  border-radius: var(--layout-radius) var(--layout-radius) 0 0;
+}
+.nl-root[data-edge-mode="resize"][data-edge-axis="y"] .nl-pane.is-edge-pair[data-edge-side="leading"]::after,
+.nl-root[data-edge-mode="resize"][data-edge-axis="y"] .nl-pipe.is-edge-pair[data-edge-side="leading"]::after {
+  inset: calc(var(--_nl-edge-pair-gap, 0px) / -2) 0 0 0;
+  border-width: 0 2px 2px 2px;
+  border-radius: 0 0 var(--layout-radius) var(--layout-radius);
+}
+.nl-root[data-edge-mode="resize"][data-edge-axis="x"] .nl-pane.is-edge-pair[data-edge-side="trailing"]::after,
+.nl-root[data-edge-mode="resize"][data-edge-axis="x"] .nl-pipe.is-edge-pair[data-edge-side="trailing"]::after {
+  inset: 0 calc(var(--_nl-edge-pair-gap, 0px) / -2) 0 0;
+  border-width: 2px 0 2px 2px;
+  border-radius: var(--layout-radius) 0 0 var(--layout-radius);
+}
+.nl-root[data-edge-mode="resize"][data-edge-axis="x"] .nl-pane.is-edge-pair[data-edge-side="leading"]::after,
+.nl-root[data-edge-mode="resize"][data-edge-axis="x"] .nl-pipe.is-edge-pair[data-edge-side="leading"]::after {
+  inset: 0 0 0 calc(var(--_nl-edge-pair-gap, 0px) / -2);
+  border-width: 2px 2px 2px 0;
+  border-radius: 0 var(--layout-radius) var(--layout-radius) 0;
+}
+
 .nl-root .nl-pane-body {
   order: 1;
   flex: 1 1 auto;
@@ -683,18 +715,20 @@ export const LAYOUT_STYLES = `
   touch-action: none;
 }
 .nl-root .nl-splitter[data-axis="x"] {
-  top: 0;
-  bottom: 0;
-  right: -6px;
-  width: 12px;
+  width: var(--layout-edge-hit-size);
   cursor: col-resize;
 }
 .nl-root .nl-splitter[data-axis="y"] {
-  left: 0;
-  right: 0;
-  bottom: -6px;
-  height: 12px;
+  height: var(--layout-edge-hit-size);
   cursor: row-resize;
+}
+/* Trailing edges have no neighbour on the far side, so their hit-box sits
+   only half-depth inside the last child (same inward reach as interior edges). */
+.nl-root .nl-splitter[data-trailing="true"][data-axis="x"] {
+  width: calc(var(--layout-edge-hit-size) / 2);
+}
+.nl-root .nl-splitter[data-trailing="true"][data-axis="y"] {
+  height: calc(var(--layout-edge-hit-size) / 2);
 }
 .nl-root .nl-splitter::after {
   content: "";
@@ -705,8 +739,21 @@ export const LAYOUT_STYLES = `
   opacity: var(--layout-splitter-opacity);
   transition: opacity 120ms ease, background 120ms ease;
 }
-.nl-root .nl-splitter[data-axis="x"]::after { inset: 12% 2px; }
-.nl-root .nl-splitter[data-axis="y"]::after { inset: 2px 12%; }
+/* Keep the opt-in visual bar thin/centered even though the hit-box grows. */
+.nl-root .nl-splitter[data-axis="x"]::after {
+  top: 12%;
+  bottom: 12%;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+}
+.nl-root .nl-splitter[data-axis="y"]::after {
+  left: 12%;
+  right: 12%;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+}
 /* Resize mode: both neighbours change; accent bar marks the mode when shown. */
 .nl-root .nl-splitter[data-resize-mode="resize"]::after {
   background: color-mix(in srgb, var(--layout-accent) 55%, transparent);
@@ -786,8 +833,8 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-inner-wrap {
   position: relative;
   flex: 0 1 auto;
-  width: 50%;
-  min-width: min(100%, 300px);
+  width: var(--nl-settings-width, 720px);
+  min-width: 0;
   max-width: 100%;
   min-height: 0;
   max-height: 100%;
@@ -835,20 +882,25 @@ export const LAYOUT_STYLES = `
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 12px;
+  width: var(--layout-edge-hit-size);
   z-index: 5;
   cursor: col-resize;
   touch-action: none;
 }
-.nl-root .nl-settings-width-handle[data-settings-width-handle="left"] { left: -6px; }
-.nl-root .nl-settings-width-handle[data-settings-width-handle="right"] { right: -6px; }
+.nl-root .nl-settings-width-handle[data-settings-width-handle="left"] {
+  left: calc(var(--layout-edge-hit-size) / -2);
+}
+.nl-root .nl-settings-width-handle[data-settings-width-handle="right"] {
+  right: calc(var(--layout-edge-hit-size) / -2);
+}
 .nl-root .nl-settings-width-handle::after {
   content: "";
   position: absolute;
   top: 12px;
   bottom: 12px;
-  left: 5px;
+  left: 50%;
   width: 2px;
+  transform: translateX(-50%);
   border-radius: var(--layout-radius);
   background: var(--layout-splitter-color);
   opacity: var(--layout-splitter-opacity, 0);
@@ -903,7 +955,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-embed-tab.is-settings-drag-source { opacity: .45; }
 .nl-root .nl-settings-splitter {
   position: relative;
-  flex: 0 0 8px;
+  flex: 0 0 var(--layout-edge-hit-size, 20px);
   cursor: row-resize;
   touch-action: none;
 }
@@ -912,8 +964,9 @@ export const LAYOUT_STYLES = `
   position: absolute;
   left: 12%;
   right: 12%;
-  top: 3px;
+  top: 50%;
   height: 2px;
+  transform: translateY(-50%);
   border-radius: var(--layout-radius);
   background: var(--layout-splitter-color);
   opacity: var(--layout-splitter-opacity, 0);
@@ -937,6 +990,47 @@ export const LAYOUT_STYLES = `
   flex: 0 0 auto;
 }
 .nl-root .nl-settings-embed-tab { cursor: pointer; }
+.nl-root .nl-pipe-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--layout-ui-gap) * .8);
+  min-width: 0;
+}
+.nl-root .nl-pipe-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--layout-font-size-sm);
+}
+.nl-root .nl-pipe-settings-field-label {
+  opacity: .7;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.nl-root .nl-pipe-settings-field-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--layout-control-size);
+  padding: 0 calc(var(--layout-ui-gap) + 2px);
+  border: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-radius);
+  background: var(--layout-tab-bg);
+  color: inherit;
+  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+}
+.nl-root .nl-pipe-settings-field-control:focus-visible {
+  outline: none;
+  border-color: var(--layout-accent);
+  box-shadow: 0 0 0 1px var(--layout-accent);
+}
+.nl-root .nl-pipe-settings-note {
+  margin: 0;
+  font-size: var(--layout-font-size-xs);
+  line-height: 1.45;
+  opacity: .65;
+}
 .nl-root .nl-pipe-settings-select {
   appearance: auto;
   border: 1px solid var(--layout-pane-border);
