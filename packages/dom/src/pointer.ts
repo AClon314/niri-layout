@@ -1811,13 +1811,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const parentBox = geometry.byId.get(box.parentId);
     if (!parentBox || parentBox.kind !== "pipe") return;
     const index = parentBox.children.findIndex((child) => child.id === nodeId);
-    const nextBox = index >= 0 ? parentBox.children[index + 1] : undefined;
-    const trailingSingleton = !nextBox && parentBox.children.length === 1 && index === 0;
-    if (!nextBox && !trailingSingleton) return;
+    const trailing = splitter.dataset.trailing === "true";
+    const nextBox = trailing ? undefined : index >= 0 ? parentBox.children[index + 1] : undefined;
+    if (!trailing && !nextBox) return;
     const startExtent = axis === "x" ? box.width : box.height;
     const nextStartExtent = nextBox ? (axis === "x" ? nextBox.width : nextBox.height) : 0;
     const docNow = host.getDoc();
-    const mode = resolvePipeTraits(docNow, parentBox.id).resizeMode;
+    const mode = trailing ? "extend" : resolvePipeTraits(docNow, parentBox.id).resizeMode;
     event.preventDefault();
     event.stopPropagation();
     const state: ResizeState = {
@@ -1975,7 +1975,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     // A plain click never toggles immediately: the first click arms the edge,
     // and only a second click on the same armed edge switches extend ↔ resize.
     // Any pointer movement (even below the resize threshold) cancels the click.
-    if (!state.clickMoved) {
+    if (!state.clickMoved && state.nextNodeId !== null) {
       if (state.wasActive) {
         host.emit({
           type: "set-pipe-resize-mode",
@@ -2067,7 +2067,93 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (pipeId) host.addPaneToPipe(pipeId);
   };
 
-  // --- strip wheel → horizontal scroll ------------------------------------
+  // --- wheel: strip tabs + background flow-axis scroll --------------------
+
+  function canInnerScroll(el: Element, dx: number, dy: number): boolean {
+    if (!(el instanceof HTMLElement)) return false;
+    const wheelAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    const delta = wheelAxis === "x" ? dx : dy;
+    if (delta === 0) return false;
+    const style = getComputedStyle(el);
+    const overflow = wheelAxis === "x" ? style.overflowX : style.overflowY;
+    if (overflow !== "auto" && overflow !== "scroll") return false;
+    if (wheelAxis === "x") {
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 1) return false;
+      return delta < 0 ? el.scrollLeft > 0.5 : el.scrollLeft < max - 0.5;
+    }
+    const max = el.scrollHeight - el.clientHeight;
+    if (max <= 1) return false;
+    return delta < 0 ? el.scrollTop > 0.5 : el.scrollTop < max - 0.5;
+  }
+
+  /**
+   * Wheel over non-interactive background (gaps, padding, blank pane canvas)
+   * scrolls the nearest scrollable pipe along its own flowAxis, even when the
+   * wheel delta is orthogonal to it. Native scrolling stays untouched when it
+   * already matches the pipe axis or an inner element can consume the wheel.
+   */
+  function scrollFlowAxisFromBackground(event: WheelEvent, target: Element): void {
+    if (event.defaultPrevented) return;
+    if (
+      target.closest(
+        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pipe-manager, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
+      )
+    ) {
+      return;
+    }
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(1, host.root.clientHeight) : 1;
+    const dx = event.deltaX * unit;
+    const dy = event.deltaY * unit;
+    if (dx === 0 && dy === 0) return;
+    const wheelAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    const delta = wheelAxis === "x" ? dx : dy;
+    if (delta === 0) return;
+
+    // If an interactive/content descendant can scroll itself in this
+    // direction, leave the wheel to native scrolling / scroll chaining.
+    for (let el: Element | null = target; el && el !== host.root; el = el.parentElement) {
+      if (el.classList.contains("nl-pipe-body")) break;
+      if (canInnerScroll(el, dx, dy)) return;
+    }
+
+    let pipeEl = target.closest<HTMLElement>(".nl-pipe");
+    if (!pipeEl || !host.root.contains(pipeEl)) {
+      // Layer padding / bare layer background: fall back to the active root.
+      const layer = activeLayer(host.getDoc());
+      const rootEl = layer ? host.getNodeElement(layer.rootId) : null;
+      pipeEl =
+        rootEl?.closest<HTMLElement>(".nl-pipe") ??
+        host.root.querySelector<HTMLElement>(".nl-layer.is-active .nl-pipe.is-root");
+    }
+    while (pipeEl && host.root.contains(pipeEl)) {
+      const id = pipeEl.dataset.nodeId;
+      const box = id ? host.getGeometry().byId.get(id) : undefined;
+      const axis: "x" | "y" = box?.flowAxis ?? (pipeEl.dataset.flow === "y" ? "y" : "x");
+      const scroller = id ? host.getScrollElement(id) : null;
+      if (scroller) {
+        const max =
+          axis === "x"
+            ? scroller.scrollWidth - scroller.clientWidth
+            : scroller.scrollHeight - scroller.clientHeight;
+        if (max > 1) {
+          const current = axis === "x" ? scroller.scrollLeft : scroller.scrollTop;
+          const next = Math.max(0, Math.min(max, current + delta));
+          if (Math.abs(next - current) >= 0.5) {
+            // Same-axis wheel inside the scroller is native browser behavior;
+            // only take over orthogonal wheel or background outside a scroller.
+            if (!(wheelAxis === axis && scroller.contains(target))) {
+              if (axis === "x") scroller.scrollLeft = next;
+              else scroller.scrollTop = next;
+              event.preventDefault();
+            }
+            return;
+          }
+        }
+      }
+      pipeEl = pipeEl.parentElement?.closest<HTMLElement>(".nl-pipe") ?? null;
+    }
+  }
 
   const onWheel = (event: WheelEvent): void => {
     if (event.ctrlKey) return; // pinch-zoom, not strip scroll
@@ -2083,21 +2169,24 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
     const tabs = target.closest<HTMLElement>(".nl-pipe-strip-tabs");
-    if (!tabs) return;
-    const vertical = stripScrollAxis(tabs) === "y";
-    if (vertical) {
-      if (tabs.scrollHeight <= tabs.clientHeight + 1) return;
-      const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    if (tabs) {
+      const vertical = stripScrollAxis(tabs) === "y";
+      if (vertical) {
+        if (tabs.scrollHeight <= tabs.clientHeight + 1) return;
+        const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        if (delta === 0) return;
+        tabs.scrollTop += delta;
+        event.preventDefault();
+        return;
+      }
+      if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
+      const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
       if (delta === 0) return;
-      tabs.scrollTop += delta;
+      tabs.scrollLeft += delta;
       event.preventDefault();
       return;
     }
-    if (tabs.scrollWidth <= tabs.clientWidth + 1) return;
-    const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-    if (delta === 0) return;
-    tabs.scrollLeft += delta;
-    event.preventDefault();
+    scrollFlowAxisFromBackground(event, target);
   };
 
   // --- keyboard -----------------------------------------------------------

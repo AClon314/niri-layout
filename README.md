@@ -38,7 +38,7 @@ chip 轨道可横向滚动。
 | 概念 | 含义 |
 | --- | --- |
 | **Layer** | z 轴上的一个平面，一个 Layer 就是一个 niri 实例：自己的 `rootId`、`activePaneId`、宿主 `style`（opacity/filter/transform…）。`doc.layers` 从底到顶，`activeLayerId` 决定谁接收输入；`detached` 表示它正住在弹出窗口里。 |
-| **Pipe** | 既是 **标签组**（`pipeName`=`label` / `color` / `resizeMode` / `gap` / `stripPosition` / strip）又是**隧道**：`flowAxis: "x" \| "y"` 是畅通轴（可滚动），另一轴固定、子节点铺满。子节点可以是 Pane 或嵌套 Pipe。**非 root 且 `children > 1` 的 pipe 才显示 strip/tabs**（单成员普通 pipe = 普通列，不显示 tabs，即使带 label/color）；**横向 root pipe 始终显示 strip**（特例）。strip 里第一个固定 tab 是 `pipeName` 管理 tab（不可关闭，点击打开管理面板），后面是子节点 chips。文档规范化时没有 `label` 的 pipe 自动获得默认名：**layer root 为 `niri`**（多层自动编号 `niri 2`…），嵌套 pipe 为 `Group N`。 |
+| **Pipe** | 既是 **标签组**（`pipeName`=`label` / `color` / `resizeMode` / `gap` / `stripPosition` / strip）又是**隧道**：`flowAxis: "x" \| "y"` 是畅通轴（可滚动），另一轴固定、子节点铺满。子节点可以是 Pane 或嵌套 Pipe。**非 root 且 `children > 1` 的 pipe 才显示 strip/tabs**（单成员普通 pipe = 普通列，不显示 tabs，即使带 label/color；父级 strip 里代表它的 chip 显示其唯一成员的 title，但 `pipeName` 仍保存在 doc 中，加入第二个成员后自动恢复显示）；**横向 root pipe 始终显示 strip**（特例）。strip 里第一个固定 tab 是 `pipeName` 管理 tab（不可关闭，点击打开管理面板），后面是子节点 chips。文档规范化时没有 `label` 的 pipe 自动获得默认名：**layer root 为 `niri`**（多层自动编号 `niri 2`…），嵌套 pipe 为 `Group N`。 |
 | **Pane** | 叶子瓦片 / 一个标签。`title` 渲染在**底栏**；`size` 决定它沿父 Pipe 的 `flowAxis` 占多少。 |
 | **Size** | `number`（固定 px）\| `"fit"`（内容自适应）\| `"fill"`（平分剩余空间）。 |
 | **Pipe.flow** | `"scroll"`（默认，按 `size` 排布、超出则滚动）\| `"tabs"`（只呈现当前 tab，当前 tab = 包含 layer activePane 的子节点，否则第一个子节点；其他子节点仍挂载但隐藏，通过 strip 切换）。**可继承**：省略时继承父 pipe，显式值覆盖，`null` 重置回默认 `"scroll"`。 |
@@ -419,8 +419,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   - 路径外的兄弟分支保持原尺寸，root/父 pipe 仍可原生滚动；**不改 `LayoutDoc`、不进 undo、几何用
     `computeGeometry(..., { sizes })` 精确覆盖（绕过 min/max clamp）**。Expand 是单目标 runtime 状态，
     目标被删除自动清除；保持当前 scroll offsets，`Esc`/Collapse 恢复原尺寸。
-- `splitter` 插在同一个 Pipe 的相邻子节点之间，拖它调整**前一个**节点的 `size`；单成员 Pipe
-  （只有一个子节点）也会在子节点沿 `flowAxis` 的尾边生成一个 `data-trailing="true"` 的 edge，
+- `splitter` 插在同一个 Pipe 的相邻子节点之间，拖它调整**前一个**节点的 `size`；每个 Pipe 的**末尾子节点**沿 `flowAxis` 的尾边也生成一个 `data-trailing="true"` 的 edge，
   所以只有一个 pane 的 column 也能拖动调整高度/宽度；超过 `maxSplitterChildren`（默认 12）的长栈不渲染 splitter DOM。
 - **edge 默认不可见 & 两段式点击激活**：`.nl-splitter` 本身是透明碰撞箱（保留 hover / 点击 / 拖拽 / 长按），
   视觉条 `::after` 默认 `opacity: 0`。需要显示时传 `showSplitters: true`（或
@@ -444,7 +443,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   - `resize` 模式（有后一个兄弟时）：两个相邻节点分别表达——不含激活 pane 的对侧节点画**虚线**
     `.nl-resize-bbox.is-peer`（临时与 active 配对）；包含激活 pane 的一侧保持**实线**激活外 border（若该侧是整条 pipe 则 pipe
     画实线 `.nl-resize-bbox.is-active`）。`data-kind="panes|pipes"`、`data-axis="x|y"`、`data-role="active|peer"`；
-    仍然是整节点/整 pipe 包裹，不散列内部 pane。单成员尾边在 `resize` 模式没有 next，退化为调整唯一节点。
+    仍然是整节点/整 pipe 包裹，不散列内部 pane。**尾边（`data-trailing="true"`）永远是 extend-only**：只能拖拽调整末尾节点，点击不会 arm / 切换 `resizeMode`（长按仍可切换 flow），即使所在 pipe 的 `resizeMode=resize` 也不受影响。
   - 根节点同时有 `.nl-root.is-edge-active` 与 `data-edge-mode="extend|resize"`；激活 edge 时带
     `.is-edge-armed` 的 splitter 条可见；移动 pointer 离开 hover / 点击别处 / `Esc` 后的行为见上。
   - 内环与强调边画在 pane 的 `::after` 覆盖层（`z-index:6`），位于底部标题栏之上，不会被 title 栏遮住；
@@ -465,7 +464,8 @@ validate / assertValid / repair / clone / serialize / deserialize
 | 聚焦 / 激活 tab | 点击 pane 或 chip | `Alt` + `←→↑↓` / `hjkl`（niri 的 Mod 在 Web/TUI 用 `Alt` 代替 `Super`） |
 | 移动 pane / X 二层拖拽 | 拖 pane 头栏（≥4px，边缘自动滚动）；触屏直接拖。悬停到另一个 pane 时只有**两层**：**外层 X**（命中区，未激活时视觉隐藏，无 X 分界线）匹配父轴时在当前父 pipe 内重排/加入，不匹配轴向与内层菱形 union 新建嵌套 pipe；**内层菱形**（淡色参考，指向方向决定 `flowAxis`）创建新的嵌套子 pipe（同轴也嵌套，上/下=`y`，左/右=`x`；`Shift + 菱形` 尝试 hoist 到最近同轴祖先分支）。高亮按**同方向内菱形与外 X 的 action 是否相同**决定：两者相同（一般两者都是 new pipe，例如方向轴 ≠ 父 pipe 轴）→ 高亮对应方向的**整块 X 楔形**（如左侧整个左三角）；两者不同（一般内=new pipe / 外=reorder，即方向轴 = 父 pipe 轴）→ 只有内菱形对应方向的小 kite 小段高亮，外 X 不显示 overlay，改用已有管道 edge 插入线 `.nl-drop-indicator[data-axis]` 指示。group new pipe 显示 `New vertical/horizontal pipe · …` hint（在指针**左下方**，不遮挡鼠标）；拖到普通 pipe body 仍是沿 pipe 轴的插入条 | `Alt+Shift` + 方向 / `HJKL` |
 | 移动整个 Pipe | 拖嵌套 pipe 的 chip 到别的 pipe（加入）/ 拖出布局（拆到 root） | `Alt+Ctrl` + `H`/`L`（或 `←→`） |
-| 调整尺寸 | 拖相邻节点之间的 edge（触屏直接拖）；单成员 pipe 拖其尾边；悬停/拖动时高亮包裹被调整区域的 bbox（extend=前一个边框；resize=两个相邻节点合围的圆角 bbox） | `Alt` + `-` / `=`（`Alt+Minus`/`Alt+Equal`） |
+| 调整尺寸 | 拖相邻节点之间的 edge（触屏直接拖）；每个 pipe 最后一个子节点拖其 `data-trailing="true"` 尾边（仅 extend，不可切模式）；悬停/拖动时高亮包裹被调整区域的 bbox（extend=前一个边框；resize=两个相邻节点合围的圆角 bbox） | `Alt` + `-` / `=`（`Alt+Minus`/`Alt+Equal`） |
+| 背景滚动 | 在无可交互内容的背景区域（gap、padding、空 pane 画布、header 空白等）滚轮会沿最近可滚动 pipe 的 `flowAxis` 滚动；正交方向也映射（横向 root 上竖向滚轮 → 横向滚动）；同轴内容/嵌套滚动区保持原生滚动 | 触屏三指滚动仍滚 root `flowAxis` |
 | 组内切换成员 | 点 strip 的 chip（聚焦并让相机滚动到可见）；在 `pipeName` 管理 tab 上**滚轮**快速切换前后 tab（新激活 tab 若超出相机范围，相机会以 `nearest` 跟随滚动） | `Alt` + 方向 / `HJKL` |
 | 管理 tab | 点 `pipeName` tab 打开 `.nl-pipe-manager`（批量关闭/打开/改名/加 pane/Full niri/Web fill/Screen/Expand/Ungroup/Strip 循环切换）；`Esc` 关闭 | `Esc` |
 | 移动整个 Pipe | 除拖 chip 外，也可以直接**拖 `pipeName` 管理 tab**（拖到别的 pipe 成为嵌套组，拖出布局拆到 root） | `Alt+Ctrl` + `H`/`L` |
@@ -473,7 +473,7 @@ validate / assertValid / repair / clone / serialize / deserialize
 | 双击标题全屏 | 双击 pane 标题栏或 pipe 标题/管理 tab：进入/退出 **Full niri**（目标 100% 占满 `.nl-root` 区域，而非整个浏览器视口；demo 的上下工具栏不会被盖住）；双击 root pipe 标题 → 原生 `requestFullscreen()`；Web fill / Screen / Expand 在管理面板 actions 行 | — |
 | **chip 重排** | 鼠标：拖 chip 沿 strip 移动（`.nl-drop-line` 指示插入点）；触屏：**长按 ~320ms** 后拖 | —（`Alt+Shift+方向` 重排 pane） |
 | **chip 加入 / 脱离** | 拖到另一个 pipe 的 strip 或 body → 加入；拖出 `.nl-root` 外 → pane **默认套一个新 pipe**（`wrap-pane`），嵌套 pipe 拆到 root。**拖 pane 头栏出界**同样默认 `wrap-pane`；两个单成员 pipe 的 pane 通过拖头栏并入同一 pipe（空 pipe 自动清理，合并后出现 strip/2 个 chip） | — |
-| **splitter 模式** | **首次点击** edge 仅激活（`.is-edge-armed`，不高亮切换模式）；**再次点击同一已激活 edge** 才在该 pipe 的 `extend`（只增长前一个兄弟，后面不变；高亮前一个节点）↔ `resize`（前后两个 `+/-`、`-/ +`，总和不变；用单个圆角 `.nl-resize-bbox` 包裹两个节点，两 pane 或两 pipe 都是外围 bbox）之间切换；未激活 edge 直接拖拽只按当前模式 resize，不会切模式；点击别处 / `Esc` 取消激活；单成员 pipe 只有尾边，`resize` 拖拽退化为调整该节点 | — |
+| **splitter 模式** | **首次点击** edge 仅激活（`.is-edge-armed`，不高亮切换模式）；**再次点击同一已激活 edge** 才在该 pipe 的 `extend`（只增长前一个兄弟，后面不变；高亮前一个节点）↔ `resize`（前后两个 `+/-`、`-/ +`，总和不变；用单个圆角 `.nl-resize-bbox` 包裹两个节点，两 pane 或两 pipe 都是外围 bbox）之间切换；未激活 edge 直接拖拽只按当前模式 resize，不会切模式；点击别处 / `Esc` 取消激活；**末尾子节点的 `data-trailing="true"` 尾边只支持 extend，点击不激活/不切模式**（长按仍切换 flow） | — |
 | **splitter 切换 flow** | **长按** edge（`splitterLongPressMs`，默认 500ms）**且期间不移动、松手后**才切换该 pipe 的 `flow: scroll ↔ tabs`（`set-pipe-flow`）；按下后等一会儿再拖动仍按 resize 处理，不触发切换 | — |
 | 三指触屏滚动 | 默认开启（`threeFingerScroll: false` 可关）：三指拖动按 root pipe 的 `flowAxis` 滚动 root `.nl-pipe-body`（横向 root 横向滚，strip 固定） | — |
 | strip 滚动 / 方向 | 横向条带（bottom/top）：垂直滚轮转横向，chip 横滑/拖空白轨道；纵向条带（left/right）：按纵向滚轮/竖滑滚动，chip 拖拽与插入线也沿纵向；条带边可用管理面板 `Strip:` 或 `set-pipe-strip-position` 任意切换 | — |

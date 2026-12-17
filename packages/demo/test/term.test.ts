@@ -213,6 +213,16 @@ describe("TUI session parity with Web flows", () => {
     expect(frame).toContain("▸ source");
   });
 
+  test("singleton pipe chips show the member title while retaining their stored pipeName", () => {
+    const session = createTermSession(seedDoc(), 110, 32);
+    const doc = session.history.doc;
+    // g-prev is a singleton pipe with label "Preview" and pane "graph.svg".
+    expect((getPipe(doc, "g-prev") as Pipe).label).toBe("Preview");
+    const frame = stripAnsi(session.frame());
+    expect(frame).toContain("graph.svg");
+    expect(frame).not.toContain("Preview");
+  });
+
   test("CLI scripted mode exits 0 and reports undo-to-seed reference", async () => {
     const entry = resolve(import.meta.dir, "../src/term.ts");
     const proc = Bun.spawn([process.execPath, "run", entry, "--script"], {

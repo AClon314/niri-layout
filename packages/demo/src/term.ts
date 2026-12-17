@@ -800,10 +800,15 @@ function paintStrip(
   }
 }
 
-function chipName(doc: LayoutDoc, id: NodeId): string {
+function chipName(doc: LayoutDoc, id: NodeId, seen: Set<NodeId> = new Set()): string {
   const node = getNode(doc, id);
   if (!node) return id;
   if (node.kind === "pane") return node.title ?? node.id;
+  if (node.kind === "pipe" && node.children.length === 1 && !seen.has(id)) {
+    seen.add(id);
+    const only = node.children[0];
+    if (only) return chipName(doc, only, seen);
+  }
   return node.label ?? node.id;
 }
 

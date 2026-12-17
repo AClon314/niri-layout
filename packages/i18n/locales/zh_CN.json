@@ -30,7 +30,8 @@
     "splitter": {
       "tooltip": {
         "extend": "边：extend（拖动增大前一个）· 单击：预激活 · 再次单击：resize · 长按：切换 scroll/tabs",
-        "resize": "边：resize（拖动同时调整两侧）· 单击：预激活 · 再次单击：extend · 长按：切换 scroll/tabs"
+        "resize": "边：resize（拖动同时调整两侧）· 单击：预激活 · 再次单击：extend · 长按：切换 scroll/tabs",
+        "trailing": "边缘：仅 extend（拖拽调整末尾子节点）· 长按：切换 scroll/tabs"
       }
     },
     "manager": {

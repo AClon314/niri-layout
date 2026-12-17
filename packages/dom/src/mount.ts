@@ -873,11 +873,19 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
    * marked. Layout: `[name button][scrolling chip track][+ button]`; the name
    * and `+` stay pinned, the chips scroll independently.
    */
-  function nodeTitle(childId: NodeId): string {
+  function nodeTitle(childId: NodeId, seen: Set<NodeId> = new Set()): string {
     const child = currentDoc.nodes[childId];
     if (!child) return childId;
     if (child.kind === "pane") return child.title ?? child.id;
     if (child.kind === "pipe") {
+      // A singleton pipe displays its only member's title; its stored pipeName
+      // is kept in the doc and comes back automatically once another child
+      // joins and the pipe gets its own strip.
+      if (child.children.length === 1 && !seen.has(childId)) {
+        seen.add(childId);
+        const only = child.children[0];
+        if (only) return nodeTitle(only, seen);
+      }
       if (child.label !== undefined) return child.label;
       const paneId = firstPaneInSubtree(currentDoc, childId);
       if (paneId) {
@@ -1388,14 +1396,21 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
   }
 
-  /** Splitter handles between consecutive children, plus a trailing handle for singleton pipes. */
+  /** Splitter handles between children, plus a trailing handle on the last child. */
   function syncSplitters(record: PipeRecord, box: NodeBox): void {
     const axis = box.flowAxis ?? "x";
     const limit = mountOptions.maxSplitterChildren ?? 12;
     const resizeMode = box.resizeMode ?? resolvePipeTraits(currentDoc, record.id).resizeMode;
     const wanted = new Map<
       NodeId,
-      { left: number; top: number; width: number; height: number; trailing: boolean }
+      {
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+        trailing: boolean;
+        mode: "extend" | "resize";
+      }
     >();
     const visibleChildren = box.children.filter((child) => !child.hidden);
     if (visibleChildren.length > limit) {
@@ -1404,54 +1419,54 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       return;
     }
     const inner = box.inner;
-    if (visibleChildren.length === 1) {
-      // A singleton pipe (or the single visible tab in tabs mode) gets a
-      // trailing edge so its child can still be resized / flow toggled.
-      const child = visibleChildren[0]!;
-      const hit = 8;
+    const hit = 8;
+    const gap = box.gap ?? geometry.options.gap;
+    for (let index = 0; index < visibleChildren.length; index += 1) {
+      const child = visibleChildren[index]!;
+      const next = visibleChildren[index + 1];
       const x = child.x - inner.x;
       const y = child.y - inner.y;
-      if (axis === "x") {
-        const maxLeft = Math.max(0, inner.width - hit);
-        wanted.set(child.id, {
-          left: Math.max(0, Math.min(x + child.width - hit / 2, maxLeft)),
-          top: y,
-          width: hit,
-          height: child.height,
-          trailing: true,
-        });
-      } else {
-        const maxTop = Math.max(0, inner.height - hit);
-        wanted.set(child.id, {
-          left: x,
-          top: Math.max(0, Math.min(y + child.height - hit / 2, maxTop)),
-          width: child.width,
-          height: hit,
-          trailing: true,
-        });
-      }
-    } else {
-      const gap = box.gap ?? geometry.options.gap;
-      for (let index = 0; index < visibleChildren.length - 1; index += 1) {
-        const child = visibleChildren[index]!;
-        const next = visibleChildren[index + 1]!;
+      if (!next) {
+        // Every pipe's last child (including a singleton or the single visible
+        // tab) gets a trailing edge. It always resizes in extend mode: there
+        // is no next sibling to pair with, so it never toggles resizeMode.
         if (axis === "x") {
           wanted.set(child.id, {
-            left: next.x - inner.x - gap / 2 - 4,
-            top: 0,
-            width: 8,
-            height: Math.max(0, inner.height),
-            trailing: false,
+            left: Math.max(0, x + child.width - hit),
+            top: y,
+            width: hit,
+            height: child.height,
+            trailing: true,
+            mode: "extend",
           });
         } else {
           wanted.set(child.id, {
-            left: 0,
-            top: next.y - inner.y - gap / 2 - 4,
-            width: Math.max(0, inner.width),
-            height: 8,
-            trailing: false,
+            left: x,
+            top: Math.max(0, y + child.height - hit),
+            width: child.width,
+            height: hit,
+            trailing: true,
+            mode: "extend",
           });
         }
+      } else if (axis === "x") {
+        wanted.set(child.id, {
+          left: next.x - inner.x - gap / 2 - 4,
+          top: 0,
+          width: hit,
+          height: Math.max(0, inner.height),
+          trailing: false,
+          mode: resizeMode,
+        });
+      } else {
+        wanted.set(child.id, {
+          left: 0,
+          top: next.y - inner.y - gap / 2 - 4,
+          width: Math.max(0, inner.width),
+          height: hit,
+          trailing: false,
+          mode: resizeMode,
+        });
       }
     }
     for (const [id, handle] of record.splitters) {
@@ -1470,13 +1485,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         record.splitters.set(childId, handle);
       }
       handle.dataset.axis = axis;
-      handle.dataset.resizeMode = resizeMode;
+      handle.dataset.resizeMode = placement.mode;
       if (placement.trailing) handle.dataset.trailing = "true";
       else delete handle.dataset.trailing;
       handle.setAttribute("role", "separator");
       handle.setAttribute("aria-orientation", axis === "x" ? "vertical" : "horizontal");
       handle.title = t(
-        resizeMode === "resize" ? "dom.splitter.tooltip.resize" : "dom.splitter.tooltip.extend",
+        placement.trailing
+          ? "dom.splitter.tooltip.trailing"
+          : placement.mode === "resize"
+            ? "dom.splitter.tooltip.resize"
+            : "dom.splitter.tooltip.extend",
       );
       handle.style.left = px(placement.left);
       handle.style.top = px(placement.top);

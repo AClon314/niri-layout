@@ -266,11 +266,13 @@ test("edges are hidden visually by default, but stay interactive and can be show
 
   // External callers can show it via the handle API (or data-splitters="visible").
   await page.evaluate(() => window.__niriDemo.handle.setShowSplitters(true));
-  await page.waitForTimeout(80);
-  expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0")).toBeGreaterThan(0.2);
+  await expect
+    .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
+    .toBeGreaterThan(0.2);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(80);
-  expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0")).toBeGreaterThan(0.6);
+  await expect
+    .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
+    .toBeGreaterThan(0.6);
 
   // CSS custom properties can also customize/show the bar directly.
   await page.evaluate(() => window.__niriDemo.handle.setShowSplitters(false));
@@ -280,8 +282,9 @@ test("edges are hidden visually by default, but stay interactive and can be show
     root.style.setProperty("--layout-splitter-opacity", "0.9");
     root.style.setProperty("--layout-splitter-color", "rgb(255, 0, 0)");
   });
-  await page.waitForTimeout(180);
-  expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0")).toBeCloseTo(0.9, 1);
+  await expect
+    .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
+    .toBeCloseTo(0.9, 1);
   expect(await pseudoBackground(SOURCE_EDGE)).toContain("255, 0, 0");
 });
 
@@ -493,7 +496,7 @@ test("resize pair between two pipes highlights whole pipes (active solid, peer d
   await expect(page.locator(ROOT_EDGE).first()).not.toHaveClass(/is-edge-armed/);
 });
 
-test("singleton pipe exposes a trailing edge: drag resizes its only child along flowAxis", async ({
+test("trailing edges resize the last child along flowAxis and never toggle resizeMode", async ({
   page,
 }) => {
   await open(page);
@@ -539,9 +542,10 @@ test("singleton pipe exposes a trailing edge: drag resizes its only child along 
   expect(after.size).toBeCloseTo(after.height, 0);
   expect(after.status).toContain("resize-node outline");
 
-  // Click the (moved) trailing edge twice: first arms, second toggles mode;
-  // long-press toggles flow. The demo focuses the active pane after a command
-  // (which scrolls the root layer back), so scroll the rail into view again.
+  // A trailing edge is extend-only: clicking it never arms or switches the
+  // pipe's resizeMode. Long-press still toggles flow. The demo focuses the
+  // active pane after a command (which scrolls the root layer back), so scroll
+  // the rail into view again.
   await page.evaluate(() => {
     const layer = document.querySelector('.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body') as HTMLElement;
     layer.scrollLeft = 1000;
@@ -553,11 +557,11 @@ test("singleton pipe exposes a trailing edge: drag resizes its only child along 
   await page.mouse.up();
   await page.waitForTimeout(160);
   expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
-  await expect(edge).toHaveClass(/is-edge-armed/);
+  await expect(edge).not.toHaveClass(/is-edge-armed/);
   await page.mouse.down();
   await page.mouse.up();
   await page.waitForTimeout(160);
-  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("resize");
+  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
   const box3 = (await edge.boundingBox())!;
   await page.mouse.move(box3.x + box3.width / 2, box3.y + box3.height / 2);
   await page.mouse.down();
@@ -565,7 +569,58 @@ test("singleton pipe exposes a trailing edge: drag resizes its only child along 
   await page.mouse.up();
   await page.waitForTimeout(180);
   expect((await edgeDoc(page, "pipe-rail")).flow).toBe("tabs");
-  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("resize");
+  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
+});
+
+test("multi-child pipe exposes a trailing edge on its last child (extend only)", async ({ page }) => {
+  await open(page);
+  const splitters = page.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter');
+  await expect(splitters).toHaveCount(2);
+  const trailing = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] .nl-splitter[data-trailing="true"]',
+  );
+  await expect(trailing).toHaveCount(1);
+  await expect(trailing).toHaveAttribute("data-node-id", "symbols");
+  await expect(trailing).toHaveAttribute("data-axis", "y");
+  await expect(trailing).toHaveAttribute("data-resize-mode", "extend");
+
+  // Even if the pipe is switched to resize mode via an interior edge, the
+  // trailing edge stays extend-only and cannot be armed/clicked into resize.
+  const interior = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] .nl-splitter[data-node-id="graph"]',
+  );
+  const ib = (await interior.boundingBox())!;
+  await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+  await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+  await expect
+    .poll(() => edgeDoc(page, "pipe-graph").then((state) => state.mode))
+    .toBe("resize");
+  await expect(trailing).toHaveAttribute("data-resize-mode", "extend");
+
+  const tb = (await trailing.boundingBox())!;
+  await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
+  await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
+  await page.waitForTimeout(160);
+  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
+  await expect(trailing).not.toHaveClass(/is-edge-armed/);
+
+  const before = await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox();
+  const start = (await trailing.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2 - 36, { steps: 8 });
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const after = await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox();
+  expect(after!.height).toBeLessThan(before!.height - 20);
+  expect(
+    await page.evaluate(() => {
+      const node = window.__niriDemo.doc().nodes.symbols as { size?: unknown };
+      return typeof node.size;
+    }),
+  ).toBe("number");
+  expect(await page.locator("#status-command").textContent()).toContain("resize-node symbols");
 });
 
 test("holding then dragging resizes instead of toggling flow (long-press needs release without movement)", async ({

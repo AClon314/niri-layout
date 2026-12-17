@@ -25,7 +25,7 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   `pipeName` 与 pane 标题都保留原始大小写（不要在 CSS 强制 uppercase；`.nl-pane-header` 只可保留 tail 等辅助文字大写）。
 - Strip：`pipeHasStrip(pipe, isRoot)`：非 root 在 `children.length > 1` 时为 true；**横向 root
   （`isRoot && flowAxis === "x"`）永远为 true**（0/1 个子节点也显示，manager tab/`+` 是启动入口）；
-  竖向 root 不显示。单成员普通 pipe（即使带 label/color）不显示 strip——只是普通列/pane。
+  竖向 root 不显示。单成员普通 pipe（即使带 label/color）不显示 strip——只是普通列/pane；父级 strip 中它的 chip 显示唯一成员的 title（递归到 pane title），但 `pipeName` 仍保存在 doc 中，加入第二个成员后自动恢复显示。
   条带边由 `stripPosition` 决定（bottom/top 扣高度，left/right 扣宽度），几何统一给出 `NodeBox.inner` /
   `stripRect` / `stripWidth` / `stripHeight`；子节点、splitter、drop indicator、scroll plan 都基于 `inner`。
   Strip DOM = `[.nl-pipe-strip-tabs 滚动轨道（横向或纵向；首项 .nl-pipe-strip-label.is-manager-tab sticky + 子 chips）]
@@ -48,7 +48,7 @@ Layer (z 栈, 每层一个 root Pipe, 自己的 activePaneId + host style + deta
   `.nl-layer` 是固定视口 frame；strip 在 `.nl-pipe-body` 外所以保持 fixed）。
 - 弹出是 runtime 概念（`Surface`）：`layer.detached` 是唯一进 doc 的标记。
 - Pipe 的 `resizeMode`：默认 `extend`（拖边只改前一个子节点）；`resize` 同时改前后两个兄弟、总和不变。
-  单成员 pipe 也有沿 `flowAxis` 的尾边（`data-trailing="true"`，拖它调整唯一子节点）。
+  每个 pipe 的最后一个可见子节点也有沿 `flowAxis` 的尾边（`data-trailing="true"`，拖它调整该末尾节点），尾边永远是 extend-only，不能点击 arm/切换 resizeMode。
 - edge 视觉默认隐藏（`--layout-splitter-opacity: 0`），碰撞箱始终存在；**两段式点击**：第一次点击只激活
   edge（`.is-edge-armed`），再次点击同一激活 edge 才切 `extend ↔ resize`；点击别处/`Esc`/失焦取消。
   未激活 edge 直接拖拽只 resize，不切模式（≥2px 位移取消点击判定）。
@@ -219,8 +219,9 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
    按住 `splitterLongPressMs`（默认 500ms）且期间未移动、**松手时**才提交 `set-pipe-flow` 在 scroll/tabs
    间切换；按住后再拖动取消长按并按 resize 提交。pointerdown 不能立即进入 resize：先等 4px 阈值才
    commit 预览，未移动且未到长按时长松手走激活/切换分支。
-   单成员 pipe（`children.length === 1`）也生成一个 `data-trailing="true"` 的尾边，`nextNodeId` 为 `null`，
-   resize 模式退化为调整唯一子节点；不要因为它没有 next 就 return。
+   每个 pipe 的最后一个可见子节点都生成 `data-trailing="true"` 尾边（包括单成员 pipe 与 tabs 模式唯一可见 tab），
+   `nextNodeId` 为 `null`、`mode` 强制为 `extend`；拖拽提交 `resize-node`，点击不 arm/不切 `resizeMode`（长按仍切 flow）；
+   `beginResize` 不能只凭 `parentBox.children[index+1]` 判断是否存在 next，必须看 `splitter.dataset.trailing`。
    edge 默认只做碰撞箱（`::after` 透明）；高亮：active pane 用粗外 border；`resize` 有 next 时在父 track 放
    覆盖层（peer 虚线 `.nl-resize-bbox.is-peer`，active 侧 pane 用 border / pipe 用 `.is-active` 实线 bbox），
    不按 pane 拆，pipe 也包整个 pipe；`extend` 调整节点若 active 在别处则放 `.nl-resize-fade[data-dir]` 渐变虚线；
@@ -290,7 +291,7 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
     box（整棵子树递归），`renderPipe`/`renderPane` 遇到 `box.hidden` 仍创建并保留 DOM 记录，只加
     `.is-tab-hidden`（`display:none`）；隐藏 pane 取消 observe/measure，重新可见时清零 measuredWidth 再观察，
     保证同一个 pane 元素/content 状态跨 tab 切换保留。`syncSplitters` 只看可见 children，所以 tabs 只有一个
-    可见子节点时生成 trailing edge（尾边位置 clamp 在 inner 内，避免被 body 裁掉导致长按命中不到）；
+    可见子节点时生成 trailing edge（末尾子节点沿 flowAxis 的尾边；位置落在末尾 8px 命中带内，不额外撑大内容）；
     `LayerGeometry.panes` 过滤 hidden，方向导航不会跑到隐藏 tab。
 29. **主题用 CSS 变量 + data-theme**：mount 把解析后的 `night|day|warm` 写 `.nl-root[data-theme]`；
     auto 监听 `matchMedia("(prefers-color-scheme: dark)")` 实时切换；宿主壳用 `onThemeChange` 同步自己的
@@ -417,6 +418,9 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
 48. **双场景 demo**：`scenarios.ts` 是 scenario registry；`layoutDoc.ts` 保持 code-graph 默认 seed 与 pane kind 单一注册表 `ALL_PANE_KINDS`，`blenderScenario.ts` 是纯 core 类型 + 确定性 SVG/CSS mock（无外部资源/WebGL）；切换 scenario 必须 `closeAllSurfaces()` + `history.reset(scenarioSeed(id))` + 持久化 scenario key；code-graph 默认 seed id/结构不能改，否则旧 e2e 全崩。Blender 可复用新 pane kinds（viewport/outliner/properties/timeline/toolbar），这些也必须在 `ALL_PANE_KINDS`/`SLUGS`/`paneBodyHtml` 中注册。
 49. **core 树查询缓存/共享原语**：`doc.ts` 用 `WeakMap<LayoutDoc, TreeIndex>` 缓存 parent/position/layerOwner/layerNodes/layerPanes/firstPane/tin-tout（isAncestor O(1)、findNodePosition/parentOf/layerOfNode 不再全表扫）；不可变 doc 换引用自动失效，绝不在索引里缓存可变对象。reducer 用 `findNodePositionInNodes`/`collectSubtreeIds`/`collectSubtreePaneIds`/`firstPaneInNodes`/`parentPipeOf` 共享原语，不要复制遍历；`geometry` 的 pane 固定尺寸仍按旧语义用 `minPaneHeight` clamp（有测试固化），不要擅自改 `clampSize` 轴规则，resize 命令用 `nodeSizeLimits`。`boundsFromOptions(options, overrides)` 供 mount currentBounds 复用。
 
+50. **背景滚轮按 flowAxis 滚动**：pointer `onWheel` 除 strip 标签/轨道外，对没有可交互内容的背景区域（gap、layer padding、空 pane 画布、非 button/input 的 header 空白）把滚轮主 delta 映射到最近可滚动 pipe 的 `flowAxis`（横向 root 上竖向滚轮会滚 `scrollLeft`），并 `preventDefault()`；若内部滚动元素能在该方向消费滚轮、或事件与 pipe 同轴且目标在 scroller 内，则不拦截交给原生滚动。不要拦截 `.nl-pipe-strip` / `.nl-pipe-manager` / 表单控件 / `.cm-editor` / iframe。
+51. **单成员 pipe 的显示名**：`nodeTitle` / TUI `chipName` 遇到 `children.length === 1` 的非 root/嵌套 pipe 时递归显示唯一成员的 title（pane.title，或继续深入 singleton pipe）；不要改写或清空 `pipe.label`。第二个子节点加入后 strip 出现/父 chip 回显原 `pipeName`（默认仍是 `Group N`）。root 管理 tab 仍显示 root 自己的 pipeName。
+
 ## 测试
 
 - **单测**：`packages/core/test` + `packages/i18n/test` + `packages/shell-web/test` + `packages/shell-codemirror/test` + `packages/demo/test`，`bun test`
@@ -432,7 +436,7 @@ bun run term        # 终端渲染器（--interactive 进 TUI）
   `.nl-*`；有 transition，几何断言用 `expect.poll`；取消手势用 `PointerEvent("pointercancel")`。
   `extras.spec.ts` 覆盖 root strip/管理 tab/批量操作/pipeName 滚轮与拖拽/中键关闭/双击全屏/三指滚动；
   `edges.spec.ts` 覆盖两段式 edge 激活/点击切模式、拖动不误切模式、长按松手判定、resize bbox（两 pane / 两 pipe）、
-  单成员尾边、触屏 tap 两段激活；
+  末尾子节点 trailing edge（extend-only）、触屏 tap 两段激活；
   `manager-actions.spec.ts` 覆盖默认 root niri、不透明管理 tab、Full niri 不溢出、Web fill/Screen 区分、
   Expand 尺寸/滚动保持/Esc 恢复、flow:tabs 隐藏 DOM/切换、Ungroup + undo、圆角变量覆盖；
   `workbench.spec.ts` 覆盖顶栏清理、两套 dragPreview、快捷键重绑/持久化/Reset、历史 pane、JS shell

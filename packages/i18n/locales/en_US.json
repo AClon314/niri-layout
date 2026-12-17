@@ -30,7 +30,8 @@
     "splitter": {
       "tooltip": {
         "extend": "Edge: extend (drag grows previous) · click: arm · click again: resize · long-press: toggle scroll/tabs",
-        "resize": "Edge: resize (drag moves both) · click: arm · click again: extend · long-press: toggle scroll/tabs"
+        "resize": "Edge: resize (drag moves both) · click: arm · click again: extend · long-press: toggle scroll/tabs",
+        "trailing": "Edge: extend only (drag resizes the last child) · long-press: toggle scroll/tabs"
       }
     },
     "manager": {

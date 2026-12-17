@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { clearLayout } from "./helpers.ts";
+import { clearLayout, replaceShellCode } from "./helpers.ts";
 
 /**
  * v3.1 strip + touch coverage:
@@ -198,6 +198,44 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
     "graph",
     "diagnostics",
   ]);
+});
+
+test("singleton pipe shows its member title but keeps pipeName for when it grows", async ({
+  page,
+}) => {
+  await open(page);
+  const rootStrip = '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-strip';
+  const rootChip = page.locator(`${rootStrip} .nl-pipe-strip-tab[data-child-id="pipe-rail"]`);
+  // pipe-rail is a singleton: parent strip displays the pane title, not Group N.
+  await expect(rootChip).toContainText("list · outline");
+  const storedLabel = await page.evaluate(() => {
+    const pipe = window.__niriDemo.doc().nodes["pipe-rail"] as { label?: string };
+    return pipe.label;
+  });
+  expect(storedLabel).toMatch(/^Group \d+$/);
+
+  // A blank pane added via the JS shell to another singleton pipe follows the
+  // same rule; when a second pane joins, the stored pipeName comes back.
+  await page.keyboard.press("Alt+Shift+E");
+  const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
+  await replaceShellCode(page, shellPane, 'return niri.addPane("blank", { pipeId: "pipe-rail" });');
+  await shellPane.locator(".nl-shell-run").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pipe = window.__niriDemo.doc().nodes["pipe-rail"] as { children: string[] };
+        return pipe.children.length;
+      }),
+    )
+    .toBe(2);
+
+  const rail = page.locator('.nl-pipe[data-node-id="pipe-rail"]');
+  await expect(rail.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label")).toHaveText(storedLabel!);
+  await expect(rail.locator(":scope > .nl-pipe-strip .nl-pipe-strip-tab")).toHaveCount(2);
+  await expect(rail.locator('.nl-pipe-strip-tab[data-child-kind="pane"]').last()).toContainText("blank ·");
+  // Parent strip falls back to the remembered pipeName once the pipe has >1 child.
+  await expect(rootChip).toContainText(storedLabel!);
 });
 
 test("singleton pane has no tabs; joining a second pane forms the group; panes can append into another pipe", async ({

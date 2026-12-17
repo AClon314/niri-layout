@@ -170,6 +170,36 @@ test("native wheel scrolling is left untouched", async ({ page }) => {
   expect(reported).toBeGreaterThan(before + 100);
 });
 
+test("wheel over non-interactive background scrolls along the pipe flowAxis", async ({ page }) => {
+  await page.goto("/");
+  const rootScroller = page.locator(`${WORKBENCH} .nl-pipe.is-root > .nl-pipe-body`);
+  await rootScroller.evaluate((node) => {
+    node.scrollLeft = 0;
+  });
+  const pipe = (await page.locator('.nl-pipe[data-node-id="pipe-source"]').boundingBox())!;
+  // Vertical wheel delta over the gap between root branches scrolls the
+  // horizontal root pipe along its flowAxis instead of doing nothing.
+  await page.mouse.move(pipe.x + pipe.width + 5, pipe.y + 200);
+  await page.mouse.wheel(0, 500);
+  await expect
+    .poll(() => rootScroller.evaluate((node) => node.scrollLeft))
+    .toBeGreaterThan(100);
+
+  // Horizontal wheel delta over a vertical pipe's background scrolls it along
+  // its own flowAxis (y), rather than the horizontal root.
+  await rootScroller.evaluate((node) => {
+    node.scrollLeft = 0;
+  });
+  const nested = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-body');
+  const beforeNested = await nested.evaluate((node) => node.scrollTop);
+  const header = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+  await page.mouse.wheel(120, 0);
+  await expect
+    .poll(() => nested.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(beforeNested);
+});
+
 test("100 panes are one undo step", async ({ page }) => {
   await page.goto("/");
   const before = await snapshot(page);
