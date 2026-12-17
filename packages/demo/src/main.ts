@@ -53,7 +53,6 @@ import {
   OVERLAY_SHOWN,
   STORAGE_KEY,
   makePane,
-  nextPane,
   paneClassOf,
   paneKindOf,
   renderPaneContent,
@@ -556,11 +555,6 @@ function newPane(): Pane {
   return makePane("shell", (id) => id in history.doc.nodes);
 }
 
-function newCyclePane(): Pane {
-  paneSeq += 1;
-  return nextPane(paneSeq, (id) => id in history.doc.nodes);
-}
-
 function newPaneOfKind(kind: PaneKind): Pane {
   paneSeq += 1;
   return makePane(kind, (id) => id in history.doc.nodes);
@@ -931,22 +925,6 @@ function closeAllRoot(): void {
     else commands.push({ type: "remove-pipe", pipeId: childId });
   }
   if (commands.length > 0) commit("close-all", commands);
-}
-
-function addManyPanes(count = 100): void {
-  const doc = history.doc;
-  const pipe = ownerPipeOfPane(doc, activePaneIdOf(doc)) ?? rootPipeOf(doc);
-  if (!pipe) return;
-  const start = pipe.children.length;
-  const commands: LayoutCommand[] = [];
-  let last: Pane | null = null;
-  for (let index = 0; index < count; index += 1) {
-    const pane = newCyclePane();
-    last = pane;
-    commands.push({ type: "insert-pane", pane, parentId: pipe.id, index: start + index });
-  }
-  if (last) commands.push({ type: "focus-pane", paneId: last.id });
-  commit(`insert-pane ×${count}`, commands);
 }
 
 function addManyPanesOfKind(kind: PaneKind, count: number): void {
@@ -1387,14 +1365,6 @@ const ACTIONS: readonly ToolbarAction[] = [
     enabled: () => activePipeOf(history.doc) !== null,
   },
   {
-    id: "stress",
-    label: "+100 panes",
-    hint: "Insert 100 panes as one undo step",
-    category: "Layout",
-    defaultKeys: actionKeys("stress"),
-    run: () => addManyPanes(100),
-  },
-  {
     id: "copy",
     label: "Copy JSON",
     hint: "Copy serialize(doc) to the clipboard",
@@ -1750,7 +1720,6 @@ function buildToolbar(): void {
   addDivider();
   addButton("drag-preview");
   addDivider();
-  addButton("stress");
   addManyPanesControl();
   addDivider();
   addButton("copy");
@@ -2084,7 +2053,10 @@ function renderImportPanel(slot: HTMLElement): () => void {
   fill.addEventListener("click", onFill);
   cancel.addEventListener("click", onCancel);
   requestAnimationFrame(() => {
-    if (document.body.contains(textarea)) {
+    const activeImport = document.querySelector(
+      '[data-settings-embed-tab="import"].is-active',
+    );
+    if (activeImport && document.body.contains(textarea)) {
       textarea.focus();
       textarea.select();
     }

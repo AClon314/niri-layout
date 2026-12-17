@@ -7,12 +7,13 @@
 
 | 概念 | 视觉编码 | DOM / CSS | 说明 |
 | --- | --- | --- | --- |
-| 当前激活 pane | accent **粗外 border**（默认 3px）+ 标题 accent；edge 悬停/拖动期间临时由节点本地虚线/渐变替代 | `.nl-pane.is-active`（`--layout-active-border-width`） | niri 核心视觉；不再有 L 角标或琥珀色相 |
+| 当前激活 pane | accent **粗外 border**（默认 3px）+ 标题 accent，**任何时候都显示**（含 edge 悬停/调整大小中） | `.nl-pane.is-active`（`--layout-active-border-width`） | niri 核心视觉；不再有 L 角标或琥珀色相 |
+| 尺寸尾标 | width×height 默认隐藏，仅 `.nl-root.is-resizing`（拖动边缘实际调整大小）时显示 | `.nl-pane-header-tail` | 节省 header 空间；悬停/结束后不显示 |
 | 滚动区呼吸间隙 | 每个 pipe body 四周内圈 inset（默认 4px，由 `NodeBox.inner` 扣除） | `--layout-scroll-padding` / `LayoutOptions.scrollPadding` | 保证激活 pane 粗 border 与 resize bbox 不被滚动容器裁切；空 niri pipe 新增 pane 也能看到完整四边 |
 | pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
 | extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
 | resize pair（两 pane / 两 pipe） | 非 active peer = **圆角虚线框**；含 active pane 的一侧 = 同一圆角虚线 + 方向渐变（不再画实线 pipe bbox） | `.is-edge-target.is-edge-peer::after` / `.is-edge-fade[data-edge-dir]::after` | 整节点/整 pipe 包裹，不散列内部 pane；无 JS overlay div |
-| edge 长按 / 双击 | 普通单击无动作；长按松手直接切 `extend↔resize`；双击切 `fit` ↔ `maxLength` | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]` | 无需点击预激活；隐藏拖拽/调整期间关闭 transform transition |
+| edge 长按 / 双击 | 普通单击无动作；长按松手直接切 `extend↔resize`；双击切 `fit` ↔ `maxLength`；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |

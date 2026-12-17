@@ -18,20 +18,21 @@ export const SHELL_STYLES = /* css */ `
   --_nl-shell-button-fg: var(--nl-shell-button-fg, var(--_nl-shell-fg));
   --_nl-shell-font: var(--nl-shell-font, var(--layout-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
   --_nl-shell-mono: var(--nl-shell-mono, var(--_nl-shell-font));
-  --_nl-shell-editor-height: var(--nl-shell-editor-height, 180px);
+  --_nl-shell-editor-height: var(--nl-shell-editor-height, 140px);
   --_nl-shell-syntax-keyword: var(--nl-shell-syntax-keyword, var(--_nl-shell-accent));
   --_nl-shell-syntax-string: var(--nl-shell-syntax-string, color-mix(in srgb, var(--_nl-shell-accent) 32%, var(--_nl-shell-fg)));
   --_nl-shell-syntax-number: var(--nl-shell-syntax-number, color-mix(in srgb, var(--_nl-shell-accent) 52%, var(--_nl-shell-fg)));
   --_nl-shell-syntax-comment: var(--nl-shell-syntax-comment, color-mix(in srgb, var(--_nl-shell-fg) 52%, transparent));
   --_nl-shell-syntax-invalid: var(--nl-shell-syntax-invalid, #d14343);
 
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-height: 0;
-  padding: 8px 10px 7px;
+  padding: 5px 6px 4px;
   color: var(--_nl-shell-fg);
-  font: 11px/1.45 var(--_nl-shell-font);
+  font: 11px/1.35 var(--_nl-shell-font);
   box-sizing: border-box;
 }
 
@@ -41,13 +42,14 @@ export const SHELL_STYLES = /* css */ `
   box-sizing: border-box;
 }
 
-.nl-shell-head {
+.nl-shell-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex: 0 0 auto;
+  min-width: 0;
   font: 9px/1.2 var(--_nl-shell-mono);
-  letter-spacing: .06em;
+  letter-spacing: .04em;
   color: var(--_nl-shell-muted);
   white-space: nowrap;
 }
@@ -56,14 +58,14 @@ export const SHELL_STYLES = /* css */ `
   color: var(--_nl-shell-accent);
   border: 1px solid var(--_nl-shell-border);
   border-radius: 4px;
-  padding: 1px 4px;
+  padding: 0 3px;
   background: var(--_nl-shell-output-bg);
   text-transform: uppercase;
 }
 
 .nl-shell-runtime {
-  height: 24px;
-  padding: 0 4px;
+  height: 22px;
+  padding: 0 3px;
   background: var(--_nl-shell-code-bg);
   color: var(--_nl-shell-fg);
   border: 1px solid var(--_nl-shell-border);
@@ -71,17 +73,10 @@ export const SHELL_STYLES = /* css */ `
   font: 10px/1.2 var(--_nl-shell-mono);
 }
 
-.nl-shell-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-
 .nl-shell-btn {
   appearance: none;
-  min-height: 24px;
-  padding: 0 8px;
+  min-height: 22px;
+  padding: 0 7px;
   border: 1px solid var(--_nl-shell-border);
   border-radius: 5px;
   background: var(--_nl-shell-button-bg);
@@ -124,15 +119,15 @@ export const SHELL_STYLES = /* css */ `
 .nl-shell-editor {
   display: flex;
   flex-direction: column;
-  min-height: 130px;
+  min-height: 100px;
   font: 11px/1.5 var(--_nl-shell-mono);
 }
 
 .nl-shell-code {
   width: 100%;
-  min-height: 130px;
+  min-height: 100px;
   resize: vertical;
-  padding: 8px;
+  padding: 6px;
   background: var(--_nl-shell-code-bg);
   color: var(--_nl-shell-fg);
   border: 1px solid var(--_nl-shell-border);
@@ -159,30 +154,31 @@ export const SHELL_STYLES = /* css */ `
 
 .nl-shell-output {
   margin: 0;
-  min-height: 46px;
-  max-height: 180px;
+  min-height: 0;
+  max-height: 140px;
   overflow: auto;
-  padding: 8px;
+  padding: 5px 6px;
   background: var(--_nl-shell-output-bg);
   color: var(--_nl-shell-fg);
   border: 1px solid var(--_nl-shell-soft-border);
   border-radius: 6px;
-  font: 10.5px/1.45 var(--_nl-shell-mono);
+  font: 10.5px/1.4 var(--_nl-shell-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.nl-shell-output[data-empty="true"] { display: none; }
 
+/* Assistive-only security note (no vertical row). */
 .nl-shell-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex: 0 0 auto;
-  padding-top: 4px;
-  border-top: 1px dashed var(--_nl-shell-soft-border);
-  color: var(--_nl-shell-muted);
-  font: 9px/1.2 var(--_nl-shell-mono);
-  letter-spacing: .05em;
-  text-transform: uppercase;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .nl-shell-foot > span {

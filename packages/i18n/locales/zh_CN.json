@@ -403,11 +403,6 @@
           "hint": "循环切换当前管道的标签与颜色（set-pipe-meta）",
           "category": "布局"
         },
-        "stress": {
-          "label": "+100 窗格",
-          "hint": "作为一步撤销插入 100 个窗格",
-          "category": "布局"
-        },
         "copy": {
           "label": "复制 JSON",
           "hint": "把 serialize(doc) 复制到剪贴板",
@@ -648,11 +643,11 @@
           "title": "指针",
           "dragPane": "拖动窗格标题栏可将窗格移入任意管道或嵌套分组（4px 阈值、落点指示线、边缘自动滚动）。悬停另一窗格时使用两层命中区域：外层 X 沿匹配轴重排/加入，内层菱形总是创建新的嵌套子管道；Shift 提升到最近的同轴祖先。拖出布局外会把窗格包裹进新管道。",
           "clickChip": "点击分组条带标签可聚焦组内子节点。中键关闭子标签页（设置标签固定且不可关闭）。",
-          "settingsTab": "点击 pipeName 标签打开设置面板：这是一个内嵌的竖向标签管道，分段 tabs / keys / import json 各是一个受保护的 fit-content pane。tabs 勾选后关闭所选，或使用关闭其他 / 全部关闭 / 打开 / 重命名 / + 窗格，以及 Full niri、Web 铺满、屏幕全屏、展开、取消分组和条带位置 <select>；keys 编辑快捷键，import json 导入文档；根管道还提供 Layers。Esc 关闭。",
+          "settingsTab": "点击 pipeName 标签打开设置面板：这是一个受保护的内嵌竖向多 pane 管道，tabs / keys / import json 在同一原生滚动区中从上到下堆叠，每个是 fit-content pane。可在设置管道内拖动 pane 头栏或条带 chip 重排（不会脱离布局/新建嵌套管道）；拖动 splitter 调整 pane 高度（双击 splitter 恢复 fit）；点击条带 chip 会把对应 pane 滚入视野并聚焦。tabs 区勾选后关闭所选，或使用关闭其他 / 全部关闭 / 打开 / 重命名 / + 窗格，以及 Full niri、Web 铺满、屏幕全屏、展开、取消分组和条带位置 <select>；keys 编辑快捷键，import json 导入文档；根管道还提供 Layers。Esc 关闭。",
           "wheel": "在 pipeName 上滚轮可循环切换该管道的标签页；拖动 pipeName 可移动整个管道。在不可交互的背景区域（间隙、padding、空窗格）滚轮会沿最近管道的 flowAxis 滚动；固定“+”的分隔阴影只在标签溢出时显示。",
           "empty": "点击任意空布局区域立即插入窗格，或按 Alt+T。添加窗格/管道默认创建 JS Shell；blank 窗格主体为空，适合无干扰截图。 顶栏类型 + 数量 + 按钮会一次把 N 个所选类型 pane 加入当前管道（单步撤销），例如 blank ×5。",
           "add": "点击条带的“+”向该管道插入新窗格。拖动条带标签可重排、加入其他管道，或拖出布局把窗格分离到新管道。",
-          "edges": "悬停或拖动边缘：高亮直接用 CSS 画在真实节点上（对侧节点为圆角虚线框，活动侧为带方向的虚线渐变），因此自动跟随滚动、resize 预览与过渡；边缘激活期间临时用渐变替代实线活动边框。每个管道末尾子节点都有仅 extend 的尾边（不会切换模式）。所有圆角统一用 --layout-radius。",
+          "edges": "当前激活 pane 始终显示粗强调边框，调整大小时也不例外。悬停或拖动边缘：高亮直接用 CSS 画在真实节点上，对侧是圆角虚线框，含 active/被调整的一侧是指向被拖边缘方向的虚线渐变（active pane 位于被调整节点内部时朝边缘方向，例如右侧边缘对应右半渐变）。右下角 width×height 只在正在调整大小的过程中显示。每个管道末尾子节点都有仅 extend 的尾边（不会切换模式）；所有圆角统一用 --layout-radius。",
           "clickEdge": "单击边缘无动作（不再预激活）；拖动按当前模式（extend 或 resize）调整大小。",
           "longPress": "按住不动约 500ms 后松手，直接切换所属管道的 extend ↔ resize —— 不需要先点击或激活边缘。按住后拖动则改为调整大小；末尾尾边不会切换模式。",
           "doubleClick": "双击标题让该窗格或管道 Full niri（根标题为原生全屏）。双击边缘在调整对象的 fit-content 与 max-length 之间切换（max-length 为 none 时回退 100% 父容器长度）。",
@@ -672,7 +667,7 @@
         },
         "demo": {
           "title": "演示",
-          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand。内置两个演示场景：code-graph 与模拟 Blender 工作区。新增 iframe 窗格可嵌入本地沙箱 srcdoc 模拟内容（或在标题中写 http(s) URL），支持分批压力测试。en_US / zh_CN 纯 JSON 词典位于 @niri-layout/i18n，可注入任意宿主 i18n 框架。"
+          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand；顶栏类型 <select> + 数量 <input> + + 按钮可一次把 N 个所选类型 pane 加入当前管道（单步撤销）。内置两个演示场景：code-graph 与模拟 Blender 工作区。iframe 窗格可嵌入本地沙箱 srcdoc 模拟内容或 http(s) URL，底部带地址栏与刷新按钮（内置 Three.js demo、niri-layout Pages/repo、OSM、example.com 等预设），使用 lazy loading，关闭时清空并移除 iframe。en_US / zh_CN 纯 JSON 词典位于 @niri-layout/i18n，可注入任意宿主 i18n 框架。"
         }
       }
     },

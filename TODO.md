@@ -49,6 +49,7 @@
 | M6.32 | 设置面板升级为内嵌竖向 tabs pipe（`.nl-pipe` / `nl-pipe-body[data-flow=y]` 原生滚动 / `nl-pipe-track` / strip），分区 `tabs` / `keys` / `import json`；runtime-only `data-protected`，不可 dissolve、tabs 不可拖出/加入其它 pipe；Strip 按钮改 `<select>`；strip `+` 仅溢出时显示阴影；空布局 `.nl-root overflow:clip` 不再可滚；Alt+ArrowLeft/Right 接管避免浏览器前进后退；e2e 覆盖 | ✅ | 2026-12-17 |
 | M6.33 | 视觉/交互打磨：primary 按钮对比度、下伸部 line-height、设置 3 tabs 变 protected fit-content panes、长按 edge 直接切 extend↔resize（移除点击预激活）、双击 edge 切 fit↔maxLength、统一 `--layout-radius`、node-local CSS 圆角虚线/渐变 edge 高亮、`maxLength` 可继承 trait（默认100%，none 唯一无限制写法，支持 %/px/vw/vh/vmin/vmax）、demo 顶栏类型+数量+`+` 批量插入 | ✅ | 2026-12-17 |
 | M6.34 | 对抗审计：resize 高亮从 JS overlay div 迁到真实节点 CSS `::after`（滚动/过渡/预览自动跟随）；移除 `.nl-pane-drop-x` 死几何/三角计算；drop indicator/line/hint 跨帧复用；CSS 半径单一 token；其余 splitter hitbox/drop hit-test/camera 保留 JS 的证据与边界 | ✅ | 2026-12-17 |
+| M6.35 | 精修：去掉顶栏 +100 panes；active pane 粗 border 始终显示；pipe 宽度 resize fade 按边缘方向（右/下/左/上）；tail 尺寸仅 `.is-resizing` 显示；settings pipe 改为 stacked fit-content panes（同竖向多 pane）支持内部 reorder/resize、拖出取消；JS shell 单行工具条/无可见 footer/空输出隐藏/140px 编辑器；iframe 底部地址栏 + datalist 预设（Three.js、niri Pages/GitHub、OSM 等）+ 刷新 + 关闭清理；验证 iframe 离屏策略 | ✅ | 2026-12-17 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 
@@ -136,7 +137,7 @@ Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 - [x] 统一 ungroup 原语：非 root pipe 去除子节点后剩 1 子自动提升到父槽位并传播 size，空 pipe 清理；core 结构命令共用 promote/normalize。
 - [x] 组合/解体尺寸记忆：group/wrap 继承槽位宽度（anchor pane / 源列），跨轴 move 清旧 token，dissolve 跨轴传播 pipe 宽度。
 - [x] 条带位置 `stripPosition: bottom|top|left|right`（继承/null 重置）+ 命令 + settings 循环 + 纵向滚动/拖拽；NodeBox `inner/stripRect` 统一几何。
-- [x] 视觉状态区分：正常 active pane = accent 粗外 border；edge 悬停/拖动时用真实节点本地 CSS `::after` 圆角虚线（peer）/方向渐变（active 或调整侧），`.is-edge-active` 期间临时隐藏实线 active border；无 `.nl-resize-bbox`/`.nl-resize-fade` overlay；drop target 只涂 body；Expand/Screen 状态属性；UX 审计与 Mermaid 在 `UX.md`。
+- [x] 视觉状态区分：正常 active pane = accent 粗外 border；edge 悬停/拖动时用真实节点本地 CSS `::after` 圆角虚线（peer）/方向渐变（active 或调整侧），active border 始终显示（M6.35 起不再隐藏）；无 `.nl-resize-bbox`/`.nl-resize-fade` overlay；drop target 只涂 body；Expand/Screen 状态属性；UX 审计与 Mermaid 在 `UX.md`。
 - [x] X 视觉精简：外圈 X/分界线隐藏、仅 accent 内圈菱形 4 段可见；reorder/hoist 改用已有 edge 插入线（无 hint/overlay）；同向新建 pipe 保留 pane 原 flowAxis 长度（group `paneSizes` / wrap `paneSize`）。
 - [x] Demo 顶栏去掉品牌与 Pane/Pipe +/-，undo/redo 用 ↶/↷；全局快捷键设置（VSCode 式，`Mod+/`）；历史 pane；browser JS shell + bridge 契约；pane 头栏 × 按钮。
 - [x] Demo 顶栏继续收敛：去掉 Group/Clear/Keys/Import/Layers，入口迁入 root settings（`renderPipeSettingsActions`）；Layers 面板嵌入 `.nl-root` 顶层；NO PANES 点击空白新增 pane；`scrollPadding`/`--layout-scroll-padding` 滚动间隙；pipeName 保留大小写；shell `close_all()`。

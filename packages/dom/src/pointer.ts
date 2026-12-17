@@ -420,6 +420,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     edgeHighlightTargets.push(node);
   }
 
+  function edgeTrailingDir(axis: "x" | "y"): "right" | "down" {
+    return axis === "x" ? "right" : "down";
+  }
+
+  function edgeLeadingDir(axis: "x" | "y"): "left" | "up" {
+    return axis === "x" ? "left" : "up";
+  }
+
   function fadeDirFor(
     target: NodeBox,
     activeBox: NodeBox | undefined,
@@ -477,22 +485,27 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (mode === "resize" && nextBox) {
       const beforeActive = containsActive(nodeId);
       const afterActive = containsActive(nextBox.id);
+      // The edge belongs to the previous node (trailing side); the next node
+      // sees it on its leading side. When the active pane lives inside the
+      // target, the fade points toward that edge (e.g. resizing a vertical
+      // pipe from its right border fades the right half, independent of which
+      // pane inside the pipe is active).
       markEdgeTarget(
         nodeId,
         beforeActive ? "active" : "peer",
-        beforeActive ? fadeDirFor(box, activeBox, axis) : undefined,
+        beforeActive ? edgeTrailingDir(axis) : undefined,
       );
       markEdgeTarget(
         nextBox.id,
         afterActive ? "active" : "peer",
-        afterActive ? fadeDirFor(nextBox, activeBox, axis) : undefined,
+        afterActive ? edgeLeadingDir(axis) : undefined,
       );
     } else {
       const activeInside = containsActive(nodeId);
       markEdgeTarget(
         nodeId,
         activeInside ? "active" : "adjust",
-        fadeDirFor(box, activeBox, axis),
+        activeInside ? edgeTrailingDir(axis) : fadeDirFor(box, activeBox, axis),
       );
     }
     host.root.classList.add("is-edge-active");

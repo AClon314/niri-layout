@@ -586,13 +586,6 @@ export const LAYOUT_STYLES = `
   -webkit-mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
   mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
 }
-/* Edge hover/drag highlight replaces the persistent solid selection ring so
-   the dashed fade is the only edge affordance while an edge is active. */
-.nl-root.is-edge-active .nl-pane.is-active {
-  border-color: var(--layout-pane-border);
-  box-shadow: none;
-  transition: none;
-}
 
 .nl-root .nl-pane-body {
   order: 1;
@@ -649,13 +642,15 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pane-header-tail {
   order: 2;
   margin-left: auto;
-  display: flex;
+  display: none;
   align-items: center;
   gap: var(--layout-ui-gap);
   font-size: var(--layout-font-size-xs);
   opacity: .55;
   font-variant-numeric: tabular-nums;
 }
+/* Show width×height only while a pane/pipe is actually being resized. */
+.nl-root.is-resizing .nl-pane-header-tail { display: flex; }
 
 /* --- resize handles ----------------------------------------------------- */
 
@@ -746,7 +741,7 @@ export const LAYOUT_STYLES = `
   background: transparent;
 }
 .nl-root .nl-pipe-settings-embed > .nl-pipe-body {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -755,6 +750,8 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-embed > .nl-pipe-body > .nl-pipe-track {
   min-height: 0;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   margin: var(--layout-scroll-padding, 4px);
 }
 .nl-root .nl-settings-pane {
@@ -777,11 +774,50 @@ export const LAYOUT_STYLES = `
   flex: 0 0 auto;
   overflow: visible;
 }
-.nl-root .nl-settings-pane > .nl-pane-header {
-  cursor: default;
-  touch-action: pan-y;
+/* Explicitly resized settings pane: its own body scrolls inside the fixed
+   height; the outer settings pipe body also scrolls the stack. */
+.nl-root .nl-settings-pane[data-settings-resized="true"] { overflow: hidden; }
+.nl-root .nl-settings-pane[data-settings-resized="true"] > .nl-pane-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
+.nl-root .nl-settings-pane > .nl-pane-header {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.nl-root .nl-pipe-settings-embed.is-settings-reordering { user-select: none; cursor: grabbing; }
 .nl-root .nl-settings-pane > .nl-pane-header .nl-pane-title { color: inherit; }
+.nl-root .nl-settings-pane.is-settings-focus > .nl-pane-header .nl-pane-title { color: var(--layout-accent); }
+/* Reorder drop markers use native box-shadow (no JS geometry). */
+.nl-root .nl-settings-pane[data-settings-drop="before"] { box-shadow: inset 0 2px 0 var(--layout-accent); }
+.nl-root .nl-settings-pane[data-settings-drop="after"] { box-shadow: inset 0 -2px 0 var(--layout-accent); }
+.nl-root .nl-settings-pane.is-settings-drag-source,
+.nl-root .nl-settings-embed-tab.is-settings-drag-source { opacity: .45; }
+.nl-root .nl-settings-splitter {
+  position: relative;
+  flex: 0 0 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.nl-root .nl-settings-splitter::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 3px;
+  height: 2px;
+  border-radius: var(--layout-radius);
+  background: var(--layout-splitter-color);
+  opacity: var(--layout-splitter-opacity, 0);
+  transition: opacity 120ms ease, background 120ms ease;
+}
+.nl-root .nl-settings-splitter:hover::after,
+.nl-root .nl-settings-splitter.is-resizing::after {
+  opacity: 1;
+  background: var(--layout-splitter-active-color);
+}
 .nl-root .nl-settings-pane .nl-pane-content { overflow: visible; min-height: 0; }
 .nl-root .nl-settings-pane .nl-pipe-settings-panel {
   display: flex;

@@ -256,6 +256,26 @@ test("double-click an edge toggles fit ↔ max-length; none falls back to 100%",
   );
 });
 
+test("width×height tail is hidden normally and appears only while resizing", async ({ page }) => {
+  await open(page);
+  const tail = page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header-tail');
+  await expect(tail).toBeHidden();
+  await hoverEdge(page, SOURCE_EDGE);
+  await expect(tail).toBeHidden();
+  const { x, y } = await edgeCenter(page, SOURCE_EDGE);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 14, { steps: 4 });
+  await expect(page.locator(".nl-root")).toHaveClass(/is-resizing/);
+  await expect(tail).toBeVisible();
+  await expect(tail).toContainText("×");
+  await page.mouse.move(x, y + 24, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  await expect(page.locator(".nl-root")).not.toHaveClass(/is-resizing/);
+  await expect(tail).toBeHidden();
+});
+
 test("edges are hidden visually by default, but stay interactive and can be shown via API/CSS", async ({
   page,
 }) => {
@@ -334,7 +354,7 @@ test("active pane border returns after edge hover; extend highlight is a rounded
   expect(hover.sourceClasses).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-fade"]));
   expect(hover.sourceRole).toBe("adjust");
   expect(hover.sourceDir).toBe("down");
-  expect(hover.diagShadow).toBe("none");
+  expect(hover.diagShadow).toContain("3px");
   expect(hover.overlayCount).toBe(0);
 
   const sourcePseudo = await pseudoState(page, '.nl-pane[data-pane-id="source"]');
@@ -377,8 +397,39 @@ test("active pane border returns after edge hover; extend highlight is a rounded
   );
   expect(activeSource.role).toBe("active");
   expect(activeSource.dir).toBe("down");
-  expect(activeSource.shadow).toBe("none");
+  expect(activeSource.shadow).toContain("3px");
   expect(activeSource.solidBboxes).toBe(0);
+});
+
+test("active pane inside a pipe: resizing pipe width fades the edge-facing half (right), not vertical", async ({
+  page,
+}) => {
+  await open(page);
+  // Activate diagnostics inside pipe-source, then hover its right edge (root x).
+  const diagHeader = (await page.locator('.nl-pane[data-pane-id="diagnostics"] .nl-pane-header').boundingBox())!;
+  await page.mouse.click(diagHeader.x + 30, diagHeader.y + diagHeader.height / 2);
+  await page.waitForTimeout(160);
+  const edge = '.nl-pipe.is-root .nl-splitter[data-node-id="pipe-source"]';
+  await hoverEdge(page, edge);
+  const state = await page.evaluate(() => {
+    const pipe = document.querySelector('.nl-pipe[data-node-id="pipe-source"]') as HTMLElement;
+    const active = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
+    return {
+      role: pipe.dataset.edgeRole,
+      dir: pipe.dataset.edgeDir,
+      classes: [...pipe.classList],
+      activeShadow: getComputedStyle(active).boxShadow,
+    };
+  });
+  expect(state.role).toBe("active");
+  expect(state.dir).toBe("right");
+  expect(state.classes).toEqual(
+    expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
+  );
+  // Active pane keeps its thick border while resizing.
+  expect(state.activeShadow).toContain("3px");
+  const pseudo = await pseudoState(page, '.nl-pipe[data-node-id="pipe-source"]');
+  expect(pseudo?.mask).toContain("to right");
 });
 
 test("resize pair uses one rounded dashed style: peer outline + active-side fade, with no overlay divs", async ({
@@ -416,7 +467,7 @@ test("resize pair uses one rounded dashed style: peer outline + active-side fade
   expect(states.diag.classes).toEqual(
     expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
   );
-  expect(states.diag.dir).toBe("down");
+  expect(states.diag.dir).toBe("up");
   expect(states.overlays).toBe(0);
 
   const peerPseudo = await pseudoState(page, '.nl-pane[data-pane-id="source"]');
@@ -474,6 +525,7 @@ test("resize pair between two pipes highlights the whole pipes, not descendant p
   expect(states.graph.classes).toEqual(
     expect.arrayContaining(["is-edge-target", "is-edge-fade", "is-edge-active-target"]),
   );
+  expect(states.graph.dir).toBe("right");
   expect(states.source.role).toBe("peer");
   expect(states.source.classes).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-peer"]));
   expect(states.paneTargets).toBe(0);

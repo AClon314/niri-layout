@@ -1880,11 +1880,45 @@ kbd {
   display: block;
   width: 100%;
   height: 200px;
-  min-height: 160px;
+  min-height: 140px;
   border: 1px solid var(--mock-border);
   border-radius: 6px;
   background: #0b1117;
 }
+.demo-iframe-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.demo-iframe-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--field-border);
+  border-radius: 5px;
+  background: var(--field-bg);
+  color: var(--text-strong);
+  font: 10px/1.35 var(--mono);
+}
+.demo-iframe-url:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.demo-iframe-reload {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--field-border);
+  border-radius: 5px;
+  background: var(--btn-bg);
+  color: var(--text-strong);
+  font: 600 14px/1.15 var(--mono);
+  cursor: pointer;
+}
+.demo-iframe-reload:hover { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); }
 
 /* --- mock Blender scenario (dark DCC workspace) -------------------------- */
 

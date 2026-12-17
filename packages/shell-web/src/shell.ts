@@ -90,7 +90,10 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   const root = div("nl-shell");
   root.dataset.pane = pane.id;
 
-  const head = div("nl-shell-head");
+  // One compact top bar: tag, runtime, Run/Clear, status. The old separate
+  // head, toolbar and footer rows wasted vertical space; foot copy stays in
+  // the DOM for assistive tech (visually hidden via CSS).
+  const bar = div("nl-shell-bar");
   const tag = document.createElement("span");
   tag.className = "nl-shell-tag";
   tag.textContent = "js";
@@ -109,19 +112,17 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     runtimeSelect.appendChild(node);
   }
   runtimeSelect.value = current.runtime;
-  head.append(tag, runtimeSelect);
-
-  const bar = div("nl-shell-toolbar");
   const runBtn = button("nl-shell-btn nl-shell-btn-primary nl-shell-run", t("shell.toolbar.run"));
   const clearBtn = button("nl-shell-btn nl-shell-clear", t("shell.toolbar.clear"));
   const status = document.createElement("span");
   status.className = "nl-shell-status";
-  bar.append(runBtn, clearBtn, status);
+  bar.append(tag, runtimeSelect, runBtn, clearBtn, status);
 
   const editorSlot = div("nl-shell-editor");
   const output = document.createElement("pre");
   output.className = "nl-shell-output";
   output.setAttribute("aria-label", t("shell.output.ariaLabel"));
+  output.dataset.empty = "true";
 
   const foot = div("nl-shell-foot");
   const footLeft = document.createElement("span");
@@ -130,7 +131,7 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   footRight.textContent = pane.id;
   foot.append(footLeft, footRight);
 
-  root.append(head, bar, editorSlot, output, foot);
+  root.append(bar, editorSlot, output, foot);
   slot.appendChild(root);
 
   const refresh = (): void => {
@@ -142,6 +143,7 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
           ? t("shell.status.bridgeRuntime")
           : t("shell.status.bridgeUnavailable");
     output.textContent = current.output || t("shell.output.placeholder");
+    output.dataset.empty = current.output ? "false" : "true";
     runBtn.disabled = current.running;
   };
 

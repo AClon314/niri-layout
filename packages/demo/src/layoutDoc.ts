@@ -742,16 +742,43 @@ function iframeSource(pane: Pane): { src?: string; srcdoc?: string } {
   return { srcdoc: mock };
 }
 
+export interface IframePreset {
+  label: string;
+  url: string;
+}
+
+/** Embed-friendly presets (sites without frame-blocking headers). GitHub's
+ * repository page itself sends X-Frame-Options: DENY, so the Pages demo is
+ * the embeddable niri-layout URL; both are listed for convenience. */
+export const IFRAME_PRESETS: readonly IframePreset[] = [
+  { label: "Three.js — FPS game demo", url: "https://threejs.org/examples/games_fps.html" },
+  { label: "Three.js — Animation keyframes", url: "https://threejs.org/examples/webgl_animation_keyframes.html" },
+  { label: "Three.js — Ocean shaders", url: "https://threejs.org/examples/webgl_shaders_ocean.html" },
+  { label: "niri-layout — GitHub Pages demo", url: "https://aclon314.github.io/niri-layout/" },
+  { label: "niri-layout — GitHub repo (external only)", url: "https://github.com/AClon314/niri-layout" },
+  { label: "OpenStreetMap embed", url: "https://www.openstreetmap.org/export/embed.html?bbox=-0.1%2C51.5%2C-0.09%2C51.51&layer=mapnik" },
+  { label: "Example.com", url: "https://example.com/" },
+];
+
 function iframeHtml(pane: Pane): string {
   const { src, srcdoc } = iframeSource(pane);
   const attrs = src
     ? `src="${escapeHtml(src)}" sandbox="allow-scripts allow-forms allow-popups"`
     : `srcdoc="${escapeHtml(srcdoc ?? "")}" sandbox="allow-same-origin"`;
+  const listId = `iframe-presets-${pane.id}`;
+  const options = IFRAME_PRESETS.map(
+    (preset) =>
+      `<option value="${escapeHtml(preset.url)}" label="${escapeHtml(preset.label)}"></option>`,
+  ).join("");
   return (
     `<div class="demo demo-iframe" data-pane="${escapeHtml(pane.id)}">` +
-    `<div class="demo-head"><span class="tag">iframe</span><span>${escapeHtml(src ? "external url" : "local mock")}</span><span>${escapeHtml(pane.id)}</span></div>` +
+    `<div class="demo-head"><span class="tag">iframe</span><span class="demo-iframe-source">${escapeHtml(src ? "external url" : "local mock")}</span><span>${escapeHtml(pane.id)}</span></div>` +
     `<iframe class="demo-iframe-frame" title="${escapeHtml(pane.title ?? pane.id)}" loading="lazy" referrerpolicy="no-referrer" ${attrs}></iframe>` +
-    `<div class="demo-foot"><span>sandboxed embed</span><span class="mono">${escapeHtml(pane.id)}</span></div>` +
+    `<div class="demo-iframe-bar">` +
+    `<input class="demo-iframe-url" type="url" list="${escapeHtml(listId)}" value="${escapeHtml(src ?? "")}" placeholder="mock · paste a URL or pick a preset" spellcheck="false" aria-label="Iframe address">` +
+    `<button type="button" class="demo-iframe-reload" title="Reload iframe" aria-label="Reload iframe">↻</button>` +
+    `<datalist id="${escapeHtml(listId)}">${options}</datalist>` +
+    `</div>` +
     `</div>`
   );
 }
@@ -798,10 +825,77 @@ export function paneBodyHtml(pane: Pane): string {
 
 /**
  * Shared pane-content renderer for the main app, the pop-out page and PiP.
- * Mount options expect `(pane, slot) => void`; the body is deterministic.
+ * Mount options expect `(pane, slot) => void | cleanup`; the body is
+ * deterministic. Iframe panes wire their address bar/reload button and return
+ * a cleanup that blanks and removes the iframe on pane close.
  */
-export function renderPaneContent(pane: Pane, slot: HTMLElement): void {
+export function renderPaneContent(pane: Pane, slot: HTMLElement): void | (() => void) {
   slot.innerHTML = paneBodyHtml(pane);
+  const root = slot.querySelector<HTMLElement>(".demo-iframe");
+  if (!root) return;
+  const frame = root.querySelector<HTMLIFrameElement>(".demo-iframe-frame");
+  const input = root.querySelector<HTMLInputElement>(".demo-iframe-url");
+  const reload = root.querySelector<HTMLButtonElement>(".demo-iframe-reload");
+  const source = root.querySelector<HTMLElement>(".demo-iframe-source");
+  if (!frame || !input || !reload || !source) return;
+  const initial = iframeSource(pane);
+  const mockSrcdoc = initial.srcdoc ?? "";
+  const applyUrl = (raw: string): void => {
+    const value = raw.trim();
+    if (!value) {
+      frame.removeAttribute("src");
+      frame.setAttribute("srcdoc", mockSrcdoc);
+      frame.setAttribute("sandbox", "allow-same-origin");
+      source.textContent = "local mock";
+      return;
+    }
+    let valid = false;
+    try {
+      const parsed = new URL(value);
+      valid = parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      input.setCustomValidity("Enter an http(s) URL or leave empty for the local mock");
+      input.reportValidity();
+      return;
+    }
+    input.setCustomValidity("");
+    frame.removeAttribute("srcdoc");
+    frame.setAttribute("src", value);
+    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+    source.textContent = "external url";
+  };
+  const onInputChange = (): void => applyUrl(input.value);
+  const onInputKey = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    applyUrl(input.value);
+  };
+  const onReload = (): void => {
+    if (frame.hasAttribute("srcdoc")) {
+      const doc = frame.getAttribute("srcdoc") ?? "";
+      frame.removeAttribute("srcdoc");
+      frame.setAttribute("srcdoc", doc);
+    } else {
+      const src = frame.getAttribute("src") ?? "";
+      frame.setAttribute("src", "about:blank");
+      if (src) frame.setAttribute("src", src);
+    }
+  };
+  input.addEventListener("change", onInputChange);
+  input.addEventListener("keydown", onInputKey);
+  reload.addEventListener("click", onReload);
+  return () => {
+    input.removeEventListener("change", onInputChange);
+    input.removeEventListener("keydown", onInputKey);
+    reload.removeEventListener("click", onReload);
+    // Release the browsing context / subresources promptly on pane close.
+    frame.removeAttribute("srcdoc");
+    frame.setAttribute("src", "about:blank");
+    frame.remove();
+  };
 }
 
 /** Shared `paneClass` option so pane colour accents match in every surface. */

@@ -371,6 +371,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   let settingsPipeId: NodeId | null = null;
   const settingsSelection = new Set<NodeId>();
   const settingsActiveTab = new Map<NodeId, string>();
+  const settingsPaneOrder = new Map<NodeId, string[]>();
+  const settingsPaneSizes = new Map<string, number>();
+  let suppressSettingsClick = false;
   let fillNodeId: NodeId | null = null;
   let fillMode: FillMode = "niri";
   let fillScreen = false;
@@ -1110,23 +1113,56 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     activate(childId, { by: "settings", camera: "nearest", closeSettings: true });
   }
 
+  function syncSettingsActive(panel: HTMLElement, tabId: string): void {
+    for (const chip of panel.querySelectorAll<HTMLElement>("[data-settings-embed-tab]")) {
+      const active = chip.dataset.settingsEmbedTab === tabId;
+      chip.classList.toggle("is-active", active);
+      chip.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    for (const pane of panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]")) {
+      const active = pane.dataset.settingsPanel === tabId;
+      pane.classList.toggle("is-settings-focus", active);
+    }
+  }
+
+  function scrollSettingsTab(panel: HTMLElement, tabId: string): void {
+    const body = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-embed > .nl-pipe-body",
+    );
+    if (!body) return;
+    const pane = Array.from(
+      panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]"),
+    ).find((item) => item.dataset.settingsPanel === tabId);
+    if (!pane) return;
+    const bodyRect = body.getBoundingClientRect();
+    const paneRect = pane.getBoundingClientRect();
+    const targetTop = body.scrollTop + (paneRect.top - bodyRect.top);
+    if (
+      targetTop < body.scrollTop ||
+      targetTop + paneRect.height > body.scrollTop + body.clientHeight
+    ) {
+      body.scrollTop = Math.max(0, targetTop - 2);
+    }
+  }
+
   function onSettingsClick(event: MouseEvent, pipeId: NodeId): void {
+    if (suppressSettingsClick) {
+      suppressSettingsClick = false;
+      return;
+    }
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     const embedTab = target.closest<HTMLElement>("[data-settings-embed-tab]");
     if (embedTab?.dataset.settingsEmbedTab) {
       const nextTab = embedTab.dataset.settingsEmbedTab;
-      if (settingsActiveTab.get(pipeId) !== nextTab) {
-        settingsActiveTab.set(pipeId, nextTab);
-        const record = nodes.get(pipeId);
-        if (record?.kind === "pipe") {
-          record.settingsKey = "";
-          renderSettingsPanel(record);
-          record.settings
-            ?.querySelector<HTMLElement>(`[data-settings-embed-tab="${nextTab}"]`)
-            ?.focus({ preventScroll: true });
-        }
+      settingsActiveTab.set(pipeId, nextTab);
+      const record = nodes.get(pipeId);
+      const panel = record?.kind === "pipe" ? record.settings : null;
+      if (panel) {
+        syncSettingsActive(panel, nextTab);
+        scrollSettingsTab(panel, nextTab);
       }
+      embedTab.focus({ preventScroll: true });
       return;
     }
     const focusButton = target.closest<HTMLElement>("[data-settings-focus]");
@@ -1273,6 +1309,235 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     record.settingsKey = "";
   }
 
+  interface SettingsPaneEntry {
+    pane: HTMLElement;
+    content: HTMLElement;
+    splitter: HTMLElement;
+  }
+
+  function bindSettingsInteractions(
+    record: PipeRecord,
+    panel: HTMLElement,
+    embed: HTMLElement,
+    embedBody: HTMLElement,
+    embedTrack: HTMLElement,
+    orderedTabs: Array<{ id: string; label: string }>,
+    embedTabs: HTMLElement,
+    settingsPanes: Map<string, SettingsPaneEntry>,
+  ): void {
+    let detachActive: (() => void) | null = null;
+    const cleanup = (): void => {
+      detachActive?.();
+      detachActive = null;
+      panel.removeEventListener("pointerdown", onPointerDown);
+      panel.removeEventListener("dblclick", onDoubleClick);
+    };
+    record.settingsCleanups.push(cleanup);
+
+    const paneElements = (): HTMLElement[] =>
+      orderedTabs
+        .map((tab) => settingsPanes.get(tab.id)?.pane)
+        .filter((pane): pane is HTMLElement => Boolean(pane));
+
+    const clearDropMarks = (): void => {
+      for (const pane of paneElements()) delete pane.dataset.settingsDrop;
+    };
+
+    const onDoubleClick = (event: MouseEvent): void => {
+      const target = event.target as Element | null;
+      if (!(target instanceof Element)) return;
+      const splitter = target.closest<HTMLElement>(".nl-settings-splitter");
+      if (!splitter?.dataset.settingsSplitter) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const tabId = splitter.dataset.settingsSplitter;
+      const entry = settingsPanes.get(tabId);
+      if (!entry) return;
+      entry.pane.style.removeProperty("height");
+      delete entry.pane.dataset.settingsResized;
+      settingsPaneSizes.delete(`${record.id}:${tabId}`);
+    };
+
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Element | null;
+      if (!(target instanceof Element)) return;
+      if (detachActive) return;
+
+      // Resize: drag a splitter after any settings pane (trailing splitter
+      // resizes the last pane). CSS flex flow moves following panes natively.
+      const splitter = target.closest<HTMLElement>(".nl-settings-splitter");
+      if (splitter?.dataset.settingsSplitter) {
+        if (event.button !== 0) return;
+        const tabId = splitter.dataset.settingsSplitter;
+        const entry = settingsPanes.get(tabId);
+        if (!entry) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const pointerId = event.pointerId;
+        const startY = event.clientY;
+        const startHeight = Math.max(48, entry.pane.getBoundingClientRect().height);
+        const key = `${record.id}:${tabId}`;
+        entry.splitter.classList.add("is-resizing");
+        try {
+          entry.splitter.setPointerCapture(pointerId);
+        } catch {
+          // best effort
+        }
+        const move = (ev: PointerEvent): void => {
+          if (ev.pointerId !== pointerId) return;
+          ev.preventDefault();
+          const next = Math.max(48, Math.round(startHeight + ev.clientY - startY));
+          entry.pane.style.height = px(next);
+          entry.pane.dataset.settingsResized = "true";
+          settingsPaneSizes.set(key, next);
+        };
+        const detach = (): void => {
+          doc.removeEventListener("pointermove", move);
+          doc.removeEventListener("pointerup", up);
+          doc.removeEventListener("pointercancel", cancel);
+          entry.splitter.classList.remove("is-resizing");
+          try {
+            if (entry.splitter.hasPointerCapture(pointerId)) {
+              entry.splitter.releasePointerCapture(pointerId);
+            }
+          } catch {
+            // already released
+          }
+          detachActive = null;
+        };
+        const up = (ev: PointerEvent): void => {
+          if (ev.pointerId === pointerId) detach();
+        };
+        const cancel = (ev: PointerEvent): void => {
+          if (ev.pointerId === pointerId) detach();
+        };
+        doc.addEventListener("pointermove", move);
+        doc.addEventListener("pointerup", up);
+        doc.addEventListener("pointercancel", cancel);
+        detachActive = detach;
+        return;
+      }
+
+      // Reorder: drag a settings pane header or a settings strip chip inside
+      // the embedded settings pipe only. Leaving the body cancels the drop;
+      // no detach / wrap / nested pipe is ever created here.
+      if (target.closest("input, select, textarea, button:not([data-settings-embed-tab])")) return;
+      const chip = target.closest<HTMLElement>("[data-settings-embed-tab]");
+      const header = target.closest<HTMLElement>(".nl-settings-pane > .nl-pane-header");
+      let tabId: string | undefined;
+      let sourcePane: HTMLElement | undefined;
+      if (chip?.dataset.settingsEmbedTab) {
+        tabId = chip.dataset.settingsEmbedTab;
+        sourcePane = settingsPanes.get(tabId)?.pane;
+      } else if (header) {
+        const pane = header.closest<HTMLElement>(".nl-settings-pane");
+        tabId = pane?.dataset.settingsPanel;
+        sourcePane = pane ?? undefined;
+      }
+      if (!tabId || !sourcePane) return;
+      if (event.button !== 0) return;
+      const pointerId = event.pointerId;
+      const startY = event.clientY;
+      const sourceEl = chip ?? header!;
+      let moved = false;
+      let dropIndex: number | null = null;
+
+      const move = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pointerId) return;
+        if (!moved && Math.abs(ev.clientY - startY) < 4) return;
+        if (!moved) {
+          moved = true;
+          ev.preventDefault();
+          embed.classList.add("is-settings-reordering");
+          sourceEl.classList.add("is-settings-drag-source");
+        }
+        const rect = embedBody.getBoundingClientRect();
+        if (ev.clientY < rect.top || ev.clientY > rect.bottom) {
+          dropIndex = null;
+          clearDropMarks();
+          return;
+        }
+        const others = paneElements().filter((pane) => pane !== sourcePane);
+        let index = 0;
+        for (const pane of others) {
+          const rect2 = pane.getBoundingClientRect();
+          if (ev.clientY > rect2.top + rect2.height / 2) index += 1;
+          else break;
+        }
+        dropIndex = index;
+        clearDropMarks();
+        if (others.length === 0) return;
+        if (index < others.length) others[index]!.dataset.settingsDrop = "before";
+        else others.at(-1)!.dataset.settingsDrop = "after";
+      };
+      const apply = (): void => {
+        if (dropIndex === null) return;
+        const ids = orderedTabs.map((tab) => tab.id);
+        const from = ids.indexOf(tabId!);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        const insert = Math.max(0, Math.min(ids.length, dropIndex));
+        ids.splice(insert, 0, tabId!);
+        if (from === insert) return;
+        settingsPaneOrder.set(record.id, ids);
+        const nextTabs: Array<{ id: string; label: string }> = [];
+        for (const id of ids) {
+          const tab = orderedTabs.find((item) => item.id === id);
+          if (tab) nextTabs.push(tab);
+        }
+        orderedTabs.splice(0, orderedTabs.length, ...nextTabs);
+        for (const id of ids) {
+          const entry = settingsPanes.get(id);
+          if (!entry) continue;
+          embedTrack.append(entry.pane, entry.splitter);
+          const button = Array.from(embedTabs.children).find(
+            (child) => (child as HTMLElement).dataset.settingsEmbedTab === id,
+          );
+          if (button) embedTabs.append(button);
+        }
+      };
+      const detach = (): void => {
+        doc.removeEventListener("pointermove", move);
+        doc.removeEventListener("pointerup", up);
+        doc.removeEventListener("pointercancel", cancel);
+        embed.classList.remove("is-settings-reordering");
+        sourceEl.classList.remove("is-settings-drag-source");
+        clearDropMarks();
+        detachActive = null;
+      };
+      const up = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pointerId) return;
+        if (moved && dropIndex !== null) apply();
+        const wasMoved = moved;
+        detach();
+        if (wasMoved) {
+          suppressSettingsClick = true;
+          win.setTimeout(() => {
+            suppressSettingsClick = false;
+          }, 0);
+        }
+      };
+      const cancel = (ev: PointerEvent): void => {
+        if (ev.pointerId !== pointerId) return;
+        const wasMoved = moved;
+        detach();
+        if (wasMoved) {
+          suppressSettingsClick = true;
+          win.setTimeout(() => {
+            suppressSettingsClick = false;
+          }, 0);
+        }
+      };
+      doc.addEventListener("pointermove", move);
+      doc.addEventListener("pointerup", up);
+      doc.addEventListener("pointercancel", cancel);
+      detachActive = detach;
+    };
+
+    panel.addEventListener("pointerdown", onPointerDown);
+    panel.addEventListener("dblclick", onDoubleClick);
+  }
+
   function renderSettingsPanel(record: PipeRecord): void {
     ensureSettingsPanel(record);
     const panel = record.settings;
@@ -1305,7 +1570,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     let activeTab = settingsActiveTab.get(record.id) ?? "tabs";
     if (!allTabs.some((tab) => tab.id === activeTab)) activeTab = "tabs";
     settingsActiveTab.set(record.id, activeTab);
-    const key = `i18n:${i18nRevision()}|tab:${activeTab}|tabs:${allTabs
+    // Normalize the runtime order before computing the re-render key so a
+    // fresh open does not trigger a second rebuild on the next resize/render.
+    const normalizedOrder: Array<{ id: string; label: string }> = [];
+    for (const id of settingsPaneOrder.get(record.id) ?? []) {
+      const tab = allTabs.find((item) => item.id === id);
+      if (tab && !normalizedOrder.includes(tab)) normalizedOrder.push(tab);
+    }
+    for (const tab of allTabs) {
+      if (!normalizedOrder.includes(tab)) normalizedOrder.push(tab);
+    }
+    settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
+    const key = `i18n:${i18nRevision()}|tab:${activeTab}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
       .map((tab) => `${tab.id}:${tab.label}`)
       .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|${[...settingsSelection]
       .sort()
@@ -1321,15 +1597,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     record.settingsCleanups = [];
     panel.replaceChildren();
 
-    // The settings is an embedded vertical (flowAxis: "y") tabs pipe: its
-    // strip switches between the built-in "tabs" section and host tabs such
-    // as keys / import JSON.
+    // The settings pipe is a protected runtime vertical (flowAxis: "y")
+    // multi-pane pipe: all sections (tabs / keys / import json) are visible,
+    // stacked panes with native scrolling, resize splitters and reorder drags.
+    // It is not a doc node; drags never leave it or create nested pipes.
+    const orderedTabs = [...normalizedOrder];
+
     const embed = el("div", {
       className: "nl-pipe nl-pipe-settings-embed",
       attrs: {
         role: "group",
         "data-flow": "y",
-        "data-flow-mode": "tabs",
+        "data-flow-mode": "scroll",
         "data-strip-position": "bottom",
         "data-settings-embed": "true",
         "data-protected": "true",
@@ -1339,33 +1618,45 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       className: "nl-pipe-body",
       attrs: { "data-flow": "y" },
     });
-    const embedTrack = el("div", { className: "nl-pipe-track" });
-    // Protected runtime panes: each settings tab is a real `.nl-pane` sized
-    // to fit its content (the embedded vertical tabs pipe only shows/focuses
-    // one pane at a time; the others stay mounted as hidden placeholders).
-    const settingsPanes = new Map<NodeId, { pane: HTMLElement; content: HTMLElement }>();
-    for (const tab of allTabs) {
+    const embedTrack = el("div", { className: "nl-pipe-track nl-settings-track" });
+    const settingsPanes = new Map<string, SettingsPaneEntry>();
+    for (const tab of orderedTabs) {
       const selected = tab.id === activeTab;
       const pane = el("div", {
-        className: "nl-pane nl-settings-pane" + (selected ? "" : " is-tab-hidden"),
+        className: "nl-pane nl-settings-pane" + (selected ? " is-settings-focus" : ""),
         attrs: {
-          role: "tabpanel",
+          role: "region",
           "data-settings-panel": tab.id,
           "data-protected": "true",
-          "aria-hidden": selected ? "false" : "true",
+          "aria-label": tab.label,
         },
       });
+      const sizeKey = `${record.id}:${tab.id}`;
+      const savedSize = settingsPaneSizes.get(sizeKey);
+      if (typeof savedSize === "number" && Number.isFinite(savedSize) && savedSize > 0) {
+        pane.style.height = px(savedSize);
+        pane.dataset.settingsResized = "true";
+      }
       const paneBody = el("div", { className: "nl-pane-body" });
       const content = el("div", { className: "nl-pane-content nl-pipe-settings-panel" });
       paneBody.appendChild(content);
       const header = el("div", { className: "nl-pane-header" });
       header.appendChild(el("span", { className: "nl-pane-title", text: tab.label }));
       pane.append(paneBody, header);
-      embedTrack.appendChild(pane);
-      settingsPanes.set(tab.id, { pane, content });
+      const splitter = el("div", {
+        className: "nl-settings-splitter",
+        attrs: {
+          role: "separator",
+          "aria-orientation": "horizontal",
+          "data-settings-splitter": tab.id,
+          title: t("dom.splitter.tooltip.extend"),
+        },
+      });
+      embedTrack.append(pane, splitter);
+      settingsPanes.set(tab.id, { pane, content, splitter });
     }
     embedBody.appendChild(embedTrack);
-    const content = settingsPanes.get(activeTab)!.content;
+
     const embedStrip = el("div", {
       className: "nl-pipe-strip",
       attrs: {
@@ -1375,7 +1666,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       },
     });
     const embedTabs = el("div", { className: "nl-pipe-strip-tabs" });
-    for (const tab of allTabs) {
+    for (const tab of orderedTabs) {
       const selected = tab.id === activeTab;
       const button = el("button", {
         className: "nl-pipe-strip-tab nl-settings-embed-tab" + (selected ? " is-active" : ""),
@@ -1394,15 +1685,35 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     embedStrip.appendChild(embedTabs);
     embed.append(embedBody, embedStrip);
     panel.appendChild(embed);
+    bindSettingsInteractions(
+      record,
+      panel,
+      embed,
+      embedBody,
+      embedTrack,
+      orderedTabs,
+      embedTabs,
+      settingsPanes,
+    );
 
-    if (activeTab !== "tabs") {
-      const hostTab = hostTabs.find((tab) => tab.id === activeTab);
-      if (hostTab) {
-        const cleanup = hostTab.render(content, { pipeId: record.id, root: rootPipe });
-        if (typeof cleanup === "function") record.settingsCleanups.push(cleanup);
-      }
-      return;
+    // Render every section, not just the focused tab; switching chips scrolls
+    // to the existing pane and preserves all content/DOM state.
+    for (const tab of orderedTabs) {
+      if (tab.id === "tabs") continue;
+      const hostTab = hostTabs.find((item) => item.id === tab.id);
+      if (!hostTab) continue;
+      const cleanup = hostTab.render(settingsPanes.get(tab.id)!.content, {
+        pipeId: record.id,
+        root: rootPipe,
+      });
+      if (typeof cleanup === "function") record.settingsCleanups.push(cleanup);
     }
+    if (activeTab !== orderedTabs[0]?.id) {
+      win.requestAnimationFrame(() => {
+        if (panel.isConnected) scrollSettingsTab(panel, activeTab);
+      });
+    }
+    const content = settingsPanes.get("tabs")!.content;
 
     const head = el("div", { className: "nl-pipe-settings-head" });
     const titleWrap = el("div", { className: "nl-pipe-settings-title-wrap" });

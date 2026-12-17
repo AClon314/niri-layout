@@ -99,7 +99,7 @@
               <dt>Click a group strip chip</dt>
               <dd>Focus that child inside its group — siblings stay visible (a pipe is a tab group, not a hidden-tab slot). Middle-click closes a child tab (settings tab is pinned/not closable)</dd>
               <dt>Click the pipeName tab</dt>
-              <dd>Open the settings pane: an embedded vertical tabs pipe with sections <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong> (each a protected fit-content pane). The <strong>tabs</strong> section ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
+              <dd>Open the settings pane: a protected embedded vertical multi-pane pipe where <strong>tabs</strong> / <strong>keys</strong> / <strong>import json</strong> are stacked, scrollable fit-content panes. Reorder them by dragging pane headers or strip chips inside the settings pipe (dragging outside cancels; no detach/nested pipe), and drag splitters to resize (double-click resets fit). The <strong>tabs</strong> pane ticks members for <strong>Close selected</strong>, or uses <strong>Close others / Close all / Open / Rename / + Pane</strong>, plus actions <strong>Full niri</strong> (fill layout root), <strong>Web fill</strong> (fill browser viewport), <strong>Screen</strong> (native Fullscreen API), <strong>Expand</strong> (enlarge in layout keeping scroll; Esc collapses), <strong>Ungroup</strong> (dissolve into parent, undoable), and a <strong>Strip</strong> edge <code>&lt;select&gt;</code> (bottom / top / left / right). <strong>keys</strong> edits shortcuts, <strong>import json</strong> loads a document; the root also hosts <strong>Layers</strong>. Close all clears the root (same as the shell's <code>niri.close_all()</code>). pipeName preserves the case you type. Esc closes it</dd>
               <dt>Wheel over pipeName · drag pipeName</dt>
               <dd>Wheel cycles the pipe's tabs quickly (the camera follows the newly active tab if it is off-screen); dragging pipeName moves the whole pipe (drop on another pipe to nest it, outside the layout to move it to root)</dd>
               <dt>Empty layout (NO PANES) · add pane / pipe</dt>
@@ -194,9 +194,12 @@
               Use the <strong>scenario</strong> selector to switch between <strong>code-graph</strong> and a
               mock <strong>Blender</strong> workspace (3D viewport, outliner, properties, timeline, tool rail).
               The <strong>iframe</strong> pane kind embeds sandboxed local <code>srcdoc</code> content, or a
-              real http(s) URL when the pane title carries one; the toolbar kind <code>&lt;select&gt;</code> +
+              real http(s) URL from the bottom address bar (presets include Three.js demos, niri-layout GitHub Pages / repo,
+              OSM, example.com) with a reload button; the toolbar kind <code>&lt;select&gt;</code> +
               count <code>&lt;input&gt;</code> + <code>+</code> button adds N panes of the chosen kind to the current pipe
-              as one undo step (e.g. blank ×5 or iframe ×8 for gradual stress testing). The <strong>lang</strong> selector
+              as one undo step (e.g. blank ×5 or iframe ×8 for gradual stress testing). Closing a pane blanks and removes
+              its iframe. Offscreen iframes keep their DOM with <code>loading="lazy"</code> and browser throttling; niri-layout
+              does not virtualize host pane content. The <strong>lang</strong> selector
               switches <strong>en_US / zh_CN</strong> from pure JSON catalogs in <code>@niri-layout/i18n</code>;
               any host i18n framework can inject the same catalog or a custom <code>{ t, locale, revision }</code>
               translator into <code>mountLayout</code>, <code>mountShellPane</code> and pop-out mounts.

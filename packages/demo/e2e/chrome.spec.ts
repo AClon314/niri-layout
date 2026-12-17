@@ -25,7 +25,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   const settings = await openRootSettings(page);
   const embed = settings.locator(".nl-pipe-settings-embed");
   await expect(embed).toHaveAttribute("data-flow", "y");
-  await expect(embed).toHaveAttribute("data-flow-mode", "tabs");
+  await expect(embed).toHaveAttribute("data-flow-mode", "scroll");
   await expect(embed).toHaveAttribute("data-protected", "true");
   await expect(embed).not.toHaveAttribute("data-node-id");
   await expect(settings.locator("[data-settings-embed-tab]")).toHaveText([
@@ -33,12 +33,15 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
     "keys",
     "import json",
   ]);
-  // The three settings tabs are protected runtime panes (fit-content height),
-  // not plain tab panels; hidden panes stay mounted.
+  // The three settings tabs are protected runtime panes (fit-content height)
+  // stacked/scrollable in a normal vertical pipe: all visible at once.
   const settingsPanes = settings.locator(".nl-settings-pane");
   await expect(settingsPanes).toHaveCount(3);
-  await expect(settings.locator('.nl-settings-pane[data-settings-panel="tabs"]')).toBeVisible();
-  await expect(settings.locator('.nl-settings-pane[data-settings-panel="keys"]')).toBeHidden();
+  for (const id of ["tabs", "keys", "import"]) {
+    await expect(settings.locator(`.nl-settings-pane[data-settings-panel="${id}"]`)).toBeVisible();
+  }
+  await expect(settings.locator(".nl-settings-splitter")).toHaveCount(3);
+  await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(0);
   const hiddenPaneCount = await settingsPanes.evaluateAll((panes) =>
     panes.map((pane) => ({
       protected: pane.getAttribute("data-protected"),
@@ -74,6 +77,10 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
 
   await keyTab.click();
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
+  const embedBodyLocator = settings.locator(".nl-pipe-settings-embed > .nl-pipe-body");
+  await expect
+    .poll(() => embedBodyLocator.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(100);
   await expect(settings.locator("#shortcuts-list .shortcut-row").first()).toBeVisible();
   await expect(settings.locator("#shortcuts-search")).toBeVisible();
   const embedBody = settings.locator(".nl-pipe-settings-embed > .nl-pipe-body");
@@ -247,4 +254,77 @@ test("strip tab/label text and primary buttons have enough line box for descende
   for (const metric of Object.values(metrics)) {
     expect(metric.lineHeight).toBeGreaterThanOrEqual(metric.fontSize * 1.25);
   }
+});
+
+
+test("settings vertical pipe panes support resize + reorder inside only, without touching the doc", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  const beforeDoc = await page.evaluate(() => window.__niriDemo.serialize());
+  const tabsPane = settings.locator('.nl-settings-pane[data-settings-panel="tabs"]');
+
+  // Resize the first settings pane by dragging its splitter down.
+  const tabsHeight0 = (await tabsPane.boundingBox())!.height;
+  const splitterBox = (await settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]').boundingBox())!;
+  await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2 + 42, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const tabsHeight1 = (await tabsPane.boundingBox())!.height;
+  expect(tabsHeight1).toBeGreaterThan(tabsHeight0 + 25);
+  await expect(tabsPane).toHaveAttribute("data-settings-resized", "true");
+  // Double-click the splitter resets that pane to fit-content.
+  await settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]').dblclick();
+  await page.waitForTimeout(100);
+  expect(Math.abs((await tabsPane.boundingBox())!.height - tabsHeight0)).toBeLessThan(2);
+
+  // Drag the keys chip above the tabs pane: reorders runtime panes + chips.
+  const keysChip = settings.locator('[data-settings-embed-tab="keys"]');
+  const chipBox = (await keysChip.boundingBox())!;
+  const bodyBox = (await settings.locator(".nl-pipe-settings-embed > .nl-pipe-body").boundingBox())!;
+  await page.mouse.move(chipBox.x + chipBox.width / 2, chipBox.y + chipBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(chipBox.x + 40, bodyBox.y + 160, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(140);
+  const order = await page.evaluate(() => {
+    const embed = document.querySelector(".nl-pipe-settings-embed") as HTMLElement;
+    return {
+      panes: Array.from(embed.querySelectorAll<HTMLElement>(".nl-settings-pane")).map(
+        (pane) => pane.dataset.settingsPanel,
+      ),
+      chips: Array.from(embed.querySelectorAll<HTMLElement>("[data-settings-embed-tab]")).map(
+        (chip) => chip.dataset.settingsEmbedTab,
+      ),
+    };
+  });
+  expect(order.panes).toEqual(["keys", "tabs", "import"]);
+  expect(order.chips).toEqual(["keys", "tabs", "import"]);
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
+
+  // Dragging a settings chip outside the embedded body cancels (no detach, no
+  // nested pipe, no doc mutation).
+  const importChip = settings.locator('[data-settings-embed-tab="import"]');
+  const ib = (await importChip.boundingBox())!;
+  await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(20, 20, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+  const afterOutside = await page.evaluate(() => {
+    const embed = document.querySelector(".nl-pipe-settings-embed") as HTMLElement;
+    return {
+      panes: Array.from(embed.querySelectorAll<HTMLElement>(".nl-settings-pane")).map(
+        (pane) => pane.dataset.settingsPanel,
+      ),
+      pipes: Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pipe").length,
+      doc: window.__niriDemo.serialize(),
+    };
+  });
+  expect(afterOutside.panes).toEqual(["keys", "tabs", "import"]);
+  expect(afterOutside.pipes).toBe(9);
+  expect(afterOutside.doc).toBe(beforeDoc);
 });

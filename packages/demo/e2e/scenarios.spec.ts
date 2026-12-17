@@ -228,3 +228,58 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   await page.keyboard.press("Alt+q");
   await expect.poll(() => paneCount(page)).toBe(before - 1);
 });
+
+test("iframe pane bottom address bar: presets, URL apply, reload and local mock restore", async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator("#add-kind-select").selectOption("iframe");
+  await page.locator("#add-count-input").fill("1");
+  await page.locator("#add-count-button").click();
+  const pane = page.locator(".nl-pane.pane-kind-iframe").last();
+  await expect(pane).toBeVisible();
+  const frame = pane.locator(".demo-iframe-frame");
+  await expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
+  await expect(frame).toHaveAttribute("loading", "lazy");
+  await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+  await expect(await frame.getAttribute("srcdoc")).toContain("iframe");
+
+  // The address datalist includes embed-friendly presets: Three.js demos and
+  // the niri-layout GitHub repo / Pages demo.
+  await expect(pane.locator(".demo-iframe-url")).toHaveAttribute("list", /iframe-presets-/);
+  const presets = await pane.locator("datalist option").evaluateAll((options) =>
+    options.map((option) => ({
+      value: (option as HTMLOptionElement).value,
+      label: option.getAttribute("label") ?? "",
+    })),
+  );
+  expect(presets.some((item) => item.value.includes("threejs.org/examples/") && item.label.includes("Three.js"))).toBe(true);
+  expect(presets.some((item) => item.value === "https://github.com/AClon314/niri-layout")).toBe(true);
+  expect(presets.some((item) => item.value === "https://aclon314.github.io/niri-layout/")).toBe(true);
+
+  const url = pane.locator(".demo-iframe-url");
+  const sentinel = "https://threejs.org/examples/games_fps.html";
+  await url.fill(sentinel);
+  await url.press("Enter");
+  await expect(frame).toHaveAttribute("src", sentinel);
+  await expect(frame).not.toHaveAttribute("srcdoc", /./);
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+  await expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");
+  await expect(pane.locator(".demo-iframe-source")).toHaveText("external url");
+
+  await pane.locator(".demo-iframe-reload").click();
+  await expect(frame).toHaveAttribute("src", sentinel);
+
+  // Emptying the address restores the local sandboxed mock.
+  await url.fill("");
+  await url.dispatchEvent("change");
+  await expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
+  await expect(frame).not.toHaveAttribute("src", /./);
+  await expect(await frame.getAttribute("srcdoc")).toContain("iframe");
+  await expect(pane.locator(".demo-iframe-source")).toHaveText("local mock");
+
+  // Closing the pane removes its iframe DOM.
+  await pane.locator(".pane-close-btn").click();
+  await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(0);
+  await expect(page.locator(".demo-iframe-frame")).toHaveCount(0);
+});

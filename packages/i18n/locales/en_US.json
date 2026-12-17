@@ -403,11 +403,6 @@
           "hint": "Cycle the active pipe's label + colour (set-pipe-meta)",
           "category": "Layout"
         },
-        "stress": {
-          "label": "+100 panes",
-          "hint": "Insert 100 panes as one undo step",
-          "category": "Layout"
-        },
         "copy": {
           "label": "Copy JSON",
           "hint": "Copy serialize(doc) to the clipboard",
@@ -648,11 +643,11 @@
           "title": "Pointer",
           "dragPane": "Drag a pane header to move the pane into any pipe or nested group (4px threshold, drop indicator, edge auto-scroll). Hovering another pane uses two hit layers: the outer X reorders/joins on the matching axis, while the inner diamond always creates a new nested child pipe; Shift hoists into the nearest matching-axis ancestor. Dropping outside the layout wraps the pane into a new pipe.",
           "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the settings tab is pinned and not closable).",
-          "settingsTab": "Click the pipeName tab to open the settings panell, an embedded vertical tabs pipe whose sections are protected fit-content panes: tabs / keys / import json. tabs selects members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
+          "settingsTab": "Click the pipeName tab to open the settings panel, an embedded protected vertical multi-pane pipe: tabs / keys / import json are stacked fit-content panes in one native-scroll region. Drag pane headers or strip chips to reorder inside the settings pipe (never detach / create nested pipes); drag the splitters to resize a pane (double-click a splitter to reset to fit). Clicking a strip chip scrolls/focuses its pane. In tabs select members for Close selected, or use Close others / Close all / Open / Rename / + Pane, plus Full niri, Web fill, Screen, Expand, Ungroup and a Strip edge <select>. keys edits shortcuts, import json loads a doc; root also hosts Layers. Esc closes it.",
           "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe. Wheel over non-interactive background (gaps, padding, empty panes) scrolls the nearest pipe along its flowAxis; the pinned \"+\" separator shadow appears only when chips overflow.",
           "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. The toolbar kind + count + button adds N panes of the chosen kind to the current pipe in one undo step (e.g. blank ×5). Add pane / add pipe default to a JS shell; blank panes have an empty body for distraction-free screenshots.",
           "add": "Click the strip “+” to insert a new pane into that pipe. Drag strip chips to reorder, join another pipe, or drag outside the layout to detach a pane into a new pipe.",
-          "edges": "Hover or drag an edge: the highlight is drawn with CSS on the real node (rounded dashed outline for the peer, directional dashed fade toward the active pane) so it follows scroll, resize previews and transitions. While an edge is active the solid active border is temporarily replaced by that fade. Every pipe's last child has an extend-only trailing edge (never toggles mode). Unify radii with --layout-radius.",
+          "edges": "Active panes keep their thick accent border at all times, including while resizing. Hover or drag an edge: CSS on the real node draws a rounded dashed peer outline and a directional dashed fade on the active/adjust side (when the active pane is inside the resized node the fade points toward the dragged edge, e.g. right half on a right border). The width×height tail shows only while a resize is actively changing size. Every pipe's last child has an extend-only trailing edge (never toggles mode); all radii use --layout-radius.",
           "clickEdge": "A plain click on an edge is inert (no arming). Dragging resizes in the current mode (extend or resize).",
           "longPress": "Hold still and release after ~500ms to toggle the owning pipe directly between extend ↔ resize — no prior click or edge activation is needed. Holding then dragging resizes instead; trailing edges never toggle mode.",
           "doubleClick": "Double-click a title to Full niri that pane or pipe (root title: native fullscreen). Double-click an edge to toggle the adjusted child between fit-content and max-length (maxLength none falls back to 100% of the parent length).",
@@ -672,7 +667,7 @@
         },
         "demo": {
           "title": "Demo",
-          "body": "Every toolbar action is a LayoutCommand applied to an immutable LayoutDoc through createHistory. Two demo scenarios are built in: code-graph and a mock Blender workspace. New iframe panes embed local sandboxed srcdoc mock content (or an explicit http(s) URL in the pane title) and can be stress-tested in batches. Pure JSON en_US / zh_CN catalogs live in @niri-layout/i18n and can be injected into any host i18n framework."
+          "body": "Every toolbar action is a LayoutCommand applied to an immutable LayoutDoc through createHistory; the toolbar kind <select> + count <input> + + button adds N panes of a kind to the current pipe in one undo step. Two demo scenarios are built in: code-graph and a mock Blender workspace. Iframe panes embed a local sandboxed srcdoc mock or an http(s) URL, expose a bottom address bar with embed-friendly presets (Three.js demos, niri-layout Pages/repo, OSM, example.com) and a reload button, use lazy loading, and blank/remove their iframe on close. Pure JSON en_US / zh_CN catalogs live in @niri-layout/i18n and can be injected into any host i18n framework."
         }
       }
     },

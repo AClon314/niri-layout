@@ -55,15 +55,15 @@ circular.
 | `Flow: scroll|tabs` | `set-pipe-flow` on the pipe that owns the active pane |
 | `size: fit/fill/420/240` | `set-node-size` on the active pane |
 | `Layers` (root settings) | toggles the layer switcher panel (`focus-layer`, `set-layer-style`); panel lives at the top of `.nl-root` |
-| `+100 panes` | 100 `insert-pane` commands as one undo step (`applyBatch`) |
 | kind + count + `+` | Add N panes of the selected `ALL_PANE_KINDS` type to the current pipe as one undo step (e.g. `blank` ×5 or `iframe` ×8) |
+| iframe bottom bar | Address input + datalist presets (Three.js demos, niri-layout Pages/repo, OSM, etc.) + reload; close blanks/removes the iframe |
 | `Close all` (root settings) / `niri.close_all()` | clears the active root pipe (no demo toolbar Clear button) |
 | `Copy JSON` / `Import JSON` (settings `import json` tab) | `serialize` / `deserialize` (+ repaired-issue warning) |
-| settings tabs | embedded vertical tabs pipe: `tabs` (current batch settings), `keys` (shortcut editor), `import json` (import doc); root action row injects `Layers`; scrollable body with fixed strip |
+| settings panes | protected embedded vertical multi-pane pipe: `tabs` (batch settings), `keys` (shortcut editor), `import json` (import doc) stacked/scrollable fit-content panes; internal reorder + resize splitters (drag outside cancels); root action row injects `Layers`; fixed strip |
 | `Theme` | cycles Auto → Day ink → Night OLED → Warm (persisted separately) |
 | `Density` | cycles Auto → Compact → Default → Touch (typography + spacing + control size; persisted separately) |
 | `Drag: title/whole DOM` | cycles drag preview style (`label` chip ↔ whole pane/pipe DOM clone; persisted separately) |
-| `keys` (settings panel / `Alt+/`) | opens the VSCode-style shortcut editor in the settings panel (search, record, conflict, reset; includes CodeMirror editor commands) |
+| `keys` (settings panel / `Alt+/`) | opens the VSCode-style shortcut editor pane in the settings panel (search, record, conflict, reset; includes CodeMirror editor commands) |
 | empty layout click | NO PANES: clicking blank layout space inserts a pane (`Alt+T` also works) |
 | drag pane onto another pane | two hit layers, only the inner diamond is visible (accent color, four highlight segments): matching-axis outer zones reorder/join in the current parent pipe using the existing pipe edge insertion line (no hint/overlay); mismatched outer zones union with the diamond and emit `group-panes`; inner diamond (75% width/height, ~28% area) always creates a nested pipe even same-axis (Shift hoists via edge line). Same-direction new pipes preserve original implicit pane widths/heights (`paneSizes`/`paneSize`); combining inherits target width; Ungroup and dragging a pane out of a two-pane group flatten singletons into the parent |
 
@@ -83,7 +83,7 @@ Defaults follow niri with **Alt as Mod** (Super on Wayland):
 - `Alt+Y` theme · `Alt+D` density · `Alt+G` drag preview · `Alt+?` (or `?`) help · `Alt+Z` / `Alt+Shift+Z` undo/redo · `Alt+/` shortcut settings.
 - In the JS shell CodeMirror 6 editor: `Ctrl/Cmd+Enter` runs, `Shift+Backspace` deletes the cursor line including its newline, `Alt+Space` (or `Ctrl/Cmd+Space` / typing `.` / `("`) opens completion; these editor commands appear in the **CodeMirror** section of Keys settings and rebind live. The editor chunk is loaded on first shell mount and falls back to a textarea if loading fails.
 - TUI (`src/term.ts`) uses the same Alt vocabulary (parsed from ESC prefix / CSI modifiers) and has headless tests in `test/term.test.ts` (`bun test`).
-- Pointer: drag a pane header or tab (4px threshold, ghost, drop indicator, edge auto-scroll; dragging a pane outside the layout wraps it in a new pipe), click a splitter once to arm and again to toggle `extend`/`resize`, drag a splitter, click a tab, click the strip `+` (separator shadow only when chips overflow), click the pane header `×` (bottom-right, right of the pane size tail) to close that pane. Settings `Strip` is a `<select>` for bottom/top/left/right (core command `set-pipe-strip-position`); vertical strips scroll/drag along y. Settings panel is a protected runtime embedded vertical tabs pipe (tabs/keys/import json): its body scrolls like a pipe body, it cannot be dissolved and its tabs cannot be dragged out/into other pipes.
+- Pointer: drag a pane header or tab (4px threshold, ghost, drop indicator, edge auto-scroll; dragging a pane outside the layout wraps it in a new pipe), click a splitter once to arm and again to toggle `extend`/`resize`, drag a splitter, click a tab, click the strip `+` (separator shadow only when chips overflow), click the pane header `×` (bottom-right, right of the pane size tail) to close that pane. Settings `Strip` is a `<select>` for bottom/top/left/right (core command `set-pipe-strip-position`); vertical strips scroll/drag along y. Settings panel is a protected runtime embedded vertical multi-pane pipe (tabs/keys/import json stacked fit-content panes): it scrolls natively, cannot be dissolved, and its panes can be reordered/resized only inside it (never dragged out or into nested pipes).
 
 ## Persistence & perf
 

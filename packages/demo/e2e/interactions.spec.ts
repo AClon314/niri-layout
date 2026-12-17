@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * v3 interaction coverage for the DOM adapter + pop-out surfaces: pane drag
  * between pipes (ghost + drop indicator), splitter resize, Escape cancellation,
- * native wheel scrolling, the 100-pane stress batch (one undo step), corrupt
+ * native wheel scrolling, corrupt
  * storage, reload persistence (including detached-layer recovery) and all
  * four pop-out forms.
  */
@@ -226,21 +226,6 @@ test("Alt+ArrowLeft at the layout edge is claimed and never navigates browser hi
   await page.waitForTimeout(200);
   expect(page.url()).toBe(before);
   expect(await page.evaluate(() => document.activeElement?.getAttribute("data-pane-id"))).toBe("graph");
-});
-
-test("100 panes are one undo step", async ({ page }) => {
-  await page.goto("/");
-  const before = await snapshot(page);
-  await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(13);
-
-  const started = Date.now();
-  await page.locator('#actions button[data-action="stress"]').click();
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(before.panes + 100);
-  expect(Date.now() - started).toBeLessThan(5000);
-
-  await page.locator('#actions button[data-action="undo"]').click();
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(before.panes);
-  await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(13);
 });
 
 test("corrupt storage falls back to the seed layout with a warning chip", async ({ page }) => {

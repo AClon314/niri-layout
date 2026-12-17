@@ -39,7 +39,6 @@ export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = 
   "strip-cycle": ["Alt+S"],
   "layer-prev": ["Alt+I"],
   "layer-next": ["Alt+U"],
-  stress: [],
   copy: [],
   import: [],
   overlay: ["Alt+O"],
