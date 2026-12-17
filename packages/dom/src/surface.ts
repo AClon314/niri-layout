@@ -17,6 +17,7 @@
  * lets the main renderer hide it.
  */
 import {
+  applyCommand,
   LAYOUT_VERSION,
   layerNodeIds,
   validateCommand,
@@ -41,6 +42,11 @@ export interface SurfaceOptions {
   kind: Exclude<SurfaceKind, "layer">;
   /** Apply a command to the host (usually `history.apply` + `handle.update`). */
   dispatch: (command: LayoutCommand) => void;
+  /**
+   * Apply a batch atomically as one undo step (when supported by the host).
+   * Falls back to repeated `dispatch` calls when omitted.
+   */
+  dispatchBatch?: (commands: readonly LayoutCommand[]) => void;
   /** Entry page URL for `"window"` / `"tab"` surfaces (same origin). */
   url?: string;
   windowName?: string;
@@ -70,42 +76,27 @@ export interface Surface {
   close(): void;
 }
 
-const KNOWN_CSS_VARS = [
-  "--layout-gap",
-  "--layout-padding",
-  "--layout-radius",
-  "--layout-transition",
-  "--layout-header-size",
-  "--layout-font-family",
-  "--layout-font-size",
-  "--layout-font-size-sm",
-  "--layout-font-size-xs",
-  "--layout-control-size",
-  "--layout-ui-gap",
-  "--layout-camera-duration",
-  "--layout-camera-easing",
-  "--layout-accent",
-  "--layout-bg",
-  "--layout-layer-bg",
-  "--layout-pipe-bg",
-  "--layout-pane-bg",
-  "--layout-pane-border",
-  "--layout-pane-header-bg",
-  "--layout-pane-header-fg",
-  "--layout-tab-bg",
-  "--layout-tab-active",
-  "--layout-min-pane-width",
-  "--layout-min-pane-height",
-  "--layout-min-pipe-size",
-  "--layout-max-pipe-size",
-  "--layout-collapsed-width",
-];
+// Theme variables are copied from computed style (all `--*` names), so adding
+// a CSS variable needs no separate allow-list here.
+
 
 /** The slice of `doc` that belongs to `layerId`, ready to be mounted alone. */
 export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
+  // Preserve every document-global property (version, resizeMode,
+  // titleDoubleClick, and any future global fields); only slice layers/nodes.
+  const { layers: _layers, nodes: _nodes, activeLayerId: _active, ...globals } = doc;
+  void _layers;
+  void _nodes;
+  void _active;
   const layer = doc.layers.find((item) => item.id === layerId);
   if (!layer) {
-    return { version: LAYOUT_VERSION, layers: [], nodes: {}, activeLayerId: layerId };
+    return {
+      ...globals,
+      version: doc.version ?? LAYOUT_VERSION,
+      layers: [],
+      nodes: {},
+      activeLayerId: layerId,
+    };
   }
   const nodes: LayoutDoc["nodes"] = {};
   for (const id of layerNodeIds(doc, layerId)) {
@@ -115,7 +106,8 @@ export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   const copy = { ...layer };
   delete copy.detached;
   return {
-    version: LAYOUT_VERSION,
+    ...globals,
+    version: doc.version ?? LAYOUT_VERSION,
     layers: [copy],
     nodes,
     activeLayerId: layerId,
@@ -141,7 +133,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
   let channelPort: BroadcastChannel | null = null;
   let unsubscribe: (() => void) | null = null;
   let closePoll = 0;
-  let popoutUnload: (() => void) | null = null;
+  let popoutPageHide: (() => void) | null = null;
 
   const cleanup = (bringBack: boolean): void => {
     if (closed) return;
@@ -152,9 +144,9 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     }
     unsubscribe?.();
     unsubscribe = null;
-    if (popoutUnload) {
-      doc.defaultView?.removeEventListener?.("pagehide", popoutUnload);
-      popoutUnload = null;
+    if (popoutPageHide) {
+      doc.defaultView?.removeEventListener?.("pagehide", popoutPageHide);
+      popoutPageHide = null;
     }
     try {
       channelPort?.postMessage({ t: "close" });
@@ -274,7 +266,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
   bc.onmessage = (event: MessageEvent) => {
     const msg = event.data as
       | { t: "hello"; layerId?: string }
-      | { t: "command"; cmd?: LayoutCommand }
+      | { t: "commands"; cmds?: unknown }
       | { t: "bye" }
       | undefined;
     if (!msg || typeof msg !== "object") return;
@@ -282,9 +274,28 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
       sendDoc();
       return;
     }
-    if (msg.t === "command" && msg.cmd) {
-      // Main is the single source of truth: re-validate against the live doc.
-      if (validateCommand(handle.doc, msg.cmd) === null) options.dispatch(msg.cmd);
+    if (msg.t === "commands" && Array.isArray(msg.cmds)) {
+      // Main is the single source of truth: validate the whole transaction
+      // against the live doc before dispatching it as one batch.
+      let simulated = handle.doc;
+      const valid: LayoutCommand[] = [];
+      for (const item of msg.cmds) {
+        if (!item || typeof item !== "object") {
+          valid.length = 0;
+          break;
+        }
+        const command = item as LayoutCommand;
+        if (validateCommand(simulated, command) !== null) {
+          valid.length = 0;
+          break;
+        }
+        simulated = applyCommand(simulated, command);
+        valid.push(command);
+      }
+      if (valid.length > 0) {
+        if (options.dispatchBatch) options.dispatchBatch(valid);
+        else for (const command of valid) options.dispatch(command);
+      }
       sendDoc();
       return;
     }
@@ -294,7 +305,8 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
   closePoll = win.setInterval(() => {
     if (popup.closed) cleanup(true);
   }, 400);
-  doc.defaultView?.addEventListener?.("pagehide", () => cleanup(false));
+  popoutPageHide = () => cleanup(false);
+  doc.defaultView?.addEventListener?.("pagehide", popoutPageHide);
 
   options.dispatch({ type: "set-layer-detached", layerId: options.layerId, detached: true });
   return {
@@ -359,7 +371,7 @@ export function mountPopoutPage(
       handle = mountLayout(container, {
         ...mountOptions,
         doc: msg.doc,
-        onCommand: (command) => bc.postMessage({ t: "command", cmd: command }),
+        onCommand: (command) => bc.postMessage({ t: "commands", cmds: [command] }),
       });
       onHandle?.(handle);
     } else {
@@ -403,8 +415,7 @@ function copyThemeVars(source: HTMLElement, target: Document): void {
     const value = computed.getPropertyValue(name).trim();
     if (value) target.documentElement.style.setProperty(name, value);
   };
-  for (const name of KNOWN_CSS_VARS) write(name);
-  // Anything else the host themed with custom properties on the layout root.
+  // Copy every custom property the host themed on the layout root.
   for (let index = 0; index < computed.length; index += 1) {
     const name = computed[index];
     if (name && name.startsWith("--")) write(name);

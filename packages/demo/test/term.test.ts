@@ -190,6 +190,26 @@ describe("TUI session parity with Web flows", () => {
     expect(countPanes().length).toBeGreaterThan(0);
   });
 
+  test("progressive render hooks override pane title/lines and chip label with fallback", () => {
+    const session = createTermSession(seedDoc(), 110, 32, {
+      paneTitle: (pane) => (pane.id === "p-main" ? "TUI CUSTOM TITLE" : undefined),
+      paneLines: (pane) => (pane.id === "p-main" ? ["TUI LINE ONE", "TUI LINE TWO"] : undefined),
+      chipLabel: (node) => (node.kind === "pipe" ? "CUSTOM CHIP" : undefined),
+    });
+    const frame = stripAnsi(session.frame());
+    expect(frame).toContain("TUI CUSTOM TITLE");
+    expect(frame).toContain("TUI LINE ONE");
+    expect(frame).toContain("TUI LINE TWO");
+    expect(frame).toContain("CUSTOM CHIP");
+    // A hook that declines (undefined) falls back to default titles/content.
+    const fallback = createTermSession(seedDoc(), 110, 32, {
+      paneTitle: () => undefined,
+      paneLines: () => undefined,
+      chipLabel: () => undefined,
+    });
+    expect(stripAnsi(fallback.frame())).toContain("p-main");
+  });
+
   test("layers: overlay toggle, layer next/prev, layers panel and help panel", () => {
     const session = createTermSession(undefined, 110, 32);
     expect(session.history.doc.layers.length).toBe(2);

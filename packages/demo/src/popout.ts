@@ -7,7 +7,17 @@
  * window `bye` on unload. Pane hooks (title bar address shell controls, close
  * buttons, live shell) are shared with the main window via `createDemoPaneHooks`.
  */
-import type { LayoutCommand, NodeId, Pane } from "@niri-layout/core";
+import {
+  activeLayer,
+  activeRootPipe,
+  closePipeChildrenCommands,
+  createPipe,
+  planPaneInsertion,
+  rootBranchInsertIndex,
+  type LayoutCommand,
+  type NodeId,
+  type Pane,
+} from "@niri-layout/core";
 import {
   mountPopoutPage,
   type DensityMode,
@@ -24,9 +34,10 @@ import {
 import {
   ALL_PANE_KINDS,
   DEMO_BOUNDS,
+  isExclusivePane,
   loadShellEditorMode,
   makePane,
-  paneKindOf,
+  paneTypeChoices as makePaneTypeChoices,
   resolveNewPaneKind,
   type PaneKind,
 } from "./layoutDoc.ts";
@@ -38,12 +49,7 @@ if (!(root instanceof HTMLElement)) throw new Error("popout: missing #root");
 const i18n = createAppI18n(loadLocale());
 syncDocumentLocale(i18n);
 function paneTypeChoices(): Array<{ id: string; label: string }> {
-  return ALL_PANE_KINDS.map((kind) => ({
-    id: kind,
-    label: i18n.has(`demo.panes.kinds.${kind}.label`)
-      ? i18n.t(`demo.panes.kinds.${kind}.label`)
-      : kind,
-  }));
+  return makePaneTypeChoices((key, fallback) => (i18n.has(key) ? i18n.t(key) : fallback));
 }
 document.title = i18n.t("demo.app.popoutTitle");
 root.setAttribute("aria-label", i18n.t("demo.app.popoutRootAria"));
@@ -96,10 +102,14 @@ let handle: LayoutHandle | null = null;
 let bridge: BroadcastChannel | null = null;
 let paneSeq = 0;
 
-function postCommand(command: LayoutCommand): void {
-  if (!channel) return;
+function postCommands(commands: readonly LayoutCommand[]): void {
+  if (!channel || commands.length === 0) return;
   bridge ??= new BroadcastChannel(`niri-layout:${channel}`);
-  bridge.postMessage({ t: "command", cmd: command });
+  bridge.postMessage({ t: "commands", cmds: [...commands] });
+}
+
+function postCommand(command: LayoutCommand): void {
+  postCommands([command]);
 }
 
 function nextPane(kind: PaneKind, options?: { id?: string; title?: string; size?: Pane["size"] }): Pane | null {
@@ -108,58 +118,71 @@ function nextPane(kind: PaneKind, options?: { id?: string; title?: string; size?
   }
   if (!handle) return null;
   const doc = handle.doc;
+  if (options?.id !== undefined && (!options.id || doc.nodes[options.id])) {
+    throw new Error(`invalid or duplicate pane id "${options.id}"`);
+  }
+  // Never pass a `taken` predicate that always rejects: makePane would loop
+  // forever. Generate a free `pop-*` id in the caller instead.
+  const base = makePane(kind);
+  let id = options?.id;
+  while (!id || doc.nodes[id]) {
+    paneSeq += 1;
+    id = `pop-${paneSeq}-${base.id}`;
+  }
+  return {
+    ...base,
+    id,
+    ...(options?.title !== undefined ? { title: options.title } : {}),
+    ...(options?.size !== undefined ? { size: options.size } : {}),
+  };
+}
+
+function uniquePopPipeId(doc: LayoutHandle["doc"]): string {
   for (;;) {
     paneSeq += 1;
-    const base = makePane(kind, () => true);
-    const id = options?.id && !doc.nodes[options.id] ? options.id : `pop-${paneSeq}-${base.id}`;
-    if (doc.nodes[id]) continue;
-    return {
-      ...base,
-      id,
-      ...(options?.title !== undefined ? { title: options.title } : {}),
-      ...(options?.size !== undefined ? { size: options.size } : {}),
-    };
+    const id = `pop-pipe-${paneSeq}`;
+    if (!doc.nodes[id]) return id;
   }
 }
 
 function activeLayerRoot(doc: LayoutHandle["doc"]) {
-  const layer = doc.layers.find((item) => item.id === doc.activeLayerId) ?? doc.layers[0];
-  if (!layer) return null;
-  const root = doc.nodes[layer.rootId];
-  return root && root.kind === "pipe" ? { layer, root } : null;
-}
-
-function targetPipeIdForActivePane(): NodeId | null {
-  if (!handle) return null;
-  const doc = handle.doc;
-  const info = activeLayerRoot(doc);
-  if (!info) return null;
-  const activePane = info.layer.activePaneId;
-  if (activePane) {
-    for (const node of Object.values(doc.nodes)) {
-      if (node.kind === "pipe" && node.children.includes(activePane)) return node.id;
-    }
-  }
-  return info.root.id;
+  const layer = activeLayer(doc);
+  const root = activeRootPipe(doc);
+  return layer && root ? { layer, root } : null;
 }
 
 function addPaneFromShell(kind: string | undefined, options?: { id?: string; title?: string; size?: Pane["size"]; pipeId?: string }): string | null {
-  const targetPipeId = options?.pipeId ?? targetPipeIdForActivePane();
-  if (!handle || !targetPipeId) return null;
+  if (!handle) return null;
   const doc = handle.doc;
-  const target = doc.nodes[targetPipeId];
-  if (!target || target.kind !== "pipe") return null;
+  const plan = planPaneInsertion(
+    doc,
+    options?.pipeId !== undefined ? { targetPipeId: options.pipeId } : {},
+  );
+  if (!plan) {
+    if (options?.pipeId !== undefined) throw new Error(`unknown pipe "${options.pipeId}"`);
+    return null;
+  }
   // Explicit kind wins; omitted resolves the target pipe's inherited trait.
-  const resolvedKind = kind ?? resolveNewPaneKind(doc, targetPipeId);
+  const resolvedKind = kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
-  postCommand({
-    type: "insert-pane",
-    pane,
-    parentId: targetPipeId,
-    index: target.children.length,
-  });
-  postCommand({ type: "focus-pane", paneId: pane.id });
+  if (plan.wrapNewPipe) {
+    const pipe = createPipe({
+      id: uniquePopPipeId(doc),
+      flowAxis: "y",
+      color: "#4aa8ff",
+      children: [pane.id],
+    });
+    postCommands([
+      { type: "insert-pipe", pipe, parentId: plan.parentId, index: plan.index, panes: [pane] },
+      { type: "focus-pane", paneId: pane.id },
+    ]);
+  } else {
+    postCommands([
+      { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
+      { type: "focus-pane", paneId: pane.id },
+    ]);
+  }
   return pane.id;
 }
 
@@ -171,17 +194,19 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
   const resolvedKind = kind ?? resolveNewPaneKind(doc, info.root.id);
   const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
-  paneSeq += 1;
-  const pipeId = `pop-pipe-${paneSeq}`;
-  postCommand({
-    type: "insert-pipe",
-    pipe: { kind: "pipe", id: pipeId, flowAxis: "x", children: [pane.id] },
-    parentId: info.root.id,
-    index: info.root.children.length,
-    panes: [pane],
+  const pipe = createPipe({
+    id: uniquePopPipeId(doc),
+    flowAxis: "y",
+    label: i18n.t("demo.groups.newGroup"),
+    color: "#c39dff",
+    children: [pane.id],
   });
-  postCommand({ type: "focus-pane", paneId: pane.id });
-  return pipeId;
+  const index = rootBranchInsertIndex(doc, info.root.id, info.layer.activePaneId);
+  postCommands([
+    { type: "insert-pipe", pipe, parentId: info.root.id, index, panes: [pane] },
+    { type: "focus-pane", paneId: pane.id },
+  ]);
+  return pipe.id;
 }
 
 const shellHost: ShellHost = {
@@ -191,14 +216,8 @@ const shellHost: ShellHost = {
   addPipe: (kind, options) => addPipeFromShell(kind, options),
   runAction: (actionId) => {
     if (!handle) return false;
-    if (actionId === "add-pane") {
-      addPaneFromShell(undefined);
-      return true;
-    }
-    if (actionId === "add-pipe") {
-      addPipeFromShell(undefined);
-      return true;
-    }
+    if (actionId === "add-pane") return addPaneFromShell(undefined) !== null;
+    if (actionId === "add-pipe") return addPipeFromShell(undefined) !== null;
     if (actionId === "close-pane") {
       const active = activeLayerRoot(handle.doc)?.layer.activePaneId;
       if (!active) return false;
@@ -211,14 +230,7 @@ const shellHost: ShellHost = {
     if (!handle) return;
     const info = activeLayerRoot(handle.doc);
     if (!info) return;
-    const commands: LayoutCommand[] = [];
-    for (const childId of info.root.children) {
-      const node = handle.doc.nodes[childId];
-      if (!node) continue;
-      if (node.kind === "pane") commands.push({ type: "remove-pane", paneId: childId });
-      else commands.push({ type: "remove-pipe", pipeId: childId });
-    }
-    for (const command of commands) postCommand(command);
+    postCommands(closePipeChildrenCommands(handle.doc, info.root.id));
   },
 };
 
@@ -239,17 +251,14 @@ const hooks = createDemoPaneHooks({
 function addPaneToPipe(pipeId: NodeId): void {
   if (!handle) return;
   const doc = handle.doc;
-  const pipe = doc.nodes[pipeId];
-  if (!pipe || pipe.kind !== "pipe") return;
+  const plan = planPaneInsertion(doc, { targetPipeId: pipeId });
+  if (!plan) return;
   const pane = nextPane(resolveNewPaneKind(doc, pipeId));
   if (!pane) return;
-  postCommand({
-    type: "insert-pane",
-    pane,
-    parentId: pipeId,
-    index: pipe.children.length,
-  });
-  postCommand({ type: "focus-pane", paneId: pane.id });
+  postCommands([
+    { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
+    { type: "focus-pane", paneId: pane.id },
+  ]);
 }
 
 function renamePipe(pipeId: NodeId): void {
@@ -264,7 +273,7 @@ function renamePipe(pipeId: NodeId): void {
 
 mountPopoutPage(root, {
   ...hooks,
-  paneExclusive: (pane) => paneKindOf(pane) === "iframe",
+  paneExclusive: isExclusivePane,
   paneTypes: paneTypeChoices,
   bounds: DEMO_BOUNDS,
   interactive: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },

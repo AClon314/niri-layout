@@ -7,6 +7,7 @@
  * plain `pane.title` from the core document.
  */
 import type { Pane } from "@niri-layout/core";
+import type { PaneRenderContext } from "@niri-layout/dom";
 import {
   mountShellPane,
   type ShellEditorLoader,
@@ -36,22 +37,36 @@ export interface DemoPaneHookEnv {
 
 export interface DemoPaneHooks {
   paneClass: (pane: Pane) => string;
-  renderPane: (pane: Pane, slot: HTMLElement) => void | (() => void);
-  renderPaneTitle: (pane: Pane, slot: HTMLElement) => void | (() => void) | false;
-  renderPaneActions: (pane: Pane, slot: HTMLElement) => void;
+  renderPane: (
+    pane: Pane,
+    slot: HTMLElement,
+    context?: PaneRenderContext,
+  ) => void | (() => void);
+  renderPaneTitle: (
+    pane: Pane,
+    slot: HTMLElement,
+    context?: PaneRenderContext,
+  ) => void | (() => void) | false;
+  renderPaneActions: (
+    pane: Pane,
+    slot: HTMLElement,
+    context?: PaneRenderContext,
+  ) => void;
 }
 
 export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
   return {
     paneClass: paneClassOf,
-    renderPane(pane, slot) {
+    renderPane(pane, slot, context) {
       const kind = paneKindOf(pane);
       if (kind === "history" && env.renderHistory) return env.renderHistory(pane, slot);
       if (kind === "shell") {
         const titleSlot =
+          context?.titleSlot ??
           slot.closest<HTMLElement>(".nl-pane")?.querySelector<HTMLElement>(
             ":scope > .nl-pane-header > .nl-pane-title > .nl-pane-title-slot",
-          ) ?? undefined;
+          ) ??
+          undefined;
         const loadEditor =
           env.loadEditor && (env.shouldLoadEditor?.() ?? true) ? env.loadEditor : undefined;
         return mountShellPane(slot, {
@@ -63,10 +78,10 @@ export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
           ...(titleSlot ? { titleSlot } : {}),
         });
       }
-      return renderPaneContent(pane, slot);
+      return renderPaneContent(pane, slot, context?.root);
     },
-    renderPaneTitle(pane, slot) {
-      if (paneKindOf(pane) === "iframe") return renderIframeTitle(pane, slot);
+    renderPaneTitle(pane, slot, context) {
+      if (paneKindOf(pane) === "iframe") return renderIframeTitle(pane, slot, context?.root);
       // Decline the hook for other kinds: keep the default title text.
       return false;
     },

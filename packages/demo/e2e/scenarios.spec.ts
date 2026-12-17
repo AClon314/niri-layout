@@ -243,6 +243,12 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   // The host marks iframe panes exclusive: active embed keeps pointer input and
   // layout/demo shortcuts do not fire while it is focused.
   await expect(pane).toHaveAttribute("data-exclusive", "true");
+  expect(
+    await page.evaluate(
+      (id) => window.__niriDemo.handle.isPaneExclusive(id),
+      (await pane.getAttribute("data-pane-id"))!,
+    ),
+  ).toBe(true);
   const nodesBeforeShortcut = await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
   await page.keyboard.press("Alt+t");
   await page.waitForTimeout(100);

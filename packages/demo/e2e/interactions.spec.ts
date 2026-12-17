@@ -340,6 +340,65 @@ test("pop-out window: targets the active pane/pipe branch, bridges focus, and re
   await expect(page.locator("#status-geometry")).toContainText("surface none");
 });
 
+test("pop-out keeps doc globals, creates panes from the inherited trait in one batch, and restores", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.applyBatch([
+      { type: "set-resize-mode", mode: "resize" },
+      { type: "set-title-double-click", mode: "web" },
+      { type: "set-pipe-new-pane-type", pipeId: "root", newPaneType: "shell" },
+    ]);
+    demo.handle.update(demo.history.doc);
+  });
+  const beforeRoot = await snapshot(page);
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout-window"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  await expect(popup.locator(".nl-pane")).toHaveCount(2);
+
+  // Document-global fields survive the layer slice: splitter mode + title action.
+  await expect(
+    popup.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter').first(),
+  ).toHaveAttribute("data-resize-mode", "resize");
+  await popup.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').dblclick();
+  await expect(popup.locator(".nl-root")).toHaveAttribute("data-fill-mode", "web");
+  await popup.keyboard.press("Escape");
+  await expect(popup.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
+
+  // Pop-out creation uses the shared insertion primitive and posts one atomic
+  // batch (insert + focus), so undo history gains exactly one entry. This also
+  // catches the old makePane(taken=false-loop) hang.
+  const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
+  await popup.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-add').click();
+  await expect(popup.locator(".nl-pane")).toHaveCount(3);
+  await expect
+    .poll(async () => (await snapshot(page)).children["pipe-graph"]?.length ?? 0)
+    .toBe(3);
+  expect(await page.evaluate(() => window.__niriDemo.history.entries.length)).toBe(entriesBefore + 1);
+  const addedPaneType = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc() as {
+      nodes: Record<string, { kind: string; paneType?: string; children?: string[] }>;
+    };
+    const pipeGraph = doc.nodes["pipe-graph"];
+    const added = pipeGraph?.children?.find((id) => id !== "graph" && id !== "symbols");
+    return added ? doc.nodes[added]?.paneType : null;
+  });
+  expect(addedPaneType).toBe("shell");
+
+  await popup.close();
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).children.root).toEqual(beforeRoot.children.root);
+  expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("resize");
+  expect(await page.evaluate(() => window.__niriDemo.doc().titleDoubleClick)).toBe("web");
+});
+
 test("pop-out tab: same active branch bridge and restore", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();

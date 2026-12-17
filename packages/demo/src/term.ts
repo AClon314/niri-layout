@@ -38,7 +38,6 @@ import {
   createPipe,
   defaultLayoutOptions,
   describeCommand,
-  findNodePosition,
   getLayer,
   getNode,
   getPipe,
@@ -48,10 +47,14 @@ import {
   neighborPane,
   nextId,
   nextPipeLabel,
+  nodeDisplayTitle,
   nodeExtent,
   parentOf,
+  parentPipeOf,
+  planPaneInsertion,
   resizeCommandFor,
   resolvePipeTraits,
+  rootBranchInsertIndex,
   scrollPlanForPane,
   type Direction,
   type LayerGeometry,
@@ -59,6 +62,7 @@ import {
   type LayoutCommand,
   type LayoutDoc,
   type LayoutGeometry,
+  type LayoutNode,
   type LayoutOptions,
   type Measurement,
   type MeasurementMap,
@@ -559,6 +563,7 @@ interface PaintContext {
   /** The active layer paints opaque panes; layers behind/above do not. */
   opaque: boolean;
   scroll: ScrollState;
+  hooks?: TermRenderHooks;
 }
 
 interface FrameSpec {
@@ -573,6 +578,7 @@ function paintFrame(
   geometry: LayoutGeometry,
   spec: FrameSpec,
   scrollByLayer?: Map<LayerId, ScrollState>,
+  hooks?: TermRenderHooks,
 ): string {
   const cols = Math.max(24, Math.round(spec.cols));
   const rows = Math.max(9, Math.round(spec.rows));
@@ -599,6 +605,7 @@ function paintFrame(
       isActive,
       opaque: isActive,
       scroll: scrollByLayer?.get(layer.id) ?? revealScroll(geometry, layer.activePaneId),
+      ...(hooks ? { hooks } : {}),
     };
     canvas.withClip(viewport, () => {
       if (isActive || index < activeIndex) {
@@ -753,8 +760,12 @@ function paintStrip(
   const activePane = context.activePaneId;
   for (const child of box.children) {
     const active = activePane !== null && isAncestor(context.doc, child.id, activePane);
+    const childNode = getNode(context.doc, child.id);
+    const label = (childNode
+      ? context.hooks?.chipLabel?.(childNode, child, { doc: context.doc })
+      : undefined) ?? chipName(context.doc, child.id);
     tokens.push({
-      text: active ? `[${chipName(context.doc, child.id)}]` : chipName(context.doc, child.id),
+      text: active ? `[${label}]` : label,
       style: active ? styles.tabOn : styles.tab,
     });
   }
@@ -800,16 +811,8 @@ function paintStrip(
   }
 }
 
-function chipName(doc: LayoutDoc, id: NodeId, seen: Set<NodeId> = new Set()): string {
-  const node = getNode(doc, id);
-  if (!node) return id;
-  if (node.kind === "pane") return node.title ?? node.id;
-  if (node.kind === "pipe" && node.children.length === 1 && !seen.has(id)) {
-    seen.add(id);
-    const only = node.children[0];
-    if (only) return chipName(doc, only, seen);
-  }
-  return node.label ?? node.id;
+function chipName(doc: LayoutDoc, id: NodeId): string {
+  return nodeDisplayTitle(doc, id);
 }
 
 /**
@@ -878,7 +881,10 @@ function paintPane(canvas: Canvas, context: PaintContext, box: NodeBox, rect: Re
     canvas.fill({ x0: rect.x0 + 1, y0: rect.y0 + 1, x1: rect.x1 - 1, y1: rect.y1 - 1 }, "none");
   }
   drawBox(canvas, rect, focused ? styles.active : styles.frame);
-  const title = node.title ?? node.id;
+  const title =
+    context.hooks?.paneTitle?.(node, box, { doc: context.doc, active: focused }) ??
+    node.title ??
+    node.id;
   const header = focused ? `▸ ${title} ` : ` ${title} `;
   const headerY = rect.y1;
   const badge = `${Math.max(0, rectWidth(rect) - 2)}×${Math.max(0, rectHeight(rect) - 2)}`;
@@ -894,12 +900,27 @@ function paintPane(canvas: Canvas, context: PaintContext, box: NodeBox, rect: Re
     canvas.text(rect.x1 - badge.length, headerY, badge, styles.body, badge.length);
   }
   if (rectHeight(rect) >= 4) {
-    paintSparkline(
-      canvas,
-      box.id,
-      { x0: rect.x0 + 2, y0: rect.y0 + 2, x1: rect.x1 - 2, y1: rect.y1 - 2 },
-      focused ? styles.active : styles.body,
-    );
+    const width = Math.max(0, rectWidth(rect) - 4);
+    const lines = context.hooks?.paneLines?.(node, box, width);
+    if (lines) {
+      const maxY = rect.y1 - 2;
+      for (let index = 0; index < lines.length && rect.y0 + 2 + index <= maxY; index += 1) {
+        canvas.text(
+          rect.x0 + 2,
+          rect.y0 + 2 + index,
+          truncate(lines[index] ?? "", width),
+          focused ? styles.active : styles.body,
+          width,
+        );
+      }
+    } else {
+      paintSparkline(
+        canvas,
+        box.id,
+        { x0: rect.x0 + 2, y0: rect.y0 + 2, x1: rect.x1 - 2, y1: rect.y1 - 2 },
+        focused ? styles.active : styles.body,
+      );
+    }
   }
 }
 
@@ -1192,24 +1213,13 @@ export function parseTerminalInput(text: string): string[] {
 
 /** Nearest ancestor pipe of a node (the pane's own parent pipe first). */
 function nearestPipe(doc: LayoutDoc, nodeId: NodeId): Pipe | null {
-  let current: NodeId | null = nodeId;
-  while (current) {
-    const pipe = getPipe(doc, current);
-    if (pipe) return pipe;
-    current = parentOf(doc, current);
-  }
-  return null;
+  return parentPipeOf(doc, nodeId);
 }
 
 /** Nearest pipe that is a child of another pipe: the one `[`/`]` can move. */
 function movablePipe(doc: LayoutDoc, nodeId: NodeId): Pipe | null {
-  let current: NodeId | null = nodeId;
-  while (current) {
-    const pipe = getPipe(doc, current);
-    if (pipe && parentOf(doc, pipe.id)) return pipe;
-    current = parentOf(doc, current);
-  }
-  return null;
+  const pipe = parentPipeOf(doc, nodeId);
+  return pipe && parentOf(doc, pipe.id) ? pipe : null;
 }
 
 /**
@@ -1231,19 +1241,6 @@ function resizeStep(
   const base = typeof node.size === "number" ? node.size : nodeExtent(geometry, command.nodeId);
   if (base === null) return command;
   return { type: "resize-node", nodeId: command.nodeId, size: Math.round(base + delta) };
-}
-
-function rootBranchInsertIndex(doc: LayoutDoc, root: Pipe, active: PaneId | null): number {
-  let cursor: NodeId | null = active;
-  const guard = new Set<NodeId>();
-  while (cursor && !guard.has(cursor)) {
-    guard.add(cursor);
-    const parent = parentOf(doc, cursor);
-    if (!parent) break;
-    if (parent === root.id) return root.children.indexOf(cursor) + 1;
-    cursor = parent;
-  }
-  return root.children.length;
 }
 
 function helpScreen(cols: number, rows: number): string {
@@ -1298,6 +1295,29 @@ function layersScreen(doc: LayoutDoc, cols: number, rows: number): string {
 
 export type TermPanel = "help" | "layers" | null;
 
+/**
+ * Optional progressive hooks for hosts that want richer terminal panes while
+ * keeping the deterministic default rendering. Return `undefined` for any
+ * slot to fall back to the built-in title/chip/sparkline.
+ */
+export interface TermRenderHooks {
+  paneTitle?: (
+    pane: Pane,
+    box: NodeBox,
+    context: { doc: LayoutDoc; active: boolean },
+  ) => string | undefined;
+  paneLines?: (
+    pane: Pane,
+    box: NodeBox,
+    width: number,
+  ) => readonly string[] | undefined;
+  chipLabel?: (
+    node: LayoutNode,
+    box: NodeBox,
+    context: { doc: LayoutDoc },
+  ) => string | undefined;
+}
+
 export interface TermSession {
   readonly history: ReturnType<typeof createHistory>;
   note: string;
@@ -1314,6 +1334,7 @@ export function createTermSession(
   initialDoc: LayoutDoc = interactiveSeed(),
   cols = 110,
   rows = 32,
+  hooks?: TermRenderHooks,
 ): TermSession {
   const history = createHistory(initialDoc, { bounds: CELL_BOUNDS, recordFocus: false });
   let viewport = { cols: Math.max(40, cols), rows: Math.max(12, rows) };
@@ -1367,23 +1388,16 @@ export function createTermSession(
 
   const addPane = (): void => {
     const doc = history.doc;
-    const layer = activeLayer(doc);
-    const root = layer ? getPipe(doc, layer.rootId) : null;
-    if (!layer || !root) return;
-    const active = layer.activePaneId;
-    const owner = active ? nearestPipe(doc, active) : null;
+    const plan = planPaneInsertion(doc, { activePaneId: activePaneOf(doc) });
+    if (!plan) return;
     // Inherited newPaneType trait chooses the new pane kind (default shell).
-    const traitPipeId = !owner || owner.id === root.id || !active ? root.id : owner.id;
-    const paneType = resolvePipeTraits(doc, traitPipeId).newPaneType;
+    const paneType = resolvePipeTraits(doc, plan.traitPipeId).newPaneType;
     const pane: Pane = createPane({
       id: uniqueId("p"),
       title: `${paneType} · term ${doc.layers.length}`,
       paneType,
     });
-    if (!owner || owner.id === root.id || !active) {
-      const position = active ? findNodePosition(doc, active) : null;
-      const index =
-        position && position.parentId === root.id ? position.index + 1 : root.children.length;
+    if (plan.wrapNewPipe) {
       const pipe = createPipe({
         id: uniqueId("pipe"),
         flowAxis: "y",
@@ -1394,7 +1408,7 @@ export function createTermSession(
       if (
         applyBatch(
           [
-            { type: "insert-pipe", pipe, parentId: root.id, index, panes: [pane] },
+            { type: "insert-pipe", pipe, parentId: plan.parentId, index: plan.index, panes: [pane] },
             { type: "focus-pane", paneId: pane.id },
           ],
           `insert-pipe ${pipe.id} (pane ${pane.id})`,
@@ -1404,17 +1418,10 @@ export function createTermSession(
       }
       return;
     }
-    const position = active ? findNodePosition(doc, active) : null;
-    const index = position ? position.index + 1 : undefined;
     if (
       applyBatch(
         [
-          {
-            type: "insert-pane",
-            pane,
-            parentId: owner.id,
-            ...(index !== undefined ? { index } : {}),
-          },
+          { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
           { type: "focus-pane", paneId: pane.id },
         ],
         `insert-pane ${pane.id}`,
@@ -1442,7 +1449,7 @@ export function createTermSession(
       color: "#c39dff",
       children: [pane.id],
     });
-    const index = rootBranchInsertIndex(doc, root, layer.activePaneId);
+    const index = rootBranchInsertIndex(doc, root.id, layer.activePaneId);
     if (
       applyBatch(
         [
@@ -1772,6 +1779,7 @@ export function createTermSession(
           help: true,
         },
         scrollByLayer,
+        hooks,
       );
     },
   };

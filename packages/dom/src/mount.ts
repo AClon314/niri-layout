@@ -17,7 +17,6 @@ import {
   clampPipeSize,
   computeGeometry,
   findNodePosition,
-  firstPaneInSubtree,
   focusTargetInSubtree,
   isAncestor,
   isMaxLengthValue,
@@ -25,6 +24,7 @@ import {
   layerOfNode,
   layerOfRootPipe,
   planPipeExpand,
+  nodeDisplayTitle,
   resolveMaxLengthPx,
   resolveNewPaneType,
   resolvePipeTraits,
@@ -77,14 +77,30 @@ import {
   type ThemeName,
 } from "./styles.ts";
 
-export interface PaneHeaderContext {
+/** Stable DOM parts of a rendered pane for progressive host customization. */
+export interface PaneParts {
+  root: HTMLElement;
+  body: HTMLElement;
+  content: HTMLElement;
+  header: HTMLElement;
+  /** Full title row (container query scope). */
+  title: HTMLElement;
+  /** Default `pane.title ?? pane.id` text node (hidden while custom title/slot is active). */
+  titleText: HTMLElement;
+  /** Dedicated host custom-title slot; also a drag handle (`data-drag-handle`). */
+  titleSlot: HTMLElement;
+  actions: HTMLElement;
+  tail: HTMLElement;
+}
+
+/** Context passed to pane progressive hooks (renderPane/title/actions). */
+export interface PaneRenderContext extends PaneParts {
   paneId: PaneId;
   pane: Pane;
-  /** The pane's header element (drag handle by default). */
-  header: HTMLElement;
-  /** Additive controls container inside the header (safe for buttons/events). */
-  actions: HTMLElement;
 }
+
+/** Backwards-compatible name for the pane header hook context. */
+export type PaneHeaderContext = PaneRenderContext;
 
 export interface StripChipContext {
   pipeId: NodeId;
@@ -114,22 +130,6 @@ export interface PipeSettingsTab {
   render: (slot: HTMLElement, context: PipeSettingsHostContext) => void | (() => void);
 }
 
-/** Stable DOM parts of a rendered pane for progressive host customization. */
-export interface PaneParts {
-  root: HTMLElement;
-  body: HTMLElement;
-  content: HTMLElement;
-  header: HTMLElement;
-  /** Full title row (container query scope). */
-  title: HTMLElement;
-  /** Default `pane.title ?? pane.id` text node (hidden while custom title/slot is active). */
-  titleText: HTMLElement;
-  /** Dedicated host custom-title slot; also a drag handle (`data-drag-handle`). */
-  titleSlot: HTMLElement;
-  actions: HTMLElement;
-  tail: HTMLElement;
-}
-
 /** Stable DOM parts of a rendered pipe for progressive host customization. */
 export interface PipeParts {
   root: HTMLElement;
@@ -151,13 +151,17 @@ export interface MountOptions {
   onCommand?: (command: LayoutCommand) => void;
   onFocus?: (paneId: PaneId | null, layerId: LayerId) => void;
   /** Fill a pane body. Called once per pane element; may return a cleanup. */
-  renderPane?: (pane: Pane, slot: HTMLElement) => void | (() => void);
+  renderPane?: (pane: Pane, slot: HTMLElement, context: PaneRenderContext) => void | (() => void);
   /**
    * Custom pane title content. Default renders `pane.title ?? pane.id` as text.
    * Return `false` to decline for this pane and keep the default title, or a
    * cleanup function removed when the title is rebuilt / pane disposed.
    */
-  renderPaneTitle?: (pane: Pane, slot: HTMLElement) => void | (() => void) | false;
+  renderPaneTitle?: (
+    pane: Pane,
+    slot: HTMLElement,
+    context: PaneRenderContext,
+  ) => void | (() => void) | false;
   /** Add controls/buttons to the pane header. Buttons are excluded from drags. */
   renderPaneActions?: (
     pane: Pane,
@@ -293,6 +297,8 @@ export interface LayoutHandle {
   getPaneParts(paneId: PaneId): PaneParts | null;
   /** Stable DOM parts of a pipe (root/body/track/strip). */
   getPipeParts(pipeId: NodeId): PipeParts | null;
+  /** Host-exclusive predicate resolved for a pane (single source of truth). */
+  isPaneExclusive(paneId: PaneId): boolean;
   /** Toggle the optional visible splitter bars (same as `showSplitters`). */
   setShowSplitters(visible: boolean): void;
   /** Switch drag preview between compact label chip and whole-DOM clone. */
@@ -967,27 +973,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
    * marked. Layout: `[name button][scrolling chip track][+ button]`; the name
    * and `+` stay pinned, the chips scroll independently.
    */
-  function nodeTitle(childId: NodeId, seen: Set<NodeId> = new Set()): string {
-    const child = currentDoc.nodes[childId];
-    if (!child) return childId;
-    if (child.kind === "pane") return child.title ?? child.id;
-    if (child.kind === "pipe") {
-      // A singleton pipe displays its only member's title; its stored pipeName
-      // is kept in the doc and comes back automatically once another child
-      // joins and the pipe gets its own strip.
-      if (child.children.length === 1 && !seen.has(childId)) {
-        seen.add(childId);
-        const only = child.children[0];
-        if (only) return nodeTitle(only, seen);
-      }
-      if (child.label !== undefined) return child.label;
-      const paneId = firstPaneInSubtree(currentDoc, childId);
-      if (paneId) {
-        const paneNode = currentDoc.nodes[paneId];
-        return paneNode?.kind === "pane" ? (paneNode.title ?? paneId) : paneId;
-      }
-    }
-    return childId;
+  function nodeTitle(childId: NodeId): string {
+    return nodeDisplayTitle(currentDoc, childId);
   }
 
   /**
@@ -2690,6 +2677,22 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     observePane(record, box.width);
   }
 
+  function paneContextFor(record: PaneRecord, pane: Pane = record.pane): PaneRenderContext {
+    return {
+      paneId: record.id,
+      pane,
+      root: record.el,
+      body: record.body,
+      content: record.content,
+      header: record.header,
+      title: record.title,
+      titleText: record.titleText,
+      titleSlot: record.titleSlot,
+      actions: record.actions,
+      tail: record.tail,
+    };
+  }
+
   function createPaneRecord(id: NodeId, pane: Pane): PaneRecord {
     const paneEl = el("div", {
       className: "nl-pane",
@@ -2747,13 +2750,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     };
     // Title/actions are populated before pane content so hosts can mount
     // header controls (e.g. shell toolbar / address field) into the slot.
-    syncPaneChrome(record, pane);
-    const cleanup = mountOptions.renderPane?.(pane, content);
+    syncPaneChrome(record, pane, paneContextFor(record, pane));
+    const cleanup = mountOptions.renderPane?.(pane, content, paneContextFor(record, pane));
     record.cleanup = typeof cleanup === "function" ? cleanup : undefined;
     return record;
   }
 
-  function syncPaneChrome(record: PaneRecord, pane: Pane): void {
+  function syncPaneChrome(
+    record: PaneRecord,
+    pane: Pane,
+    context: PaneRenderContext = paneContextFor(record, pane),
+  ): void {
     const label = pane.title ?? pane.id;
     // The slot can hold host content mounted from renderPane (e.g. shell
     // toolbar) while renderPaneTitle declined. Preserve that content across
@@ -2767,7 +2774,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       record.titleCleanup = undefined;
       record.titleSlot.replaceChildren();
       if (mountOptions.renderPaneTitle) {
-        const result = mountOptions.renderPaneTitle(pane, record.titleSlot);
+        const result = mountOptions.renderPaneTitle(pane, record.titleSlot, context);
         if (result === false) {
           record.customTitle = false;
           delete record.title.dataset.customTitle;
@@ -2785,12 +2792,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     record.actionsCleanup = undefined;
     record.actions.replaceChildren();
     if (mountOptions.renderPaneActions) {
-      const cleanup = mountOptions.renderPaneActions(pane, record.actions, {
-        paneId: pane.id,
-        pane,
-        header: record.header,
-        actions: record.actions,
-      });
+      const cleanup = mountOptions.renderPaneActions(pane, record.actions, context);
       if (typeof cleanup === "function") record.actionsCleanup = cleanup;
     }
   }
@@ -3372,6 +3374,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const record = nodes.get(pipeId);
       if (!record || record.kind !== "pipe") return null;
       return { root: record.el, body: record.body, track: record.track, strip: record.strip };
+    },
+    isPaneExclusive(paneId) {
+      const record = nodes.get(paneId);
+      return record?.kind === "pane" && record.exclusive;
     },
     setShowSplitters(visible) {
       applyShowSplitters(visible);

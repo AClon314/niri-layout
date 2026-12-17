@@ -1191,6 +1191,46 @@ describe("resize-pair", () => {
   });
 });
 
+describe("insert-layer and pipe template hardening", () => {
+  test("insert-layer rejects a pipe id as activePaneId and insert-pipe drops invalid gap", () => {
+    const doc = baseDoc();
+    const nodes = {
+      np: { kind: "pipe" as const, id: "np", flowAxis: "x" as const, label: "Nested", children: ["nn"] },
+      nn: { kind: "pipe" as const, id: "nn", flowAxis: "y" as const, label: "Inner", children: ["npa"] },
+      npa: { kind: "pane" as const, id: "npa", title: "Pane" },
+    };
+    expect(
+      validateCommand(doc, {
+        type: "insert-layer",
+        layer: { id: "L2", rootId: "np", activePaneId: "nn" },
+        nodes,
+      }),
+    ).toBe("insert-layer: activePaneId must belong to the new layer");
+    expect(
+      validateCommand(doc, {
+        type: "insert-layer",
+        layer: { id: "L2", rootId: "np", activePaneId: "npa" },
+        nodes,
+      }),
+    ).toBeNull();
+
+    const inserted = applyCommand(doc, {
+      type: "insert-pipe",
+      pipe: {
+        kind: "pipe",
+        id: "with-bad-gap",
+        flowAxis: "y",
+        label: "Bad gap",
+        gap: -7,
+        children: ["npane"],
+      },
+      parentId: "root",
+      panes: [{ kind: "pane", id: "npane" }],
+    });
+    expect((inserted.nodes["with-bad-gap"] as Pipe).gap).toBeUndefined();
+  });
+});
+
 describe("set-resize-mode", () => {
   test("sets one global document resize mode; extend resets to omitted default", () => {
     const doc = baseDoc();

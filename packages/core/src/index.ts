@@ -140,6 +140,19 @@ export {
 } from "./navigate.ts";
 
 export {
+  activeLayerId,
+  activePipeOf,
+  activeRootPipe,
+  closePipeChildrenCommands,
+  isDetachedLayer,
+  nodeDisplayTitle,
+  planPaneInsertion,
+  removablePipeOf,
+  rootBranchInsertIndex,
+  type PaneInsertionPlan,
+} from "./operations.ts";
+
+export {
   assertValid,
   clone,
   deserialize,

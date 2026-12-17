@@ -4,8 +4,15 @@ import {
   computeGeometry,
   createLayout,
   deserialize,
+  activePipeOf,
+  activeRootPipe,
+  closePipeChildrenCommands,
+  nodeDisplayTitle,
+  planPaneInsertion,
+  removablePipeOf,
   repair,
   resolvePipeTraits,
+  rootBranchInsertIndex,
   resolveNewPaneType,
   resolveResizeMode,
   resolveTitleDoubleClick,
@@ -240,6 +247,150 @@ describe("inherited pipe traits", () => {
     const withGap = applyCommand(doc, { type: "set-pipe-meta", pipeId: "root", gap: 22 });
     expect(resolvePipeTraits(withGap, "root").gap).toBe(22);
     expect(applyCommand(withGap, { type: "set-pipe-meta", pipeId: "root", gap: 22 })).toBe(withGap);
+  });
+
+  test("explicit null reset writes null even when the inherited effective value matches", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              {
+                kind: "pipe",
+                id: "child",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "a" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    // Child inherits the default scroll flow, but an explicit null reset must
+    // be stored so later parent overrides do not leak into the child.
+    const resetFlow = applyCommand(doc, { type: "set-pipe-flow", pipeId: "child", flow: null });
+    expect((resetFlow.nodes.child as Pipe).flow).toBeNull();
+    const parentTabs = applyCommand(resetFlow, { type: "set-pipe-flow", pipeId: "root", flow: "tabs" });
+    expect(resolvePipeTraits(parentTabs, "root").flow).toBe("tabs");
+    expect(resolvePipeTraits(parentTabs, "child").flow).toBe("scroll");
+    // Same for stripPosition / newPaneType explicit null resets.
+    const resetStrip = applyCommand(doc, {
+      type: "set-pipe-strip-position",
+      pipeId: "child",
+      position: null,
+    });
+    expect((resetStrip.nodes.child as Pipe).stripPosition).toBeNull();
+    const parentTop = applyCommand(resetStrip, {
+      type: "set-pipe-strip-position",
+      pipeId: "root",
+      position: "top",
+    });
+    expect(resolvePipeTraits(parentTop, "child").stripPosition).toBe("bottom");
+    const resetType = applyCommand(doc, {
+      type: "set-pipe-new-pane-type",
+      pipeId: "child",
+      newPaneType: null,
+    });
+    expect((resetType.nodes.child as Pipe).newPaneType).toBeNull();
+    const parentGraph = applyCommand(resetType, {
+      type: "set-pipe-new-pane-type",
+      pipeId: "root",
+      newPaneType: "graph",
+    });
+    expect(resolvePipeTraits(parentGraph, "child").newPaneType).toBe("shell");
+  });
+
+  test("shared operations: display title, insertion plans, branch index and close commands", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          activePaneId: "inner",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pipe", id: "a", flowAxis: "y", label: "A", children: [{ kind: "pane", id: "a1", title: "A1" }] },
+              {
+                kind: "pipe",
+                id: "group",
+                flowAxis: "y",
+                label: "Group 1",
+                children: [
+                  {
+                    kind: "pipe",
+                    id: "singleton",
+                    flowAxis: "x",
+                    label: "Group 2",
+                    newPaneType: "graph",
+                    children: [{ kind: "pane", id: "inner", title: "Inner" }],
+                  },
+                ],
+              },
+              { kind: "pane", id: "direct", title: "Direct" },
+            ],
+          },
+        },
+      ],
+    });
+    expect(nodeDisplayTitle(doc, "root")).toBe("niri");
+    expect(nodeDisplayTitle(doc, "a")).toBe("A1"); // singleton pipe shows sole member
+    expect(nodeDisplayTitle(doc, "singleton")).toBe("Inner");
+    expect(nodeDisplayTitle(doc, "missing")).toBe("missing");
+    expect(activeRootPipe(doc)?.id).toBe("root");
+    expect(activePipeOf(doc)?.id).toBe("singleton");
+    expect(removablePipeOf(doc)?.id).toBe("singleton");
+    expect(removablePipeOf(doc, "inner")?.id).toBe("singleton");
+    expect(rootBranchInsertIndex(doc, "root", "inner")).toBe(2);
+    expect(rootBranchInsertIndex(doc, "root", "a1")).toBe(1);
+    expect(rootBranchInsertIndex(doc, "root", null)).toBe(3);
+
+    const nested = planPaneInsertion(doc);
+    expect(nested).toEqual({
+      traitPipeId: "singleton",
+      parentId: "singleton",
+      wrapNewPipe: false,
+      index: 1,
+    });
+    const explicit = planPaneInsertion(doc, { targetPipeId: "a" });
+    expect(explicit).toEqual({
+      traitPipeId: "a",
+      parentId: "a",
+      wrapNewPipe: false,
+      index: 1,
+    });
+    const nestedInsert = planPaneInsertion(doc, { activePaneId: "a1" });
+    expect(nestedInsert).toEqual({
+      traitPipeId: "a",
+      parentId: "a",
+      wrapNewPipe: false,
+      index: 1,
+    });
+    const rootActive = planPaneInsertion(doc, { activePaneId: "direct" });
+    expect(rootActive).toEqual({
+      traitPipeId: "root",
+      parentId: "root",
+      wrapNewPipe: true,
+      index: 3,
+    });
+    const empty = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
+    expect(planPaneInsertion(empty)).toEqual({
+      traitPipeId: "root",
+      parentId: "root",
+      wrapNewPipe: true,
+      index: 0,
+    });
+    expect(planPaneInsertion(doc, { targetPipeId: "missing" })).toBeNull();
+    expect(closePipeChildrenCommands(doc).map((cmd) => cmd.type)).toEqual([
+      "remove-pipe",
+      "remove-pipe",
+      "remove-pane",
+    ]);
   });
 
   test("newPaneType is inherited, resets on null and defaults to shell", () => {

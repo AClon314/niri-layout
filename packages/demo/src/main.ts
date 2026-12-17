@@ -8,7 +8,11 @@
  */
 import {
   LAYOUT_VERSION,
+  activeLayer,
+  activePipeOf as coreActivePipeOf,
+  activeRootPipe,
   applyCommand,
+  closePipeChildrenCommands,
   createHistory,
   createPipe,
   describeCommand,
@@ -21,8 +25,11 @@ import {
   nextId,
   nodeExtent,
   paneCount,
-  parentOf,
+  parentPipeOf,
+  planPaneInsertion,
+  removablePipeOf as coreRemovablePipeOf,
   resolvePipeTraits,
+  rootBranchInsertIndex,
   serialize,
   validateCommand,
   type Layer,
@@ -58,9 +65,10 @@ import {
   STORAGE_KEY,
   loadShellEditorMode,
   makePane,
-  paneKindOf,
   saveShellEditorMode,
   resolveNewPaneKind,
+  paneTypeChoices as makePaneTypeChoices,
+  isExclusivePane,
   escapeHtml,
   type PaneKind,
   type ShellEditorMode,
@@ -106,10 +114,7 @@ syncDocumentLocale(i18n);
 
 /** Pane kinds offered by the settings `newPaneType` select (labels follow locale). */
 function paneTypeChoices(): Array<{ id: string; label: string }> {
-  return ALL_PANE_KINDS.map((kind) => ({
-    id: kind,
-    label: tx(`demo.panes.kinds.${kind}.label`, kind),
-  }));
+  return makePaneTypeChoices(tx);
 }
 
 const SAVE_DEBOUNCE_MS = 200;
@@ -512,11 +517,11 @@ const surfaces = new Map<LayerId, SurfaceRecord>();
 // --- doc helpers ----------------------------------------------------------
 
 function activeLayerOf(doc: LayoutDoc) {
-  return getLayer(doc, doc.activeLayerId) ?? doc.layers.at(-1) ?? null;
+  return activeLayer(doc);
 }
 
 function activePaneIdOf(doc: LayoutDoc): PaneId | null {
-  return activeLayerOf(doc)?.activePaneId ?? null;
+  return activeLayer(doc)?.activePaneId ?? null;
 }
 
 function activePaneOf(doc: LayoutDoc): Pane | null {
@@ -524,21 +529,17 @@ function activePaneOf(doc: LayoutDoc): Pane | null {
 }
 
 function rootPipeOf(doc: LayoutDoc): Pipe | null {
-  const layer = activeLayerOf(doc);
-  return layer ? getPipe(doc, layer.rootId) : null;
+  return activeRootPipe(doc);
 }
 
 /** The pipe that directly owns the active pane (a pipe, always). */
 function ownerPipeOfPane(doc: LayoutDoc, paneId: PaneId | null): Pipe | null {
-  if (!paneId) return null;
-  const position = findNodePosition(doc, paneId);
-  if (!position) return null;
-  return getPipe(doc, position.parentId);
+  return paneId ? parentPipeOf(doc, paneId) : null;
 }
 
 /** The pipe the toolbar flow control / shortcuts act on. */
 function activePipeOf(doc: LayoutDoc): Pipe | null {
-  return ownerPipeOfPane(doc, activePaneIdOf(doc)) ?? rootPipeOf(doc);
+  return coreActivePipeOf(doc);
 }
 
 /** Node that `set-node-size` addresses: panes are always children of a pipe. */
@@ -561,23 +562,7 @@ function overlayExists(doc: LayoutDoc): boolean {
 
 /** Nearest pipe that can be removed (everything but a layer root). */
 function removablePipeOf(doc: LayoutDoc): Pipe | null {
-  const pipe = ownerPipeOfPane(doc, activePaneIdOf(doc));
-  if (!pipe) return null;
-  return parentOf(doc, pipe.id) ? pipe : null;
-}
-
-/** Index just after the root-level branch that holds the active pane. */
-function branchInsertIndex(doc: LayoutDoc, root: Pipe): number {
-  let cursor: NodeId | null = activePaneIdOf(doc);
-  const guard = new Set<NodeId>();
-  while (cursor && !guard.has(cursor)) {
-    guard.add(cursor);
-    const parent = parentOf(doc, cursor);
-    if (!parent) break;
-    if (parent === root.id) return root.children.indexOf(cursor) + 1;
-    cursor = parent;
-  }
-  return root.children.length;
+  return coreRemovablePipeOf(doc);
 }
 
 function surfaceKindSummary(): string {
@@ -688,58 +673,11 @@ function focusActivePane(): void {
 
 // --- toolbar actions ------------------------------------------------------
 
-interface PaneInsertionTarget {
-  /** Pipe whose inherited newPaneType trait chooses the default pane kind. */
-  traitPipeId: NodeId;
-  /** Pipe receiving insert-pane (or the root receiving a wrapper insert-pipe). */
-  parentId: NodeId;
-  /** New panes go into a fresh vertical pipe when active sits directly in root. */
-  wrapNewPipe: boolean;
-  index: number;
-}
-
 interface InsertPaneRequest {
   /** Explicit pane kind; omitted resolves the target pipe's newPaneType trait. */
   kind?: string;
   targetPipeId?: NodeId;
   options?: PaneLaunchOptions;
-}
-
-function insertionTarget(doc: LayoutDoc, targetPipeId?: NodeId): PaneInsertionTarget | null {
-  const root = rootPipeOf(doc);
-  if (!root) return null;
-  if (targetPipeId !== undefined) {
-    const target = getPipe(doc, targetPipeId);
-    if (!target) throw new Error(`unknown pipe "${targetPipeId}"`);
-    return {
-      traitPipeId: target.id,
-      parentId: target.id,
-      wrapNewPipe: false,
-      index: target.children.length,
-    };
-  }
-  const active = activePaneIdOf(doc);
-  const owner = ownerPipeOfPane(doc, active);
-  const position = active ? findNodePosition(doc, active) : null;
-  // Panes belong in a group pipe. When the active pane sits directly in the
-  // horizontal root (e.g. right after Close all) or there is no pane yet, create a
-  // fresh vertical pipe (default width = half the root viewport) around it.
-  if (!owner || owner.id === root.id) {
-    const index =
-      position && position.parentId === root.id ? position.index + 1 : root.children.length;
-    return {
-      traitPipeId: root.id,
-      parentId: root.id,
-      wrapNewPipe: true,
-      index,
-    };
-  }
-  return {
-    traitPipeId: owner.id,
-    parentId: owner.id,
-    wrapNewPipe: false,
-    index: position ? position.index + 1 : owner.children.length,
-  };
 }
 
 /**
@@ -750,11 +688,19 @@ function insertionTarget(doc: LayoutDoc, targetPipeId?: NodeId): PaneInsertionTa
  */
 function insertNewPane(request: InsertPaneRequest = {}): string | null {
   const doc = history.doc;
-  const target = insertionTarget(doc, request.targetPipeId);
-  if (!target) return null;
-  const kind = request.kind ?? resolveNewPaneKind(doc, target.traitPipeId);
+  const plan = planPaneInsertion(
+    doc,
+    request.targetPipeId !== undefined ? { targetPipeId: request.targetPipeId } : {},
+  );
+  if (!plan) {
+    if (request.targetPipeId !== undefined) {
+      throw new Error(`unknown pipe "${request.targetPipeId}"`);
+    }
+    return null;
+  }
+  const kind = request.kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = launchedPane(kind, request.options ?? {});
-  if (target.wrapNewPipe) {
+  if (plan.wrapNewPipe) {
     const pipe = createPipe({
       id: uniqueNodeId("pipe"),
       flowAxis: "y",
@@ -762,13 +708,13 @@ function insertNewPane(request: InsertPaneRequest = {}): string | null {
       children: [pane.id],
     });
     const changed = commit(`insert-pipe ${pipe.id} (pane ${pane.id})`, [
-      { type: "insert-pipe", pipe, parentId: target.parentId, index: target.index, panes: [pane] },
+      { type: "insert-pipe", pipe, parentId: plan.parentId, index: plan.index, panes: [pane] },
       { type: "focus-pane", paneId: pane.id },
     ]);
     return changed ? pane.id : null;
   }
   const changed = commit(`insert-pane ${pane.id}`, [
-    { type: "insert-pane", pane, parentId: target.parentId, index: target.index },
+    { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
     { type: "focus-pane", paneId: pane.id },
   ]);
   return changed ? pane.id : null;
@@ -808,7 +754,7 @@ function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneL
     children: [pane.id],
   });
   const changed = commit(`insert-pipe ${pipe.id}`, [
-    { type: "insert-pipe", pipe, parentId: root.id, index: branchInsertIndex(doc, root), panes: [pane] },
+    { type: "insert-pipe", pipe, parentId: root.id, index: rootBranchInsertIndex(doc, root.id), panes: [pane] },
     { type: "focus-pane", paneId: pane.id },
   ]);
   return changed ? pipe.id : null;
@@ -992,17 +938,7 @@ function resetDemo(): void {
 
 /** Close all children of the active layer's root (root settings Close all / JS shell close_all). */
 function closeAllRoot(): void {
-  const doc = history.doc;
-  const layer = activeLayerOf(doc);
-  const root = layer ? getPipe(doc, layer.rootId) : null;
-  if (!root || root.children.length === 0) return;
-  const commands: LayoutCommand[] = [];
-  for (const childId of root.children) {
-    const node = doc.nodes[childId];
-    if (!node) continue;
-    if (node.kind === "pane") commands.push({ type: "remove-pane", paneId: childId });
-    else commands.push({ type: "remove-pipe", pipeId: childId });
-  }
+  const commands = closePipeChildrenCommands(history.doc);
   if (commands.length > 0) commit("close-all", commands);
 }
 
@@ -1142,11 +1078,21 @@ function refreshChrome(): void {
   scheduleSave();
 }
 
-/** Apply a command coming from a pop-out surface; main stays the source of truth. */
-function surfaceDispatch(command: LayoutCommand): void {
+/** Apply commands coming from a pop-out surface; main stays the source of truth. */
+function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
+  if (!handle || commands.length === 0) return;
   const before = history.doc;
-  if (!history.apply(command)) return;
-  if (command.type === "set-layer-detached") {
+  const label =
+    commands.length === 1
+      ? describe(commands[0]!)
+      : commands.map((command) => describe(command)).join(" / ");
+  const changed =
+    commands.length === 1
+      ? history.apply(commands[0]!, label)
+      : history.applyBatch(commands, label);
+  if (!changed) return;
+  for (const command of commands) {
+    if (command.type !== "set-layer-detached") continue;
     const record = surfaces.get(command.layerId);
     if (record) {
       record.detached = command.detached;
@@ -1162,8 +1108,12 @@ function surfaceDispatch(command: LayoutCommand): void {
     if (fallback) history.apply({ type: "focus-layer", layerId: fallback });
   }
   handle.update(history.doc);
-  lastCommand = describe(command);
+  lastCommand = label;
   refreshChrome();
+}
+
+function surfaceDispatch(command: LayoutCommand): void {
+  applySurfaceCommands([command]);
 }
 
 function uniquePopoutLayerId(doc: LayoutDoc): { layerId: LayerId; rootId: NodeId } {
@@ -1342,6 +1292,7 @@ function popoutMountOptions() {
     density: densityMode,
     onAddPane: ({ pipeId }: { pipeId: NodeId }) => addPaneToPipe(pipeId),
     onPipeRenameRequest: (pipeId: NodeId) => renamePipe(pipeId),
+    paneExclusive: isExclusivePane,
   };
 }
 
@@ -1409,6 +1360,7 @@ function openPopout(kind: SurfaceKind): void {
       layerId: origin.layerId,
       kind,
       dispatch: surfaceDispatch,
+      dispatchBatch: applySurfaceCommands,
       ...(kind === "window" || kind === "tab"
         ? { url: new URL("popout.html", window.location.href).href }
         : {}),
@@ -2392,7 +2344,7 @@ handle = mountLayout(layoutEl, {
   renderPaneActions: demoHooks.renderPaneActions,
   paneClass: demoHooks.paneClass,
   paneTypes: paneTypeChoices,
-  paneExclusive: (pane) => paneKindOf(pane) === "iframe",
+  paneExclusive: isExclusivePane,
 });
 
 handle.onUpdate(() => emitHistoryEvent());
@@ -2679,7 +2631,7 @@ window.addEventListener("keydown", (event) => {
   // Exclusive panes own raw input (e.g. iframe games); let their own handlers
   // see the keyboard event instead of firing layout/demo shortcuts.
   const activePane = activePaneOf(history.doc);
-  if (activePane && paneKindOf(activePane) === "iframe") return;
+  if (activePane && handle?.isPaneExclusive(activePane.id)) return;
   const actionId = shortcuts.match(event);
   if (!actionId) return;
   const action = actionById.get(actionId);

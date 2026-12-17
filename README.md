@@ -257,6 +257,10 @@ resolvePipeTraits(doc, pipeId)                              // 继承后的 { fl
 resolveResizeMode(doc)                                      // 全局 resizeMode：doc.resizeMode ?? "extend"
 resolveTitleDoubleClick(doc)                                // 全局标题双击：doc.titleDoubleClick ?? "niri"
 resolveNewPaneType(doc, pipeId)                             // 继承后的 newPaneType（默认 "shell"）
+nodeDisplayTitle(doc, nodeId)                               // pane/pipe 显示名（单成员 pipe 递归显示唯一成员）
+planPaneInsertion(doc, { targetPipeId?, activePaneId? })     // 统一插入计划（显式 pipe / 嵌套插入 / root 包新竖 pipe + traitPipeId）
+rootBranchInsertIndex(doc, rootId, activePaneId?)            // active 分支后的 root 插入位
+closePipeChildrenCommands(doc, pipeId?)                      // 关闭管道全部子节点（默认 active root）的命令批
 getNode / getPane / getPipe / getLayer / activeLayer / activePaneId
 parentOf / findNodePosition / pathOf / isAncestor / layerNodeIds / layerPaneIds
 firstPaneInSubtree / focusTargetInSubtree / detachedPaneIds / paneCount
@@ -299,9 +303,9 @@ validate / assertValid / repair / clone / serialize / deserialize
 | `doc` | `LayoutDoc` | 必填 | 初始文档；之后用 `handle.update()` |
 | `onCommand` | `(cmd) => void` | – | 手势命令；**必须同步落库并 `update()`** |
 | `onFocus` | `(paneId, layerId) => void` | – | active layer / pane 变化 |
-| `renderPane` | `(pane, slot) => void \| cleanup` | – | 每个 pane 元素创建时一次；返回清理函数（`slot` 是 `.nl-pane-content`） |
-| `renderPaneTitle` | `(pane, slot) => void \| cleanup \| false` | – | 自定义 pane 标题内容。`slot` 是专用 `.nl-pane-title-slot[data-drag-handle]`（不再塞进默认文本节点）；默认文本 `.nl-pane-title-text` = `pane.title ?? pane.id`，slot 有内容时自动隐藏默认文本。返回 `false` 表示不接管、保留默认标题（shell 在 `renderPane` 里挂 `titleSlot` 时仍使用该 slot）；返回清理函数随标题重建/pane 销毁调用。标题/操作槽都在底栏 header 内，输入/按钮自动排除拖拽；TUI 不消费此 DOM hook，仍显示 `pane.title` |
-| `renderPaneActions` | `(pane, slot, context) => void \| cleanup` | – | 在 pane 头栏最右侧的 `.nl-pane-header-actions` 槽里追加按钮/控件（排在大小 tail 之后，所以关闭按钮天然在右下角）；按钮不会触发拖动（`context: { paneId, pane, header, actions }`） |
+| `renderPane` | `(pane, slot, context) => void \| cleanup` | – | 每个 pane 元素创建时一次；返回清理函数（`slot` 是 `.nl-pane-content`）。第三参 `PaneRenderContext` 直接给出 `{ paneId, pane, root, body, content, header, title, titleText, titleSlot, actions, tail }`，宿主无需查询内部 DOM 层级（shell 的 `titleSlot` / iframe host 都改用 context） |
+| `renderPaneTitle` | `(pane, slot, context) => void \| cleanup \| false` | – | 自定义 pane 标题内容（第三参同上 `PaneRenderContext`）。`slot` 是专用 `.nl-pane-title-slot[data-drag-handle]`（不再塞进默认文本节点）；默认文本 `.nl-pane-title-text` = `pane.title ?? pane.id`，slot 有内容时自动隐藏默认文本。返回 `false` 表示不接管、保留默认标题（shell 在 `renderPane` 里挂 `titleSlot` 时仍使用该 slot）；返回清理函数随标题重建/pane 销毁调用。标题/操作槽都在底栏 header 内，输入/按钮自动排除拖拽；TUI 不消费此 DOM hook，而通过 core `nodeDisplayTitle` 与 `TermRenderHooks` 渐进覆盖 `paneTitle/paneLines/chipLabel` |
+| `renderPaneActions` | `(pane, slot, context) => void \| cleanup` | – | 在 pane 头栏最右侧的 `.nl-pane-header-actions` 槽里追加按钮/控件（排在大小 tail 之后，所以关闭按钮天然在右下角）；按钮不会触发拖动。`context` 同样是完整 `PaneRenderContext`（超集包含 `header/actions/titleSlot/...`）与 `paneId/pane` |
 | `renderStripChip` | `(node, chip, context) => void \| cleanup` | – | 自定义 strip chip 内部内容；库仍拥有 `.nl-pipe-strip-tab[data-child-id]`、激活态和点击/拖拽委托（`context: { pipeId, childId, title, active, kind, node }`） |
 | `onAfterRender` | `(context) => void` | – | 渲染管线后置节点：每帧 render 完成后拿到 `{ root, doc, geometry }`，可做二次 DOM 调整（不要写入 layout 状态） |
 | `onAddPane` | `({ pipeId }) => void` | – | 组 strip 上的 “+” 按钮：往这个 pipe 加成员 |
@@ -553,6 +557,7 @@ interactive: {
 - **空白 pane（`blank`）**：`niri.addPane("blank")` / `niri.addPipe("blank")` 可创建无 mock 内容的空白 pane（body 为空、无额外信息干扰，适合截图/纯布局验证）；`paneKindOf` 识别 `blank` 前缀，默认标题如 `blank · canvas`。
 - **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`；布局收紧：`tag/runtime/Run/Clear/status` 单行工具条通过 `mountShellPane(..., { titleSlot })` 放进 pane 标题栏/header（挂进 `.nl-pane-title-slot`，控件右对齐；tag 在 title 中隐藏省宽度；≤220px 隐藏 runtime 下拉，≤150px Run/Clear 变 24px 图标按钮 ▶/⌫，永不被裁切），body 只留编辑器/输出；去掉可见 footer 行与空输出占位，CodeMirror 高度默认 140px，footer 安全提示仅保留在视觉隐藏 DOM 中供读屏）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。顶栏 **Editor: CodeMirror / plain textarea** 切换新 JS shell 使用的编辑器（`localStorage["niri-layout-demo/shellEditor"]`）：CodeMirror 懒加载失败或选 plain 时自动回退原生 `<textarea>`；宿主可用 `MountShellPaneOptions.loadEditor` 可选注入。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root settings 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。显式 kind 优先于自定义 title 的前缀（例如 `niri.addPane("iframe", { title: "blank · from shell" })` 仍创建 iframe pane，即使标题以 `blank ·` 开头；生成的 `iframe-N` id 也携带 kind）；**省略 kind** 时由宿主解析目标 pipe 的继承 `newPaneType`（默认 JS shell），demo 的空布局点击、工具栏/Alt+T、strip/settings `+`、pop-out 与 TUI 共用同一套解析/创建原语（`resolveNewPaneKind` + `insertNewPane`/`addPipeOfKind`）。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space` 与 `Alt+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行，`Shift+Backspace` 删除光标所在整行（含换行）；这些编辑器命令在 Keys 设置的 **CodeMirror** 分区中可搜索/录制重绑（通过 host `keybindings` 回调即时生效）。CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
 - demo 通过 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）；iframe 用 `renderPaneTitle` 注入地址栏+重载（返回 cleanup），非 iframe 返回 `false` 保留默认标题；shell 用 `titleSlot` 把工具条放进标题栏，证明 DOM 渐进定制不影响 TUI 只用 `pane.title`。
+- **渐进式 API 分层**：DOM 的丰富 HTML 渐进槽（`renderPane` / `renderPaneTitle` / `renderPaneActions` / `renderStripChip` / parts / settings tabs）保留在 `@niri-layout/dom`；共享语义下沉 core（`nodeDisplayTitle` / `planPaneInsertion` / `rootBranchInsertIndex` / `closePipeChildrenCommands` / traits）。TUI 提供对应的语义级渐进 hooks（`createTermSession(..., hooks?: TermRenderHooks)`：`paneTitle` / `paneLines` / `chipLabel`，返回 `undefined` 回退默认渲染），不复制 DOM 概念；`term.ts` 仍只 import core。
 - **新建 tab/pane 语义统一**：`Pipe.newPaneType` 继承 trait 默认 `"shell"`（root fields 可改为其它宿主 paneType，子 pipe 自动继承）；新建 pane 只有一条判断链：显式 kind 优先，否则 `resolveNewPaneKind(doc, targetPipeId)`（core `resolvePipeTraits(...).newPaneType` → demo kind 校验 → 默认 shell）。demo 的 `insertNewPane` 统一空布局点击、Alt+T/Pane +、settings `+ Pane`、strip `+` 与 JS shell `niri.addPane()`；`addPipeOfKind()` 统一 Alt+Shift+T 与 `niri.addPipe()`；pop-out 与 TUI 复用同一 trait 解析（`shell-web` runner 不再硬编码 `"list"`，省略 kind 透传 `undefined` 让宿主决定）。
 - **Copy/Import JSON = 纯布局状态树**：`serialize(history.doc)` 仅输出 `LayoutDoc`（`version/resizeMode?/titleDoubleClick?/layers/nodes/activeLayerId`），不包含快捷键、主题、密度、场景等宿主全局设置（它们各自 localStorage；快捷键仍用 `niri-layout-demo/shortcuts`）。`Pipe.maxLength` 是节点字段，已随 `nodes.<pipeId>.maxLength` 序列化/反序列化并保留（`Pane` 没有 `maxLength`，只有 `minWidth/minHeight/size`）。运行时 pop-out carrier 层不会进入导出/存储（`docForStorage()` 在序列化前把当前分支还原回原槽位并移除 carrier）。
 
@@ -700,9 +705,9 @@ mountPopoutPage(document.getElementById("popout")!, {
 
 - `openSurface` 发 `set-layer-detached { layerId, detached: true }`；主窗口渲染器跳过 `detached` 的层，
   弹出窗口只渲染 `filterDocForLayer(doc, layerId)`（该 layer 的子树）。
+- `filterDocForLayer(doc, layerId)` 保留全部文档级全局属性（`version`、`resizeMode`、`titleDoubleClick` 及未来字段），只切 `layers/nodes/activeLayerId`；pop-out/PiP 不会回退全局设置。
 - 主窗口是唯一 source of truth。`window/tab` 用 `BroadcastChannel("niri-layout:" + channel)`：
-  `hello → doc`（pop-out 挂载时拉取）、`doc`（主窗口每次 `onUpdate` 广播）、`command`（弹窗内手势 →
-  主窗口 `validateCommand` 后 `dispatch`）、`bye`（`pagehide`）与 `close`。`channel`/`layer` 走 URL query。
+  `hello → doc`（pop-out 挂载时拉取）、`doc`（主窗口每次 `onUpdate` 广播）、`commands`（弹窗内手势/JS shell 发送 LayoutCommand 数组 → 主窗口按顺序 validate 后交给 `dispatchBatch` 作为一个事务/一步 undo）、`bye`（`pagehide`）与 `close`。`channel`/`layer` 走 URL query。
 - `pip` 不需要协议：在 PiP 文档里建容器、复制 `--layout-*` 变量与 body 主题、直接 `mountLayout`，
   命令直接调 `dispatch`，主窗口 `onUpdate` 直接 `pipHandle.update(filtered)`。
 - 每个 layer 同时只应存在于一个 surface（宿主管理；再次弹出前先 `close()`）。
@@ -810,7 +815,7 @@ resolvePipeTraits(doc, pipeId): {
 
 1. **样式/主题层**：CSS 变量（`--layout-*`，单一 `--layout-radius` 统一全部圆角，字体、密度、相机）与稳定的 DOM class/data 属性（`.nl-pane-header`、`.nl-pane-title`、`.nl-pipe-strip-tab`、`[data-node-id]`…）。适合主题、圆角、密度和纯视觉覆盖。
 2. **槽位层（推荐默认）**：`renderPane`（body）、`renderPaneTitle`（标题，可返回 false 保留默认文本）、`renderPaneActions`（头栏按钮，按钮自动不触发拖拽）、`renderStripChip`（tabs chip 内容）、`paneClass`。库保留 DOM 壳、结构定位、事件委托与生命周期；每个渲染函数可返回 cleanup，pane 移除/demount 时统一调用。标题/操作槽在 pane 底栏 header 内，宿主可把输入框、select、按钮放进标题栏；`mountLayout` 先填充 chrome/title 再调用 `renderPane`，所以宿主可在 `renderPane` 里把按 pane 状态绑定的控件（例如 shell `titleSlot`）挂进已存在的标题/头栏。比如给每个 pane title 加按钮只需 `renderPaneActions`，不必接管整个 pane。
-3. **稳定部件 + 后置管线层**：`handle.getPaneParts(id)` 返回 `{ root, body, content, header, title, actions, tail }`；`getPipeParts(id)` 返回 `{ root, body, track, strip }`。`onAfterRender({ root, doc, geometry })` 在每个 render 帧的最后执行，类似渲染管线的自定义流程节点，可对已渲染 DOM 做二次 HTML 调整；注意不要改布局状态（几何唯一来源仍是 core，下一帧 render 会重新投影）。
+3. **稳定部件 + 后置管线层**：`handle.getPaneParts(id)` 返回 `{ root, body, content, header, title, titleText, titleSlot, actions, tail }`；`getPipeParts(id)` 返回 `{ root, body, track, strip }`；`handle.isPaneExclusive(paneId)` 暴露与 pointer/mount 同一份独占判定（宿主全局快捷键直接复用，不重复写 iframe 特判）。`onAfterRender({ root, doc, geometry })` 在每个 render 帧的最后执行，类似渲染管线的自定义流程节点，可对已渲染 DOM 做二次 HTML 调整；注意不要改布局状态（几何唯一来源仍是 core，下一帧 render 会重新投影）。
 4. **完全自定义渲染器**：TUI/Svelte/Canvas 等直接使用 `@niri-layout/core` 的 `computeGeometry` + 命令 reducer，再参考 DOM adapter 消费 `geometry` 与 `activate`。`term.ts` 只依赖 core 就是这条路径的证明。
 
 设计原则：**渐进暴露稳定 facade，不暴露内部可变实例**（例如不把 `PipeRecord`/`PaneRecord` 给宿主；只给稳定 DOM 部件和槽位）。TUI 侧不强行复用 DOM 类型，未来把“节点视图协议”抽成 renderer-agnostic 接口；DOM 与 TUI 共用 core 的几何/命令，自定义流程节点由各自 adapter 提供。这样 Pane 继续作为**叶子/子应用生命周期隔离容器**（外部内容挂载、measure、cleanup、pointer 事件边界），Pipe 继续作为**布局/分组/滚动容器**；两者不建议合并。合并后“内容生命周期”和“标签组/滚动隧道”耦合，外部子应用（编辑器、终端、iframe）会失去稳定宿主边界。两个 pane 重组用现有 `move-pane` 并入同一 pipe 即可（空源 pipe 会被 prune / 或 `wrap-pane` 建新组）；不需要把 Pane 溶进 Pipe。

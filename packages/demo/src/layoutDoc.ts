@@ -333,6 +333,21 @@ export function resolveNewPaneKind(doc: LayoutDoc, pipeId: NodeId): PaneKind {
   return KIND_SET.has(DEFAULT_NEW_PANE_TYPE) ? (DEFAULT_NEW_PANE_TYPE as PaneKind) : "shell";
 }
 
+/** Host predicate for exclusive panes (iframe embeds own raw input). */
+export function isExclusivePane(pane: Pane): boolean {
+  return paneKindOf(pane) === "iframe";
+}
+
+/** Settings `newPaneType` choices with labels following the host locale. */
+export function paneTypeChoices(
+  translate: (key: string, fallback: string) => string,
+): Array<{ id: string; label: string }> {
+  return ALL_PANE_KINDS.map((kind) => ({
+    id: kind,
+    label: translate(`demo.panes.kinds.${kind}.label`, kind),
+  }));
+}
+
 /** Titles are `"<kind> · <slug>"`; the prefix survives persistence. */
 const SEPARATOR = "·";
 
@@ -827,7 +842,7 @@ function iframeHtml(pane: Pane): string {
  * pane root so title/content stay independent modules. TUI ignores this hook
  * and keeps rendering `pane.title` from the core doc.
  */
-export function renderIframeTitle(pane: Pane, slot: HTMLElement): () => void {
+export function renderIframeTitle(pane: Pane, slot: HTMLElement, hostEl?: HTMLElement): () => void {
   const doc = slot.ownerDocument;
   const { src } = iframeSource(pane);
   const wrap = doc.createElement("span");
@@ -860,7 +875,7 @@ export function renderIframeTitle(pane: Pane, slot: HTMLElement): () => void {
   }
   wrap.append(source, input, reload, list);
   slot.appendChild(wrap);
-  const host = slot.closest<HTMLElement>(".nl-pane") ?? slot;
+  const host = hostEl ?? slot.closest<HTMLElement>(".nl-pane") ?? slot;
   const applyAddress = (): void => {
     const parsed = parseIframeAddress(input.value);
     if (!parsed.ok) {
@@ -936,13 +951,17 @@ export function paneBodyHtml(pane: Pane): string {
  * deterministic. Iframe panes wire their address bar/reload button and return
  * a cleanup that blanks and removes the iframe on pane close.
  */
-export function renderPaneContent(pane: Pane, slot: HTMLElement): void | (() => void) {
+export function renderPaneContent(
+  pane: Pane,
+  slot: HTMLElement,
+  hostEl?: HTMLElement,
+): void | (() => void) {
   slot.innerHTML = paneBodyHtml(pane);
   const root = slot.querySelector<HTMLElement>(".demo-iframe");
   if (!root) return;
   const frame = root.querySelector<HTMLIFrameElement>(".demo-iframe-frame");
   if (!frame) return;
-  const host = slot.closest<HTMLElement>(".nl-pane") ?? slot;
+  const host = hostEl ?? slot.closest<HTMLElement>(".nl-pane") ?? slot;
   const initial = iframeSource(pane);
   const mockSrcdoc = initial.srcdoc ?? "";
   const setSourceLabel = (text: string): void => {

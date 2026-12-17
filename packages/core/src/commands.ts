@@ -574,7 +574,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       // The layer's active pane must live inside its own subtree.
       const active = command.layer.activePaneId;
       if (active !== null && active !== undefined) {
-        if (!collectSubtreeIds(command.nodes, command.layer.rootId).includes(active)) {
+        if (!collectSubtreePaneIds(command.nodes, command.layer.rootId).includes(active)) {
           return "insert-layer: activePaneId must belong to the new layer";
         }
       }
@@ -1219,8 +1219,11 @@ function setNodeSize(doc: LayoutDoc, nodeId: NodeId, size: Size | null): LayoutD
 function setPipeFlow(doc: LayoutDoc, pipeId: PipeId, flow: "scroll" | "tabs" | null): LayoutDoc {
   const pipe = getPipe(doc, pipeId);
   if (!pipe) return doc;
-  const target = flow ?? "scroll";
-  if (resolvePipeTraits(doc, pipeId).flow === target) return doc;
+  if (flow === null) {
+    if (pipe.flow === null) return doc;
+  } else if (resolvePipeTraits(doc, pipeId).flow === flow) {
+    return doc;
+  }
   const next: Pipe = { ...pipe, flow };
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
@@ -1252,8 +1255,12 @@ function setPipeNewPaneType(
 ): LayoutDoc {
   const pipe = getPipe(doc, pipeId);
   if (!pipe) return doc;
-  const target = newPaneType ?? DEFAULT_NEW_PANE_TYPE;
-  if (resolvePipeTraits(doc, pipeId).newPaneType === target) return doc;
+  if (newPaneType === null) {
+    if (pipe.newPaneType === null) return doc;
+  } else {
+    const target = newPaneType ?? DEFAULT_NEW_PANE_TYPE;
+    if (resolvePipeTraits(doc, pipeId).newPaneType === target) return doc;
+  }
   const next: Pipe = { ...pipe, newPaneType };
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
@@ -1265,8 +1272,11 @@ function setPipeStripPosition(
 ): LayoutDoc {
   const pipe = getPipe(doc, pipeId);
   if (!pipe) return doc;
-  const target = position ?? "bottom";
-  if (resolvePipeTraits(doc, pipeId).stripPosition === target) return doc;
+  if (position === null) {
+    if (pipe.stripPosition === null) return doc;
+  } else if (resolvePipeTraits(doc, pipeId).stripPosition === position) {
+    return doc;
+  }
   const next: Pipe = { ...pipe, stripPosition: position };
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
@@ -1585,7 +1595,10 @@ function sanitizePipe(pipe: Pipe, labelFallback?: string): Pipe {
   if (pipe.size !== undefined) out.size = pipe.size;
   if (pipe.minSize !== undefined) out.minSize = pipe.minSize;
   if (pipe.color !== undefined) out.color = pipe.color;
-  if (pipe.gap === null || (typeof pipe.gap === "number" && Number.isFinite(pipe.gap))) {
+  if (
+    pipe.gap === null ||
+    (typeof pipe.gap === "number" && Number.isFinite(pipe.gap) && pipe.gap >= 0)
+  ) {
     out.gap = pipe.gap;
   }
   if (
