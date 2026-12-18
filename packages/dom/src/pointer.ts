@@ -53,6 +53,7 @@ import { isInteractiveTarget, readVar } from "./dom.ts";
 import {
   capturePointer,
   createDoubleClickTracker,
+  isLongPressRelease,
 } from "./gestures.ts";
 import { createDragGhost, positionDragGhost } from "./drag-preview.ts";
 import {
@@ -2104,7 +2105,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     // extend ↔ resize directly on the owning pipe. No prior click/activation
     // is needed; trailing edges are extend-only and do not toggle.
     if (
-      performance.now() - state.startedAt >= longPressMsFor("splitter") &&
+      isLongPressRelease(state.startedAt, longPressMsFor("splitter")) &&
       state.nextNodeId !== null
     ) {
       const current = host.getDoc();
@@ -2128,7 +2129,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       activeResize &&
         !activeResize.moved &&
         activeResize.nextNodeId !== null &&
-        performance.now() - activeResize.startedAt >= longPressMsFor("splitter"),
+        isLongPressRelease(activeResize.startedAt, longPressMsFor("splitter")),
     );
     // Long-press a pipe chip / group header (or pipe label) without moving to
     // enter its settings panel. Works for mouse (no pre-drag) and touch/pen
@@ -2138,7 +2139,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         activeDrag.isPipe &&
         !activeDrag.movedAfterDragStart &&
         (!activeDrag.started || activeDrag.longPressDragStarted) &&
-        performance.now() - activeDrag.startedAt >= longPressMsFor("chip"),
+        isLongPressRelease(activeDrag.startedAt, longPressMsFor("chip")),
     );
     const wasGesture = Boolean(
       pipeLongPress ||
