@@ -177,7 +177,7 @@ const handle = mountLayout(document.querySelector("#layout")!, {
 }
 ```
 
-`NodeBox`：`{ id, kind, parentId, layerId, depth, x, y, width, height, flowAxis,
+`NodeBox`（扁平面板：每层 `LayerGeometry.boxes` 是 preorder 数组，子节点只存 id，统一经 `LayoutGeometry.byId` 查询）：`{ id, kind, parentId, layerId, depth, x, y, width, height, flowAxis, childIds,
 contentWidth, contentHeight, overflowX, overflowY, sizeMode, extent, autoSize,
 children, activePaneId?, body?, stripHeight, stripWidth, stripPosition, stripRect, inner,
 label?, color?, hidden? }`；pipe box 还带解析后的 `flowMode`、`resizeMode`、`gap`、`maxLength`（有效值）。
@@ -272,13 +272,16 @@ pipeHasStrip(pipe, isRoot)                                  // strip 规则
 dropIndexInPipe(geometry, pipeId, offset, excludeId?)       // 拖拽命中
 slotOffsetInPipe(geometry, pipeId, nodeId)
 scrollPlanForNode(geometry, nodeId, align, currentOffsets)   // 外→内滚动计划（pane/pipe 分支）
-scrollPlanForPane(geometry, paneId, align, currentOffsets)   // pane 别名
 intrinsicExtent / nodeExtent / layerPaneBoxes
 
 // 导航
 neighborPane(geometry, paneId, dir) / focusCommandFor(geometry, paneId, dir)
 moveCommandFor(doc, paneId, dir) / movePipeCommandFor(doc, pipeId, dir)
 resizeCommandFor(doc, nodeId, delta, geometry?) / readingOrder / nextPaneId
+
+// 语义视图（扁平 preorder，DOM/TUI/host 共用）
+createLayoutView(doc, { geometry?, state? }) / createViewState / updateViewState / viewSingleTabsBar
+layoutIndex(doc) / layerNodeIds / layerPaneIds
 
 // 历史 / 校验 / 序列化
 createHistory(doc, { limit?, bounds?, recordFocus? })
@@ -863,7 +866,7 @@ handle.activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
 ```
 
 - `target` 可以是 **Pane** 或 **Pipe**：Pane 直接作为目标；Pipe 解析成所属 layer 的 activePane（若在该子树内）否则该子树的第一个 pane；返回实际激活的 `PaneId`；不存在的 target / 无 pane 的 pipe 返回 `null`。
-- 顺序固定：关闭 settings（可选）→ emit `focus-pane`（同步落库/更新 geometry）→ 按 `camera` 执行 `scrollPlanForPane` + 相机补间 → DOM focus（`preventScroll`）→ 通知 `onActivate`。宿主必须像现有约定一样在 `onCommand` 里同步 `handle.update()`，否则滚动计划会用旧几何。
+- 顺序固定：关闭 settings（可选）→ emit `focus-pane`（同步落库/更新 geometry）→ 按 `camera` 执行 `scrollPlanForNode` + 相机补间 → DOM focus（`preventScroll`）→ 通知 `onActivate`。宿主必须像现有约定一样在 `onCommand` 里同步 `handle.update()`，否则滚动计划会用旧几何。
 - 内置调用点：
 
 | 来源 `by` | target | camera | 其他 |
@@ -1071,7 +1074,7 @@ dom 仅依赖原生能力；三指只需跟踪 `touches.length === 3` 与平均�
 - 每个 pipe（包括 root pipe）都在自己的 `.nl-pipe-body` 里滚动，strip 在 scroller 外固定；`.nl-layer` 只是 z 栈 frame。
   都用原生滚动，位置 runtime-only；`focusPane(id)` 只聚焦 DOM 不滚动，显式滚动用 `scrollToPane(id, align)`（点击 pane 内容不会移动父 pipe 的 camera）。
 - 需要保存/恢复：`handle.scrollOffsets()` → 存储 → `update(doc)` 后 `handle.restoreScroll(...)`。
-- `scrollToPane(id, align)` 会从最外层到最内层逐级滚动；`scrollPlanForNode(geometry, nodeId, align, current)` 同样适用于 pipe 分支，`scrollPlanForPane` 是它的 pane 别名。
+- `scrollToPane(id, align)` 会从最外层到最内层逐级滚动；`scrollPlanForNode(geometry, nodeId, align, current)` 同样适用于 pipe 分支。
 - **居中**：`handle.centerActive()` 一次性居中（active pane 或指定节点），`handle.setCameraCenter("continuous")` / 设置面板 **Center follow** 持续跟随；嵌套 pipe 逐层生成各自滚动偏移即可，无需额外几何。
 
 **`detached` 层**

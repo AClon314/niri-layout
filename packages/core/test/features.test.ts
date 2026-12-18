@@ -7,7 +7,7 @@ import {
   emptyLayout,
   layerPaneBoxes,
   nextPaneId,
-  scrollPlanForPane,
+  scrollPlanForNode,
   serialize,
   type LayoutDoc,
   type LayoutOptions,
@@ -145,16 +145,16 @@ describe("vertical scroll plans", () => {
       { panes: { a: { width: 300 }, b: { width: 300 }, c: { width: 300 } } },
     );
     // root is a y pipe: only `top` moves; inner col scrolls horizontally.
-    expect(scrollPlanForPane(geometry, "b", "start")).toEqual([
+    expect(scrollPlanForNode(geometry, "b", "start")).toEqual([
       { pipeId: "root", left: 0, top: 0 },
       { pipeId: "col", left: 300, top: 0 },
     ]);
     // Default align is "nearest": reveal the trailing edge of b.
-    expect(scrollPlanForPane(geometry, "b")).toEqual([
+    expect(scrollPlanForNode(geometry, "b")).toEqual([
       { pipeId: "root", left: 0, top: 0 },
       { pipeId: "col", left: 370, top: 0 },
     ]);
-    expect(scrollPlanForPane(geometry, "b", "center")).toEqual([
+    expect(scrollPlanForNode(geometry, "b", "center")).toEqual([
       { pipeId: "root", left: 0, top: 0 },
       { pipeId: "col", left: 340, top: 0 },
     ]);

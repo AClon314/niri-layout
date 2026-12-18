@@ -95,8 +95,18 @@ describe("createLayoutView / ViewState", () => {
   test("optional geometry attaches boxes; updateViewState is immutable", () => {
     const doc = sample();
     const geometry = computeGeometry(doc);
+    const rootBox = geometry.byId.get("root")!;
+    expect("children" in rootBox).toBe(false);
+    expect(rootBox.childIds).toEqual(["a", "col"]);
+    expect(geometry.layerById.get("L1")!.boxes.map((box) => box.id)).toEqual([
+      "root",
+      "a",
+      "col",
+      "b",
+      "c",
+    ]);
     const view = createLayoutView(doc, { geometry });
-    expect(view.byId.get("root")?.box).toBe(geometry.byId.get("root"));
+    expect(view.byId.get("root")?.box).toBe(rootBox);
     const before = createViewState({ scrollOffsets: { root: { left: 4, top: 0 } } });
     const after = updateViewState(before, { expandedPipeId: "col" });
     expect(after).not.toBe(before);

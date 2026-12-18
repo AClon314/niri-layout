@@ -7,7 +7,7 @@ import {
   dropIndexInPipe,
   planPipeExpand,
   resolvePipeTraits,
-  scrollPlanForPane,
+  scrollPlanForNode,
   validateCommand,
   type LayoutCommand,
   type LayoutDoc,
@@ -67,8 +67,8 @@ describe("stripPosition geometry", () => {
     expect(root.stripWidth).toBe(0);
     expect(root.stripRect).toEqual({ x: 10, y: 570, width: 780, height: 20 });
     expect(root.inner).toEqual({ x: 10, y: 10, width: 780, height: 560 });
-    expect(root.children[0]!.x).toBe(10);
-    expect(root.children[0]!.y).toBe(10);
+    expect(geo.byId.get(root.childIds[0]!)!.x).toBe(10);
+    expect(geo.byId.get(root.childIds[0]!)!.y).toBe(10);
     const col = geo.byId.get("col")!;
     expect(col.stripHeight).toBe(20);
     expect(col.inner).toEqual({ x: 10, y: 10, width: 320, height: 540 });
@@ -81,11 +81,11 @@ describe("stripPosition geometry", () => {
     expect(root.stripPosition).toBe("top");
     expect(root.stripRect).toEqual({ x: 10, y: 10, width: 780, height: 20 });
     expect(root.inner).toEqual({ x: 10, y: 30, width: 780, height: 560 });
-    expect(root.children[0]!.y).toBe(30);
+    expect(geo.byId.get(root.childIds[0]!)!.y).toBe(30);
     const col = geo.byId.get("col")!;
     expect(col.stripRect).toEqual({ x: 10, y: 30, width: 320, height: 20 });
     expect(col.inner).toEqual({ x: 10, y: 50, width: 320, height: 540 });
-    expect(col.children[0]!.y).toBe(50);
+    expect(geo.byId.get(col.childIds[0]!)!.y).toBe(50);
   });
 
   test("left/right strips consume width and shift inner origin", () => {
@@ -96,17 +96,17 @@ describe("stripPosition geometry", () => {
     expect(leftRoot.stripHeight).toBe(0);
     expect(leftRoot.stripRect).toEqual({ x: 10, y: 10, width: 20, height: 580 });
     expect(leftRoot.inner).toEqual({ x: 30, y: 10, width: 760, height: 580 });
-    expect(leftRoot.children[0]!.x).toBe(30);
+    expect(left.byId.get(leftRoot.childIds[0]!)!.x).toBe(30);
     const leftCol = left.byId.get("col")!;
     expect(leftCol.stripRect).toEqual({ x: 30, y: 10, width: 20, height: 580 });
     expect(leftCol.inner).toEqual({ x: 50, y: 10, width: 300, height: 580 });
-    expect(leftCol.children[0]!.x).toBe(50);
+    expect(left.byId.get(leftCol.childIds[0]!)!.x).toBe(50);
 
     const right = computeGeometry(stripDoc("right"), opts);
     const rightRoot = right.byId.get("root")!;
     expect(rightRoot.stripRect).toEqual({ x: 770, y: 10, width: 20, height: 580 });
     expect(rightRoot.inner).toEqual({ x: 10, y: 10, width: 760, height: 580 });
-    expect(rightRoot.children[0]!.x).toBe(10);
+    expect(right.byId.get(rightRoot.childIds[0]!)!.x).toBe(10);
     const rightCol = right.byId.get("col")!;
     expect(rightCol.stripRect).toEqual({ x: 310, y: 10, width: 20, height: 580 });
     expect(rightCol.inner).toEqual({ x: 10, y: 10, width: 300, height: 580 });
@@ -183,7 +183,7 @@ describe("stripPosition geometry", () => {
     const geo = computeGeometry(doc, opts);
     const root = geo.byId.get("root")!;
     expect(root.contentWidth).toBeGreaterThan(root.inner.width);
-    const plan = scrollPlanForPane(geo, "c", "start");
+    const plan = scrollPlanForNode(geo, "c", "start");
     const step = plan.find((item) => item.pipeId === "root")!;
     // offset relative to inner origin (root.inner.x=30), minus padding 10.
     expect(step.left).toBeGreaterThan(0);
@@ -193,7 +193,7 @@ describe("stripPosition geometry", () => {
 
     // dropIndex uses the inner-origin-relative offset; at 0 it inserts first.
     expect(dropIndexInPipe(geo, "root", 0, "b")).toBe(0);
-    const first = root.children[0]!;
+    const first = geo.byId.get(root.childIds[0]!)!;
     expect(dropIndexInPipe(geo, "root", first.width + 1, "b")).toBe(1);
   });
 });
@@ -514,7 +514,7 @@ test("scrollPadding reserves inner inset on every pipe while preserving fit and 
   expect(root.inner.y).toBe(10 + pad);
   expect(root.inner.width).toBe(980 - pad * 2);
   expect(root.inner.height).toBe(600 - 20 - 30 - pad * 2);
-  const col = root.children[0]!;
+  const col = geo.byId.get(root.childIds[0]!)!;
   expect(col.x).toBe(root.inner.x);
   expect(col.y).toBe(root.inner.y);
   expect(col.height).toBe(root.inner.height);
@@ -522,8 +522,8 @@ test("scrollPadding reserves inner inset on every pipe while preserving fit and 
   expect(col.inner.width).toBe(col.width - pad * 2);
   expect(col.inner.height).toBe(col.height - 30 - pad * 2);
   // Children fit inside the inset inner rect and scroll extents include margins.
-  expect(col.children[0]!.x).toBe(col.inner.x);
-  expect(col.children[0]!.width).toBe(col.inner.width);
+  expect(geo.byId.get(col.childIds[0]!)!.x).toBe(col.inner.x);
+  expect(geo.byId.get(col.childIds[0]!)!.width).toBe(col.inner.width);
   expect(col.contentHeight).toBeGreaterThanOrEqual(col.inner.height);
   // Expand plan forces the target to the parent's inset inner extent.
   const plan = planPipeExpand(doc, col.id, {

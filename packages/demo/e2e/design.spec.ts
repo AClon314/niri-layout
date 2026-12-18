@@ -131,13 +131,19 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       handle.update(doc1);
       const geo1 = handle.geometry;
       const src1 = geo1.byId.get("pipe-source")!;
-      const panes1 = src1.children.filter((c: any) => c.kind === "pane").sort((a: any, b: any) => a.y - b.y);
+      const panes1 = src1.childIds
+        .map((id: string) => geo1.byId.get(id))
+        .filter((c: any) => c?.kind === "pane")
+        .sort((a: any, b: any) => a.y - b.y);
       const childGap1 = panes1.length > 1 ? panes1[1].y - (panes1[0].y + panes1[0].height) : null;
       const doc2 = structuredClone(doc1);
       doc2.nodes["pipe-source"].gap = null;
       handle.update(doc2);
       const src2 = handle.geometry.byId.get("pipe-source")!;
-      const panes2 = src2.children.filter((c: any) => c.kind === "pane").sort((a: any, b: any) => a.y - b.y);
+      const panes2 = src2.childIds
+        .map((id: string) => handle.geometry.byId.get(id))
+        .filter((c: any) => c?.kind === "pane")
+        .sort((a: any, b: any) => a.y - b.y);
       const childGap2 = panes2.length > 1 ? panes2[1].y - (panes2[0].y + panes2[0].height) : null;
       return {
         before,

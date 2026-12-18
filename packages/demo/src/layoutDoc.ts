@@ -610,7 +610,7 @@ const LIST_NAMES = [
   "applyCommand",
   "createHistory",
   "nodeExtent",
-  "scrollPlanForPane",
+  "scrollPlanForNode",
   "pipeHasStrip",
   "layerRootPipe",
   "set-pipe-meta",

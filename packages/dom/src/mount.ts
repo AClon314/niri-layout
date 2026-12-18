@@ -41,7 +41,6 @@ import {
   DEFAULT_NEW_PANE_TYPE,
   defaultPipeTraits,
   scrollPlanForNode,
-  scrollPlanForPane,
   type CommandBounds,
   type LayoutCommand,
   type Layer,
@@ -796,7 +795,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     fillAncestors.length = 0;
   }
 
-  function computeFillBox(nodeId: NodeId, mode: FillMode): NodeBox | null {
+  function computeFillBox(
+    nodeId: NodeId,
+    mode: FillMode,
+  ): { box: NodeBox; boxes: ReadonlyMap<NodeId, NodeBox> } | null {
     const node = currentDoc.nodes[nodeId];
     if (!node) return null;
     const viewportWidth = mode === "web" ? win.innerWidth : container.clientWidth || win.innerWidth;
@@ -837,7 +839,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       maxPipeSize: Math.max(measure.maxPipeSize, viewportWidth, viewportHeight),
     };
     const fsGeometry = computeGeometry(fsDoc, fsOptions, measurement);
-    return fsGeometry.byId.get(nodeId) ?? null;
+    const box = fsGeometry.byId.get(nodeId);
+    return box ? { box, boxes: fsGeometry.byId } : null;
   }
 
   // --- render -------------------------------------------------------------
@@ -942,10 +945,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const fsLayer = fillNodeId ? layerOfNode(currentDoc, fillNodeId) : null;
     let fsRendered = false;
     if (fillNodeId && fsLayer) {
-      const fsBox = computeFillBox(fillNodeId, fillMode);
+      const fsResult = computeFillBox(fillNodeId, fillMode);
+      const fsBox = fsResult?.box;
       const targetRecord = nodes.get(fillNodeId);
       const parentTrack = targetRecord?.el.parentElement ?? null;
-      if (fsBox && targetRecord && parentTrack) {
+      if (fsResult && fsBox && targetRecord && parentTrack) {
         fsRendered = true;
         if (fillEl !== targetRecord.el) {
           fillEl?.classList.remove("is-fill-target");
@@ -958,7 +962,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         else delete container.dataset.fillScreen;
         syncFillAncestors(targetRecord.el);
         syncFillRect();
-        renderNode(fsBox, { x: 0, y: 0, kind: "layer" }, parentTrack, fsLayer);
+        renderNode(fsBox, { x: 0, y: 0, kind: "layer" }, parentTrack, fsLayer, fsResult.boxes);
       }
     }
     if (!fsRendered) {
@@ -1048,8 +1052,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     parent: { x: number; y: number; kind: "layer" | "pipe" },
     parentTrack: HTMLElement,
     layer: Layer,
+    boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
   ): void {
-    if (box.kind === "pipe") renderPipe(box, parent, parentTrack, layer);
+    if (box.kind === "pipe") renderPipe(box, parent, parentTrack, layer, boxMap);
     else renderPane(box, parent, parentTrack);
   }
 
@@ -1058,6 +1063,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     parent: { x: number; y: number; kind: "layer" | "pipe" },
     parentTrack: HTMLElement,
     layer: Layer,
+    boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
   ): void {
     const node = currentDoc.nodes[box.id];
     if (!node || node.kind !== "pipe") return;
@@ -1086,8 +1092,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     record.el.classList.toggle("is-expanded", expandedPipeId === box.id);
     if (box.hidden) {
       record.el.classList.add("is-tab-hidden");
-      for (const child of box.children) {
-        renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer);
+      for (const childId of box.childIds) {
+        const child = boxMap.get(childId);
+        if (child) renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer, boxMap);
       }
       return;
     }
@@ -1151,10 +1158,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     renderSettingsPanel(record);
 
-    for (const child of box.children) {
-      renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer);
+    for (const childId of box.childIds) {
+      const child = boxMap.get(childId);
+      if (child) renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer, boxMap);
     }
-    syncSplitters(record, box);
+    syncSplitters(record, box, boxMap);
     if (
       record.strip &&
       (pipeSizeChanged || (previousStripPosition ?? "bottom") !== stripPosition)
@@ -4102,7 +4110,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   /** Splitter handles between children, plus a trailing handle on the last child. */
-  function syncSplitters(record: PipeRecord, box: NodeBox): void {
+  function syncSplitters(
+    record: PipeRecord,
+    box: NodeBox,
+    boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
+  ): void {
     const axis = box.flowAxis ?? "x";
     const limit = mountOptions.maxSplitterChildren ?? 12;
     const resizeMode = resolveResizeMode(currentDoc);
@@ -4116,7 +4128,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         crossSize: number;
       }
     >();
-    const visibleChildren = box.children.filter((child) => !child.hidden);
+    const visibleChildren = box.childIds
+      .map((childId) => boxMap.get(childId))
+      .filter((child): child is NodeBox => child !== undefined && !child.hidden);
     if (visibleChildren.length > limit) {
       for (const handle of record.splitters.values()) handle.remove();
       record.splitters.clear();
@@ -4614,7 +4628,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   function scrollToPane(paneId: PaneId, align: "start" | "nearest" | "center" = "nearest"): void {
-    applyScrollPlan(scrollPlanForPane(geometry, paneId, align, pipeScrollOffsets()));
+    applyScrollPlan(scrollPlanForNode(geometry, paneId, align, pipeScrollOffsets()));
   }
 
   function centerNode(nodeId: NodeId, animate = true): void {

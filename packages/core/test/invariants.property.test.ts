@@ -486,7 +486,9 @@ function assertGeometry(doc: LayoutDoc): void {
     // Per-pipe layout rules.
     for (const box of layer.pipes) {
       if (box.hidden) continue;
-      const children = box.children;
+      const children = box.childIds
+        .map((childId) => geometry.byId.get(childId))
+        .filter((child): child is NonNullable<typeof child> => child !== undefined);
       const axis = box.flowAxis!;
       const innerWidth = box.width;
       const innerHeight = box.height - box.stripHeight;

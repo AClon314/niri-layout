@@ -29,6 +29,7 @@
  *   q / Ctrl-C         quit
  */
 import {
+  createLayoutView,
   DEFAULT_KEYBINDINGS,
   activeLayer,
   applyCommand,
@@ -53,13 +54,14 @@ import {
   resizeCommandFor,
   resolvePipeTraits,
   rootBranchInsertIndex,
-  scrollPlanForPane,
+  scrollPlanForNode,
   type Direction,
   type LayerGeometry,
   type LayerId,
   type LayoutCommand,
   type LayoutDoc,
   type LayoutGeometry,
+  type LayoutView,
   type LayoutNode,
   type LayoutOptions,
   type Measurement,
@@ -507,7 +509,7 @@ const NO_SCROLL: ScrollState = {};
 /** Scroll offsets that reveal `paneId` (outermost pipe first, absolute targets). */
 function revealScroll(geometry: LayoutGeometry, paneId: PaneId | null): ScrollState {
   if (!paneId || !geometry.byId.has(paneId)) return NO_SCROLL;
-  const steps = scrollPlanForPane(geometry, paneId, "nearest", {});
+  const steps = scrollPlanForNode(geometry, paneId, "nearest", {});
   if (steps.length === 0) return NO_SCROLL;
   const next: ScrollState = {};
   for (const step of steps) next[step.pipeId] = { left: Math.round(step.left), top: Math.round(step.top) };
@@ -553,6 +555,7 @@ const DIM_STYLES: StyleSet = {
 interface PaintContext {
   doc: LayoutDoc;
   geometry: LayoutGeometry;
+  view: LayoutView;
   layer: LayerGeometry;
   /** Focus of this layer (per-layer, unlike `doc.activeLayerId`). */
   activePaneId: PaneId | null;
@@ -587,6 +590,7 @@ function paintFrame(
 
   // Bottom → top, exactly the z order of `doc.layers`.
   const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
+  const view = createLayoutView(doc, { geometry });
   doc.layers.forEach((layer, index) => {
     const layerGeometry = geometry.layerById.get(layer.id);
     if (!layerGeometry) return;
@@ -597,6 +601,7 @@ function paintFrame(
     const context: PaintContext = {
       doc,
       geometry,
+      view,
       layer: layerGeometry,
       activePaneId: layer.activePaneId,
       isActive,
@@ -669,6 +674,12 @@ function styleSet(context: PaintContext): StyleSet {
   return context.isActive ? LIVE_STYLES : DIM_STYLES;
 }
 
+function childrenOfBox(geometry: LayoutGeometry, box: NodeBox): NodeBox[] {
+  return box.childIds
+    .map((childId) => geometry.byId.get(childId))
+    .filter((child): child is NodeBox => child !== undefined);
+}
+
 function paintNode(
   canvas: Canvas,
   context: PaintContext,
@@ -698,7 +709,8 @@ function paintPipe(
   const scroll = context.scroll[box.id];
   const sx = scroll?.left ?? 0;
   const sy = scroll?.top ?? 0;
-  const flow = box.flowMode ?? resolvePipeTraits(context.doc, box.id).flow;
+  const viewNode = context.view.byId.get(box.id);
+  const flow = viewNode?.flow ?? box.flowMode ?? resolvePipeTraits(context.doc, box.id).flow;
   const innerRect = screenRect(box.inner, offX, offY);
   const stripRect = box.stripRect ? screenRect(box.stripRect, offX, offY) : null;
   const contentVisible = intersectRect(innerRect, clip);
@@ -706,9 +718,18 @@ function paintPipe(
   canvas.withClip(visible, () => {
     if (!isEmptyRect(contentVisible)) {
       canvas.withClip(contentVisible, () => {
-        paintSplitters(canvas, box, contentVisible, flow, styles.frame, offX - sx, offY - sy);
+        paintSplitters(
+          canvas,
+          context.geometry,
+          box,
+          contentVisible,
+          flow,
+          styles.frame,
+          offX - sx,
+          offY - sy,
+        );
         let clippedChildren = 0;
-        for (const child of box.children) {
+        for (const child of childrenOfBox(context.geometry, box)) {
           if (child.hidden) continue;
           const childRect = rectOf(child, offX - sx, offY - sy);
           if (!overlaps(childRect, contentVisible)) {
@@ -755,12 +776,13 @@ function paintStrip(
     tokens.push({ text: `[${box.label}]`, style: labelStyle });
   }
   const activePane = context.activePaneId;
-  for (const child of box.children) {
+  for (const child of childrenOfBox(context.geometry, box)) {
     const active = activePane !== null && isAncestor(context.doc, child.id, activePane);
     const childNode = getNode(context.doc, child.id);
+    const viewTitle = context.view.byId.get(child.id)?.title;
     const label = (childNode
       ? context.hooks?.chipLabel?.(childNode, child, { doc: context.doc })
-      : undefined) ?? chipName(context.doc, child.id);
+      : undefined) ?? viewTitle ?? chipName(context.doc, child.id);
     tokens.push({
       text: active ? `[${label}]` : label,
       style: active ? styles.tabOn : styles.tab,
@@ -818,6 +840,7 @@ function chipName(doc: LayoutDoc, id: NodeId): string {
  */
 function paintSplitters(
   canvas: Canvas,
+  geometry: LayoutGeometry,
   box: NodeBox,
   visible: Rect,
   flow: "scroll" | "tabs",
@@ -829,7 +852,7 @@ function paintSplitters(
   const glyph = tabs ? "▣" : box.flowAxis === "x" ? "→" : "↓";
   const horizontal = "─";
   const vertical = "│";
-  const children = box.children.filter((child) => !child.hidden);
+  const children = childrenOfBox(geometry, box).filter((child) => !child.hidden);
   for (let index = 1; index < children.length; index += 1) {
     const previous = children[index - 1];
     const next = children[index];
@@ -1288,7 +1311,7 @@ export function createTermSession(
     if (!layer || !active) return;
     const geo = geometryNow();
     const current = scrollByLayer.get(layer.id) ?? {};
-    const steps = scrollPlanForPane(geo, active, align, current);
+    const steps = scrollPlanForNode(geo, active, align, current);
     const next: ScrollState = { ...current };
     for (const step of steps) next[step.pipeId] = { left: step.left, top: step.top };
     scrollByLayer.set(layer.id, next);

@@ -207,8 +207,14 @@ describe("inherited pipe traits", () => {
     });
     const geo = computeGeometry(doc, { gap: 7, padding: 0, viewportWidth: 400, viewportHeight: 500, headerSize: 10 });
     expect(geo.byId.get("b")!.y - (geo.byId.get("a")!.y + geo.byId.get("a")!.height)).toBe(12);
-    expect(geo.byId.get("col")!.children[1]!.y - (geo.byId.get("col")!.children[0]!.y + geo.byId.get("col")!.children[0]!.height)).toBe(2);
-    expect(geo.byId.get("fallback")!.children[1]!.y - (geo.byId.get("fallback")!.children[0]!.y + geo.byId.get("fallback")!.children[0]!.height)).toBe(7);
+    const col = geo.byId.get("col")!;
+    const colA = geo.byId.get(col.childIds[0]!)!;
+    const colB = geo.byId.get(col.childIds[1]!)!;
+    expect(colB.y - (colA.y + colA.height)).toBe(2);
+    const fallback = geo.byId.get("fallback")!;
+    const fallbackA = geo.byId.get(fallback.childIds[0]!)!;
+    const fallbackB = geo.byId.get(fallback.childIds[1]!)!;
+    expect(fallbackB.y - (fallbackA.y + fallbackA.height)).toBe(7);
   });
 
   test("insert-pipe inherits parent traits by default; explicit values and set-pipe-meta gap work", () => {

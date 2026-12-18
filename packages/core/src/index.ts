@@ -143,7 +143,6 @@ export {
   planPipeExpand,
   planPipeExpandOverrides,
   scrollPlanForNode,
-  scrollPlanForPane,
   slotOffsetInPipe,
   type GeometryOverrides,
   type LayerGeometry,

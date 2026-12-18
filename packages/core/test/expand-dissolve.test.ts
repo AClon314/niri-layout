@@ -441,7 +441,8 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
           for (const box of layer.pipes) {
             const axis = box.flowAxis!;
             let previousEnd = 0;
-            for (const child of box.children) {
+            for (const childId of box.childIds) {
+              const child = geometry.byId.get(childId)!;
               const start = axis === "x" ? child.x - box.x : child.y - box.y;
               const extent = axis === "x" ? child.width : child.height;
               expect(start).toBeGreaterThanOrEqual(-1e-6);
@@ -450,7 +451,7 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
               previousEnd = start + extent;
             }
             const content = axis === "x" ? box.contentWidth : box.contentHeight;
-            if (box.children.length > 0) {
+            if (box.childIds.length > 0) {
               expect(previousEnd).toBeLessThanOrEqual(content + 1e-6);
             }
           }

@@ -1945,8 +1945,8 @@ function pipeExtentSummary(doc: LayoutDoc): string {
   if (!layer) return "—";
   const layerGeometry = handle.geometry.layerById.get(layer.id);
   if (!layerGeometry) return "—";
-  const widths = layerGeometry.root.children.map((child) =>
-    Math.round(nodeExtent(handle.geometry, child.id) ?? 0),
+  const widths = layerGeometry.root.childIds.map((childId) =>
+    Math.round(nodeExtent(handle.geometry, childId) ?? 0),
   );
   return widths.length > 0 ? widths.join("·") : t("demo.status.empty");
 }

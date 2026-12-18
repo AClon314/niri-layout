@@ -538,7 +538,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!box?.parentId) return;
     const parentBox = geometry.byId.get(box.parentId);
     if (!parentBox || parentBox.kind !== "pipe") return;
-    const visible = parentBox.children.filter((child) => !child.hidden);
+    const visible = parentBox.childIds
+      .map((childId) => geometry.byId.get(childId))
+      .filter((child): child is NodeBox => child !== undefined && !child.hidden);
     const index = visible.findIndex((child) => child.id === nodeId);
     if (index < 0) return;
     const trailing = edge.dataset.trailing === "true" || index === visible.length - 1;
@@ -1734,7 +1736,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const axis = targetBox.flowAxis ?? "x";
     const inner = targetBox.inner;
     const gap = targetBox.gap ?? geometry.options.gap;
-    const children = targetBox.children.filter((child) => child.id !== draggedId);
+    const children = targetBox.childIds
+      .map((childId) => geometry.byId.get(childId))
+      .filter((child): child is NodeBox => child !== undefined && child.id !== draggedId);
     let offset: number;
     if (children.length === 0) {
       offset = 0;
@@ -2265,9 +2269,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!box?.parentId) return;
     const parentBox = geometry.byId.get(box.parentId);
     if (!parentBox || parentBox.kind !== "pipe") return;
-    const index = parentBox.children.findIndex((child) => child.id === nodeId);
+    const index = parentBox.childIds.indexOf(nodeId);
     const trailing = splitter.dataset.trailing === "true";
-    const nextBox = trailing ? undefined : index >= 0 ? parentBox.children[index + 1] : undefined;
+    const nextId = !trailing && index >= 0 ? parentBox.childIds[index + 1] : undefined;
+    const nextBox = nextId ? geometry.byId.get(nextId) : undefined;
     if (!trailing && !nextBox) return;
     const startExtent = axis === "x" ? box.width : box.height;
     const nextStartExtent = nextBox ? (axis === "x" ? nextBox.width : nextBox.height) : 0;

@@ -13,7 +13,6 @@ import {
   pipeHasStrip,
   pipeSizeOf,
   scrollPlanForNode,
-  scrollPlanForPane,
   slotOffsetInPipe,
   type LayerGeometry,
   type LayoutDoc,
@@ -370,10 +369,11 @@ describe("pipe flow: tabs mode", () => {
     expect(g.contentHeight).toBeCloseTo(640, 6);
     expect(g.overflowX).toBe(false);
     expect(g.overflowY).toBe(false);
-    const visible = g.children.filter((child) => !child.hidden);
+    const gChildren = g.childIds.map((childId) => geometry.byId.get(childId)!);
+    const visible = gChildren.filter((child) => !child.hidden);
     expect(visible.map((child) => child.id)).toEqual(["b"]);
     expect(visible[0]).toMatchObject({ x: 10, y: 10, width: 980, height: 640, sizeMode: "fill" });
-    const hidden = g.children.filter((child) => child.hidden);
+    const hidden = gChildren.filter((child) => child.hidden);
     expect(hidden.map((child) => child.id)).toEqual(["a", "c"]);
     for (const child of hidden) {
       expect(child).toMatchObject({ width: 0, height: 0, contentWidth: 0, contentHeight: 0 });
@@ -412,7 +412,7 @@ describe("pipe flow: tabs mode", () => {
     });
     const emptyGeo = computeGeometry(empty, OPTIONS);
     const g = emptyGeo.byId.get("g")!;
-    expect(g.children).toEqual([]);
+    expect(g.childIds).toEqual([]);
     expect(g.stripHeight).toBe(0);
     expect(g.contentWidth).toBeCloseTo(485, 6); // default ~50% column
     expect(emptyGeo.layerById.get("L")!.panes).toEqual([]);
@@ -447,7 +447,7 @@ describe("pipe flow: tabs mode", () => {
     expect(geometry.byId.get("p2")!.hidden).toBe(true);
     expect(geometry.byId.get("p2")!.width).toBe(0);
     expect(geometry.layerById.get("L")!.panes.map((pane) => pane.id)).toEqual(["p1"]);
-    expect(geometry.byId.get("branch2")!.children.map((child) => child.id)).toEqual(["p2"]);
+    expect(geometry.byId.get("branch2")!.childIds).toEqual(["p2"]);
   });
 
   test("intrinsic extent of a tabs pipe follows its active child", () => {
@@ -822,37 +822,37 @@ describe("slotOffsetInPipe", () => {
   });
 });
 
-describe("scrollPlanForPane", () => {
+describe("scrollPlanForNode", () => {
   const geometry = computeGeometry(scrollDoc(), SCROLL_OPTIONS, SCROLL_MEASURE);
 
   test("start/nearest/center return outermost-first absolute offsets", () => {
-    expect(scrollPlanForPane(geometry, "x2", "start")).toEqual([
+    expect(scrollPlanForNode(geometry, "x2", "start")).toEqual([
       { pipeId: "root", left: 200, top: 0 },
       { pipeId: "p2", left: 0, top: 220 },
     ]);
-    expect(scrollPlanForPane(geometry, "x2", "nearest")).toEqual([
+    expect(scrollPlanForNode(geometry, "x2", "nearest")).toEqual([
       { pipeId: "root", left: 130, top: 0 },
       { pipeId: "p2", left: 0, top: 210 },
     ]);
-    expect(scrollPlanForPane(geometry, "x2", "center")).toEqual([
+    expect(scrollPlanForNode(geometry, "x2", "center")).toEqual([
       { pipeId: "root", left: 170, top: 0 },
       { pipeId: "p2", left: 0, top: 220 },
     ]);
   });
 
   test("clamps at 0 and at the maximum scroll (accounting for the strip)", () => {
-    expect(scrollPlanForPane(geometry, "x1", "start")).toEqual([
+    expect(scrollPlanForNode(geometry, "x1", "start")).toEqual([
       { pipeId: "root", left: 200, top: 0 },
       { pipeId: "p2", left: 0, top: 0 },
     ]);
     // root max scroll = 620 - 280 = 340.
-    expect(scrollPlanForPane(geometry, "z1", "nearest")).toEqual([
+    expect(scrollPlanForNode(geometry, "z1", "nearest")).toEqual([
       { pipeId: "root", left: 340, top: 0 },
       { pipeId: "p3", left: 0, top: 0 },
     ]);
     // root strip leaves p2 height 260, p2 strip leaves inner 240;
     // max scroll = 680 - 240 = 440.
-    expect(scrollPlanForPane(geometry, "x3", "center")).toEqual([
+    expect(scrollPlanForNode(geometry, "x3", "center")).toEqual([
       { pipeId: "root", left: 170, top: 0 },
       { pipeId: "p2", left: 0, top: 440 },
     ]);
@@ -860,7 +860,7 @@ describe("scrollPlanForPane", () => {
 
   test("nearest keeps already-visible targets in place", () => {
     expect(
-      scrollPlanForPane(geometry, "x2", "nearest", {
+      scrollPlanForNode(geometry, "x2", "nearest", {
         root: { left: 210, top: 0 },
         p2: { left: 0, top: 230 },
       }),
@@ -871,8 +871,8 @@ describe("scrollPlanForPane", () => {
   });
 
   test("returns an empty plan for unknown panes and root-adjacent nodes", () => {
-    expect(scrollPlanForPane(geometry, "missing")).toEqual([]);
-    expect(scrollPlanForPane(geometry, "root")).toEqual([]);
+    expect(scrollPlanForNode(geometry, "missing")).toEqual([]);
+    expect(scrollPlanForNode(geometry, "root")).toEqual([]);
   });
 
   test("scrollPlanForNode centers a pipe branch target across ancestors", () => {

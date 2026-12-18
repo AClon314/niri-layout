@@ -172,7 +172,8 @@ export interface NodeBox {
   sizeMode: SizeMode;
   /** Space allocated along the parent's flow axis (equals width or height). */
   extent: number;
-  children: NodeBox[];
+  /** Direct child ids in order; resolve boxes through `LayoutGeometry.byId`. */
+  childIds: NodeId[];
   /** Pane: content area excluding header. */
   body?: Rect;
   /** True when the browser may size this node intrinsically (fit panes). */
@@ -273,7 +274,10 @@ export function computeGeometry(
     const boxes: NodeBox[] = [];
     const collect = (box: NodeBox): void => {
       boxes.push(box);
-      for (const child of box.children) collect(child);
+      for (const childId of box.childIds) {
+        const child = byId.get(childId);
+        if (child && child.layerId === layer.id) collect(child);
+      }
     };
     collect(root);
     const layerGeometry: LayerGeometry = {
@@ -373,7 +377,7 @@ function layoutHiddenNode(input: {
       overflowY: false,
       sizeMode: "fill",
       extent: 0,
-      children: [],
+      childIds: [],
       body: { x, y, width: 0, height: 0 },
       autoSize: false,
       stripHeight: 0,
@@ -405,7 +409,7 @@ function layoutHiddenNode(input: {
     overflowY: false,
     sizeMode: "fill",
     extent: 0,
-    children: [],
+    childIds: [],
     autoSize: false,
     stripHeight: 0,
     stripWidth: 0,
@@ -427,19 +431,18 @@ function layoutHiddenNode(input: {
   for (const childId of pipe.children) {
     const child = doc.nodes[childId];
     if (!child) continue;
-    box.children.push(
-      layoutHiddenNode({
-        doc,
-        node: child,
-        x,
-        y,
-        parentId: pipe.id,
-        layerId,
-        depth: depth + 1,
-        options,
-        byId,
-      }),
-    );
+    const hiddenChild = layoutHiddenNode({
+      doc,
+      node: child,
+      x,
+      y,
+      parentId: pipe.id,
+      layerId,
+      depth: depth + 1,
+      options,
+      byId,
+    });
+    box.childIds.push(hiddenChild.id);
   }
   return box;
 }
@@ -570,7 +573,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       overflowY: false,
       sizeMode: input.sizeMode,
       extent: axis === "x" ? box.width : box.height,
-      children: [],
+      childIds: [],
       autoSize: false,
       stripHeight,
       stripWidth,
@@ -630,21 +633,20 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
           byId,
           overrides: input.overrides,
         });
-        if (rendered) nodeBox.children.push(rendered);
+        if (rendered) nodeBox.childIds.push(rendered.id);
       } else {
-        nodeBox.children.push(
-          layoutHiddenNode({
-            doc,
-            node: child,
-            x: inner.x,
-            y: inner.y,
-            parentId: pipe.id,
-            layerId,
-            depth: depth + 1,
-            options,
-            byId,
-          }),
-        );
+        const hiddenChild = layoutHiddenNode({
+          doc,
+          node: child,
+          x: inner.x,
+          y: inner.y,
+          parentId: pipe.id,
+          layerId,
+          depth: depth + 1,
+          options,
+          byId,
+        });
+        nodeBox.childIds.push(hiddenChild.id);
       }
     }
     return nodeBox;
@@ -764,7 +766,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     overflowY: axis === "y" && contentExtent > inner.height + 0.5,
     sizeMode: input.sizeMode,
     extent: axis === "x" ? box.width : box.height,
-    children: [],
+    childIds: [],
     autoSize: false,
     stripHeight,
     stripWidth,
@@ -811,7 +813,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       byId,
       overrides: input.overrides,
     });
-    if (child) nodeBox.children.push(child);
+    if (child) nodeBox.childIds.push(child.id);
     cursor += entry.extent + gap;
   }
 
@@ -875,7 +877,7 @@ function layoutPane(input: NodeLayoutInput): NodeBox {
     overflowY: false,
     sizeMode: input.sizeMode,
     extent: box.width,
-    children: [],
+    childIds: [],
     body: { x: box.x, y: box.y, width: box.width, height: bodyHeight },
     // A fit pane is sized by its content (the adapter measures content height).
     autoSize: input.sizeMode === "fit",
@@ -1178,7 +1180,9 @@ export function dropIndexInPipe(
   const pipe = geometry.byId.get(pipeId);
   if (!pipe || pipe.flowAxis === null) return 0;
   const axis = pipe.flowAxis;
-  const boxes = pipe.children.filter((child) => child.id !== excludeId);
+  const boxes = pipe.childIds
+    .map((childId) => geometry.byId.get(childId))
+    .filter((child): child is NodeBox => child !== undefined && child.id !== excludeId);
   for (let index = 0; index < boxes.length; index += 1) {
     const child = boxes[index]!;
     const start = axis === "x" ? child.x - pipe.inner.x : child.y - pipe.inner.y;
@@ -1249,16 +1253,6 @@ export function scrollPlanForNode(
     child = parent;
   }
   return steps;
-}
-
-/** Pane-focused alias of {@link scrollPlanForNode}. */
-export function scrollPlanForPane(
-  geometry: LayoutGeometry,
-  paneId: PaneId,
-  align: "start" | "nearest" | "center" = "nearest",
-  current: Record<NodeId, { left: number; top: number }> = {},
-): ScrollStep[] {
-  return scrollPlanForNode(geometry, paneId, align, current);
 }
 
 /** Every pane box of a layer, in visual order. */
