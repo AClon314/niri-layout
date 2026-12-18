@@ -16,10 +16,15 @@ async function cycleStrip(page: Page, pipeId: string): Promise<void> {
   const alreadyOpen = (await settings.count()) > 0;
   if (!alreadyOpen) await label.click();
   const select = page.locator(
-    `.nl-pipe.is-settings-open .nl-pipe-settings select[data-settings-strip]`,
+    `.nl-pipe.is-settings-open .nl-pipe-settings select[data-settings-field="stripPosition"]`,
   );
   const order = ["bottom", "top", "left", "right"] as const;
-  const current = (await select.inputValue()) as (typeof order)[number];
+  // Non-root fields show the inherit placeholder as "" until overridden, so
+  // cycle from the resolved geometry trait rather than the raw select value.
+  const current = (await page.evaluate(
+    (id) => window.__niriDemo.handle.geometry.byId.get(id)?.stripPosition,
+    pipeId,
+  )) as (typeof order)[number];
   const next = order[(order.indexOf(current) + 1) % order.length]!;
   await select.selectOption(next);
   await page.waitForTimeout(120);

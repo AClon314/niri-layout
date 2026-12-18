@@ -2191,6 +2191,14 @@ const loadCodeMirrorEditor: ShellEditorLoader = async (options) => {
 const demoShellHost: ShellHost = {
   kinds: ALL_PANE_KINDS,
   actions: ACTIONS.map((action) => action.id),
+  getDoc: () => history.doc,
+  dispatch: (commands) => {
+    const changed = commit(
+      commands.length > 0 ? commands.map((command) => describe(command)).join(" + ") : "shell",
+      commands,
+    );
+    if (changed) emitHistoryEvent();
+  },
   addPane: (targetKind, options) =>
     insertNewPane({
       ...(targetKind !== undefined ? { kind: targetKind } : {}),

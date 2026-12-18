@@ -17,6 +17,11 @@ describe("shell niri completion source", () => {
     const result = complete("niri.", host);
     expect(result?.from).toBe(5);
     expect(result?.options.map((option) => option.label)).toEqual([
+      "pane",
+      "pipe",
+      "layer",
+      "action",
+      "help",
       "kinds",
       "addPane",
       "addPipe",

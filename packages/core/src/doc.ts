@@ -75,6 +75,16 @@ export const DEFAULT_RESIZE_MODE: ResizeMode = "extend";
 export type TitleDoubleClickAction = "niri" | "web" | "screen";
 export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 
+/**
+ * Global visual layout mode for tab strips. `false` (default, omitted): every
+ * multi-child pipe (and horizontal root) shows its own strip. `true`: only the
+ * layer root renders a strip; nested group pipes hide their strips to avoid
+ * stacked tab bars, and nested tabs are managed from the settings tabs tree.
+ * Document-wide, not inherited.
+ */
+export type SingleTabsBarMode = boolean;
+export const DEFAULT_SINGLE_TABS_BAR = false;
+
 /** Default host pane type inherited by pipes when `newPaneType` is unset/null. */
 export const DEFAULT_NEW_PANE_TYPE = "shell";
 
@@ -231,6 +241,8 @@ export interface LayoutDoc {
    * (native Fullscreen API + Full niri for non-root nodes). Not inherited.
    */
   titleDoubleClick?: TitleDoubleClickAction;
+  /** Global single tabs bar toggle (default false / omitted). */
+  singleTabsBar?: boolean;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -286,6 +298,8 @@ export interface CreateLayoutInput {
   resizeMode?: ResizeMode;
   /** Global title double-click action (default `"niri"`). */
   titleDoubleClick?: TitleDoubleClickAction;
+  /** Global single tabs bar (default false). */
+  singleTabsBar?: boolean;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -592,6 +606,11 @@ export function resolveTitleDoubleClick(doc: LayoutDoc): TitleDoubleClickAction 
   return doc.titleDoubleClick === "web" || doc.titleDoubleClick === "screen"
     ? doc.titleDoubleClick
     : DEFAULT_TITLE_DOUBLE_CLICK;
+}
+
+/** Global single tabs bar mode of a document (default `false`). */
+export function resolveSingleTabsBar(doc: LayoutDoc): boolean {
+  return doc.singleTabsBar === true;
 }
 
 /** Resolved new-pane paneType for a target pipe (default `"shell"`). */

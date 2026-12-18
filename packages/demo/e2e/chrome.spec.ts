@@ -597,7 +597,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   ).toHaveCount(2);
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(2);
+  ).toHaveCount(3);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
   ).toHaveCount(7);
@@ -1041,4 +1041,92 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
     "keys",
     "import json",
   ]);
+});
+
+test("global single tabs bar hides nested strips and settings tabs tree manages nested groups", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  const globalFields = settings.locator('[data-settings-section="global"] [data-settings-field]');
+  await expect(globalFields).toHaveCount(3);
+  const singleSelect = settings.locator('select[data-settings-field="singleTabsBar"]');
+  await expect(singleSelect).toHaveValue("false");
+  await singleSelect.selectOption("true");
+  await page.waitForTimeout(180);
+  expect(await page.evaluate(() => window.__niriDemo.doc().singleTabsBar)).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+
+  // Only the root pipe keeps a strip in the active layer; nested group pipes
+  // no longer render per-group strips.
+  const stripState = await page.evaluate(() => {
+    const layerEl = document.querySelector(".nl-layer.is-active") as HTMLElement;
+    const strips = Array.from(layerEl.querySelectorAll<HTMLElement>(".nl-pipe-strip"));
+    return {
+      count: strips.length,
+      owners: strips.map((strip) => strip.closest<HTMLElement>(".nl-pipe")?.dataset.nodeId),
+      nestedStrips: Array.from(
+        layerEl.querySelectorAll<HTMLElement>('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip'),
+      ).length,
+      rootStripVisible: Boolean(layerEl.querySelector('.nl-pipe[data-node-id="root"] > .nl-pipe-strip')),
+    };
+  });
+  expect(stripState).toEqual({
+    count: 1,
+    owners: ["root"],
+    nestedStrips: 0,
+    rootStripVisible: true,
+  });
+
+  // Reopen root settings: tab list is now a tree with nested groups/panes.
+  const root = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
+  await root.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
+  const reopened = root.locator(":scope > .nl-pipe-settings");
+  await expect(reopened).toBeVisible();
+  await expect(reopened.locator(".nl-pipe-settings-actions select[data-settings-strip]")).toHaveCount(0);
+  const tree = reopened.locator(".nl-pipe-settings-tree");
+  await expect(tree.locator('[data-child-id="editors"]')).toHaveAttribute("data-child-depth", "1");
+  await expect(tree.locator('[data-child-id="editor-model"]')).toHaveAttribute("data-child-depth", "2");
+  await expect(tree.locator('[data-child-id="symbols"]')).toHaveAttribute("data-child-depth", "1");
+
+  // Collapse/expand nested group rows.
+  const beforeRows = await tree.locator(".nl-pipe-settings-row").count();
+  await tree.locator('[data-settings-tree-toggle="pipe-column"]').click();
+  await page.waitForTimeout(100);
+  await expect(tree.locator('[data-child-id="editors"]')).toHaveCount(0);
+  expect(await tree.locator(".nl-pipe-settings-row").count()).toBeLessThan(beforeRows);
+  await tree.locator('[data-settings-tree-toggle="pipe-column"]').click();
+  await page.waitForTimeout(100);
+  await expect(tree.locator('[data-child-id="editors"]')).toHaveCount(1);
+
+  // Open nested group settings directly from the tree (useful without strips).
+  await tree.locator('[data-settings-open-pipe="editors"]').click();
+  await page.waitForTimeout(120);
+  await expect(root.locator(":scope > .nl-pipe-settings")).toHaveCount(0);
+  const nestedSettings = page.locator('.nl-pipe[data-node-id="editors"] > .nl-pipe-settings');
+  await expect(nestedSettings).toBeVisible();
+  await expect(nestedSettings.locator("[data-settings-embed-tab]")).toHaveText(["tabs", "fields"]);
+  await nestedSettings.locator("[data-settings-root-link]").click();
+  await page.waitForTimeout(120);
+  await expect(root.locator(":scope > .nl-pipe-settings")).toBeVisible();
+
+  // Focus a nested pane via the tree; tabs mode/hidden panes switch correctly.
+  await reopened.locator('[data-settings-focus="editor-model"]').click();
+  await page.waitForTimeout(160);
+  expect(await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId;
+  })).toBe("editor-model");
+
+  // Turning the global field off restores per-pipe strips.
+  const root2 = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
+  await root2.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
+  const s2 = root2.locator(":scope > .nl-pipe-settings");
+  await s2.locator('select[data-settings-field="singleTabsBar"]').selectOption("false");
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.__niriDemo.doc().singleTabsBar)).toBeUndefined();
+  expect(
+    await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip').count(),
+  ).toBe(1);
 });

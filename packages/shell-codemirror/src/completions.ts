@@ -18,7 +18,19 @@ const FALLBACK_KINDS = [
   "blank",
 ] as const;
 
-const NIRI_MEMBER_NAMES = ["kinds", "addPane", "addPipe", "runAction", "close_all", "closeAll"] as const;
+const NIRI_MEMBER_NAMES = [
+  "pane",
+  "pipe",
+  "layer",
+  "action",
+  "help",
+  "kinds",
+  "addPane",
+  "addPipe",
+  "runAction",
+  "close_all",
+  "closeAll",
+] as const;
 const CONSOLE_MEMBER_NAMES = ["log", "info", "warn", "error", "debug", "table"] as const;
 const GLOBAL_MEMBER_NAMES = ["niri", "console", "print"] as const;
 const OPTION_KEYS_NAMES = ["id", "title", "size", "pipeId"] as const;
@@ -80,7 +92,9 @@ export function createNiriCompletionSource(
   const niriMembers = NIRI_MEMBER_NAMES.map((name) =>
     memberCompletion(
       name,
-      name === "kinds" ? "property" : "method",
+      name === "kinds" || name === "pane" || name === "pipe" || name === "layer" || name === "action"
+        ? "property"
+        : "method",
       `completions.niri.${name}.detail`,
       `completions.niri.${name}.info`,
       t,

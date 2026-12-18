@@ -30,6 +30,7 @@ import {
   resolveParentPipeTraits,
   resolvePipeTraits,
   resolveResizeMode,
+  resolveSingleTabsBar,
   resolveTitleDoubleClick,
   DEFAULT_DEFAULT_LENGTH,
   DEFAULT_LAYOUT_OPTIONS,
@@ -378,6 +379,16 @@ interface SettingsRenderKey {
   defaultLength: string;
   minLength: string | null;
   newPaneType: string;
+  singleTabsBar: boolean;
+  tree: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    depth: number;
+    collapsed: boolean;
+    activePath: boolean;
+  }>;
+  treeCollapsed: string[];
   fieldsState: string[];
   selection: string[];
   children: Array<{ id: string; kind: string; title: string }>;
@@ -403,7 +414,26 @@ function sameSettingsRenderKey(a: SettingsRenderKey | null, b: SettingsRenderKey
     a.maxLength !== b.maxLength ||
     a.defaultLength !== b.defaultLength ||
     a.minLength !== b.minLength ||
-    a.newPaneType !== b.newPaneType
+    a.newPaneType !== b.newPaneType ||
+    a.singleTabsBar !== b.singleTabsBar
+  ) {
+    return false;
+  }
+  if (
+    a.tree.length !== b.tree.length ||
+    a.tree.some((row, index) => {
+      const other = b.tree[index]!;
+      return (
+        row.id !== other.id ||
+        row.kind !== other.kind ||
+        row.title !== other.title ||
+        row.depth !== other.depth ||
+        row.collapsed !== other.collapsed ||
+        row.activePath !== other.activePath
+      );
+    }) ||
+    a.treeCollapsed.length !== b.treeCollapsed.length ||
+    a.treeCollapsed.some((value, index) => value !== b.treeCollapsed[index])
   ) {
     return false;
   }
@@ -519,6 +549,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   let settingsPipeId: NodeId | null = null;
   const settingsSelection = new Set<NodeId>();
   const settingsActiveTab = new Map<NodeId, string>();
+  const settingsTreeCollapsed = new Set<NodeId>();
   const settingsPaneOrder = new Map<NodeId, string[]>();
   const settingsPaneSizes = new Map<string, number>();
   const settingsPaneWidths = new Map<NodeId, number>(); // px; default 720 capped by root maxLength
@@ -1272,12 +1303,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }) as HTMLButtonElement;
   }
 
-  function removeSettingsChild(pipeId: NodeId, childId: NodeId): void {
+  function removeSettingsChild(_pipeId: NodeId, childId: NodeId): void {
     const docNow = currentDoc;
     const node = docNow.nodes[childId];
     if (!node) return;
-    const position = findNodePosition(docNow, childId);
-    if (!position || position.parentId !== pipeId) return;
+    if (node.kind === "pipe" && isRootPipe(docNow, childId)) return;
+    if (!findNodePosition(docNow, childId)) return;
     if (node.kind === "pane") mountOptions.onCommand?.({ type: "remove-pane", paneId: childId });
     else mountOptions.onCommand?.({ type: "remove-pipe", pipeId: childId });
   }
@@ -1338,6 +1369,24 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
+    const treeToggle = target.closest<HTMLElement>("[data-settings-tree-toggle]");
+    if (treeToggle?.dataset.settingsTreeToggle) {
+      event.preventDefault();
+      const groupId = treeToggle.dataset.settingsTreeToggle;
+      if (settingsTreeCollapsed.has(groupId)) settingsTreeCollapsed.delete(groupId);
+      else settingsTreeCollapsed.add(groupId);
+      render();
+      return;
+    }
+    const openPipeButton = target.closest<HTMLElement>("[data-settings-open-pipe]");
+    if (openPipeButton?.dataset.settingsOpenPipe) {
+      const targetPipeId = openPipeButton.dataset.settingsOpenPipe;
+      const targetPipe = currentDoc.nodes[targetPipeId];
+      if (!targetPipe || targetPipe.kind !== "pipe") return;
+      settingsActiveTab.set(targetPipeId, "tabs");
+      setPipeSettings(targetPipeId);
+      return;
+    }
     const rootLink = target.closest<HTMLElement>("[data-settings-root-link]");
     if (rootLink?.dataset.settingsRootLink) {
       event.preventDefault();
@@ -1456,7 +1505,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         : null;
     let targets: NodeId[] = [];
     if (action === "close-selected") {
-      targets = pipe.children.filter((id) => settingsSelection.has(id));
+      const descendants: NodeId[] = [];
+      const collect = (id: NodeId): void => {
+        const node = currentDoc.nodes[id];
+        if (!node || node.kind !== "pipe") return;
+        for (const childId of node.children) {
+          descendants.push(childId);
+          collect(childId);
+        }
+      };
+      collect(pipeId);
+      targets = descendants.filter((id) => settingsSelection.has(id));
     } else if (action === "close-others") {
       targets = activeChild ? pipe.children.filter((id) => id !== activeChild) : [];
     } else if (action === "close-all") {
@@ -1509,6 +1568,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       (control.value === "niri" || control.value === "web" || control.value === "screen")
     ) {
       emit({ type: "set-title-double-click", mode: control.value });
+      return;
+    }
+    if (field === "singleTabsBar") {
+      emit({ type: "set-single-tabs-bar", enabled: control.value === "true" });
       return;
     }
     if (field === "newPaneType") {
@@ -1623,23 +1686,20 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       onSettingsFieldChange(target.dataset.settingsField, target, pipeId);
       return;
     }
-    if (target instanceof HTMLSelectElement && target.dataset.settingsStrip !== undefined) {
-      const position = target.value;
-      if (
-        position === "bottom" ||
-        position === "top" ||
-        position === "left" ||
-        position === "right"
-      ) {
-        mountOptions.onCommand?.({ type: "set-pipe-strip-position", pipeId, position });
-        render();
-      }
-      return;
-    }
     if (!(target instanceof HTMLInputElement)) return;
     if (target.dataset.settingsSelectAll !== undefined) {
       settingsSelection.clear();
-      if (target.checked) for (const id of pipe.children) settingsSelection.add(id);
+      if (target.checked) {
+        const collect = (id: NodeId): void => {
+          const node = currentDoc.nodes[id];
+          if (!node || node.kind !== "pipe") return;
+          for (const childId of node.children) {
+            settingsSelection.add(childId);
+            collect(childId);
+          }
+        };
+        collect(pipeId);
+      }
       render();
       return;
     }
@@ -2281,6 +2341,19 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         ),
       );
       globalSection.appendChild(
+        fieldRow(
+          "singleTabsBar",
+          t("dom.settings.fields.singleTabsBar"),
+          select(
+            [
+              ["false", t("dom.settings.fields.singleTabsBarOptions.perPipe")],
+              ["true", t("dom.settings.fields.singleTabsBarOptions.single")],
+            ],
+            resolveSingleTabsBar(currentDoc) ? "true" : "false",
+          ),
+        ),
+      );
+      globalSection.appendChild(
         el("p", {
           className: "nl-pipe-settings-note muted",
           text: t("dom.settings.fields.sections.globalNote"),
@@ -2491,9 +2564,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const layer = layerOfNode(currentDoc, record.id);
     const activePane = layer?.activePaneId ?? null;
     const children = pipe.children.filter((id) => currentDoc.nodes[id]);
-    for (const id of [...settingsSelection]) {
-      if (!children.includes(id)) settingsSelection.delete(id);
-    }
     const activeChild =
       activePane !== null
         ? children.find(
@@ -2531,6 +2601,53 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
     const traits = resolvePipeTraits(currentDoc, record.id);
+    const allDescendantIds: NodeId[] = [];
+    const treeRows: Array<{
+      id: NodeId;
+      kind: "pane" | "pipe";
+      title: string;
+      depth: number;
+      collapsed: boolean;
+      activePath: boolean;
+      node: LayoutNode;
+    }> = [];
+    const collectDescendants = (parentId: NodeId): void => {
+      const parent = currentDoc.nodes[parentId];
+      if (!parent || parent.kind !== "pipe") return;
+      for (const childId of parent.children) {
+        const child = currentDoc.nodes[childId];
+        if (!child) continue;
+        allDescendantIds.push(childId);
+        collectDescendants(childId);
+      }
+    };
+    collectDescendants(record.id);
+    const walkTree = (parentId: NodeId, depth: number): void => {
+      const parent = currentDoc.nodes[parentId];
+      if (!parent || parent.kind !== "pipe") return;
+      for (const childId of parent.children) {
+        const child = currentDoc.nodes[childId];
+        if (!child) continue;
+        const collapsed = child.kind === "pipe" && settingsTreeCollapsed.has(childId);
+        const activePath =
+          activePane !== null && (childId === activePane || isAncestor(currentDoc, childId, activePane));
+        treeRows.push({
+          id: childId,
+          kind: child.kind,
+          title: nodeTitle(childId),
+          depth,
+          collapsed,
+          activePath,
+          node: child,
+        });
+        if (child.kind === "pipe" && !collapsed) walkTree(childId, depth + 1);
+      }
+    };
+    walkTree(record.id, 0);
+    const allDescendantSet = new Set(allDescendantIds);
+    for (const id of [...settingsSelection]) {
+      if (!allDescendantSet.has(id)) settingsSelection.delete(id);
+    }
     const key: SettingsRenderKey = {
       i18nRevision: i18nRevision(),
       activeTab,
@@ -2555,6 +2672,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       defaultLength: traits.defaultLength,
       minLength: traits.minLength,
       newPaneType: traits.newPaneType,
+      singleTabsBar: resolveSingleTabsBar(currentDoc),
+      tree: treeRows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        title: row.title,
+        depth: row.depth,
+        collapsed: row.collapsed,
+        activePath: row.activePath,
+      })),
+      treeCollapsed: [...settingsTreeCollapsed].sort(),
       fieldsState: (() => {
         const parent = resolveParentPipeTraits(currentDoc, record.id) ?? defaultPipeTraits();
         return [
@@ -2580,6 +2707,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           parent.minLength,
           parent.newPaneType,
           geometry.options.gap,
+          resolveSingleTabsBar(currentDoc),
+          resolveResizeMode(currentDoc),
+          resolveTitleDoubleClick(currentDoc),
         ].map((value) => (value === undefined ? "undefined" : String(value)));
       })(),
       selection: [...settingsSelection].sort(),
@@ -2829,19 +2959,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       title: t("dom.settings.actions.dissolve.title"),
     });
     dissolve.disabled = rootPipe;
-    const stripSelect = document.createElement("select");
-    stripSelect.className = "nl-pipe-settings-select";
-    stripSelect.dataset.settingsStrip = "true";
-    stripSelect.title = t("dom.settings.actions.stripCycle.title");
-    stripSelect.setAttribute("aria-label", t("dom.settings.actions.stripSelectAria"));
-    for (const position of ["bottom", "top", "left", "right"] as const) {
-      const option = document.createElement("option");
-      option.value = position;
-      option.textContent = t(`dom.settings.stripPositions.${position}`);
-      stripSelect.appendChild(option);
-    }
-    stripSelect.value = stripPosition;
-    actions.append(fullNiri, webFill, screen, expand, center, centerFollow, dissolve, stripSelect);
+    actions.append(fullNiri, webFill, screen, expand, center, centerFollow, dissolve);
     const hostCleanup = mountOptions.renderPipeSettingsActions?.(pipe, actions, {
       pipeId: pipe.id,
       root: rootPipe,
@@ -2849,8 +2967,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (typeof hostCleanup === "function") record.settingsCleanups.push(hostCleanup);
     content.appendChild(actions);
 
-    const list = el("div", { className: "nl-pipe-settings-list" });
-    if (children.length === 0) {
+    const list = el("div", { className: "nl-pipe-settings-list nl-pipe-settings-tree" });
+    if (treeRows.length === 0) {
       list.appendChild(
         el("div", {
           className: "nl-pipe-settings-empty",
@@ -2858,13 +2976,48 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         }),
       );
     }
-    for (const childId of children) {
-      const node = currentDoc.nodes[childId]!;
-      const title = nodeTitle(childId);
+    for (const treeRow of treeRows) {
+      const { node, id: childId } = treeRow;
+      const title = treeRow.title;
       const row = el("div", {
-        className: "nl-pipe-settings-row" + (childId === activeChild ? " is-active" : ""),
-        attrs: { "data-child-id": childId, "data-child-kind": node.kind },
+        className:
+          "nl-pipe-settings-row nl-pipe-settings-tree-row" +
+          (treeRow.activePath ? " is-active-path" : "") +
+          (childId === activeChild ? " is-active" : "") +
+          (node.kind === "pipe" ? " is-pipe" : ""),
+        attrs: {
+          "data-child-id": childId,
+          "data-child-kind": node.kind,
+          "data-child-depth": String(treeRow.depth),
+        },
       });
+      row.style.setProperty("--_nl-settings-tree-depth", String(treeRow.depth));
+      if (node.kind === "pipe" && node.children.length > 0) {
+        row.appendChild(
+          el("button", {
+            className: "nl-pipe-settings-tree-toggle",
+            text: treeRow.collapsed ? "▸" : "▾",
+            attrs: {
+              type: "button",
+              "data-settings-tree-toggle": childId,
+              "aria-expanded": treeRow.collapsed ? "false" : "true",
+              "aria-label": t(
+                treeRow.collapsed
+                  ? "dom.settings.rows.expandGroupAria"
+                  : "dom.settings.rows.collapseGroupAria",
+                { title },
+              ),
+            },
+          }),
+        );
+      } else {
+        row.appendChild(
+          el("span", {
+            className: "nl-pipe-settings-tree-spacer",
+            attrs: { "aria-hidden": "true" },
+          }),
+        );
+      }
       const check = el("input", {
         className: "nl-pipe-settings-check",
         attrs: {
@@ -2878,7 +3031,25 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         className: "nl-pipe-settings-badge",
         text: t(node.kind === "pane" ? "dom.settings.rows.badgePane" : "dom.settings.rows.badgeGroup"),
       });
-      const name = el("span", { className: "nl-pipe-settings-name", text: title });
+      const name = el("span", {
+        className: "nl-pipe-settings-name",
+        text: title,
+        attrs: { title },
+      });
+      row.append(check, badge, name);
+      if (node.kind === "pipe") {
+        const openPipe = el("button", {
+          className: "nl-pipe-settings-open-pipe",
+          text: "⚙",
+          attrs: {
+            type: "button",
+            "data-settings-open-pipe": childId,
+            "aria-label": t("dom.settings.rows.openPipeSettingsAria", { title }),
+            title: t("dom.settings.rows.openPipeSettingsTitle", { title }),
+          },
+        });
+        row.appendChild(openPipe);
+      }
       const focus = el("button", {
         className: "nl-pipe-settings-focus",
         text: t("dom.settings.rows.open"),
@@ -2898,7 +3069,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           title: t("dom.settings.rows.closeTitle", { title }),
         },
       });
-      row.append(check, badge, name, focus, close);
+      row.append(focus, close);
       list.appendChild(row);
     }
     content.appendChild(list);
@@ -2912,15 +3083,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         "aria-label": t("dom.settings.footer.selectAllAria"),
       },
     }) as HTMLInputElement;
-    selectAll.checked = children.length > 0 && settingsSelection.size === children.length;
+    selectAll.checked =
+      allDescendantIds.length > 0 &&
+      allDescendantIds.every((id) => settingsSelection.has(id));
+    const selectedVisible = allDescendantIds.filter((id) => settingsSelection.has(id)).length;
     selectAll.indeterminate =
-      settingsSelection.size > 0 && settingsSelection.size < children.length;
+      selectedVisible > 0 && selectedVisible < allDescendantIds.length;
     selectAllWrap.append(selectAll, el("span", { text: t("dom.settings.footer.all") }));
     foot.appendChild(selectAllWrap);
 
     const others = activeChild ? children.filter((id) => id !== activeChild) : [];
     const closeSelected = settingsButton("close-selected", t("dom.settings.footer.closeSelected"));
-    closeSelected.disabled = settingsSelection.size === 0;
+    closeSelected.disabled = selectedVisible === 0;
     const closeOthers = settingsButton("close-others", t("dom.settings.footer.closeOthers"));
     closeOthers.disabled = others.length === 0;
     const closeAll = settingsButton("close-all", t("dom.settings.footer.closeAll"));

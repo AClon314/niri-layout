@@ -41,7 +41,8 @@ export type SchemaFieldKind =
   | "style"
   | "detached"
   | "resizeMode"
-  | "titleDoubleClick";
+  | "titleDoubleClick"
+  | "singleTabsBar";
 
 export interface SchemaField {
   readonly key: string;
@@ -86,6 +87,7 @@ const isNewPaneType = (value: unknown): value is string | null =>
 export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
   { key: "resizeMode", kind: "resizeMode" },
   { key: "titleDoubleClick", kind: "titleDoubleClick" },
+  { key: "singleTabsBar", kind: "singleTabsBar" },
 ];
 
 /** Layer fields other than the structural id/rootId traversal keys. */
@@ -128,7 +130,11 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
 ];
 
 /** Fields that are valid only on a LayoutDoc (rejected on node objects). */
-export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = ["resizeMode", "titleDoubleClick"] as const;
+export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = [
+  "resizeMode",
+  "titleDoubleClick",
+  "singleTabsBar",
+] as const;
 
 /** Error message suffix for a field value, or null when accepted. */
 export function fieldValidationError(
@@ -206,6 +212,8 @@ export function fieldValidationError(
       return value === undefined || value === "niri" || value === "web" || value === "screen"
         ? null
         : 'expected "niri" | "web" | "screen"';
+    case "singleTabsBar":
+      return value === undefined || typeof value === "boolean" ? null : "expected boolean";
   }
 }
 
@@ -309,6 +317,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return value === "resize" || value === "extend" ? value : undefined;
     case "titleDoubleClick":
       return value === "niri" || value === "web" || value === "screen" ? value : undefined;
+    case "singleTabsBar":
+      return typeof value === "boolean" ? value : undefined;
   }
 }
 
@@ -415,10 +425,15 @@ export function pickDocGlobalFields(
   raw: {
     resizeMode?: ResizeMode | undefined;
     titleDoubleClick?: TitleDoubleClickAction | undefined;
+    singleTabsBar?: boolean | undefined;
   },
   mode: "storage" | "create",
-): { resizeMode?: ResizeMode; titleDoubleClick?: TitleDoubleClickAction } {
-  const out: { resizeMode?: ResizeMode; titleDoubleClick?: TitleDoubleClickAction } = {};
+): { resizeMode?: ResizeMode; titleDoubleClick?: TitleDoubleClickAction; singleTabsBar?: boolean } {
+  const out: {
+    resizeMode?: ResizeMode;
+    titleDoubleClick?: TitleDoubleClickAction;
+    singleTabsBar?: boolean;
+  } = {};
   if (raw.resizeMode === "resize" || (mode === "storage" && raw.resizeMode === "extend")) {
     out.resizeMode = raw.resizeMode;
   }
@@ -428,6 +443,9 @@ export function pickDocGlobalFields(
     (mode === "storage" && raw.titleDoubleClick === "niri")
   ) {
     out.titleDoubleClick = raw.titleDoubleClick;
+  }
+  if (raw.singleTabsBar === true || (mode === "storage" && raw.singleTabsBar === false)) {
+    out.singleTabsBar = raw.singleTabsBar;
   }
   return out;
 }

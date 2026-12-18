@@ -1,4 +1,4 @@
-import type { Pane, Size } from "@niri-layout/core";
+import type { LayoutCommand, LayoutDoc, Pane, Pipe, Size } from "@niri-layout/core";
 import type { MessageParams } from "@niri-layout/i18n";
 
 export type ShellRuntimeId = "browser" | "nodejs" | "bun";
@@ -36,6 +36,103 @@ export interface ShellPaneOptions {
   pipeId?: string;
 }
 
+export type ShellTargetPattern =
+  | string
+  | RegExp
+  | ((value: unknown) => boolean);
+
+export interface PaneSearchQuery {
+  id?: ShellTargetPattern;
+  title?: ShellTargetPattern;
+  paneType?: ShellTargetPattern;
+  type?: ShellTargetPattern;
+  pipeId?: ShellTargetPattern;
+  layerId?: ShellTargetPattern;
+  text?: ShellTargetPattern;
+  active?: boolean;
+}
+
+export interface PipeSearchQuery extends PaneSearchQuery {
+  label?: ShellTargetPattern;
+  flowAxis?: "x" | "y";
+  flow?: "scroll" | "tabs";
+  root?: boolean;
+  parentId?: ShellTargetPattern;
+}
+
+export interface LayerSearchQuery {
+  id?: ShellTargetPattern;
+  rootId?: ShellTargetPattern;
+  active?: boolean;
+  detached?: boolean;
+}
+
+export interface PaneInfo {
+  kind: "pane";
+  id: string;
+  title: string;
+  paneType?: string;
+  /** Alias of paneType for query/readability convenience. */
+  type?: string;
+  pipeId: string | null;
+  layerId: string | null;
+  active: boolean;
+  index: number | null;
+  size?: Pane["size"];
+}
+
+export interface PipeInfo {
+  kind: "pipe";
+  id: string;
+  label: string;
+  title: string;
+  flowAxis: "x" | "y";
+  flow: "scroll" | "tabs";
+  root: boolean;
+  active: boolean;
+  parentId: string | null;
+  layerId: string | null;
+  children: string[];
+  gap: number | null;
+  stripPosition: string;
+  maxLength: string | null;
+  defaultLength: string;
+  minLength: string | null;
+  newPaneType: string;
+  size?: Pipe["size"];
+}
+
+export interface LayerInfo {
+  kind: "layer";
+  id: string;
+  rootId: string;
+  rootTitle: string | null;
+  active: boolean;
+  detached: boolean;
+  activePaneId: string | null;
+  index: number;
+}
+
+export interface ShellPipePatch {
+  label?: string | null;
+  color?: string | null;
+  gap?: number | null;
+  flow?: "scroll" | "tabs" | null;
+  stripPosition?: "bottom" | "top" | "left" | "right" | null;
+  maxLength?: string | null;
+  defaultLength?: string | null;
+  minLength?: string | null;
+  newPaneType?: string | null;
+  size?: Pane["size"] | null;
+}
+
+export type ShellConsoleKind = "log" | "info" | "warn" | "error" | "debug" | "table" | "result" | "text";
+
+export interface ShellConsoleEntry {
+  kind: ShellConsoleKind;
+  values: unknown[];
+}
+
 /** Host actions exposed to evaluated code as `niri.*` and to completion. */
 export interface ShellHost {
   kinds: readonly string[];
@@ -45,6 +142,10 @@ export interface ShellHost {
   addPipe(kind?: string, options?: Omit<ShellPaneOptions, "pipeId">): string | null;
   runAction(actionId: string): boolean;
   closeAll(): void;
+  /** Optional live document snapshot for structured search/read primitives. */
+  getDoc?(): LayoutDoc | null;
+  /** Optional command dispatcher for activate/close/set primitives. */
+  dispatch?(commands: readonly LayoutCommand[]): boolean | void;
 }
 
 export interface ShellState {
@@ -52,6 +153,8 @@ export interface ShellState {
   runtime: ShellRuntimeId;
   output: string;
   running: boolean;
+  /** Optional structured transcript for the interactive console inspector. */
+  entries?: ShellConsoleEntry[];
 }
 
 export interface ShellStateStore {

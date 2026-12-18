@@ -3,11 +3,21 @@ export {
   createNiriShellApi,
   formatShellValue,
   runBrowserCode,
+  runBrowserCodeEntries,
   runShellCode,
+  runShellCodeEntries,
 } from "./runner.ts";
 export { mountShellPane } from "./shell.ts";
 export { createMemoryShellStateStore } from "./state.ts";
 export { ensureShellStyles, SHELL_STYLES } from "./styles.ts";
+export {
+  createInspectorSession,
+  entriesToText,
+  inspectOwnProperties,
+  type InspectorProperty,
+  type InspectorSession,
+  type InspectResult,
+} from "./inspector.ts";
 export type {
   MountShellPaneOptions,
   ShellBridge,
@@ -22,4 +32,14 @@ export type {
   ShellRuntimeId,
   ShellState,
   ShellStateStore,
+  ShellConsoleEntry,
+  ShellConsoleKind,
+  ShellTargetPattern,
+  PaneSearchQuery,
+  PipeSearchQuery,
+  LayerSearchQuery,
+  PaneInfo,
+  PipeInfo,
+  LayerInfo,
+  ShellPipePatch,
 } from "./types.ts";

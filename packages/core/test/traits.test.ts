@@ -8,6 +8,7 @@ import {
   activeRootPipe,
   closePipeChildrenCommands,
   nodeDisplayTitle,
+  pipeHasStrip,
   planPaneInsertion,
   removablePipeOf,
   repair,
@@ -15,6 +16,7 @@ import {
   rootBranchInsertIndex,
   resolveNewPaneType,
   resolveResizeMode,
+  resolveSingleTabsBar,
   resolveTitleDoubleClick,
   serialize,
   validate,
@@ -760,5 +762,85 @@ describe("defaultLength and minLength traits", () => {
     expect(cgeo.byId.get("small")!.width).toBe(150);
     expect(cgeo.byId.get("big")!.width).toBe(300);
     expect(cgeo.byId.get("mid")!.width).toBe(250);
+  });
+});
+
+
+describe("global single tabs bar", () => {
+  function nestedStripsDoc() {
+    return createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [{
+            kind: "pipe",
+            id: "col",
+            flowAxis: "y",
+            label: "Col",
+            children: [
+              { kind: "pane", id: "a" },
+              { kind: "pane", id: "b" },
+            ],
+          }],
+        },
+      }],
+    });
+  }
+
+  test("default false; set-single-tabs-bar toggles, validates, serializes and repairs", () => {
+    const doc = nestedStripsDoc();
+    expect(doc.singleTabsBar).toBeUndefined();
+    expect(resolveSingleTabsBar(doc)).toBe(false);
+    const on = applyCommand(doc, { type: "set-single-tabs-bar", enabled: true });
+    expect(on.singleTabsBar).toBe(true);
+    expect(resolveSingleTabsBar(on)).toBe(true);
+    expect(applyCommand(on, { type: "set-single-tabs-bar", enabled: true })).toBe(on);
+    expect(validateCommand(doc, {
+      type: "set-single-tabs-bar",
+      enabled: "yes" as unknown as boolean,
+    })).toContain("boolean");
+    const roundtrip = repair(JSON.parse(serialize(on)) as unknown);
+    expect(roundtrip.singleTabsBar).toBe(true);
+    expect(resolveSingleTabsBar(roundtrip)).toBe(true);
+    const off = applyCommand(on, { type: "set-single-tabs-bar", enabled: false });
+    expect(off.singleTabsBar).toBeUndefined();
+    expect(applyCommand(off, { type: "set-single-tabs-bar", enabled: false })).toBe(off);
+    expect(
+      validate({
+        version: "0.1.0",
+        layers: [{ id: "L", rootId: "root", activePaneId: null }],
+        nodes: {
+          root: { kind: "pipe", id: "root", flowAxis: "x", label: "niri", children: ["col"] },
+          col: { kind: "pipe", id: "col", flowAxis: "y", label: "Col", children: [], singleTabsBar: true } as never,
+        },
+        activeLayerId: "L",
+      }).errors.join("\n"),
+    ).toContain("nodes.col.singleTabsBar: singleTabsBar is a global document property");
+  });
+
+  test("geometry hides nested strips and keeps one root strip (including vertical roots)", () => {
+    const doc = nestedStripsDoc();
+    const normal = computeGeometry(doc, { scrollPadding: 0 });
+    expect(normal.byId.get("root")!.stripHeight).toBeGreaterThan(0);
+    expect(normal.byId.get("col")!.stripHeight).toBeGreaterThan(0);
+    const single = { ...doc, singleTabsBar: true };
+    const geo = computeGeometry(single, { scrollPadding: 0 });
+    expect(geo.byId.get("root")!.stripHeight).toBeGreaterThan(0);
+    expect(geo.byId.get("col")!.stripHeight).toBe(0);
+    expect(pipeHasStrip(doc.nodes.col as Pipe, false, true)).toBe(false);
+    expect(pipeHasStrip(doc.nodes.root as Pipe, true, true)).toBe(true);
+
+    const verticalRoot = createLayout({
+      layers: [{
+        id: "L",
+        root: { kind: "pipe", id: "root", flowAxis: "y", children: [{ kind: "pane", id: "a" }] },
+      }],
+    });
+    expect(computeGeometry(verticalRoot).byId.get("root")!.stripHeight).toBe(0);
+    const verticalSingle = computeGeometry({ ...verticalRoot, singleTabsBar: true });
+    expect(verticalSingle.byId.get("root")!.stripHeight).toBeGreaterThan(0);
   });
 });

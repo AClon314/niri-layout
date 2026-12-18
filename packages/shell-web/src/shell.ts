@@ -1,6 +1,7 @@
 import { createI18n } from "@niri-layout/i18n";
 import { createTextareaEditor } from "./editor.ts";
-import { runShellCode } from "./runner.ts";
+import { createInspectorSession, entriesToText, type InspectorSession } from "./inspector.ts";
+import { runShellCodeEntries } from "./runner.ts";
 import { ensureShellStyles } from "./styles.ts";
 import type {
   MountShellPaneOptions,
@@ -9,6 +10,7 @@ import type {
   ShellState,
   ShellStateStore,
   ShellRuntimeId,
+  ShellConsoleEntry,
 } from "./types.ts";
 
 function div(className: string, text?: string): HTMLDivElement {
@@ -44,13 +46,14 @@ function initialCode(title: string | undefined, paneId: string, host: ShellHost)
       : "graph, code, list, diag, log, palette, history, shell, blank";
   return [
     `// ${title ?? paneId}`,
-    '// Add a pane next to the active one — "blank" is a distraction-free canvas.',
-    "// niri.addPane(kind?, { id?, title?, size?, pipeId? })  // kind omitted = pipe newPaneType",
-    "// niri.addPipe(kind?, { title?, size? })  // new column/pipe (inherits newPaneType)",
+    "// Launcher-style primitives (run niri.help() for the full list):",
+    "//   niri.pane.search({ title: /graph/ })",
+    "//   niri.pane.activate({ title: /js shell/ })",
+    '//   niri.pipe.set("root", { maxLength: "100%" })',
+    "// Legacy helpers: niri.addPane() / addPipe() / runAction() / close_all()",
     `// kinds: ${kinds}`,
-    "// Other helpers: niri.runAction(id) / niri.close_all()",
-    'const id = niri.addPane("blank", { title: "blank · from shell" });',
-    'console.log("added blank pane:", id);',
+    'const added = niri.pane.add("blank", { title: "blank · from shell" });',
+    'console.log("added blank pane:", added?.id ?? added);',
   ].join("\n");
 }
 
@@ -119,13 +122,27 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   const clearBtn = button("nl-shell-btn nl-shell-clear", t("shell.toolbar.clear"));
   clearBtn.setAttribute("aria-label", t("shell.toolbar.clear"));
   clearBtn.title = t("shell.toolbar.clear");
+  const inspectBar = div("nl-shell-inspect-bar");
+  inspectBar.hidden = true;
+  const cancelInspectBtn = button(
+    "nl-shell-btn nl-shell-cancel-inspect",
+    t("shell.toolbar.cancel"),
+  );
+  cancelInspectBtn.setAttribute("aria-label", t("shell.toolbar.cancel"));
+  cancelInspectBtn.title = t("shell.toolbar.cancel");
+  const inspectLabel = document.createElement("span");
+  inspectLabel.className = "nl-shell-inspect-label";
+  inspectLabel.textContent = t("shell.status.inspecting");
+  inspectBar.append(inspectLabel, cancelInspectBtn);
   const status = document.createElement("span");
   status.className = "nl-shell-status";
   bar.append(tag, runtimeSelect, runBtn, clearBtn, status);
 
   const editorSlot = div("nl-shell-editor");
-  const output = document.createElement("pre");
+  const output = document.createElement("div");
   output.className = "nl-shell-output";
+  output.setAttribute("role", "log");
+  output.setAttribute("aria-live", "polite");
   output.setAttribute("aria-label", t("shell.output.ariaLabel"));
   output.dataset.empty = "true";
 
@@ -138,11 +155,19 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
 
   if (options.titleSlot) {
     options.titleSlot.appendChild(bar);
-    root.append(editorSlot, output, foot);
+    root.append(editorSlot, inspectBar, output, foot);
   } else {
-    root.append(bar, editorSlot, output, foot);
+    root.append(bar, editorSlot, inspectBar, output, foot);
   }
   slot.appendChild(root);
+
+  let inspector: InspectorSession = createInspectorSession(doc);
+  const bindInspector = (session: InspectorSession): void => {
+    session.setBusyListener((busy) => {
+      inspectBar.hidden = !busy;
+    });
+  };
+  bindInspector(inspector);
 
   const refresh = (): void => {
     status.textContent = current.running
@@ -152,9 +177,29 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
         : typeof window !== "undefined" && window.__niriShellBridge
           ? t("shell.status.bridgeRuntime")
           : t("shell.status.bridgeUnavailable");
-    output.textContent = current.output || t("shell.output.placeholder");
-    output.dataset.empty = current.output ? "false" : "true";
     runBtn.disabled = current.running;
+    const hasOutput = Boolean(current.entries?.length) || Boolean(current.output);
+    output.dataset.empty = hasOutput ? "false" : "true";
+    if (!hasOutput) output.textContent = t("shell.output.placeholder");
+  };
+
+  const renderOutput = (): void => {
+    output.replaceChildren();
+    const entries = current.entries;
+    if (entries && entries.length > 0) {
+      for (const entry of entries) output.appendChild(inspector.renderEntry(entry));
+      output.dataset.empty = "false";
+      return;
+    }
+    const text = current.output;
+    if (text) {
+      for (const part of text.split("\n")) {
+        output.appendChild(inspector.renderEntry({ kind: "text", values: [part] }));
+      }
+      output.dataset.empty = "false";
+      return;
+    }
+    refresh();
   };
 
   const makeEditorOptions = () => ({
@@ -176,30 +221,53 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   let editor: ShellEditor = createTextareaEditor(makeEditorOptions());
   editorSlot.appendChild(editor.element);
 
+  const resetInspector = (): void => {
+    inspector.destroy();
+    inspector = createInspectorSession(doc);
+    bindInspector(inspector);
+    inspectBar.hidden = true;
+  };
+
   const run = async (): Promise<void> => {
     if (current.running) return;
     const code = editor.getValue();
     current.code = code;
     current.running = true;
     current.output = "";
+    delete current.entries;
+    resetInspector();
+    output.replaceChildren();
+    output.dataset.empty = "true";
     refresh();
     const started = performance.now();
+    let runEntries: ShellConsoleEntry[];
     try {
-      const result = await runShellCode(current.runtime, code, host, i18n);
-      current.output = result.length > 0 ? result : t("shell.output.empty");
+      runEntries = await runShellCodeEntries(current.runtime, code, host, i18n);
     } catch (error) {
-      current.output = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      runEntries = [
+        {
+          kind: "text",
+          values: [error instanceof Error ? `${error.name}: ${error.message}` : String(error)],
+        },
+      ];
     } finally {
       current.running = false;
-      const elapsed = Math.max(0, performance.now() - started);
-      const finished = t("shell.status.finished", {
-        runtime: current.runtime,
-        elapsed: elapsed.toFixed(1),
-      });
-      current.output = `${current.output}\n# ${finished}`;
-      status.textContent = finished;
-      refresh();
     }
+    const elapsed = Math.max(0, performance.now() - started);
+    const finished = t("shell.status.finished", {
+      runtime: current.runtime,
+      elapsed: elapsed.toFixed(1),
+    });
+    const finalText = entriesToText(runEntries);
+    const entries: ShellConsoleEntry[] = [
+      ...runEntries,
+      { kind: "text", values: [`# ${finished}`] },
+    ];
+    current.entries = entries;
+    current.output = `${finalText}${finalText ? "\n" : ""}# ${finished}`;
+    status.textContent = finished;
+    renderOutput();
+    refresh();
   };
 
   runtimeSelect.addEventListener("change", () => {
@@ -211,8 +279,15 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     void run();
   });
   clearBtn.addEventListener("click", () => {
+    resetInspector();
     current.output = "";
+    current.entries = [];
+    output.replaceChildren();
     refresh();
+  });
+  cancelInspectBtn.addEventListener("click", () => {
+    inspector.abort();
+    inspectBar.hidden = true;
   });
 
   if (options.loadEditor) {
@@ -238,11 +313,13 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
       });
   }
 
+  renderOutput();
   refresh();
 
   return () => {
     if (disposed) return;
     disposed = true;
+    inspector.destroy();
     editor.destroy();
     bar.remove();
     root.remove();

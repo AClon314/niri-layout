@@ -1194,6 +1194,10 @@ export const LAYOUT_STYLES = `
   flex-direction: column;
   gap: calc(var(--layout-ui-gap) * .5);
   min-height: 0;
+  max-height: min(42vh, 300px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 .nl-root .nl-pipe-settings-row {
   display: flex;
@@ -1208,6 +1212,46 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-row.is-active {
   border-color: color-mix(in srgb, var(--layout-accent) 45%, transparent);
   background: color-mix(in srgb, var(--layout-accent) 10%, transparent);
+}
+.nl-root .nl-pipe-settings-row.is-active {
+  border-color: color-mix(in srgb, var(--layout-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--layout-accent) 10%, transparent);
+}
+.nl-root .nl-pipe-settings-tree-row {
+  padding-left: calc(
+    calc(var(--layout-ui-gap) * .75) +
+    var(--_nl-settings-tree-depth, 0) * calc(var(--layout-ui-gap) + 8px)
+  );
+}
+.nl-root .nl-pipe-settings-tree-row.is-active-path {
+  border-left-color: color-mix(in srgb, var(--layout-accent) 60%, transparent);
+}
+.nl-root .nl-pipe-settings-tree-toggle,
+.nl-root .nl-pipe-settings-open-pipe {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--layout-control-size) - 8px);
+  min-width: calc(var(--layout-control-size) - 8px);
+  height: calc(var(--layout-control-size) - 8px);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--layout-radius);
+  background: transparent;
+  color: inherit;
+  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  cursor: pointer;
+}
+.nl-root .nl-pipe-settings-tree-toggle:hover,
+.nl-root .nl-pipe-settings-open-pipe:hover {
+  border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
+  background: var(--layout-tab-active);
+}
+.nl-root .nl-pipe-settings-tree-spacer {
+  flex: 0 0 calc(var(--layout-control-size) - 8px);
+  width: calc(var(--layout-control-size) - 8px);
 }
 .nl-root .nl-pipe-settings-check { flex: 0 0 auto; margin: 0; accent-color: var(--layout-accent); }
 .nl-root .nl-pipe-settings-badge {

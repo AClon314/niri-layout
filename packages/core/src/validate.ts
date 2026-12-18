@@ -345,6 +345,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
           raw.titleDoubleClick === "screen"
             ? raw.titleDoubleClick
             : undefined,
+        singleTabsBar: typeof raw.singleTabsBar === "boolean" ? raw.singleTabsBar : undefined,
       },
       "storage",
     ),

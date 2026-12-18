@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { zh_CN, createI18n } from "@niri-layout/i18n";
 import {
+  createLayout,
+  applyCommand,
+  type LayoutDoc,
+} from "@niri-layout/core";
+import {
   createMemoryShellStateStore,
   createNiriShellApi,
   formatShellValue,
+  inspectOwnProperties,
   runBrowserCode,
+  runBrowserCodeEntries,
   runShellCode,
   type ShellHost,
 } from "../src/index.ts";
@@ -43,6 +50,70 @@ describe("@niri-layout/shell-web runtime", () => {
     cycle.self = cycle;
     expect(formatShellValue(cycle)).toContain("[Circular]");
     expect(formatShellValue(new RangeError("nope"))).toContain("RangeError: nope");
+  });
+
+  test("formatShellValue never invokes accessor getters or proxy get traps", () => {
+    let getterCalls = 0;
+    const obj = {
+      plain: 1,
+      get dangerous() {
+        getterCalls += 1;
+        throw new Error("must not run");
+      },
+    };
+    const text = formatShellValue(obj);
+    expect(getterCalls).toBe(0);
+    expect(text).toContain('"plain": 1');
+    expect(text).toContain('"dangerous": [Getter]');
+
+    let proxyGets = 0;
+    const proxy = new Proxy(
+      { a: 1, b: { c: 2 } },
+      {
+        get(_target, key) {
+          proxyGets += 1;
+          throw new Error(`proxy get ${String(key)} must not run`);
+        },
+      },
+    );
+    const proxyText = formatShellValue(proxy);
+    expect(proxyGets).toBe(0);
+    expect(proxyText).toContain('"a": 1');
+  });
+
+  test("inspectOwnProperties skips getters and is cancellable between chunks", async () => {
+    let getterCalls = 0;
+    const obj: Record<string, unknown> = {
+      get dangerous() {
+        getterCalls += 1;
+        throw new Error("must not run");
+      },
+    };
+    for (let index = 0; index < 80; index += 1) obj[`k${index}`] = index;
+    const controller = new AbortController();
+    const pending = inspectOwnProperties(obj, controller.signal);
+    controller.abort();
+    const result = await pending;
+    expect(getterCalls).toBe(0);
+    expect(result.cancelled).toBe(true);
+    expect(result.properties.some((prop) => prop.kind === "getter" && prop.keyLabel === "dangerous")).toBe(true);
+    expect(result.properties.length).toBeLessThan(81);
+
+    const complete = await inspectOwnProperties(obj);
+    expect(complete.cancelled).toBe(false);
+    expect(complete.properties.find((prop) => prop.keyLabel === "dangerous")?.kind).toBe("getter");
+    expect(complete.properties.find((prop) => prop.keyLabel === "k0")?.value).toBe(0);
+  });
+
+  test("structured runner preserves entries for the lazy inspector", async () => {
+    const host = makeHost();
+    const entries = await runBrowserCodeEntries(
+      'console.log("kind", niri.kinds.length); return { ok: true };',
+      createNiriShellApi(host),
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(["log", "result"]);
+    expect(entries[0]!.values).toEqual(["kind", 2]);
+    expect(entries[1]!.values[0]).toEqual({ ok: true });
   });
 
   test("state store isolates entries by pane id and deletes cleanly", () => {
@@ -91,6 +162,76 @@ describe("@niri-layout/shell-web runtime", () => {
     expect(api.addPane()).toBe("resolved");
     expect(api.addPipe()).toBe("pipe");
     expect(seen).toEqual([undefined, undefined]);
+  });
+
+  test("pane/pipe primitives search, activate, set and return structured info", async () => {
+    let doc: LayoutDoc = createLayout({
+      layers: [{
+        id: "layer1",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            { kind: "pane", id: "p1", title: "js shell", paneType: "shell" },
+            { kind: "pipe", id: "group", flowAxis: "y", label: "Group", children: [
+              { kind: "pane", id: "p2", title: "graph view", paneType: "graph" },
+            ] },
+          ],
+        },
+      }],
+    });
+    const commands: unknown[] = [];
+    const host: ShellHost = {
+      ...makeHost(),
+      getDoc: () => doc,
+      dispatch(list) {
+        for (const command of list) {
+          commands.push(command);
+          doc = applyCommand(doc, command);
+        }
+      },
+    };
+    const api = createNiriShellApi(host);
+    const shells = api.pane.search({ title: /js shell/ });
+    expect(shells).toHaveLength(1);
+    expect(shells[0]).toMatchObject({ id: "p1", title: "js shell", paneType: "shell", type: "shell" });
+    expect(api.pane.search({ type: "graph" }).map((pane) => pane.id)).toEqual(["p2"]);
+    expect(api.pipe.search({ label: /Group/i }).map((pipe) => pipe.id)).toEqual(["group"]);
+    expect(api.pane.search({ active: true }).map((pane) => pane.id)).toEqual(["p1"]);
+
+    const activated = api.pane.activate({ title: /graph view/ });
+    expect(activated).toMatchObject({ id: "p2", active: true });
+    expect(commands).toContainEqual({ type: "focus-pane", paneId: "p2" });
+    expect(api.pane.get()?.id).toBe("p2");
+
+    const activatedGroup = api.pipe.activate({ label: /Group/i });
+    expect(activatedGroup).toMatchObject({ id: "group", active: true });
+    expect(commands).toContainEqual({ type: "focus-pane", paneId: "p2" });
+
+    const pipe = api.pipe.set("group", {
+      flow: "tabs",
+      stripPosition: "top",
+      maxLength: "80%",
+      defaultLength: "fit",
+      minLength: "90px",
+      gap: 12,
+      newPaneType: "blank",
+    });
+    expect(pipe).toMatchObject({
+      id: "group",
+      flow: "tabs",
+      stripPosition: "top",
+      maxLength: "80%",
+      defaultLength: "fit",
+      minLength: "90px",
+      gap: 12,
+      newPaneType: "blank",
+    });
+    expect(typeof api.help()).toBe("string");
+    expect(api.help()).toContain("niri.pane.search");
+    expect(api.action.list()).toEqual(["help", "theme"]);
+    expect(api.action.run("theme")).toBe(true);
   });
 
   test("missing bridge yields actionable message; bridge errors append to output", async () => {

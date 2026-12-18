@@ -156,7 +156,7 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
   await expect(shellPane.locator(".nl-pane-header .nl-shell-clear")).toHaveText("Clear");
   const editor = shellPane.locator(".nl-shell-editor .cm-content");
   const output = shellPane.locator(".nl-shell-output");
-  await expect(editor).toContainText('niri.addPane("blank"');
+  await expect(editor).toContainText('niri.pane.add("blank"');
   const beforeDefaultRun = await page.evaluate(
     () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pane").length,
   );
@@ -188,6 +188,105 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
   // Demo renderPaneActions adds a close button inside the header.
   await shellPane.locator(".pane-close-btn").click();
   await expect(shellPane).toHaveCount(0);
+});
+
+test("JS shell console inspector expands lazy values, never triggers getters, and can cancel reads", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+E");
+  const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shell.locator(".nl-shell-editor .cm-editor")).toBeVisible();
+  // Let the pane's camera/transform transition settle before precise clicks.
+  await page.waitForTimeout(280);
+  const output = shell.locator(".nl-shell-output");
+  await replaceShellCode(
+    page,
+    shell,
+    `window.__niriShellProbe = {
+       plain: 41,
+       get risky() { window.__niriShellCalls++; return 99; }
+     };
+     window.__niriShellCalls = 0;
+     console.log("probe", window.__niriShellProbe);
+     const big = {};
+     for (let i = 0; i < 400; i += 1) big["k" + i] = i;
+     window.__niriShellBig = big;`,
+  );
+  await shell.locator(".nl-shell-run").click();
+  await expect(output).toContainText("probe");
+  const expanders = output.locator(".nl-shell-expander");
+  await expect(expanders).toHaveCount(1);
+  // Lazy object summary: no properties were read to render it.
+  expect(await page.evaluate(() => (window as unknown as { __niriShellCalls: number }).__niriShellCalls)).toBe(0);
+  await expanders.first().click();
+  await expect(output).toContainText("plain");
+  await expect(output).toContainText("41");
+  await expect(output).toContainText("(…)");
+  expect(await page.evaluate(() => (window as unknown as { __niriShellCalls: number }).__niriShellCalls)).toBe(0);
+  // Plain data properties refresh on re-expansion (live snapshot) while getters
+  // remain untriggered.
+  await page.evaluate(() => {
+    (window as unknown as { __niriShellProbe: { plain: number } }).__niriShellProbe.plain = 42;
+  });
+  await expanders.first().click();
+  await expanders.first().click();
+  await expect(output).toContainText("42");
+  expect(await page.evaluate(() => (window as unknown as { __niriShellCalls: number }).__niriShellCalls)).toBe(0);
+
+  // Large objects are inspected in cancellable chunks; the Cancel control
+  // aborts pending descriptor reads.
+  await replaceShellCode(page, shell, 'console.log(window.__niriShellBig);');
+  await shell.locator(".nl-shell-run").click();
+  await expect(output).toContainText("{…}");
+  // The shell pane is fit-height in this column: wait for its resize/camera
+  // transition to settle before clicking the transient Cancel control.
+  await page.waitForTimeout(320);
+  await output.locator(".nl-shell-expander").first().click();
+  const cancel = shell.locator(".nl-shell-cancel-inspect");
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  await expect(output).toContainText("(cancelled)");
+  await expect(cancel).toBeHidden();
+});
+
+test("JS shell launcher primitives search, activate panes, configure pipes and expose help", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+E");
+  const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shell.locator(".nl-shell-editor .cm-editor")).toBeVisible();
+  await replaceShellCode(
+    page,
+    shell,
+    `const found = niri.pane.search({ title: /graph|symbols/ });
+     console.log("found", found.map((p) => p.id).join(","));
+     const activated = niri.pane.activate({ title: /list · symbols/ });
+     console.log("activated", activated?.id, activated?.active);
+     const pipe = niri.pipe.set("pipe-source", { stripPosition: "top" });
+     console.log("pipe", pipe?.stripPosition);
+     const missing = niri.pane.activate({ title: /does not exist/ });
+     console.log("missing", missing);
+     console.log("help", niri.help().includes("niri.pane.activate"), niri.action.list().includes("theme"));`,
+  );
+  const output = shell.locator(".nl-shell-output");
+  await shell.locator(".nl-shell-run").click();
+  await expect(output).toContainText("found graph");
+  await expect(output).toContainText("activated symbols true");
+  await expect(output).toContainText("pipe top");
+  await expect(output).toContainText("missing null");
+  await expect(output).toContainText("help true true");
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const layer = doc.layers.find((item) => item.id === doc.activeLayerId);
+      return {
+        activePaneId: layer?.activePaneId,
+        stripPosition: (doc.nodes["pipe-source"] as { stripPosition?: string }).stripPosition,
+      };
+    }),
+  ).toEqual({ activePaneId: "symbols", stripPosition: "top" });
 });
 
 test("shell editor toggle falls back to the native plain textarea for new JS shells", async ({ page }) => {
@@ -319,11 +418,16 @@ test("CodeMirror shell highlights JS, completes niri API and loads lazily", asyn
   const tooltip = page.locator(".cm-tooltip-autocomplete");
   await expect(tooltip).toBeVisible();
   expect((await tooltip.locator(".cm-completionLabel").allTextContents()).sort()).toEqual([
+    "action",
     "addPane",
     "addPipe",
     "closeAll",
     "close_all",
+    "help",
     "kinds",
+    "layer",
+    "pane",
+    "pipe",
     "runAction",
   ]);
   await page.keyboard.press("Escape");

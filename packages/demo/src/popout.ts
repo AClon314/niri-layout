@@ -204,6 +204,8 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
 const shellHost: ShellHost = {
   kinds: ALL_PANE_KINDS,
   actions: ["add-pane", "add-pipe", "close-pane"],
+  getDoc: () => handle?.doc ?? null,
+  dispatch: (commands) => postCommands(commands),
   addPane: (kind, options) => addPaneFromShell(kind, options),
   addPipe: (kind, options) => addPipeFromShell(kind, options),
   runAction: (actionId) => {

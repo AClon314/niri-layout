@@ -35,6 +35,7 @@ import {
   pathOf,
   resolvePipeTraits,
   resolveResizeMode,
+  resolveSingleTabsBar,
   type Axis,
   type DefaultLength,
   type LayerId,
@@ -304,7 +305,10 @@ export function computeGeometry(
  *   are the entry point for launching other pipes/panes. A vertical root pipe
  *   behaves like a plain stack (no strip).
  */
-export function pipeHasStrip(pipe: Pipe, isRoot: boolean): boolean {
+export function pipeHasStrip(pipe: Pipe, isRoot: boolean, singleTabsBar = false): boolean {
+  // Global single-tabs-bar mode: the layer root keeps the one settings/tabs
+  // strip (even on a vertical root), and nested group pipes hide theirs.
+  if (singleTabsBar) return isRoot;
   if (isRoot) return pipe.flowAxis === "x";
   return pipe.children.length > 1;
 }
@@ -530,7 +534,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const traits = resolvePipeTraits(doc, pipe.id);
   const gap = traits.gap ?? options.gap;
   const stripPosition = traits.stripPosition;
-  const hasStrip = pipeHasStrip(pipe, input.isRoot);
+  const hasStrip = pipeHasStrip(pipe, input.isRoot, resolveSingleTabsBar(doc));
   const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
     box,
     stripPosition,
@@ -1006,7 +1010,7 @@ function pipeIntrinsic(
   // A group strip eats space on its edge (root pipes never have one here);
   // the scroll body also reserves its inset on both sides.
   if (
-    pipeHasStrip(pipe, false) &&
+    pipeHasStrip(pipe, false, resolveSingleTabsBar(doc)) &&
     stripConsumesAxis(resolvePipeTraits(doc, pipe.id).stripPosition, axis)
   ) {
     extent += options.headerSize;
@@ -1073,7 +1077,7 @@ export function planPipeExpandOverrides(
   const rootRecord: BoxRecord = {
     box: rootBox,
     side: resolvePipeTraits(doc, root.id).stripPosition,
-    hasStrip: pipeHasStrip(root, true),
+    hasStrip: pipeHasStrip(root, true, resolveSingleTabsBar(doc)),
   };
   // Walk root → target, forcing each path child to fill its parent's inner flow.
   let parent = root;
@@ -1096,7 +1100,7 @@ export function planPipeExpandOverrides(
       const record: BoxRecord = {
         box: childBox,
         side: resolvePipeTraits(doc, child.id).stripPosition,
-        hasStrip: pipeHasStrip(child, false),
+        hasStrip: pipeHasStrip(child, false, resolveSingleTabsBar(doc)),
       };
       boxes.set(childId, record);
       parent = child;
@@ -1130,7 +1134,7 @@ export function planPipeExpandOverrides(
           record: {
             box: childBox,
             side: resolvePipeTraits(doc, child.id).stripPosition,
-            hasStrip: pipeHasStrip(child, false),
+            hasStrip: pipeHasStrip(child, false, resolveSingleTabsBar(doc)),
           },
           seen: new Set([...current.seen, childId]),
         });

@@ -30,6 +30,7 @@ import {
   parentPipeOf,
   resolvePipeTraits,
   resolveResizeMode,
+  resolveSingleTabsBar,
   DEFAULT_NEW_PANE_TYPE,
   DEFAULT_DEFAULT_LENGTH,
   type DefaultLength,
@@ -97,6 +98,7 @@ export type LayoutCommand =
   | { type: "set-pipe-flow"; pipeId: PipeId; flow: "scroll" | "tabs" | null; inherit?: boolean }
   | { type: "set-resize-mode"; mode: ResizeMode }
   | { type: "set-title-double-click"; mode: TitleDoubleClickAction }
+  | { type: "set-single-tabs-bar"; enabled: boolean }
   | {
       type: "set-pipe-new-pane-type";
       pipeId: PipeId;
@@ -490,6 +492,10 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         return 'set-title-double-click: mode must be "niri" | "web" | "screen"';
       }
       return null;
+    case "set-single-tabs-bar":
+      return typeof command.enabled === "boolean"
+        ? null
+        : "set-single-tabs-bar: enabled must be boolean";
     case "set-pipe-new-pane-type": {
       if (!getPipe(doc, command.pipeId)) {
         return `set-pipe-new-pane-type: unknown pipe ${command.pipeId}`;
@@ -740,6 +746,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-resize-mode ${command.mode}`;
     case "set-title-double-click":
       return `set-title-double-click ${command.mode}`;
+    case "set-single-tabs-bar":
+      return `set-single-tabs-bar ${command.enabled ? "on" : "off"}`;
     case "set-pipe-new-pane-type":
       return `set-pipe-new-pane-type ${command.pipeId} ${command.inherit ? "inherit" : (command.newPaneType ?? "default")}`;
     case "set-pipe-strip-position":
@@ -888,6 +896,8 @@ function applyCommandInternal(
       return setResizeMode(doc, command.mode);
     case "set-title-double-click":
       return setTitleDoubleClick(doc, command.mode);
+    case "set-single-tabs-bar":
+      return setSingleTabsBar(doc, command.enabled);
     case "set-pipe-new-pane-type":
       return setPipeNewPaneType(doc, command.pipeId, command.newPaneType, command.inherit);
     case "set-pipe-strip-position":
@@ -1408,6 +1418,14 @@ function setTitleDoubleClick(doc: LayoutDoc, mode: TitleDoubleClickAction): Layo
     return next;
   }
   return { ...doc, titleDoubleClick: mode };
+}
+
+function setSingleTabsBar(doc: LayoutDoc, enabled: boolean): LayoutDoc {
+  if (resolveSingleTabsBar(doc) === enabled) return doc;
+  if (enabled) return { ...doc, singleTabsBar: true };
+  const next = { ...doc };
+  delete next.singleTabsBar;
+  return next;
 }
 
 function setPipeNewPaneType(
