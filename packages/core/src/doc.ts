@@ -16,7 +16,7 @@
 import corePackage from "../package.json";
 import { pickDocGlobalFields, sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
 
-export { isMaxLengthValue } from "./schema.ts";
+export { isDefaultLengthValue, isMaxLengthValue } from "./schema.ts";
 
 /**
  * Schema version of {@link LayoutDoc}. It is the package version (SemVer):
@@ -50,6 +50,22 @@ export type StripPosition = "bottom" | "top" | "left" | "right";
 export type MaxLength = string;
 
 export const DEFAULT_MAX_LENGTH = "100%";
+
+/**
+ * Minimum extent (along a pipe's flow axis) that each child must claim.
+ * CSS length token or `null` (no minLength constraint; still bounded by the
+ * node's own explicit minimum such as `minWidth`/`minHeight`/`minSize`).
+ */
+export type MinLength = MaxLength;
+export const DEFAULT_MIN_LENGTH: MinLength | null = null;
+
+/**
+ * Default extent (along a pipe's flow axis) for children that do not specify
+ * `size`. CSS length token, `"fit"` (intrinsic), or `"fill"` (share leftover).
+ * Root pipes default to `"50%"` (sway-style half split).
+ */
+export type DefaultLength = MaxLength | "fit" | "fill";
+export const DEFAULT_DEFAULT_LENGTH = "50%";
 
 /** Splitter resize behavior; global to the document (no inheritance chain). */
 export type ResizeMode = "extend" | "resize";
@@ -158,6 +174,18 @@ export interface Pipe {
    */
   maxLength?: MaxLength | null;
   /**
+   * Default child extent along this pipe's flow axis when a child omits
+   * `size`. Inherited trait: omitted = inherit, `null` = reset to the schema
+   * default `"50%"`, explicit CSS length / `"fit"` / `"fill"` overrides.
+   */
+  defaultLength?: DefaultLength | null;
+  /**
+   * Minimum child extent along this pipe's flow axis (hard lower bound for
+   * explicit sizes/defaultLength too). Inherited: omitted = inherit, `null` =
+   * no minLength limit, explicit CSS length overrides.
+   */
+  minLength?: MinLength | null;
+  /**
    * Host-defined `paneType` used when a caller creates a new pane/tab without
    * specifying an explicit kind. Inherited pipe trait: omitted = inherit,
    * `null` = reset to the schema default (`"shell"`), explicit = override.
@@ -237,6 +265,8 @@ export interface PipeInput {
   gap?: number | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
+  defaultLength?: DefaultLength | null;
+  minLength?: MinLength | null;
   newPaneType?: string | null;
   children?: NodeInput[];
 }
@@ -293,6 +323,8 @@ export function createPipe(input: {
   gap?: number | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
+  defaultLength?: DefaultLength | null;
+  minLength?: MinLength | null;
   newPaneType?: string | null;
   children?: NodeId[];
 }): Pipe {
@@ -501,6 +533,10 @@ export interface PipeTraits {
   stripPosition: StripPosition;
   /** Effective child max-length CSS token; `null` means unlimited. */
   maxLength: MaxLength | null;
+  /** Effective default child length when a child omits `size`. */
+  defaultLength: DefaultLength;
+  /** Effective hard child minimum CSS token; `null` = no minLength floor. */
+  minLength: MinLength | null;
   /** Host paneType used for new panes/tabs created without explicit kind. */
   newPaneType: string;
 }
@@ -527,8 +563,24 @@ const DEFAULT_PIPE_TRAITS: PipeTraits = {
   gap: null,
   stripPosition: "bottom",
   maxLength: DEFAULT_MAX_LENGTH,
+  defaultLength: DEFAULT_DEFAULT_LENGTH,
+  minLength: DEFAULT_MIN_LENGTH,
   newPaneType: DEFAULT_NEW_PANE_TYPE,
 };
+
+/** Schema/root default pipe traits (useful for root parent previews). */
+export function defaultPipeTraits(): PipeTraits {
+  return { ...DEFAULT_PIPE_TRAITS };
+}
+
+/**
+ * Resolved traits of a pipe's nearest parent (what an omitted non-root field
+ * would inherit), or `null` for a root pipe.
+ */
+export function resolveParentPipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits | null {
+  const parent = parentOf(doc, pipeId);
+  return parent ? resolvePipeTraits(doc, parent) : null;
+}
 
 /** Global splitter resize mode of a document (default `"extend"`). */
 export function resolveResizeMode(doc: LayoutDoc): ResizeMode {
@@ -630,9 +682,10 @@ function traitCacheFor(doc: LayoutDoc): TraitCache {
 
 /**
  * Resolve a pipe's inherited traits (`flow`, `gap`, `stripPosition`,
- * `maxLength`, `newPaneType`) by walking up through ancestors. Omitted fields inherit;
- * `null` resets to the schema/root default for flow/gap/stripPosition and means
- * unlimited for maxLength; explicit values override. Results are memoized per
+ * `maxLength`, `defaultLength`, `minLength`, `newPaneType`) by walking up
+ * through ancestors. Omitted fields inherit; `null` resets to the
+ * schema/root default for flow/gap/stripPosition/defaultLength and means
+ * unlimited/no-min for maxLength/minLength; explicit values override. Results are memoized per
  * document in a WeakMap — documents are immutable, so no reactive signal graph
  * is needed: a new document gets a fresh cache and re-renders once.
  */
@@ -673,13 +726,33 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
           ? "bottom"
           : current.stripPosition;
     const maxLength = current.maxLength === undefined ? traits.maxLength : current.maxLength;
+    let explicitDefault: DefaultLength | null | undefined = current.defaultLength;
+    if (explicitDefault === undefined) {
+      let ancestorId: NodeId | undefined = parents.get(current.id);
+      while (ancestorId) {
+        const ancestor = doc.nodes[ancestorId];
+        if (!ancestor || ancestor.kind !== "pipe") break;
+        if (ancestor.defaultLength !== undefined) {
+          explicitDefault = ancestor.defaultLength;
+          break;
+        }
+        ancestorId = parents.get(ancestorId);
+      }
+    }
+    const defaultLength =
+      explicitDefault === undefined || explicitDefault === null
+        ? current.flowAxis === "x"
+          ? DEFAULT_DEFAULT_LENGTH
+          : "fit"
+        : explicitDefault;
+    const minLength = current.minLength === undefined ? traits.minLength : current.minLength;
     const newPaneType =
       current.newPaneType === undefined
         ? traits.newPaneType
         : current.newPaneType === null
           ? DEFAULT_NEW_PANE_TYPE
           : current.newPaneType;
-    traits = { flow, gap, stripPosition, maxLength, newPaneType };
+    traits = { flow, gap, stripPosition, maxLength, defaultLength, minLength, newPaneType };
     cache.resolved.set(current.id, traits);
   }
   cache.resolved.set(pipeId, traits);

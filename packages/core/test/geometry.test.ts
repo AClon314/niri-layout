@@ -546,12 +546,12 @@ describe("sizing modes", () => {
     const layer = layerOf(fixedDoc(), OPTIONS);
     const [root, a, q, x, c] = layer.boxes;
     expect(root!.width).toBe(980);
-    // fixed pane 300 stays, pane 10 is raised to minPaneHeight (50).
+    // fixed pane 300 stays, explicit pane 10 is respected (root minLength is null).
     expect(a).toMatchObject({ x: 10, width: 300, sizeMode: "fixed" });
     // pipe size 20 is raised to its own minSize 150.
     expect(q).toMatchObject({ x: 320, width: 150, sizeMode: "fixed", stripHeight: 0 });
     expect(x).toMatchObject({ x: 320, width: 150, height: 180, sizeMode: "fit" });
-    expect(c).toMatchObject({ x: 480, width: 50, sizeMode: "fixed" });
+    expect(c).toMatchObject({ x: 480, width: 10, sizeMode: "fixed" });
   });
 
   test("content extent = children extents + gaps, overflow flags track it", () => {

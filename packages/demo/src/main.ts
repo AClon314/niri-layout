@@ -2259,7 +2259,8 @@ handle = mountLayout(layoutEl, {
   onPipeRenameRequest(pipeId) {
     renamePipe(pipeId);
   },
-  pipeSettingsTabs(_pipe, _context) {
+  pipeSettingsTabs(_pipe, context) {
+    if (!context.root) return [];
     return [
       {
         id: "keys",

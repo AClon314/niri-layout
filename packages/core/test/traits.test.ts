@@ -79,6 +79,8 @@ describe("inherited pipe traits", () => {
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
+      defaultLength: "50%",
+      minLength: null,
       newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "inherit")).toEqual({
@@ -86,6 +88,8 @@ describe("inherited pipe traits", () => {
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
+      defaultLength: "fit",
+      minLength: null,
       newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "override")).toEqual({
@@ -93,6 +97,8 @@ describe("inherited pipe traits", () => {
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
+      defaultLength: "fit",
+      minLength: null,
       newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "grand")).toEqual({
@@ -100,6 +106,8 @@ describe("inherited pipe traits", () => {
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
+      defaultLength: "50%",
+      minLength: null,
       newPaneType: "shell",
     });
     expect(resolvePipeTraits(doc, "reset")).toEqual({
@@ -107,6 +115,8 @@ describe("inherited pipe traits", () => {
       gap: null,
       stripPosition: "bottom",
       maxLength: "100%",
+      defaultLength: "fit",
+      minLength: null,
       newPaneType: "shell",
     });
     // Computed values are cached per immutable document, not stored on nodes.
@@ -232,6 +242,8 @@ describe("inherited pipe traits", () => {
       gap: 16,
       stripPosition: "top",
       maxLength: "100%",
+      defaultLength: "fit",
+      minLength: null,
       newPaneType: "shell",
     });
     const reset = applyCommand(inserted, {
@@ -536,5 +548,217 @@ describe("inherited pipe traits", () => {
     expect((repaired.nodes.root as Pipe).gap).toBeUndefined();
     expect((repaired.nodes.root as Pipe).flow).toBeUndefined();
     expect((repaired.nodes.root as Pipe).stripPosition).toBeUndefined();
+  });
+});
+
+describe("defaultLength and minLength traits", () => {
+  function lengthDoc(extra: Record<string, unknown> = {}): LayoutDoc {
+    return createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          ...extra,
+          children: [
+            { kind: "pane", id: "a" },
+            { kind: "pane", id: "b" },
+          ],
+        },
+      }],
+    });
+  }
+
+  test("defaults: horizontal root defaultLength 50%, vertical auto fit, minLength null", () => {
+    const doc = lengthDoc();
+    expect(resolvePipeTraits(doc, "root")).toMatchObject({
+      defaultLength: "50%",
+      minLength: null,
+    });
+    const vertical = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "y",
+          children: [{ kind: "pipe", id: "col", flowAxis: "y", children: [{ kind: "pane", id: "a" }] }],
+        },
+      }],
+    });
+    expect(resolvePipeTraits(vertical, "root").defaultLength).toBe("fit");
+    expect(resolvePipeTraits(vertical, "col").defaultLength).toBe("fit");
+  });
+
+  test("defaultLength/minLength inherit, override, reset via null, and serialize/repair", () => {
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          defaultLength: "30%",
+          minLength: "120px",
+          children: [
+            {
+              kind: "pipe",
+              id: "inherit",
+              flowAxis: "y",
+              children: [{ kind: "pane", id: "a" }],
+            },
+            {
+              kind: "pipe",
+              id: "override",
+              flowAxis: "y",
+              defaultLength: "220px",
+              minLength: "200px",
+              children: [{ kind: "pane", id: "b" }],
+            },
+            {
+              kind: "pipe",
+              id: "reset",
+              flowAxis: "y",
+              defaultLength: null,
+              minLength: null,
+              children: [{ kind: "pane", id: "c" }],
+            },
+          ],
+        },
+      }],
+    });
+    expect(resolvePipeTraits(doc, "inherit")).toMatchObject({
+      defaultLength: "30%",
+      minLength: "120px",
+    });
+    expect(resolvePipeTraits(doc, "override")).toMatchObject({
+      defaultLength: "220px",
+      minLength: "200px",
+    });
+    // null resets to auto default for the pipe's own axis / no minLength.
+    expect(resolvePipeTraits(doc, "reset")).toMatchObject({
+      defaultLength: "fit",
+      minLength: null,
+    });
+    const roundtrip = repair(JSON.parse(serialize(doc)) as unknown);
+    expect(validate(roundtrip).errors).toEqual([]);
+    expect(serialize(roundtrip)).toBe(serialize(doc));
+  });
+
+  test("set-pipe-default-length / set-pipe-min-length commands, inherit flag, validation", () => {
+    const doc = lengthDoc();
+    const withDefault = applyCommand(doc, {
+      type: "set-pipe-default-length",
+      pipeId: "root",
+      defaultLength: "320px",
+    });
+    expect((withDefault.nodes.root as Pipe).defaultLength).toBe("320px");
+    expect(applyCommand(withDefault, {
+      type: "set-pipe-default-length",
+      pipeId: "root",
+      defaultLength: "320px",
+    })).toBe(withDefault);
+    const withMin = applyCommand(withDefault, {
+      type: "set-pipe-min-length",
+      pipeId: "root",
+      minLength: "140px",
+    });
+    expect((withMin.nodes.root as Pipe).minLength).toBe("140px");
+    // explicit null resets defaultLength to schema auto / minLength to none
+    const resetDefault = applyCommand(withMin, {
+      type: "set-pipe-default-length",
+      pipeId: "root",
+      defaultLength: null,
+    });
+    expect((resetDefault.nodes.root as Pipe).defaultLength).toBeNull();
+    expect(resolvePipeTraits(resetDefault, "root").defaultLength).toBe("50%");
+    const resetMin = applyCommand(resetDefault, {
+      type: "set-pipe-min-length",
+      pipeId: "root",
+      minLength: null,
+    });
+    expect((resetMin.nodes.root as Pipe).minLength).toBeNull();
+    // inherit flag deletes the explicit field entirely
+    const cleared = applyCommand(withMin, {
+      type: "set-pipe-default-length",
+      pipeId: "root",
+      defaultLength: null,
+      inherit: true,
+    });
+    expect((cleared.nodes.root as Pipe).defaultLength).toBeUndefined();
+    const clearedMin = applyCommand(cleared, {
+      type: "set-pipe-min-length",
+      pipeId: "root",
+      minLength: null,
+      inherit: true,
+    });
+    expect((clearedMin.nodes.root as Pipe).minLength).toBeUndefined();
+    expect(applyCommand(clearedMin, {
+      type: "set-pipe-min-length",
+      pipeId: "root",
+      minLength: null,
+      inherit: true,
+    })).toBe(clearedMin);
+    expect(validateCommand(doc, {
+      type: "set-pipe-default-length",
+      pipeId: "root",
+      defaultLength: "bogus",
+    })).toContain("defaultLength");
+    expect(validateCommand(doc, {
+      type: "set-pipe-min-length",
+      pipeId: "root",
+      minLength: "none",
+    })).toContain("minLength");
+    expect(validateCommand(doc, {
+      type: "set-pipe-min-length",
+      pipeId: "root",
+      minLength: null,
+      inherit: "yes" as unknown as boolean,
+    })).toContain("inherit");
+  });
+
+  test("defaultLength supplies omitted flow sizes and explicit sizes win; minLength/maxLength clamp hard", () => {
+    const base = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          defaultLength: "200px",
+          children: [
+            { kind: "pane", id: "auto" },
+            { kind: "pane", id: "explicit", size: 350 },
+            { kind: "pane", id: "fit", size: "fit" },
+          ],
+        },
+      }],
+    });
+    const geo = computeGeometry(base, { viewportWidth: 1000, viewportHeight: 600, padding: 0, gap: 10, headerSize: 20 });
+    expect(geo.byId.get("auto")!.width).toBe(200);
+    expect(geo.byId.get("explicit")!.width).toBe(350);
+
+    const clamped = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          maxLength: "300px",
+          minLength: "150px",
+          children: [
+            { kind: "pane", id: "small", size: 40 },
+            { kind: "pane", id: "big", size: 900 },
+            { kind: "pane", id: "mid", size: 250 },
+          ],
+        },
+      }],
+    });
+    const cgeo = computeGeometry(clamped, { viewportWidth: 1400, viewportHeight: 600, padding: 0, gap: 10, headerSize: 20 });
+    expect(cgeo.byId.get("small")!.width).toBe(150);
+    expect(cgeo.byId.get("big")!.width).toBe(300);
+    expect(cgeo.byId.get("mid")!.width).toBe(250);
   });
 });

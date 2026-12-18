@@ -42,7 +42,7 @@ chip 轨道可横向滚动。
 | **Pane** | 叶子瓦片 / 一个标签。`title` 渲染在**底栏**；`size` 决定它沿父 Pipe 的 `flowAxis` 占多少，`crossSize` 决定交叉轴长度。 |
 | **Size / CrossSize** | `size` 沿父 Pipe flowAxis：`number`（固定 px）\| `"fit"`（内容自适应）\| `"fill"`（平分剩余空间）；`crossSize` 沿交叉轴额外支持 CSS 长度（如 `100cqmin`/`100cqmax`/`100%`）。 |
 | **Pipe.flow** | `"scroll"`（默认，按 `size` 排布、超出则滚动）\| `"tabs"`（只呈现当前 tab，当前 tab = 包含 layer activePane 的子节点，否则第一个子节点；其他子节点仍挂载但隐藏，通过 strip 切换）。**可继承**：省略时继承父 pipe，显式值覆盖，`null` 重置回默认 `"scroll"`。 |
-| **Pipe.gap / stripPosition / maxLength / newPaneType** | 同样继承：`gap` 是当前 pipe 子节点间距（px），省略继承父级，`null` 回退到根布局 `--layout-gap`/`LayoutOptions.gap`；`stripPosition` 接受 `"bottom" \| "top" \| "left" \| "right"`，默认 `"bottom"`，`null` 重置回 `"bottom"`，与 `flowAxis` 正交；`maxLength` 是沿父 pipe `flowAxis` 的子节点最大长度（CSS 长度如 `"100%"` / `"100cqmin"` / `"100cqmax"` / `"320px"`（旧视口单位 `vw/vh/vmin/vmax` 解析仍支持）；**`null` 表示无限制**，不再接受 `"none"`/空串；省略继承，显式 `"100%"` 可重置回默认上限；默认 `"100%"` 相对父 pipe 可见 DOM 长度）；`newPaneType` 是宿主自定义 `paneType`，省略继承、显式字符串覆盖、`null` 重置默认 **`"shell"` (JS shell)**，统一决定新建 tab/pane 的默认类型（空布局点击、toolbar/Alt+T、strip/settings `+`、shell 省略 kind 的 `niri.addPane()/addPipe()`、pop-out 与 TUI）。 |
+| **Pipe.gap / stripPosition / maxLength / defaultLength / minLength / newPaneType** | 同样继承：`gap` 是当前 pipe 子节点间距（px），省略继承父级，`null` 回退到根布局 `--layout-gap`/`LayoutOptions.gap`；`stripPosition` 接受 `"bottom" \| "top" \| "left" \| "right"`，默认 `"bottom"`，`null` 重置回 `"bottom"`，与 `flowAxis` 正交；`maxLength` 是沿父 pipe `flowAxis` 的子节点最大长度（CSS 长度如 `"100%"` / `"100cqmin"` / `"100cqmax"` / `"320px"`（旧视口单位 `vw/vh/vmin/vmax` 解析仍支持）；**`null` 表示无限制**，不再接受 `"none"`/空串；省略继承，显式 `"100%"` 可重置回默认上限；默认 `"100%"` 相对父 pipe 可见 DOM 长度）；`defaultLength` 是子节点未在代码中指定 `size`/长宽时的 flow 轴默认长度（CSS 长度或 `"fit"`/`"fill"`；root niri 默认 **`"50%"`**，纵向 pipe 自动默认 `"fit"`；显式 `size` 始终优先）；`minLength` 是沿 flow 轴的最小长度硬限制（CSS 长度或 **`null` = 不限制最小**，root 默认 `null`）；显式/默认长度都会被 `minLength`/`maxLength` 硬夹取（min 优先）；`newPaneType` 是宿主自定义 `paneType`，省略继承、显式字符串覆盖、`null` 重置默认 **`"shell"` (JS shell)**，统一决定新建 tab/pane 的默认类型（空布局点击、toolbar/Alt+T、strip/settings `+`、shell 省略 kind 的 `niri.addPane()/addPipe()`、pop-out 与 TUI）。 |
 | **LayoutDoc.resizeMode / titleDoubleClick** | **全局文档属性，不继承**：`resizeMode` 默认 `"extend"`（或 `"resize"` 同时调整相邻节点保持总和），作用于文档所有 splitter，命令 `set-resize-mode`；`titleDoubleClick` 默认 `"niri"`（Full niri；root 标题回退原生全屏），可选 `"web"`（Web 铺满）或 `"screen"`（原生 Fullscreen API + Full niri），命令 `set-title-double-click`。二者都只存储在 `LayoutDoc` 顶层。 |
 | **Surface** | runtime 概念：一个 layer 渲染在哪 —— 主文档 layer / Document PiP / 新窗口 / 新标签（见「弹出（pop-out）」）。 |
 
@@ -163,6 +163,7 @@ const handle = mountLayout(document.querySelector("#layout")!, {
     - 父 Pipe 沿 **y 轴** → 默认 `"fit"`（尊重子元素高度：pane 按内容高度、pipe 按子节累计）。
 - **交叉轴长度 `crossSize`**（`Pane` / `Pipe` 都支持 `number | "fit" | "fill" | CSS 长度`）：
   - 省略时：父 Pipe 沿 **x 轴** → 默认 `100cqmin`（相对父 pipe 可见 inner 盒的较小边，横向 root 通常等于满高，竖屏取较小边）；父 Pipe 沿 **y 轴** → 默认 `"fill"`（铺满宽度）；
+  - **flow 轴默认长度来自父 pipe 继承的 `defaultLength`**：root niri 默认 `50%`（按减 gap 后的可用长度均分，两列正好铺满），纵向 pipe 默认 `fit`；代码里显式给的 `size`（长宽）优先，但渲染时会被父 pipe 解析出的 `minLength` 与 `maxLength` 硬性夹取；
   - 显式 `number` / `"fill"` / `"fit"` / CSS 长度（`"100%"` 相对父交叉轴可见长度；`cqmin`/`cqmax` 相对父可见盒）；结果 clamp 到父交叉轴长度与节点最小值之间；
   - 非 flowAxis 方向仍只放 **一个元素**；需要多个沿交叉轴排列的元素时，仍然组合成嵌套 pipe。
 - 因此「横向 root → 竖向子 pipe → pane」不再是新 pane 的强制形态：`closeAll` 后新建 pane 直接作为 root 子节点（无 wrapper pipe），默认高度 `100cqmin`；四个角点拖拽可直接调整每个 root 子节点的 `crossSize` 高度。
@@ -235,7 +236,9 @@ applyCommand(doc, command, bounds);                 // 同一个 bounds
 | `set-resize-mode` | `mode` | 切换**全局**（整个 LayoutDoc，非 per-pipe、不继承）splitter 拖动模式：`"extend"`（默认，删除字段）↔ `"resize"`（长按 edge 松手或 fields 表单触发） |
 | `set-title-double-click` | `mode` | 切换**全局**标题双击动作：`"niri"`（默认，删除字段；Full niri，root 标题回退原生全屏）、`"web"`（Web 铺满）或 `"screen"`（原生 Fullscreen API + Full niri） |
 | `set-pipe-new-pane-type` | `pipeId, newPaneType` | 设置可继承的新建 tab/pane 默认 `paneType`：非空宿主类型字符串（如 `"shell"` / `"blank"` / `"graph"`）或 `null` 重置默认 `"shell"` |
-| `set-pipe-max-length` | `pipeId, maxLength` | 设置可继承子节点最大长度：CSS 长度（`"100%"` / `"100cqmin"` / `"100cqmax"` / `"320px"` 等）或 **`null` = 无限制**（不用 `"none"`/`""`）；要重置回默认上限显式传 `"100%"` |
+| `set-pipe-max-length` | `pipeId, maxLength` | 设置可继承子节点最大长度：CSS 长度（`"100%"` / `"100cqmin"` / `"100cqmax"` / `"320px"` 等）或 **`null` = 无限制**（不用 `"none"`/`""`）；要重置回默认上限显式传 `"100%"`；可选 `inherit: true` 删除显式覆盖恢复继承父级 |
+| `set-pipe-default-length` | `pipeId, defaultLength` | 设置子节点省略 `size` 时的默认 flow 轴长度：CSS 长度 / `"fit"` / `"fill"` 或 **`null` = 重置默认**（root x `50%`，纵向 `fit`）；可选 `inherit: true` 恢复继承父级 |
+| `set-pipe-min-length` | `pipeId, minLength` | 设置子节点 flow 轴最小长度硬限制：CSS 长度或 **`null` = 不限制最小**；可选 `inherit: true` 恢复继承父级 |
 | `set-pipe-strip-position` | `pipeId, position` | 切换条带边：`"bottom" \| "top" \| "left" \| "right" \| null`（`null` 重置为 `"bottom"`）；继承规则同其他 pipe traits（省略继承，显式覆盖，`null` 重置） |
 | `set-pipe-meta` | `pipeId, label?, color?, gap?` | 改标签组的 `pipeName`/组色/子节点间距；`label: null` 重置默认名（root 为 `niri`，嵌套为新的 `Group N`；pipe 永远有名字），`color: null` 清除组色，`gap: null` 回退根布局默认间距 |
 | `insert-pipe` | `pipe, parentId, index?, panes?` | 原子地建 Pipe + 新 pane |
@@ -417,7 +420,7 @@ validate / assertValid / repair / clone / serialize / deserialize
   字形 `font-size + 4px`（比早期更醒目）；左侧分隔阴影只在 chips 实际溢出
   （`data-tabs-overflow="true"`）时显示，未满时不显示。非 root 单成员 pipe 不显示 strip；横向 root pipe 始终显示 strip。
 - 点击设置 tab 打开 `.nl-pipe-settings`（挂在同一个 `.nl-pipe` 内，`.nl-pipe.is-settings-open` 会隐藏
-  `.nl-pipe-body`）。设置面板本身是**受保护的舞台 pipe + 内嵌居中竖向 pipe**：外层 `.nl-pipe-settings-embed` 包住 `.nl-settings-inner-wrap`（默认固定 `720px` 阅读宽；受 root `maxLength` 上限约束，窄屏/手机自动铺满可用宽度；左右 `.nl-settings-width-handle` 拖拽调整并保持居中，双击恢复 720px），内层 `.nl-pipe-settings-pipe[data-flow="y"][data-flow-mode="scroll"][data-protected="true"]` 才是可滚动 tabs pipe。root 分区为 `tabs` / `fields` / `keys` / `import json`（非 root 无 `fields`）：每个分区都是受保护的 `.nl-pane.nl-settings-pane`（默认 fit-content 高度、保留 pane header），全部堆叠可见并由原生滚动区一起滚动；`fields` 用原生 HTML `<form>` 按 `<fieldset>` 分成三组：**Root pipe only（无继承链）** = `label`/`color`；**Global（全局，不继承）** = `resizeMode`（作用于整个文档）与 `titleDoubleClick`（标题双击动作：Full niri / Web fill / Screen）；**Inherited traits（新子 pipe 继承）** = `flow`、`gap`、`stripPosition`、`maxLength`（datalist 预设 100% / 100cqmin / 100cqmax，输入留空 = `null` = 无限制）、`newPaneType`（新标签页 pane 类型，选项来自 `MountOptions.paneTypes`，默认 JS shell）。可在设置管道内拖动 pane 头栏/条带 chip 重排（同文档 drag 的 4px 阈值/主题化 ghost，拖出即取消）、拖 `.nl-settings-splitter` 调整高度（双击恢复 fit），不会脱离布局或新建嵌套 pipe。复用 `.nl-pipe` /
+  `.nl-pipe-body`）。设置面板本身是**受保护的舞台 pipe + 内嵌居中竖向 pipe**：外层 `.nl-pipe-settings-embed` 包住 `.nl-settings-inner-wrap`（默认固定 `720px` 阅读宽；受 root `maxLength` 上限约束，窄屏/手机自动铺满可用宽度；左右 `.nl-settings-width-handle` 拖拽调整并保持居中，双击恢复 720px），内层 `.nl-pipe-settings-pipe[data-flow="y"][data-flow-mode="scroll"][data-protected="true"]` 才是可滚动 tabs pipe。root 分区为 `tabs` / `fields` / `keys` / `import json`；**非 root pipe 只有 `tabs` / `fields` 两个分区**，并在设置条带尾部追加“前往 root 设置”链接（点击跳转并打开 root 设置面板）。每个分区都是受保护的 `.nl-pane.nl-settings-pane`（默认 fit-content 高度、保留 pane header），全部堆叠可见并由原生滚动区一起滚动；`fields` 用原生 HTML `<form>` 按 `<fieldset>` 分成三组：**Root pipe only（无继承链）** = `label`/`color`；**Global（全局，不继承）** = `resizeMode`（作用于整个文档）与 `titleDoubleClick`（标题双击动作：Full niri / Web fill / Screen）；**Inherited traits（新子 pipe 继承）** = `flow`、`gap`、`stripPosition`、`maxLength`（datalist 预设 100% / 100cqmin / 100cqmax，root 留空 = `null` = 无限制）、`defaultLength`（默认 50%，输入 `fit`/`fill`/CSS 长度）、`minLength`（留空 = 不限制最小）、`newPaneType`（新标签页 pane 类型，选项来自 `MountOptions.paneTypes`，默认 JS shell）。非 root pipe 的 fields 中，所有可继承字段留空 = **继承父级**：文本输入 placeholder 为 `继承:<父级计算值>`，select 首项为 `继承:<父级计算值>`，显式值覆盖父级、清空后恢复继承；root 没有 Global 之外的文档级项重复出现，非 root 不显示 Global section。可在设置管道内拖动 pane 头栏/条带 chip 重排（同文档 drag 的 4px 阈值/主题化 ghost，拖出即取消）、拖 `.nl-settings-splitter` 调整高度（双击恢复 fit），不会脱离布局或新建嵌套 pipe。复用 `.nl-pipe` /
   `.nl-pipe-body[data-flow="y"]`（原生可滚动、滚动条/overscroll 与普通 pipe 相同）/ `.nl-pipe-track` /
   `.nl-pipe-strip` 机制；面板是 runtime UI，不写进 `LayoutDoc`：
   `settingsPipeId` / `settingsActiveTab` 只在 DOM runtime，带 `data-protected="true"`、没有 doc `data-node-id`；
@@ -670,7 +673,7 @@ function renderPane(pane, slot) {
     改用管道 edge 插入线且不显示 hint。所有高亮统一用 **主体色 accent**（`--layout-accent`，不再使用绿色/紫色 drop CSS token）。
   - `.nl-drop-indicator.is-pane-zone` 含 4 `.nl-pane-drop-zone`（仅 wedge 模式当前方向 `display:block`）+
     `.nl-pane-drop-diamond`（4 `.nl-pane-drop-diamond-part`）+ 2 `.nl-pane-drop-x`（始终 `display:none`），
-    带 `data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"`、`data-highlight="wedge|kite"`。
+    带 `data-zone="inner|outer"`、`data-direction`、`data-kind="move|group|hoist"`、`data-highlight="wedge|kite"`；wedge 模式（如横向父级的上/下方向，内外层都新建管道）只显示整块 X 楔形并隐藏同轴的冗余内菱形段，垂直方向的内菱形逻辑仍保留。
 - 尺寸依据/参考实现与设计原则见 [`UX.md`](./UX.md)（Dockview compass、VS Code drop target、Atlassian hitbox、GridStack nested、dnd-kit nested）。
 
 ### 弹出（pop-out surfaces）

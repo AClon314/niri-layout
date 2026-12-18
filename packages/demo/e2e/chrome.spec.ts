@@ -510,7 +510,10 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   ).toHaveCount(2);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
-  ).toHaveCount(5);
+  ).toHaveCount(7);
+  for (const key of ["flow", "gap", "stripPosition", "maxLength", "defaultLength", "minLength", "newPaneType"]) {
+    await expect(settings.locator(`[data-settings-section="inherited"] [data-settings-field="${key}"]`)).toHaveCount(1);
+  }
   await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
   await expect(settings.locator('select[data-settings-field="flow"]')).toHaveCount(1);
   await expect(
@@ -544,10 +547,37 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   const maxInput = settings.locator('input[data-settings-field="maxLength"]');
   await expect(maxInput).toHaveCount(1);
   await expect(maxInput).toHaveAttribute("list", "nl-pipe-field-root-maxlength-list");
-  const listOptions = await settings.locator("datalist option").evaluateAll((options) =>
-    options.map((option) => (option as HTMLOptionElement).value),
-  );
+  const listOptions = await settings
+    .locator(`#${await maxInput.getAttribute("list")} option`)
+    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
   expect(listOptions).toEqual(["100%", "100cqmin", "100cqmax"]);
+  const defaultLengthInput = settings.locator('input[data-settings-field="defaultLength"]');
+  await expect(defaultLengthInput).toHaveValue("50%");
+  const minLengthInput = settings.locator('input[data-settings-field="minLength"]');
+  await expect(minLengthInput).toHaveValue("");
+  // Invalid minLength/defaultLength reject via native validation.
+  await minLengthInput.fill("10ch");
+  await minLengthInput.press("Enter");
+  await page.waitForTimeout(60);
+  expect(await minLengthInput.evaluate((node) => (node as HTMLInputElement).validationMessage)).toContain(
+    "CSS length",
+  );
+  await defaultLengthInput.fill("bogus");
+  await defaultLengthInput.press("Enter");
+  await page.waitForTimeout(60);
+  expect(await defaultLengthInput.evaluate((node) => (node as HTMLInputElement).validationMessage)).not.toBe("");
+  await minLengthInput.fill("90px");
+  await minLengthInput.press("Enter");
+  await defaultLengthInput.fill("33%");
+  await defaultLengthInput.press("Enter");
+  await page.waitForTimeout(120);
+  const rootLengthTraits = await page.evaluate(() => {
+    const root = window.__niriDemo.doc().nodes.root as { defaultLength?: string; minLength?: string };
+    return { defaultLength: root.defaultLength, minLength: root.minLength };
+  });
+  expect(rootLengthTraits).toEqual({ defaultLength: "33%", minLength: "90px" });
+  // Restore root maxLength test flow below (defaultLength/minLength stay set and
+  // are inherited by the new pipe).
 
   // Invalid maxLength is rejected by native validation and leaves the doc intact.
   await maxInput.fill("50ch");
@@ -597,7 +627,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       titleDoubleClick?: string;
       nodes: Record<string, unknown>;
     };
-    const root = doc.nodes.root as unknown as Record<string, unknown>;
+    const root = doc.nodes.root as unknown as unknown as Record<string, unknown>;
     return {
       flow: root.flow,
       rootResizeMode: root.resizeMode,
@@ -649,6 +679,8 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       gap: box.gap,
       stripPosition: box.stripPosition,
       maxLength: box.maxLength,
+      defaultLength: box.defaultLength,
+      minLength: box.minLength,
       newPaneType: box.newPaneType,
       paneType: (doc.nodes[(doc.nodes[newId] as { children: string[] }).children[0]!] as { paneType?: string }).paneType,
     };
@@ -660,6 +692,8 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
+    defaultLength: "33%",
+    minLength: "90px",
     newPaneType: "blank",
     paneType: "blank",
   });
@@ -777,4 +811,144 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
       ),
     )
     .toBeGreaterThanOrEqual(1);
+});
+
+test("non-root settings exposes only tabs + fields, blank fields inherit parent with placeholders, and links to root settings", async ({
+  page,
+}) => {
+  await open(page);
+  const strip = '.nl-pipe[data-node-id="pipe-graph"]';
+  await page.locator(`${strip} > .nl-pipe-strip .nl-pipe-strip-label`).click();
+  const settings = page.locator(`${strip} > .nl-pipe-settings`);
+  await expect(settings).toBeVisible();
+  await expect(settings.locator("[data-settings-embed-tab]")).toHaveText(["tabs", "fields"]);
+  await expect(settings.locator(".nl-settings-pane")).toHaveCount(2);
+  await expect(settings.locator('.nl-settings-pane[data-settings-panel="keys"]')).toHaveCount(0);
+  await expect(settings.locator('.nl-settings-pane[data-settings-panel="import"]')).toHaveCount(0);
+  const link = settings.locator("[data-settings-root-link]");
+  await expect(link).toBeVisible();
+  await expect(link).toHaveText("Go to root settings");
+
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const form = settings.locator(".nl-pipe-settings-form");
+  await expect(form).toBeVisible();
+  await expect(settings.locator('fieldset[data-settings-section="identity"]')).toHaveCount(1);
+  await expect(settings.locator('fieldset[data-settings-section="global"]')).toHaveCount(0);
+  await expect(settings.locator('fieldset[data-settings-section="inherited"] legend')).toHaveText(
+    "Inherited traits (blank = inherit from parent)",
+  );
+  await expect(settings.locator('[data-settings-section="inherited"] [data-settings-field]')).toHaveCount(7);
+  const flowSelect = settings.locator('select[data-settings-field="flow"]');
+  await expect(flowSelect).toHaveValue("");
+  await expect(flowSelect.locator("option").first()).toHaveText("Inherit: scroll");
+  await expect(settings.locator('input[data-settings-field="gap"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: 8",
+  );
+  const stripSelect = settings.locator('select[data-settings-field="stripPosition"]');
+  await expect(stripSelect).toHaveValue("");
+  await expect(stripSelect.locator("option").first()).toHaveText("Inherit: bottom");
+  await expect(settings.locator('input[data-settings-field="maxLength"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: 100%",
+  );
+  await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: 50%",
+  );
+  await expect(settings.locator('input[data-settings-field="minLength"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: Unlimited",
+  );
+  const paneTypeSelect = settings.locator('select[data-settings-field="newPaneType"]');
+  await expect(paneTypeSelect).toHaveValue("");
+  await expect(paneTypeSelect.locator("option").first()).toHaveText("Inherit: shell");
+
+  // Explicit values override the parent and serialize on the pipe.
+  await flowSelect.selectOption("tabs");
+  await settings.locator('select[data-settings-field="stripPosition"]').selectOption("top");
+  await paneTypeSelect.selectOption("blank");
+  await settings.locator('input[data-settings-field="gap"]').fill("18");
+  await settings.locator('input[data-settings-field="gap"]').press("Enter");
+  await settings.locator('input[data-settings-field="maxLength"]').fill("80%");
+  await settings.locator('input[data-settings-field="maxLength"]').press("Enter");
+  await settings.locator('input[data-settings-field="defaultLength"]').fill("220px");
+  await settings.locator('input[data-settings-field="defaultLength"]').press("Enter");
+  await settings.locator('input[data-settings-field="minLength"]').fill("90px");
+  await settings.locator('input[data-settings-field="minLength"]').press("Enter");
+  await page.waitForTimeout(140);
+  const explicit = await page.evaluate(() => {
+    const node = window.__niriDemo.doc().nodes["pipe-graph"] as unknown as Record<string, unknown>;
+    return {
+      flow: node.flow,
+      stripPosition: node.stripPosition,
+      gap: node.gap,
+      maxLength: node.maxLength,
+      defaultLength: node.defaultLength,
+      minLength: node.minLength,
+      newPaneType: node.newPaneType,
+    };
+  });
+  expect(explicit).toEqual({
+    flow: "tabs",
+    stripPosition: "top",
+    gap: 18,
+    maxLength: "80%",
+    defaultLength: "220px",
+    minLength: "90px",
+    newPaneType: "blank",
+  });
+
+  // Clearing every inherited field removes the explicit override (dash = inherit).
+  await flowSelect.selectOption("");
+  await settings.locator('select[data-settings-field="stripPosition"]').selectOption("");
+  await paneTypeSelect.selectOption("");
+  const clearField = async (key: string) => {
+    const input = settings.locator(`input[data-settings-field="${key}"]`);
+    await input.fill("");
+    await input.press("Enter");
+    await page.waitForTimeout(50);
+  };
+  await clearField("gap");
+  await clearField("maxLength");
+  await clearField("defaultLength");
+  await clearField("minLength");
+  await page.waitForTimeout(100);
+  const inherited = await page.evaluate(() => {
+    const node = window.__niriDemo.doc().nodes["pipe-graph"] as unknown as Record<string, unknown>;
+    return ["flow", "stripPosition", "gap", "maxLength", "defaultLength", "minLength", "newPaneType"].filter(
+      (key) => Object.prototype.hasOwnProperty.call(node, key),
+    );
+  });
+  expect(inherited).toEqual([]);
+
+  // Parent changes flow into non-root computed placeholders.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-pipe-default-length", pipeId: "root", defaultLength: "30%" });
+    demo.history.apply({ type: "set-pipe-min-length", pipeId: "root", minLength: "120px" });
+    demo.handle.update(demo.history.doc);
+  });
+  await page.waitForTimeout(120);
+  await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: 30%",
+  );
+  await expect(settings.locator('input[data-settings-field="minLength"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: 120px",
+  );
+
+  // Clicking the link jumps to the root settings panel (root keeps all tabs).
+  await link.click();
+  await page.waitForTimeout(120);
+  await expect(settings).toHaveCount(0);
+  const rootSettings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(rootSettings).toBeVisible();
+  await expect(rootSettings.locator("[data-settings-embed-tab]")).toHaveText([
+    "tabs",
+    "fields",
+    "keys",
+    "import json",
+  ]);
 });

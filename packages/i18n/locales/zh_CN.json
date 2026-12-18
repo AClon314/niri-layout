@@ -128,13 +128,22 @@
         "stripPosition": "条带边缘",
         "maxLength": "最大长度",
         "maxLengthPlaceholder": "例如 100%、100cqmin、400px · 留空 = 无限制",
+        "defaultLength": "默认长度",
+        "defaultLengthPlaceholder": "例如 50%、100%、320px、fit、fill · 留空 = 默认",
+        "defaultLengthInvalid": "请输入合法 CSS 长度、fit 或 fill，或留空使用默认值",
+        "minLength": "最小长度",
+        "minLengthPlaceholder": "例如 120px、160px、20% · 留空 = 不限制最小",
+        "minLengthInvalid": "请输入合法 CSS 长度，或留空表示不限制最小",
+        "inheritPlaceholder": "继承:{value}",
+        "unlimited": "无限制",
         "gapInvalid": "请输入非负数，或留空使用默认值",
         "maxLengthInvalid": "请输入合法 CSS 长度（100%、100cqmin、400px…），或留空表示无限制",
-        "note": "这些可继承 traits 通过 resolvePipeTraits 沿管道树下传；子管道可以覆盖或重置。newPaneType 默认 JS Shell，统一驱动空白处点击、顶栏/Alt+T 添加、条带/设置 +、shell 省略 kind 的 niri.addPane()/addPipe()、弹出窗口与 TUI。调整模式与标题双击是全局属性（见上方），不继承。原生 HTML 表单控件修改立即生效且可撤销。",
+        "note": "这些可继承 traits 通过 resolvePipeTraits 沿管道树下传；子管道可以覆盖或重置。defaultLength 是代码未指定长宽时的 flow 轴默认长度（显式指定的长宽仍受 minLength/maxLength 硬性限制），minLength 是最小长度，newPaneType 默认 JS Shell，统一驱动空白处点击、顶栏/Alt+T 添加、条带/设置 +、shell 省略 kind 的 niri.addPane()/addPipe()、弹出窗口与 TUI。调整模式与标题双击是全局属性（见上方），不继承。原生 HTML 表单控件修改立即生效且可撤销。",
         "sections": {
           "identity": "仅根管道（无传递链）",
           "identityNote": "管道名称与颜色仅标识当前分组；子管道保留自己的 label/color，不继承。",
           "inherited": "可继承 traits（新子管道继承）",
+          "inheritedNonRoot": "可继承 traits（留空 = 继承父级）",
           "global": "全局（不继承）",
           "globalNote": "全局布局属性作用于整个文档，不沿管道树继承：调整模式控制所有 splitter；标题双击决定双击 pane/管道标题时触发的全屏类型（Full niri、Web 铺满或原生屏幕全屏）。"
         },
@@ -144,8 +153,11 @@
           "web": "Web 铺满",
           "screen": "屏幕全屏（原生 Fullscreen）"
         },
-        "newPaneType": "新标签页类型"
-      }
+        "newPaneType": "新标签页类型",
+        "noteNonRoot": "留空的字段继承父管道当前计算值（见 placeholder）。填写显式值覆盖父级；再次清空即恢复继承。修改立即生效且可撤销。",
+        "rootLink": "前往 root 设置"
+      },
+      "rootLinkAria": "跳转到 root niri 管道设置面板"
     },
     "drop": {
       "hoist": "提升到 {pipe}",
@@ -691,9 +703,9 @@
         },
         "pointer": {
           "title": "指针",
-          "dragPane": "拖动窗格标题栏可将窗格移入任意管道或嵌套分组（4px 阈值、落点指示线、边缘自动滚动）。标题槽 .nl-pane-title-slot 默认就是拖拽手柄；input/select/button/a/contenteditable 等交互控件保留输入，[data-no-drag] 可显式排除区域。iframe 地址栏的非输入区域（如 local mock 徽标）可拖拽移动，即使该 pane 是独占 iframe，也可从标题栏拖动。悬停另一窗格时使用两层命中区域：外层 X 重排/组合，内层菱形总是创建新的嵌套子管道；Shift 提升到最近的同轴祖先。拖出布局外会把窗格包裹进新管道。",
+          "dragPane": "拖动窗格标题栏可将窗格移入任意管道或嵌套分组（4px 阈值、落点指示线、边缘自动滚动）。标题槽 .nl-pane-title-slot 默认就是拖拽手柄；input/select/button/a/contenteditable 等交互控件保留输入，[data-no-drag] 可显式排除区域。iframe 地址栏的非输入区域（如 local mock 徽标）可拖拽移动，即使该 pane 是独占 iframe，也可从标题栏拖动。悬停另一窗格时使用两层命中区域：外层 X 重排/组合，内层菱形总是创建新的嵌套子管道；Shift 提升到最近的同轴祖先。当内外层解析为同一动作时（如横向父级的上/下方向），高亮整块 X 楔形，并隐藏该轴冗余的内菱形段，同时保留垂直方向的内菱形逻辑。拖出布局外会把窗格包裹进新管道。",
           "clickChip": "点击分组条带标签可聚焦组内子节点。中键关闭子标签页（设置标签固定且不可关闭）。",
-          "settingsTab": "点击 pipeName 标签打开设置面板：外层受保护舞台 pipe 包住居中的内层竖向多 pane pipe（默认固定 720px 阅读宽度，受 root maxLength 上限约束，窄屏自动铺满；拖动左右边缘手柄调整并保持居中，双击恢复 720px）。根分区为 tabs、fields、keys、import json（各是受保护 fit-content 堆叠 pane，在一个原生滚动区内全部可见）。fields 是 root pipe 的原生 HTML fieldset 表单，分为仅根管道（label、color，无继承链）、全局（resizeMode 与 titleDoubleClick 标题双击动作：Full niri / Web 铺满 / 屏幕全屏，作用于整个文档，不继承）与可继承 traits（flow、gap、stripPosition、maxLength；datalist：100%、100cqmin、100cqmax，留空 = 无限制/null，不再使用 'none'；以及 newPaneType 新标签页类型，默认 JS Shell）；新的子 pipe 会继承可继承分区。可在设置管道内拖动 pane 头栏或条带 chip 重排（拖出取消）；拖动 splitter 调整 pane 高度（双击恢复 fit）。tabs 区勾选后关闭所选，或使用关闭其他 / 全部关闭 / 打开 / 重命名 / + 窗格，以及 Full niri、Web 铺满、屏幕全屏、展开、居中、持续居中、取消分组和条带位置 <select>。Esc 关闭。",
+          "settingsTab": "点击 pipeName 标签打开设置面板：外层受保护舞台 pipe 包住居中的内层竖向多 pane pipe（默认固定 720px 阅读宽度，受 root maxLength 上限约束，窄屏自动铺满；拖动左右边缘手柄调整并保持居中，双击恢复 720px）。只有根 niri pipe 有 tabs、fields、keys、import json 四个分区；其他 pipe 只有 tabs 与 fields，并在尾部显示“前往 root 设置”链接。fields 是原生 HTML fieldset 表单：身份（label、color）、仅根管道的全局（resizeMode 与 titleDoubleClick 标题双击动作：Full niri / Web 铺满 / 屏幕全屏，作用于整个文档，不继承）与可继承 traits（flow、gap、stripPosition、maxLength、defaultLength、minLength、newPaneType）。非根管道的留空字段继承父管道当前计算值（placeholder 显示“继承:<值>”），显式值覆盖父级；maxLength 留空 = 无限制/null，defaultLength 留空 = schema 默认，minLength 留空 = 不限制最小；newPaneType 默认 JS Shell，新的子 pipe 会继承这些 traits。可在设置管道内拖动 pane 头栏或条带 chip 重排（拖出取消）；拖动 splitter 调整 pane 高度（双击恢复 fit）。tabs 区勾选后关闭所选，或使用关闭其他 / 全部关闭 / 打开 / 重命名 / + 窗格，以及 Full niri、Web 铺满、屏幕全屏、展开、居中、持续居中、取消分组和条带位置 <select>。Esc 关闭。",
           "wheel": "在 pipeName 上滚轮可循环切换该管道的标签页；拖动 pipeName 可移动整个管道。在不可交互的背景区域（间隙、padding、空窗格）滚轮会沿最近管道的 flowAxis 滚动；固定“+”的分隔阴影只在标签溢出时显示。",
           "empty": "点击任意空布局区域立即插入窗格，或按 Alt+T。新建窗格默认使用目标管道继承的 newPaneType trait（默认 JS Shell）；在 root fields 修改后，空白处点击、顶栏添加、Alt+T、条带/设置“+”、JS shell 省略 kind 的 niri.addPane()/addPipe()、弹出窗口与 TUI 都统一遵循。顶栏类型 + 数量 + 按钮会一次把 N 个显式所选类型 pane 加入当前管道（单步撤销），例如 blank ×5。blank 窗格主体为空，适合无干扰截图。",
           "add": "点击条带的“+”按该管道继承的 newPaneType trait（默认 JS Shell）插入新窗格。拖动条带标签可重排、加入其他管道，或拖出布局把窗格分离到新管道。",
@@ -705,7 +717,7 @@
         },
         "model": {
           "title": "一屏看懂模型",
-          "body": "LayoutDoc（版本 0.1.0）包含可选全局属性 resizeMode（默认 extend，或整个文档使用 resize）与 titleDoubleClick（默认 niri、web 或 screen）、layers z 栈、nodes 与 activeLayerId。每个图层是独立的 niri 实例，拥有 rootId 管道、activePaneId、宿主 style 和 detached 标记。管道同时是标签组和滚动隧道：flow: scroll 堆叠/滚动子节点，flow: tabs 只显示当前标签页。尺寸为沿父管道 flowAxis 的 number | fit | fill，以及垂直于 flowAxis 的可选 crossSize（number | fit | fill | CSS 长度）；横向管道下的 pane 高度默认 100cqmin，纵向管道下的 pane 宽度默认 fill。新 pane 直接插入 root，不再包一层 pipe；每个 root 子节点都可以单独调整自己的交叉轴高度。Pane.paneType 是可选宿主自定义渲染类型（不再从标题推断）。可继承 traits 是 flow、gap、stripPosition、maxLength 与 newPaneType（新标签页宿主 paneType，默认 shell）：省略沿用父管道（flow/gap/stripPosition/newPaneType 的 null 重置默认），显式值覆盖。maxLength 是沿父管道 flowAxis 的 CSS 长度上限（默认 100% 父容器可见长度）；null 表示无限制（不再使用字符串 'none'）；支持 100cqmin/100cqmax 等容器单位与 100% 等，预设为 100%、100cqmin、100cqmax。resizeMode 与 titleDoubleClick 不继承：它们是文档级全局属性，分别用 set-resize-mode / set-title-double-click 修改；newPaneType 用 set-pipe-new-pane-type 修改，并统一驱动所有默认新建 pane 调用方。子节点多于一个的非根管道以及横向根管道会获得分组条带，包含固定的 pipeName 标签、可滚动标签和固定的 + 按钮。用 set-pipe-meta 重命名/改色。"
+          "body": "LayoutDoc（版本 0.1.0）包含可选全局属性 resizeMode（默认 extend，或整个文档使用 resize）与 titleDoubleClick（默认 niri、web 或 screen）、layers z 栈、nodes 与 activeLayerId。每个图层是独立的 niri 实例，拥有 rootId 管道、activePaneId、宿主 style 和 detached 标记。管道同时是标签组和滚动隧道：flow: scroll 堆叠/滚动子节点，flow: tabs 只显示当前标签页。尺寸为沿父管道 flowAxis 的 number | fit | fill，以及垂直于 flowAxis 的可选 crossSize（number | fit | fill | CSS 长度）；横向管道下的 pane 高度默认 100cqmin，纵向管道下的 pane 宽度默认 fill。新 pane 直接插入 root，不再包一层 pipe；每个 root 子节点都可以单独调整自己的交叉轴高度。Pane.paneType 是可选宿主自定义渲染类型（不再从标题推断）。可继承 traits 是 flow、gap、stripPosition、maxLength、defaultLength、minLength 与 newPaneType（新标签页宿主 paneType，默认 shell）：省略沿用父管道（flow/gap/stripPosition/newPaneType 的 null 重置默认），显式值覆盖。defaultLength 是子节点未指定长宽时的 flow 轴默认长度（root niri 默认 50%，纵向管道默认 fit）；代码显式指定的长宽优先，但会受到 minLength 与 maxLength 硬性限制（minLength 根默认 null = 不限制最小；maxLength 根默认 100% 父容器可见长度，null = 无限制）。支持 100cqmin/100cqmax 等容器单位与百分比，maxLength 预设为 100%、100cqmin、100cqmax。resizeMode 与 titleDoubleClick 不继承：它们是文档级全局属性，分别用 set-resize-mode / set-title-double-click 修改；newPaneType 用 set-pipe-new-pane-type 修改，并统一驱动所有默认新建 pane 调用方。子节点多于一个的非根管道以及横向根管道会获得分组条带，包含固定的 pipeName 标签、可滚动标签和固定的 + 按钮。用 set-pipe-meta 重命名/改色。"
         },
         "theme": {
           "title": "密度、主题与相机",

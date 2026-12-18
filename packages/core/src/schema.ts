@@ -7,6 +7,7 @@
  */
 import type {
   CrossSize,
+  DefaultLength,
   Layer,
   LayerStyle,
   LayoutNode,
@@ -33,6 +34,8 @@ export type SchemaFieldKind =
   | "gap"
   | "stripPosition"
   | "maxLength"
+  | "defaultLength"
+  | "minLength"
   | "newPaneType"
   | "activePaneId"
   | "style"
@@ -64,6 +67,11 @@ const isValidSize = (value: unknown): value is Size =>
 
 const isValidCrossSize = (value: unknown): value is CrossSize =>
   isValidSize(value) || isMaxLengthValue(value);
+
+/** True for a valid `defaultLength` token (CSS length or intrinsic/fill). */
+export function isDefaultLengthValue(value: unknown): value is DefaultLength {
+  return value === "fit" || value === "fill" || isMaxLengthValue(value);
+}
 
 const isStripPosition = (value: unknown): value is StripPosition =>
   value === "bottom" || value === "top" || value === "left" || value === "right";
@@ -114,6 +122,8 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "gap", kind: "gap" },
   { key: "stripPosition", kind: "stripPosition" },
   { key: "maxLength", kind: "maxLength" },
+  { key: "defaultLength", kind: "defaultLength" },
+  { key: "minLength", kind: "minLength" },
   { key: "newPaneType", kind: "newPaneType" },
 ];
 
@@ -170,6 +180,14 @@ export function fieldValidationError(
       return value === undefined || value === null || isMaxLengthValue(value)
         ? null
         : 'expected a CSS length (e.g. "100%" | "100cqmin") | null (unlimited)';
+    case "defaultLength":
+      return value === undefined || value === null || isDefaultLengthValue(value)
+        ? null
+        : 'expected a CSS length | "fit" | "fill" | null';
+    case "minLength":
+      return value === undefined || value === null || isMaxLengthValue(value)
+        ? null
+        : 'expected a CSS length or null';
     case "newPaneType":
       return value === undefined || isNewPaneType(value)
         ? null
@@ -268,6 +286,10 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
     case "stripPosition":
       return value === null || isStripPosition(value) ? value : undefined;
     case "maxLength":
+      return value === null || isMaxLengthValue(value) ? value : undefined;
+    case "defaultLength":
+      return value === null || isDefaultLengthValue(value) ? value : undefined;
+    case "minLength":
       return value === null || isMaxLengthValue(value) ? value : undefined;
     case "newPaneType":
       return isNewPaneType(value) ? value : undefined;

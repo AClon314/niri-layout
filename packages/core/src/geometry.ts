@@ -36,10 +36,12 @@ import {
   resolvePipeTraits,
   resolveResizeMode,
   type Axis,
+  type DefaultLength,
   type LayerId,
   type LayoutDoc,
   type LayoutNode,
   type MaxLength,
+  type MinLength,
   type NodeId,
   type PaneId,
   type Pipe,
@@ -192,6 +194,10 @@ export interface NodeBox {
   gap?: number;
   /** Pipe: resolved inherited max child length token; `null` = unlimited. */
   maxLength?: MaxLength | null;
+  /** Pipe: resolved inherited default child length when child.size is omitted. */
+  defaultLength?: DefaultLength;
+  /** Pipe: resolved inherited hard child minimum; `null` = no minLength floor. */
+  minLength?: MinLength | null;
   /** Pipe: resolved inherited host paneType for new tabs/panes. */
   newPaneType?: string;
   /** Pipe: tab-group identity copied from the node. */
@@ -407,6 +413,8 @@ function layoutHiddenNode(input: {
     resizeMode: resolveResizeMode(doc),
     gap: traits.gap ?? options.gap,
     maxLength: traits.maxLength,
+    defaultLength: traits.defaultLength,
+    minLength: traits.minLength,
     newPaneType: traits.newPaneType,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
     ...(pipe.color !== undefined ? { color: pipe.color } : {}),
@@ -568,6 +576,8 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       resizeMode: resolveResizeMode(doc),
       gap,
       maxLength: traits.maxLength,
+      defaultLength: traits.defaultLength,
+      minLength: traits.minLength,
       newPaneType: traits.newPaneType,
       ...(pipe.label !== undefined ? { label: pipe.label } : {}),
       ...(pipe.color !== undefined ? { color: pipe.color } : {}),
@@ -578,10 +588,17 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       if (!child) continue;
       if (childId === activeId) {
         const maxExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, visible);
-        const extent =
-          Number.isFinite(maxExtent) && maxExtent < innerFlow
-            ? Math.max(minExtent(child, axis, options), maxExtent)
-            : innerFlow;
+        const minTrait =
+          traits.minLength === null
+            ? null
+            : resolveMaxLengthPx(traits.minLength, maxLengthReference, options, visible);
+        const activeMin = minTrait ?? 0;
+        let extent = Math.min(innerFlow, maxExtent);
+        if (Number.isFinite(maxExtent) && maxExtent < innerFlow) {
+          extent = Math.max(activeMin, maxExtent);
+        } else {
+          extent = Math.max(activeMin, extent);
+        }
         const activeCross = resolveNodeCrossExtent(
           doc,
           child,
@@ -629,40 +646,73 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   }
 
   const maxChildExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, visible);
-  type Entry = { node: LayoutNode; mode: SizeMode; fixed: number; intrinsic: number; extent: number };
+  const minChildExtent =
+    traits.minLength === null
+      ? null
+      : resolveMaxLengthPx(traits.minLength, maxLengthReference, options, visible);
+  const childNodes = pipe.children
+    .map((childId) => doc.nodes[childId])
+    .filter((node): node is LayoutNode => Boolean(node));
+  // Percentage defaults share the viewport minus one gap (sway-style half
+  // split: two unsized columns + gap fill the parent exactly; extra columns
+  // keep the same width and scroll).
+  const defaultReference = Math.max(0, innerFlow - gap);
+  type Entry = {
+    node: LayoutNode;
+    mode: SizeMode;
+    fixed: number;
+    intrinsic: number;
+    extent: number;
+    explicit: boolean;
+  };
   const entries: Entry[] = [];
-  for (const childId of pipe.children) {
-    const node = doc.nodes[childId];
-    if (!node) continue;
+  const traitMin = (node: LayoutNode): number =>
+    Math.max(nodeOwnMin(node, axis, options), minChildExtent ?? 0);
+  const fillMin = (node: LayoutNode): number =>
+    Math.max(
+      nodeOwnMin(node, axis, options),
+      minChildExtent ?? minExtent(node, axis, options),
+    );
+  const clampByTraits = (extent: number, node: LayoutNode): number => {
+    let out = Math.max(traitMin(node), extent);
+    if (Number.isFinite(maxChildExtent) && out > maxChildExtent) {
+      // maxLength only caps; it never undercuts the hard min floor.
+      out = Math.max(traitMin(node), maxChildExtent);
+    }
+    return out;
+  };
+  for (const node of childNodes) {
     const forced = overrides.sizes?.[node.id];
     let mode: SizeMode;
     let fixed: number;
+    let explicit = false;
     if (typeof forced === "number" && Number.isFinite(forced)) {
       // Runtime expansion sizes are exact: "100% of parent inner flow" must
-      // not be clamped by minPipeSize/maxPipeSize/minPaneWidth/minPaneHeight.
+      // not be clamped by trait min/max or legacy bounds.
       mode = "fixed";
       fixed = Math.max(0, forced);
-    } else {
-      mode = resolveSizeMode(node);
-      fixed =
-        mode === "fixed"
-          ? clampFlowSize(
-              typeof node.size === "number" ? node.size : 0,
-              node,
-              options,
-              Number.isFinite(maxChildExtent) ? Math.max(options.maxPipeSize, maxChildExtent) : undefined,
-            )
-          : 0;
-      if (node.size === undefined && axis === "x") {
-        // niri-style default column width: ~50% of the parent viewport, so two
-        // columns + one gap fill the view exactly and more columns scroll.
+    } else if (node.size === undefined) {
+      // No code-requested width/height: fall back to the parent pipe's
+      // inherited defaultLength (root default "50%").
+      const fallback = traits.defaultLength;
+      if (fallback === "fit" || fallback === "fill") {
+        mode = fallback;
+        fixed = 0;
+      } else if (fallback.endsWith("%")) {
         mode = "fixed";
-        fixed = defaultHalfExtent(node, innerFlow, gap, options);
+        fixed = resolveMaxLengthPx(fallback, defaultReference, options, visible);
+      } else {
+        mode = "fixed";
+        fixed = resolveMaxLengthPx(fallback, maxLengthReference, options, visible);
       }
+    } else {
+      explicit = true;
+      mode = resolveSizeMode(node);
+      fixed = mode === "fixed" && typeof node.size === "number" ? node.size : 0;
     }
     const intrinsic =
       mode === "fit" ? intrinsicExtent(doc, node, axis, options, measurement) : 0;
-    entries.push({ node, mode, fixed, intrinsic, extent: 0 });
+    entries.push({ node, mode, fixed, intrinsic, extent: 0, explicit });
   }
 
   const gapTotal = gap * Math.max(0, entries.length - 1);
@@ -675,12 +725,14 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const fillExtent = fillCount > 0 ? Math.max(0, available / fillCount) : 0;
 
   for (const entry of entries) {
-    if (entry.mode === "fixed") entry.extent = entry.fixed;
-    else if (entry.mode === "fit") entry.extent = entry.intrinsic;
-    else entry.extent = Math.max(fillExtent, minExtent(entry.node, axis, options));
-    if (Number.isFinite(maxChildExtent) && entry.extent > maxChildExtent) {
-      // max-length only caps; it never raises a smaller explicit/minimum size.
-      entry.extent = Math.max(minExtent(entry.node, axis, options), maxChildExtent);
+    if (entry.mode === "fixed") {
+      // Code-requested / defaultLength sizes: respect minLength/maxLength hard
+      // limits, but do not force legacy default minimums on explicit numbers.
+      entry.extent = clampByTraits(entry.fixed, entry.node);
+    } else if (entry.mode === "fit") {
+      entry.extent = clampByTraits(entry.intrinsic, entry.node);
+    } else {
+      entry.extent = clampByTraits(Math.max(fillExtent, fillMin(entry.node)), entry.node);
     }
   }
 
@@ -718,6 +770,8 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     resizeMode: resolveResizeMode(doc),
     gap,
     maxLength: traits.maxLength,
+    defaultLength: traits.defaultLength,
+    minLength: traits.minLength,
     newPaneType: traits.newPaneType,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
     ...(pipe.color !== undefined ? { color: pipe.color } : {}),
@@ -832,22 +886,6 @@ function layoutPane(input: NodeLayoutInput): NodeBox {
 
 // --- sizing ---------------------------------------------------------------
 
-/** Default extent of an unsized child along a horizontal parent flow (~50%). */
-function defaultHalfExtent(
-  node: LayoutNode,
-  innerFlow: number,
-  gap: number,
-  options: LayoutOptions,
-): number {
-  const half = Math.max(1, Math.round(Math.max(0, innerFlow - gap) * 0.5));
-  if (node.kind === "pipe") {
-    const min = node.minSize ?? options.minPipeSize;
-    return Math.min(options.maxPipeSize, Math.max(min, half));
-  }
-  const min = node.minWidth ?? options.minPaneWidth;
-  return Math.max(min, half);
-}
-
 function resolveSizeMode(node: LayoutNode): SizeMode {
   const size = node.size;
   if (typeof size === "number") return "fixed";
@@ -855,16 +893,15 @@ function resolveSizeMode(node: LayoutNode): SizeMode {
   return "fit";
 }
 
-function clampFlowSize(
-  value: number,
-  node: LayoutNode,
-  options: LayoutOptions,
-  maxOverride?: number,
-): number {
-  const min =
-    node.kind === "pipe" ? (node.minSize ?? options.minPipeSize) : options.minPaneHeight;
-  const max = maxOverride ?? (node.kind === "pipe" ? options.maxPipeSize : Number.POSITIVE_INFINITY);
-  return Math.min(max, Math.max(min, value));
+/**
+ * Explicit per-node minimum (without layout/global fallbacks): pipe minSize,
+ * pane minWidth/minHeight (+ its header on y). Used when trait minLength is
+ * null so code-requested sizes are respected without a legacy floor.
+ */
+function nodeOwnMin(node: LayoutNode, axis: Axis, options: LayoutOptions): number {
+  if (node.kind === "pipe") return node.minSize ?? 0;
+  if (axis === "y") return Math.max(0, (node.minHeight ?? 0) + options.headerSize);
+  return Math.max(0, node.minWidth ?? 0);
 }
 
 /**

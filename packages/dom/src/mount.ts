@@ -19,6 +19,7 @@ import {
   findNodePosition,
   focusTargetInSubtree,
   isAncestor,
+  isDefaultLengthValue,
   isMaxLengthValue,
   isRootPipe,
   layerOfNode,
@@ -26,11 +27,14 @@ import {
   planPipeExpandOverrides,
   nodeDisplayTitle,
   resolveMaxLengthPx,
+  resolveParentPipeTraits,
   resolvePipeTraits,
   resolveResizeMode,
   resolveTitleDoubleClick,
+  DEFAULT_DEFAULT_LENGTH,
   DEFAULT_LAYOUT_OPTIONS,
   DEFAULT_NEW_PANE_TYPE,
+  defaultPipeTraits,
   scrollPlanForNode,
   scrollPlanForPane,
   type CommandBounds,
@@ -371,7 +375,10 @@ interface SettingsRenderKey {
   titleDoubleClick: string;
   gap: number | null;
   maxLength: string | null;
+  defaultLength: string;
+  minLength: string | null;
   newPaneType: string;
+  fieldsState: string[];
   selection: string[];
   children: Array<{ id: string; kind: string; title: string }>;
 }
@@ -394,7 +401,15 @@ function sameSettingsRenderKey(a: SettingsRenderKey | null, b: SettingsRenderKey
     a.titleDoubleClick !== b.titleDoubleClick ||
     a.gap !== b.gap ||
     a.maxLength !== b.maxLength ||
+    a.defaultLength !== b.defaultLength ||
+    a.minLength !== b.minLength ||
     a.newPaneType !== b.newPaneType
+  ) {
+    return false;
+  }
+  if (
+    a.fieldsState.length !== b.fieldsState.length ||
+    a.fieldsState.some((value, index) => value !== b.fieldsState[index])
   ) {
     return false;
   }
@@ -1323,6 +1338,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
+    const rootLink = target.closest<HTMLElement>("[data-settings-root-link]");
+    if (rootLink?.dataset.settingsRootLink) {
+      event.preventDefault();
+      const rootId = rootLink.dataset.settingsRootLink;
+      const rootNode = currentDoc.nodes[rootId];
+      if (!rootNode || rootNode.kind !== "pipe") return;
+      settingsActiveTab.set(rootId, "tabs");
+      setPipeSettings(rootId);
+      return;
+    }
     const embedTab = target.closest<HTMLElement>("[data-settings-embed-tab]");
     if (embedTab?.dataset.settingsEmbedTab) {
       const nextTab = embedTab.dataset.settingsEmbedTab;
@@ -1450,6 +1475,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   ): void {
     const pipe = currentDoc.nodes[pipeId];
     if (!pipe || pipe.kind !== "pipe") return;
+    const isRoot = isRootPipe(currentDoc, pipeId);
     const emit = (command: LayoutCommand): void => {
       mountOptions.onCommand?.(command);
       render();
@@ -1464,8 +1490,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       emit({ type: "set-pipe-meta", pipeId, color: value.length > 0 ? value : null });
       return;
     }
-    if (field === "flow" && (control.value === "scroll" || control.value === "tabs")) {
-      emit({ type: "set-pipe-flow", pipeId, flow: control.value });
+    if (field === "flow") {
+      if (control.value === "") {
+        if (!isRoot) emit({ type: "set-pipe-flow", pipeId, flow: null, inherit: true });
+        return;
+      }
+      if (control.value === "scroll" || control.value === "tabs") {
+        emit({ type: "set-pipe-flow", pipeId, flow: control.value });
+      }
       return;
     }
     if (field === "resizeMode" && (control.value === "extend" || control.value === "resize")) {
@@ -1479,12 +1511,22 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       emit({ type: "set-title-double-click", mode: control.value });
       return;
     }
-    if (field === "newPaneType" && control.value.length > 0) {
+    if (field === "newPaneType") {
+      if (control.value.length === 0) {
+        if (!isRoot) emit({ type: "set-pipe-new-pane-type", pipeId, newPaneType: null, inherit: true });
+        return;
+      }
       emit({ type: "set-pipe-new-pane-type", pipeId, newPaneType: control.value });
       return;
     }
     if (field === "stripPosition") {
       const value = control.value;
+      if (value === "") {
+        if (!isRoot) {
+          emit({ type: "set-pipe-strip-position", pipeId, position: null, inherit: true });
+        }
+        return;
+      }
       if (value === "bottom" || value === "top" || value === "left" || value === "right") {
         emit({ type: "set-pipe-strip-position", pipeId, position: value });
       }
@@ -1494,7 +1536,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const raw = control.value.trim();
       if (raw.length === 0) {
         control.setCustomValidity("");
-        emit({ type: "set-pipe-meta", pipeId, gap: null });
+        if (isRoot) emit({ type: "set-pipe-meta", pipeId, gap: null });
+        else emit({ type: "set-pipe-meta", pipeId, gap: null, inherit: true });
         return;
       }
       const gap = Number(raw);
@@ -1510,7 +1553,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (field === "maxLength") {
       const value = control.value.trim();
       if (value.length === 0) {
-        // Empty input maps to the serialized no-limit state `null` (never "none").
+        control.setCustomValidity("");
+        if (isRoot) emit({ type: "set-pipe-max-length", pipeId, maxLength: null });
+        else emit({ type: "set-pipe-max-length", pipeId, maxLength: null, inherit: true });
+        return;
+      }
+      if (!isRoot && (value === "∞" || value === t("dom.settings.fields.unlimited"))) {
         control.setCustomValidity("");
         emit({ type: "set-pipe-max-length", pipeId, maxLength: null });
         return;
@@ -1522,6 +1570,45 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       }
       control.setCustomValidity("");
       emit({ type: "set-pipe-max-length", pipeId, maxLength: value });
+      return;
+    }
+    if (field === "defaultLength") {
+      const value = control.value.trim();
+      if (value.length === 0) {
+        control.setCustomValidity("");
+        if (isRoot) emit({ type: "set-pipe-default-length", pipeId, defaultLength: null });
+        else emit({ type: "set-pipe-default-length", pipeId, defaultLength: null, inherit: true });
+        return;
+      }
+      if (!isDefaultLengthValue(value)) {
+        control.setCustomValidity(t("dom.settings.fields.defaultLengthInvalid"));
+        control.reportValidity();
+        return;
+      }
+      control.setCustomValidity("");
+      emit({ type: "set-pipe-default-length", pipeId, defaultLength: value });
+      return;
+    }
+    if (field === "minLength") {
+      const value = control.value.trim();
+      if (value.length === 0) {
+        control.setCustomValidity("");
+        if (isRoot) emit({ type: "set-pipe-min-length", pipeId, minLength: null });
+        else emit({ type: "set-pipe-min-length", pipeId, minLength: null, inherit: true });
+        return;
+      }
+      if (!isRoot && (value === "∞" || value === t("dom.settings.fields.unlimited"))) {
+        control.setCustomValidity("");
+        emit({ type: "set-pipe-min-length", pipeId, minLength: null });
+        return;
+      }
+      if (!isMaxLengthValue(value)) {
+        control.setCustomValidity(t("dom.settings.fields.minLengthInvalid"));
+        control.reportValidity();
+        return;
+      }
+      control.setCustomValidity("");
+      emit({ type: "set-pipe-min-length", pipeId, minLength: value });
     }
   }
 
@@ -2001,6 +2088,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   function renderPipeFieldsPane(slot: HTMLElement, pipe: Pipe, recordId: NodeId): void {
     const traits = resolvePipeTraits(currentDoc, recordId);
+    const rootPipe = isRootPipe(currentDoc, recordId);
+    const parentTraits = resolveParentPipeTraits(currentDoc, recordId) ?? defaultPipeTraits();
+    const unlimited = t("dom.settings.fields.unlimited");
+    const inheritLabel = (value: string): string =>
+      t("dom.settings.fields.inheritPlaceholder", { value });
+    const traitToken = (value: string | null | undefined): string =>
+      value === null || value === undefined ? unlimited : String(value);
     const form = el("form", {
       className: "nl-pipe-settings-form",
       attrs: { novalidate: "true", "data-settings-form": "pipe" },
@@ -2046,6 +2140,26 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       node.value = value;
       return node;
     };
+    const inheritedOptions = (
+      options: Array<[string, string]>,
+      explicit: string | null | undefined,
+      inheritedValue: string,
+      computedValue: string,
+    ): { options: Array<[string, string]>; value: string } => {
+      if (rootPipe) {
+        return {
+          options,
+          value:
+            options.find(([value]) => value === computedValue)?.[0] ??
+            options[0]?.[0] ??
+            "",
+        };
+      }
+      return {
+        options: [["", inheritLabel(inheritedValue)], ...options],
+        value: explicit === undefined ? "" : explicit === null ? (options[0]?.[0] ?? "") : explicit,
+      };
+    };
 
     const section = (key: string, legendText: string): HTMLFieldSetElement => {
       const fieldset = el("fieldset", {
@@ -2074,60 +2188,65 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       }),
     );
     form.appendChild(identitySection);
-    const globalSection = section(
-      "global",
-      t("dom.settings.fields.sections.global"),
-    );
-    globalSection.appendChild(
-      fieldRow(
-        "resizeMode",
-        t("dom.settings.fields.resizeMode"),
-        select(
-          [
-            ["extend", "extend"],
-            ["resize", "resize"],
-          ],
-          resolveResizeMode(currentDoc),
+    if (rootPipe) {
+      const globalSection = section(
+        "global",
+        t("dom.settings.fields.sections.global"),
+      );
+      globalSection.appendChild(
+        fieldRow(
+          "resizeMode",
+          t("dom.settings.fields.resizeMode"),
+          select(
+            [
+              ["extend", "extend"],
+              ["resize", "resize"],
+            ],
+            resolveResizeMode(currentDoc),
+          ),
         ),
-      ),
-    );
-    globalSection.appendChild(
-      fieldRow(
-        "titleDoubleClick",
-        t("dom.settings.fields.titleDoubleClick"),
-        select(
-          [
-            ["niri", t("dom.settings.fields.titleDoubleClickOptions.niri")],
-            ["web", t("dom.settings.fields.titleDoubleClickOptions.web")],
-            ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
-          ],
-          resolveTitleDoubleClick(currentDoc),
+      );
+      globalSection.appendChild(
+        fieldRow(
+          "titleDoubleClick",
+          t("dom.settings.fields.titleDoubleClick"),
+          select(
+            [
+              ["niri", t("dom.settings.fields.titleDoubleClickOptions.niri")],
+              ["web", t("dom.settings.fields.titleDoubleClickOptions.web")],
+              ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
+            ],
+            resolveTitleDoubleClick(currentDoc),
+          ),
         ),
-      ),
-    );
-    globalSection.appendChild(
-      el("p", {
-        className: "nl-pipe-settings-note muted",
-        text: t("dom.settings.fields.sections.globalNote"),
-      }),
-    );
-    form.appendChild(globalSection);
+      );
+      globalSection.appendChild(
+        el("p", {
+          className: "nl-pipe-settings-note muted",
+          text: t("dom.settings.fields.sections.globalNote"),
+        }),
+      );
+      form.appendChild(globalSection);
+    }
     const inheritedSection = section(
       "inherited",
-      t("dom.settings.fields.sections.inherited"),
+      t(
+        rootPipe
+          ? "dom.settings.fields.sections.inherited"
+          : "dom.settings.fields.sections.inheritedNonRoot",
+      ),
+    );
+    const flow = inheritedOptions(
+      [
+        ["scroll", "scroll"],
+        ["tabs", "tabs"],
+      ],
+      pipe.flow,
+      parentTraits.flow,
+      traits.flow,
     );
     inheritedSection.appendChild(
-      fieldRow(
-        "flow",
-        t("dom.settings.fields.flow"),
-        select(
-          [
-            ["scroll", "scroll"],
-            ["tabs", "tabs"],
-          ],
-          traits.flow,
-        ),
-      ),
+      fieldRow("flow", t("dom.settings.fields.flow"), select(flow.options, flow.value)),
     );
     const gapInput = el("input", {
       className: "nl-pipe-settings-field-control",
@@ -2136,30 +2255,48 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         min: "0",
         step: "1",
         inputmode: "numeric",
-        placeholder: t("dom.settings.fields.gapPlaceholder", {
-          gap: Math.round(geometry.options.gap),
-        }),
+        placeholder: rootPipe
+          ? t("dom.settings.fields.gapPlaceholder", {
+              gap: Math.round(geometry.options.gap),
+            })
+          : inheritLabel(String(parentTraits.gap ?? geometry.options.gap)),
       },
     }) as HTMLInputElement;
-    gapInput.value = pipe.gap === undefined ? "" : String(pipe.gap);
+    gapInput.value =
+      pipe.gap === undefined || pipe.gap === null ? "" : String(pipe.gap);
     inheritedSection.appendChild(fieldRow("gap", t("dom.settings.fields.gap"), gapInput));
+    const strip = inheritedOptions(
+      (["bottom", "top", "left", "right"] as const).map((position) => [
+        position,
+        t(`dom.settings.stripPositions.${position}`),
+      ]),
+      pipe.stripPosition,
+      parentTraits.stripPosition,
+      traits.stripPosition,
+    );
     inheritedSection.appendChild(
       fieldRow(
         "stripPosition",
         t("dom.settings.fields.stripPosition"),
-        select(
-          (["bottom", "top", "left", "right"] as const).map((position) => [
-            position,
-            t(`dom.settings.stripPositions.${position}`),
-          ]),
-          traits.stripPosition,
-        ),
+        select(strip.options, strip.value),
       ),
     );
     const maxLengthListId = `${idBase}-maxlength-list`;
     const maxLengthInput = textInput(
-      traits.maxLength ?? "",
-      t("dom.settings.fields.maxLengthPlaceholder"),
+      (() => {
+        if (rootPipe) {
+          return pipe.maxLength === undefined
+            ? (traits.maxLength ?? "")
+            : pipe.maxLength === null
+              ? ""
+              : pipe.maxLength;
+        }
+        if (pipe.maxLength === undefined) return "";
+        return pipe.maxLength === null ? "∞" : pipe.maxLength;
+      })(),
+      rootPipe
+        ? t("dom.settings.fields.maxLengthPlaceholder")
+        : inheritLabel(traitToken(parentTraits.maxLength)),
     );
     maxLengthInput.setAttribute("list", maxLengthListId);
     maxLengthInput.setAttribute("aria-label", t("dom.settings.fields.maxLength"));
@@ -2173,6 +2310,73 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     maxLengthWrap.appendChild(datalist);
     inheritedSection.appendChild(maxLengthWrap);
+    const defaultLengthListId = `${idBase}-defaultlength-list`;
+    const defaultLengthValue = rootPipe
+      ? pipe.defaultLength === undefined || pipe.defaultLength === null
+        ? traits.defaultLength
+        : pipe.defaultLength
+      : pipe.defaultLength === undefined
+        ? ""
+        : pipe.defaultLength === null
+          ? currentDoc.nodes[recordId]?.kind === "pipe" &&
+            (currentDoc.nodes[recordId] as Pipe).flowAxis === "x"
+            ? DEFAULT_DEFAULT_LENGTH
+            : "fit"
+          : pipe.defaultLength;
+    const defaultLengthInput = textInput(
+      defaultLengthValue,
+      rootPipe
+        ? t("dom.settings.fields.defaultLengthPlaceholder")
+        : inheritLabel(parentTraits.defaultLength),
+    );
+    defaultLengthInput.setAttribute("list", defaultLengthListId);
+    defaultLengthInput.setAttribute("aria-label", t("dom.settings.fields.defaultLength"));
+    const defaultLengthWrap = fieldRow(
+      "defaultLength",
+      t("dom.settings.fields.defaultLength"),
+      defaultLengthInput,
+    );
+    const defaultLengthList = document.createElement("datalist");
+    defaultLengthList.id = defaultLengthListId;
+    for (const value of ["50%", "100%", "fit", "fill"]) {
+      const option = document.createElement("option");
+      option.value = value;
+      defaultLengthList.appendChild(option);
+    }
+    defaultLengthWrap.appendChild(defaultLengthList);
+    inheritedSection.appendChild(defaultLengthWrap);
+    const minLengthListId = `${idBase}-minlength-list`;
+    const minLengthValue = rootPipe
+      ? pipe.minLength === undefined || pipe.minLength === null
+        ? ""
+        : pipe.minLength
+      : pipe.minLength === undefined
+        ? ""
+        : pipe.minLength === null
+          ? "∞"
+          : pipe.minLength;
+    const minLengthInput = textInput(
+      minLengthValue,
+      rootPipe
+        ? t("dom.settings.fields.minLengthPlaceholder")
+        : inheritLabel(traitToken(parentTraits.minLength)),
+    );
+    minLengthInput.setAttribute("list", minLengthListId);
+    minLengthInput.setAttribute("aria-label", t("dom.settings.fields.minLength"));
+    const minLengthWrap = fieldRow(
+      "minLength",
+      t("dom.settings.fields.minLength"),
+      minLengthInput,
+    );
+    const minLengthList = document.createElement("datalist");
+    minLengthList.id = minLengthListId;
+    for (const value of ["120px", "160px", "20%", "50%"]) {
+      const option = document.createElement("option");
+      option.value = value;
+      minLengthList.appendChild(option);
+    }
+    minLengthWrap.appendChild(minLengthList);
+    inheritedSection.appendChild(minLengthWrap);
     const rawPaneTypes =
       typeof mountOptions.paneTypes === "function"
         ? mountOptions.paneTypes()
@@ -2190,17 +2394,27 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       seenPaneTypes.add(required);
       paneTypeChoices.push([required, required]);
     }
+    const paneType = inheritedOptions(
+      paneTypeChoices,
+      pipe.newPaneType,
+      parentTraits.newPaneType,
+      traits.newPaneType,
+    );
     inheritedSection.appendChild(
       fieldRow(
         "newPaneType",
         t("dom.settings.fields.newPaneType"),
-        select(paneTypeChoices, traits.newPaneType),
+        select(paneType.options, paneType.value),
       ),
     );
     inheritedSection.appendChild(
       el("p", {
         className: "nl-pipe-settings-note muted",
-        text: t("dom.settings.fields.note"),
+        text: t(
+          rootPipe
+            ? "dom.settings.fields.note"
+            : "dom.settings.fields.noteNonRoot",
+        ),
       }),
     );
     form.appendChild(inheritedSection);
@@ -2230,12 +2444,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const fillState = fillNodeId === record.id ? `${fillMode}${fillScreen ? ":screen" : ""}` : "";
     const expanded = expandedPipeId === record.id;
     const stripPosition = resolvePipeTraits(currentDoc, record.id).stripPosition;
-    const hostTabs = (
-      mountOptions.pipeSettingsTabs?.(pipe, { pipeId: record.id, root: rootPipe }) ?? []
-    ).filter((tab) => tab && tab.id && tab.id !== "tabs" && tab.id !== "fields");
+    // Host tabs (keys/import json) belong to the root niri pipe only; other
+    // pipes expose just tabs + fields (plus a link back to root settings).
+    const hostTabs = rootPipe
+      ? (
+          mountOptions.pipeSettingsTabs?.(pipe, { pipeId: record.id, root: rootPipe }) ?? []
+        ).filter((tab) => tab && tab.id && tab.id !== "tabs" && tab.id !== "fields")
+      : [];
     const allTabs = [
       { id: "tabs", label: t("dom.settings.tabs.list") },
-      ...(rootPipe ? [{ id: "fields", label: t("dom.settings.tabs.fields") }] : []),
+      { id: "fields", label: t("dom.settings.tabs.fields") },
       ...hostTabs.map((tab) => ({ id: tab.id, label: tab.label })),
     ];
     let activeTab = settingsActiveTab.get(record.id) ?? "tabs";
@@ -2274,7 +2492,36 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       titleDoubleClick: resolveTitleDoubleClick(currentDoc),
       gap: pipe.gap ?? null,
       maxLength: traits.maxLength,
+      defaultLength: traits.defaultLength,
+      minLength: traits.minLength,
       newPaneType: traits.newPaneType,
+      fieldsState: (() => {
+        const parent = resolveParentPipeTraits(currentDoc, record.id) ?? defaultPipeTraits();
+        return [
+          pipe.flow,
+          pipe.gap,
+          pipe.stripPosition,
+          pipe.maxLength,
+          pipe.defaultLength,
+          pipe.minLength,
+          pipe.newPaneType,
+          traits.flow,
+          traits.gap,
+          traits.stripPosition,
+          traits.maxLength,
+          traits.defaultLength,
+          traits.minLength,
+          traits.newPaneType,
+          parent.flow,
+          parent.gap,
+          parent.stripPosition,
+          parent.maxLength,
+          parent.defaultLength,
+          parent.minLength,
+          parent.newPaneType,
+          geometry.options.gap,
+        ].map((value) => (value === undefined ? "undefined" : String(value)));
+      })(),
       selection: [...settingsSelection].sort(),
       children: children.map((id) => {
         const node = currentDoc.nodes[id]!;
@@ -2394,6 +2641,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       embedTabs.appendChild(button);
     }
     embedStrip.appendChild(embedTabs);
+    if (!rootPipe) {
+      const layer = layerOfNode(currentDoc, record.id);
+      const rootId = layer?.rootId ?? null;
+      if (rootId) {
+        const rootLink = el("a", {
+          className: "nl-settings-root-link",
+          text: t("dom.settings.fields.rootLink"),
+          attrs: {
+            href: "#",
+            "data-settings-root-link": rootId,
+            "data-no-drag": "true",
+            "aria-label": t("dom.settings.rootLinkAria"),
+          },
+        });
+        embedStrip.appendChild(rootLink);
+      }
+    }
     inner.append(embedBodyInner, embedStrip);
     innerWrap.append(inner);
     for (const side of ["left", "right"] as const) {

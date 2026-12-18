@@ -839,6 +839,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
 
+    // The embedded settings panel owns its own pointer/click interactions
+    // (width handles, splitters, reorder drags, root link). Never start a doc
+    // strip gesture or pointer capture from inside it.
+    if (target.closest(".nl-pipe-settings")) return;
+
     // pipeName is both a tab (click → settings) and a drag handle (move pipe).
     const labelEl = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (labelEl) {
