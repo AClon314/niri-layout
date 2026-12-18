@@ -306,7 +306,10 @@ test("settings vertical pipe panes support resize + reorder inside only, without
 
   // Resize the first settings pane by dragging its splitter down.
   const tabsHeight0 = (await tabsPane.boundingBox())!.height;
-  const splitterBox = (await settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]').boundingBox())!;
+  const tabsSplitter = settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]');
+  await tabsSplitter.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(80);
+  const splitterBox = (await tabsSplitter.boundingBox())!;
   await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2 - 42, { steps: 5 });
@@ -315,14 +318,33 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   const tabsHeight1 = (await tabsPane.boundingBox())!.height;
   expect(tabsHeight1).toBeLessThan(tabsHeight0 - 25);
   await expect(tabsPane).toHaveAttribute("data-settings-resized", "true");
-  // Pane height is capped by max-content via the settings max-height config.
-  expect(await tabsPane.evaluate((node) => getComputedStyle(node).maxHeight)).toBe("max-content");
+  // Settings content has no max-height/internal scroll: panes stay natural
+  // fit-content and the whole tab tree is shown.
+  expect(await tabsPane.evaluate((node) => getComputedStyle(node).maxHeight)).toBe("none");
+  expect(
+    await tabsPane.locator(".nl-pipe-settings-list").evaluate((node) => ({
+      maxHeight: getComputedStyle(node).maxHeight,
+      overflow: getComputedStyle(node).overflow,
+      scrollHeight: node.scrollHeight,
+      clientHeight: node.clientHeight,
+    })),
+  ).toMatchObject({ maxHeight: "none", overflow: "visible" });
+  const listMetrics = await tabsPane.locator(".nl-pipe-settings-list").evaluate((node) => ({
+    clientHeight: node.clientHeight,
+    scrollHeight: node.scrollHeight,
+  }));
+  expect(listMetrics.scrollHeight).toBeLessThanOrEqual(listMetrics.clientHeight + 1);
   // Double-click the splitter resets that pane to fit-content.
-  await settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]').dblclick();
+  await tabsSplitter.scrollIntoViewIfNeeded();
+  await tabsSplitter.dblclick();
   await page.waitForTimeout(100);
   expect(Math.abs((await tabsPane.boundingBox())!.height - tabsHeight0)).toBeLessThan(2);
 
   // Drag the keys chip above the tabs pane: reorders runtime panes + chips.
+  await settings
+    .locator(".nl-pipe-settings-pipe > .nl-pipe-body")
+    .evaluate((node) => { node.scrollTop = 0; });
+  await page.waitForTimeout(80);
   const keysChip = settings.locator('[data-settings-embed-tab="keys"]');
   const chipBox = (await keysChip.boundingBox())!;
   const bodyBox = (await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").boundingBox())!;
@@ -1814,13 +1836,24 @@ test("merged preferences tab edits layout fields and host appearance/flush/overf
   await expect(form).toBeVisible();
   const prefs = pane.locator(".preferences-panel");
   await expect(prefs).toBeVisible();
+  // Demo host preferences live inside the native Global section (root only);
+  // preference controls with two options are radio groups, not selects.
+  await expect(prefs.locator("xpath=ancestor::fieldset")).toHaveAttribute("data-settings-section", "global");
+  await expect(prefs.locator('select[data-preference="dragPreview"]')).toHaveCount(0);
+  await expect(prefs.locator('select[data-preference="shellEditor"]')).toHaveCount(0);
+  await expect(prefs.locator('input[type="radio"][data-preference="dragPreview"]')).toHaveCount(2);
+  await expect(prefs.locator('input[type="radio"][data-preference="shellEditor"]')).toHaveCount(2);
+  await expect(prefs.locator('select[data-preference]')).toHaveCount(3);
   await expect(prefs.locator('[data-preference="theme"]')).toBeVisible();
   await expect(prefs.locator('[data-preference="flush"]')).not.toBeChecked();
-  await prefs.locator('[data-preference="theme"]').selectOption("warm");
+  await prefs.locator('select[data-preference="theme"]').selectOption("warm");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "warm");
-  await prefs.locator('[data-preference="density"]').selectOption("compact");
+  await prefs.locator('select[data-preference="density"]').selectOption("compact");
   await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
-  await prefs.locator('[data-preference="dragPreview"]').selectOption("element");
+  await prefs.locator('input[type="radio"][data-preference="dragPreview"][value="element"]').check();
+  await prefs.locator('input[type="radio"][data-preference="shellEditor"][value="plain"]').check();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("element");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("niri-layout-demo/shellEditor"))).toBe("plain");
   await prefs.locator('[data-preference="flush"]').check();
   await expect.poll(() => page.evaluate(() => window.__niriDemo.handle.layout.options.padding)).toBe(0);
   await expect.poll(() =>
@@ -2086,6 +2119,18 @@ test("settings pipe tabs bar follows target pipe stripPosition top/left/right", 
   await settings.locator('[data-settings-embed-tab="tabs"]').focus();
   await page.keyboard.press("ArrowDown");
   await expect(settings.locator('[data-settings-panel="fields"]')).toBeVisible();
+  // Root settings panel is anchored immediately after the left strip (not
+  // packed to the right edge like before).
+  const anchored = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>('.nl-layer.is-active .nl-pipe.is-root')!;
+    const strip = root.querySelector<HTMLElement>(":scope > .nl-pipe-strip")!;
+    const panel = root.querySelector<HTMLElement>(":scope > .nl-pipe-settings")!;
+    const a = strip.getBoundingClientRect();
+    const b = panel.getBoundingClientRect();
+    return { gap: b.left - a.right, panelLeft: b.left, rootWidth: root.getBoundingClientRect().width };
+  });
+  expect(Math.abs(anchored.gap)).toBeLessThanOrEqual(2);
+  expect(anchored.panelLeft).toBeLessThan(80);
 });
 
 test("new pipes get id-seeded theme-token hue colors and color-word pipeNames with collision suffixes", async ({ page }) => {

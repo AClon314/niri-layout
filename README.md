@@ -224,10 +224,10 @@ mountLayout(el, {
 ### 行为要点
 
 - **激活**：`handle.controls.activate(target, options)` 是统一激活原语（Pane 或 Pipe；`camera: "none" | "nearest" | "start" | "center"`，`focusDom`、`emitCommand`、`closeSettings`）。点击窗格仅聚焦激活，不自动滚动。
-- **分割条**：默认不可见但始终可交互；悬停/拖动时真实节点本地 `::after` 显示虚线/渐变高亮与连体 resize bbox（无 JS overlay）。长按松手在 `extend ↔ resize` 切换全局模式；双击在 `fit ↔ maxLength` 切换；末尾 trailing edge 仅 extend。
+- **分割条**：默认不可见但始终可交互；悬停/拖动时真实节点本地 `::after` 显示虚线/渐变高亮与连体 resize bbox（无 JS overlay）。长按松手在 `extend ↔ resize` 切换全局模式；双击在 `fit ↔ maxLength` 切换；末尾 trailing edge 仅 extend。子节点交叉轴小于父 pipe 可见盒（或根 pipe 仅有一个可见子节点）时，额外出现下方（x 流）/右侧（y 流）交叉轴边缘，拖拽/方向键/Home/End 调整该节点 `crossSize`（`resize-nodes` 单步 undo，带 ARIA 值）。
 - **拖拽**：`label` 紧凑标题 chip 或 `element` 整棵 DOM 克隆预览；4px 阈值；拖出布局调用 `onDragOut`，默认 `"pip"` 时 demo 打开 Document PiP（不支持时回退）；`wrap-pane`/`group-panes`/`move-pane` 保持单次 undo 与尺寸记忆。
 - **Drop 视觉**：不整块涂色；edge 插入线（4px + 端点 caps/halo）、pipe body/空目标指针旁 `.nl-drop-hint`、内层菱形/外层 X 楔形；均带 `data-drop-*` 语义属性并支持 forced-colors/reduced-motion。
-- **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。**设置 pipe 的 tabs 栏跟随被设置 pipe 的解析 `stripPosition`（bottom / top / left / right）**：左右时变为竖排侧栏，内容区相应收窄；tabs 模式的方向键导航/重排/自动滚动也按轴适配。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。
+- **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。**设置 pipe 的 tabs 栏跟随被设置 pipe 的解析 `stripPosition`（bottom / top / left / right）**：左右时变为竖排侧栏，内容区相应收窄；tabs 模式的方向键导航/重排/自动滚动也按轴适配。目标 `stripPosition=left` 时设置面板紧跟左侧条带（不再整体被挤到右侧），right 保持贴右。**设置 pipe 内各分区全量展示：`nl-settings-pane`、标签树、历史列表、快捷键列表等均不设 `max-height`/内部滚动**，由外层设置管道原生滚动、底部 tabs 快速跳转；字号与间距统一走 layout 字号/间距 token（header/body/表单/列表随密度缩放；宿主偏好和 pane 内 mock 内容同样使用 `--layout-font-size*` / `--ui-font*`，无写死 px）。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。
 - **滚动记忆**：根设置面板会在关闭/切换 pipe 设置后临时记忆滚动位置，下次重新打开恢复；显式跳转某个 tab 则不恢复旧偏移而滚动到目标 tab。
 - **Pop-out**：`openSurface` / `mountPopoutPage` 支持 `layer`（文档内临时 carrier 层）、`pip`（Document PiP 同 realm 挂载）、`window`/`tab`（`BroadcastChannel` 批量命令桥接，主窗口校验并原子 undo）；关闭恢复分支到原槽位/尺寸，导出/存储会剔除 carrier 层。
 - **主题/密度/相机**：三套主题（`auto` 跟随 `prefers-color-scheme`、`day` 水墨、`night` OLED、`warm` 护眼）、密度（`auto`/`compact`/`default`/`touch`）；公开 CSS 变量覆盖仍生效。相机滚动动画可配置并由用户输入打断，遵守 `prefers-reduced-motion`。
@@ -262,7 +262,7 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 
 ## Demo：偏好、历史与 JSON 导入导出
 
-- 根设置 **偏好**（`data-settings-embed-tab="fields"`）合并了原生管道字段（identity / Global / Inherited traits，全部枚举为 radio，max/default/min 输入带校验）与宿主偏好（主题、密度、拖拽预览、Shell 编辑器、语言、铺满布局边缘 flush、允许布局溢出）。宿主偏好不写入 `LayoutDoc`、不被管道继承，单独存 `localStorage`。
+- 根设置 **偏好**（`data-settings-embed-tab="fields"`）合并了原生管道字段（identity / Global / Inherited traits，全部枚举为 radio，max/default/min 输入带校验）与宿主偏好（主题、密度、拖拽预览、Shell 编辑器、语言、铺满布局边缘 flush、允许布局溢出）。**宿主偏好（Demo 偏好）位于 Global section 内**；只有 2 个选项的偏好（拖拽预览、Shell 编辑器）使用 radio，3 个及以上选项（主题/密度/语言）保持 `<select>`。宿主偏好不写入 `LayoutDoc`、不被管道继承，单独存 `localStorage`。
 - **历史**：操作历史视图已移入根设置 `history` 分区（不再是可插入的文档 pane 类型），支持撤销/重做/点击历史行跳转。
 - **新标签页类型**：选择器第一行是内置 `shell`、`blank`、`iframe`，第二行是宿主类型；顶栏 `<select>` 同序；`newPaneType` trait 驱动所有默认新建入口。
 - **偏好与 JSON**：`复制 JSON` / 设置里的 **导出并复制** 输出 `LayoutDoc` 顶层字段 + `preferences` 对象；**加载** 接受纯 `LayoutDoc` 或带 `preferences` 的对象，加载布局并恢复合法偏好。快捷键覆盖仍独立保存于 `localStorage["niri-layout-demo/shortcuts"]`，不进入导出 JSON。运行时 pop-out carrier 层不会进入存储/导出。

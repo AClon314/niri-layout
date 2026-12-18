@@ -279,6 +279,8 @@ interface PipeRecord {
   settingsKey: SettingsRenderKey | null;
   settingsCleanups: Array<() => void>;
   splitters: Map<NodeId, HTMLElement>;
+  /** Cross-axis trailing edges (bottom of x-flow / right of y-flow children). */
+  crossSplitters: Map<NodeId, HTMLElement>;
   x: number;
   y: number;
   width: number;
@@ -998,6 +1000,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       settingsKey: null,
       settingsCleanups: [],
       splitters: new Map(),
+      crossSplitters: new Map(),
       x: Number.NaN,
       y: Number.NaN,
       width: -1,
@@ -3170,16 +3173,19 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
 
     const fieldsPane = settingsPanes.get("fields");
     if (fieldsPane) {
-      renderPipeFieldsPane(settingsFieldsContext(), fieldsPane.content, pipe, record.id);
-      const hostPreferences = el("div", {
-        className: "nl-pipe-settings-preferences",
-        attrs: { "data-settings-preferences": "host" },
-      });
-      fieldsPane.content.appendChild(hostPreferences);
-      const preferencesCleanup = mountOptions.renderPipePreferences(
+      const fieldsContext = settingsFieldsContext();
+      if (rootPipe && mountOptions.renderPipePreferences) {
+        fieldsContext.renderPreferences = (slot) =>
+          mountOptions.renderPipePreferences?.(pipe, slot, {
+            pipeId: record.id,
+            root: rootPipe,
+          });
+      }
+      const preferencesCleanup = renderPipeFieldsPane(
+        fieldsContext,
+        fieldsPane.content,
         pipe,
-        hostPreferences,
-        { pipeId: record.id, root: rootPipe },
+        record.id,
       );
       if (typeof preferencesCleanup === "function") {
         record.settingsCleanups.push(preferencesCleanup);
@@ -3319,6 +3325,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (visibleChildren.length > limit) {
       for (const handle of record.splitters.values()) handle.remove();
       record.splitters.clear();
+      for (const handle of record.crossSplitters.values()) handle.remove();
+      record.crossSplitters.clear();
       return;
     }
     const inner = box.inner;
@@ -3413,6 +3421,92 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         handle.style.width = px(placement.crossSize);
         handle.style.height = "";
         handle.style.transform = placement.trailing ? "translateY(-100%)" : "translateY(-50%)";
+      }
+    }
+
+    // Cross-axis trailing edges let individual children (e.g. a root-direct
+    // pane after Close all) grow/shrink their height/width from the bottom or
+    // right border. Only shown when the child is smaller than the parent along
+    // the cross axis; full-span children have no room to grow.
+    const crossAxis = axis === "x" ? "y" : "x";
+    const parentCross = axis === "x" ? inner.height : inner.width;
+    const wantedCross = new Map<
+      NodeId,
+      { boundary: number; crossStart: number; crossSize: number }
+    >();
+    for (const child of visibleChildren) {
+      const childCross = axis === "x" ? child.height : child.width;
+      // Full-span children normally have no room to grow, but a lone child of
+      // the root pipe (e.g. after Close all + new pane) still exposes its
+      // trailing cross edge so the title bar cannot swallow the edge and
+      // dragging inward can shrink its crossSize.
+      if (
+        childCross >= parentCross - 0.5 &&
+        (visibleChildren.length > 1 || !isRootPipe(currentDoc, record.id))
+      ) {
+        continue;
+      }
+      wantedCross.set(child.id, {
+        boundary:
+          axis === "x"
+            ? child.y - inner.y + child.height
+            : child.x - inner.x + child.width,
+        crossStart: axis === "x" ? child.x - inner.x : child.y - inner.y,
+        crossSize: axis === "x" ? child.width : child.height,
+      });
+    }
+    for (const [id, handle] of record.crossSplitters) {
+      if (wantedCross.has(id)) continue;
+      handle.remove();
+      record.crossSplitters.delete(id);
+    }
+    for (const [childId, placement] of wantedCross) {
+      let handle = record.crossSplitters.get(childId);
+      if (!handle) {
+        handle = el("div", {
+          className: "nl-splitter nl-splitter-cross",
+          attrs: {
+            "data-node-id": childId,
+            "data-resize-field": "crossSize",
+            role: "separator",
+            tabindex: "0",
+          },
+        });
+        record.track.appendChild(handle);
+        record.crossSplitters.set(childId, handle);
+      }
+      handle.dataset.axis = crossAxis;
+      handle.dataset.resizeMode = "extend";
+      delete handle.dataset.trailing;
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-orientation", crossAxis === "y" ? "horizontal" : "vertical");
+      handle.tabIndex = 0;
+      const node = currentDoc.nodes[childId];
+      const childBox = boxMap.get(childId);
+      if (node && childBox) {
+        const currentExtent = crossAxis === "x" ? childBox.width : childBox.height;
+        const limits = nodeSizeLimits(node, crossAxis, boundsForA11y);
+        const max = Math.min(limits.max, parentCross);
+        handle.setAttribute("aria-valuemin", String(Math.round(limits.min)));
+        handle.setAttribute("aria-valuemax", String(Math.round(max)));
+        handle.setAttribute("aria-valuenow", String(Math.round(currentExtent)));
+        handle.setAttribute("aria-valuetext", `${Math.round(currentExtent)}px`);
+      }
+      const crossTitle = t("dom.splitter.tooltip.crossSize");
+      handle.title = crossTitle;
+      handle.setAttribute("aria-label", crossTitle);
+      if (crossAxis === "y") {
+        handle.style.left = px(placement.crossStart);
+        handle.style.top = px(placement.boundary);
+        handle.style.width = px(placement.crossSize);
+        handle.style.height = "";
+        handle.style.transform = "translateY(-50%)";
+      } else {
+        handle.style.left = px(placement.boundary);
+        handle.style.top = px(placement.crossStart);
+        handle.style.width = "";
+        handle.style.height = px(placement.crossSize);
+        handle.style.transform = "translateX(-50%)";
       }
     }
   }

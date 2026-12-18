@@ -970,3 +970,89 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
   expect(dragged.bodyScrollWidth).toBeLessThanOrEqual(dragged.bodyClientWidth);
   expect(dragged.bodyScrollLeft).toBe(0);
 });
+
+test("new pane bottom edge resizes cross-axis height; active frame paints above the title bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 950 });
+  await open(page);
+  await clearLayout(page);
+  await page.keyboard.press("Alt+t");
+  await expect(page.locator(".nl-layer.is-active .nl-pane")).toBeVisible();
+  await page.waitForTimeout(220);
+  const start = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".nl-layer.is-active .nl-pane")!;
+    const id = pane.dataset.nodeId!;
+    const handle = (window as unknown as {
+      __niriDemo: { handle: { layout: { geometry: { byId: Map<string, { width: number; height: number }> } } } };
+    }).__niriDemo.handle;
+    const box = handle.layout.geometry.byId.get(id)!;
+    const cross = document.querySelector<HTMLElement>(
+      `.nl-splitter-cross[data-node-id="${id}"]`,
+    );
+    const before = getComputedStyle(pane, "::before");
+    return {
+      id,
+      height: box.height,
+      rect: pane.getBoundingClientRect().toJSON(),
+      crossRect: cross?.getBoundingClientRect().toJSON() ?? null,
+      field: cross?.dataset.resizeField,
+      axis: cross?.dataset.axis,
+      activeBefore: {
+        content: before.content,
+        borderWidth: before.borderTopWidth,
+        zIndex: before.zIndex,
+        pointerEvents: before.pointerEvents,
+      },
+    };
+  });
+  expect(start.crossRect).not.toBeNull();
+  expect(start.field).toBe("crossSize");
+  expect(start.axis).toBe("y");
+  expect(start.activeBefore).toEqual({
+    content: '""',
+    borderWidth: "1px",
+    zIndex: "5",
+    pointerEvents: "none",
+  });
+  // The hit band sits on the bottom boundary and wins over the title bar so
+  // the lower edge can actually be dragged to grow the pane height.
+  const point = {
+    x: start.rect.x + start.rect.width / 2,
+    y: start.rect.y + start.rect.height - 1,
+  };
+  const hit = await page.evaluate(([x, y]) => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    return el
+      ? { cls: el.className, field: el.dataset.resizeField, axis: el.dataset.axis, nodeId: el.dataset.nodeId }
+      : null;
+  }, [point.x, point.y]);
+  expect(hit).toMatchObject({ field: "crossSize", axis: "y", nodeId: start.id });
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x, point.y + 110, { steps: 8 });
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+  await page.waitForTimeout(240);
+  const grown = await page.evaluate((id) => {
+    const handle = (window as unknown as {
+      __niriDemo: { handle: { layout: { geometry: { byId: Map<string, { height: number }> } } }; doc(): { nodes: Record<string, { crossSize?: unknown }> } };
+    }).__niriDemo;
+    const geo = handle.handle.layout.geometry.byId.get(id)!;
+    const node = handle.doc().nodes[id]!;
+    return { height: geo.height, crossSize: node.crossSize };
+  }, start.id);
+  expect(grown.height).toBeGreaterThan(start.height + 70);
+  expect(typeof grown.crossSize).toBe("number");
+  expect(grown.crossSize as number).toBeGreaterThan(start.height + 70);
+  // Single undo step restores the default implicit 100cqmin cross size.
+  await page.keyboard.press("Alt+z");
+  await page.waitForTimeout(200);
+  const restored = await page.evaluate((id) => {
+    const demo = window.__niriDemo;
+    const node = demo.doc().nodes[id] as { crossSize?: unknown };
+    return { hasCrossSize: Object.prototype.hasOwnProperty.call(node, "crossSize"), height: demo.handle.layout.geometry.byId.get(id)!.height };
+  }, start.id);
+  expect(restored.hasCrossSize).toBe(false);
+  expect(Math.abs(restored.height - start.height)).toBeLessThan(1.5);
+});

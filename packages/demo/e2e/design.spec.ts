@@ -489,3 +489,62 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     expect((await scrollers()).rootLeft).toBe(0);
   });
 });
+
+test("demo panes, built-in shell and settings panes typography follows density", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+r");
+  await expect(page.locator(".nl-pane[data-pane-type='shell']").first()).toBeVisible();
+  const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label').first();
+  await rootLabel.click();
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const sample = async (mode: "compact" | "default" | "touch") => {
+    await page.evaluate((next) => {
+      (window as unknown as { __niriDemo: { handle: { controls: { setDensity: (m: string) => void } } } }).__niriDemo.handle.controls.setDensity(next);
+    }, mode);
+    await page.waitForTimeout(160);
+    return page.evaluate(() => {
+      const px = (selector: string): string => {
+        const el = document.querySelector<HTMLElement>(selector);
+        return el ? getComputedStyle(el).fontSize : "";
+      };
+      const root = document.querySelector<HTMLElement>(".nl-root")!;
+      const pane = document.querySelector<HTMLElement>('.nl-settings-pane[data-settings-panel="fields"]')!;
+      const shell = document.querySelector<HTMLElement>(".nl-pane[data-pane-type='shell'] .nl-shell")!;
+      return {
+        density: root.dataset.density,
+        htmlDensity: document.documentElement.dataset.density,
+        demo: px(".demo"),
+        demoHead: px(".demo-head"),
+        shell: shell ? getComputedStyle(shell).fontSize : "",
+        settingsPanel: getComputedStyle(pane.querySelector<HTMLElement>(".nl-pipe-settings-panel")!).fontSize,
+        settingsLabel: getComputedStyle(pane.querySelector<HTMLElement>(".nl-pipe-settings-field-label")!).fontSize,
+        settingsRadio: getComputedStyle(pane.querySelector<HTMLElement>(".nl-pipe-settings-radio")!).fontSize,
+        settingsHeader: getComputedStyle(pane.querySelector<HTMLElement>(".nl-pane-header")!).fontSize,
+        settingsHeaderHeight: pane.querySelector<HTMLElement>(".nl-pane-header")!.getBoundingClientRect().height,
+      };
+    });
+  };
+  const compact = await sample("compact");
+  const normal = await sample("default");
+  const touch = await sample("touch");
+  expect(compact.demo).toBe("11px");
+  expect(normal.demo).toBe("12px");
+  expect(touch.demo).toBe("14px");
+  expect(Number.parseFloat(compact.demoHead)).toBeLessThan(Number.parseFloat(normal.demoHead));
+  expect(Number.parseFloat(normal.demoHead)).toBeLessThan(Number.parseFloat(touch.demoHead));
+  expect(compact.shell).toBe("10px");
+  expect(normal.shell).toBe("11px");
+  expect(touch.shell).toBe("13px");
+  for (const key of ["settingsPanel", "settingsLabel", "settingsRadio"] as const) {
+    expect(Number.parseFloat(compact[key])).toBeLessThan(Number.parseFloat(normal[key]));
+    expect(Number.parseFloat(normal[key])).toBeLessThan(Number.parseFloat(touch[key]));
+  }
+  expect(Number.parseFloat(compact.settingsHeader)).toBeLessThan(Number.parseFloat(normal.settingsHeader));
+  expect(Number.parseFloat(normal.settingsHeader)).toBeLessThan(Number.parseFloat(touch.settingsHeader));
+  expect(compact.settingsHeaderHeight).toBeLessThan(normal.settingsHeaderHeight);
+  expect(normal.settingsHeaderHeight).toBeLessThan(touch.settingsHeaderHeight);
+  expect(compact.htmlDensity).toBe("compact");
+  expect(touch.density).toBe("touch");
+});

@@ -265,3 +265,11 @@ flowchart LR
   - 公共 API 收窄：core 去重导出（`scrollPlanForPane` 别名、导出内部 reducer helpers、`planPipeExpand` 双版本、`set-pipe-*` 7 组歧义 null/inherit 语义可合并为 tagged trait patch、`insert-nodes` raw escape hatch 内部化、runtime `scroll` 与 undoable command 分界）；DOM 把 `MountOptions` 拆渲染 chrome/runtime/interaction，去掉 `PaneHeaderContext` 别名、把内部 scheduler/scroller/interactions 从包根移除，提供稳定 `data-nl-part` 选择器与更窄 hook context（`renderStripChip` 给内部 content slot 而非整个 button），`paneClass` 改为自动 `data-pane-type`；shell API 删除 legacy 别名/统一 target grammar/结构化错误并由 core projections 提供数据。
   - 代码简化优先：`mount.ts` ~4900 行拆 settings/fields/strip/focus/overlay 模块并 data-driven field table + 局部重建；`pointer.ts` ~2900 行拆 drag/resize/keyboard/wheel/touch 并把 settings 内重复 drag/drop/double-click/autoscroll 与文档手势共享；~75 token × 3 主题字典改种子+派生私有 token，移除 `copyRootVars`/`copySettingsGhostVars` 全量 computed style 拷贝（通过统一 token scope 继承，统一 `--nl-group-color` 去掉 `--group-color` 别名与 `cssColor` 魔改）。
   - 平台能力抽象：capabilities（pointer/richTitle/images/nativeFullscreen/measurement）单点解析；DOM 专属 fill-web/settings/iframe/shell inspector 走 capability gate，不强迫 TUI 假装实现；新功能先在 TUI 语义层/无头 snapshot 测试跑通再让 DOM 丰富呈现。
+
+### 设置全量展示、密度联动与交叉轴 edge（当前）
+
+- Settings pipe 内各分区与控制列表不再使用 `max-height`/内部滚动（`.nl-settings-pane`、`.nl-pipe-settings-list`、`.shortcuts-list`、`.history-list` 全量展开），由外层设置管道的原生纵向滚动承载，底部 tabs 仅做快速跳转；滚动记忆/scroll-spy 保持。
+- Settings pane 的 header/body 字号、padding、gap、控件高度、行高统一走 layout tokens；demo mock 内容、builtin shell（含输出/工具栏）与 settings 内 keys/history/import/preferences 字体全部改为 density token，随 compact/default/touch 同步变化。
+- Demo host preferences 移入 root fields 的 Global fieldset（`data-settings-preferences="host"`）；只有两个选项的偏好（拖拽预览、Shell 编辑器）使用 radio，3+ 选项（主题/密度/语言）保留 select。
+- 子节点交叉轴小于父可见盒或为根 pipe 唯一可见子节点时，显示底边（x 流）/右边（y 流）交叉轴 edge（`data-resize-field="crossSize"`），可拖拽/键盘调整 `crossSize`（单步 undo）；命中带半宽居中，覆盖 title bar 底边但不吞按钮。Active pane 的 1px 内圈 accent border 用 `::before` 画在 header 之上，外圈 3px 保留。
+- 根条带在左时 settings panel 紧跟左侧 strip（`justify-content:flex-start`），右侧保持贴右。

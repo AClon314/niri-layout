@@ -112,9 +112,6 @@ export const LAYOUT_STYLES = `
   --layout-scroll-padding: 4px;
   --layout-header-size: var(--_nl-density-header);
   --layout-control-size: var(--_nl-density-control);
-  /* Upper bound for resizable settings-pane heights; double-click restores
-     the natural max-content/fit-content height. */
-  --layout-settings-pane-max-height: max-content;
   /* Splitter/edge drag hit-box thickness, derived from density by calc so
      compact/default/touch scale automatically. */
   --layout-edge-hit-size: calc(var(--layout-control-size) * 0.8);
@@ -800,10 +797,20 @@ export const LAYOUT_STYLES = `
    corner mark, no separate amber hue). Keep the 1px inset frame + outer ring. */
 .nl-root .nl-pane.is-active {
   border-color: var(--layout-accent);
-  box-shadow:
-    inset 0 0 0 1px var(--layout-accent),
-    0 0 0 var(--layout-active-border-width, 3px) var(--layout-accent);
+  box-shadow: 0 0 0 var(--layout-active-border-width, 3px) var(--layout-accent);
   z-index: 2;
+}
+/* Paint the inner active frame above pane children (title bar included) so the
+   header never covers the active border; the outer ring stays on the pane. */
+.nl-root .nl-pane.is-active::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid var(--layout-accent);
+  border-radius: var(--layout-radius);
 }
 .nl-root .nl-pane.is-active:focus-visible { outline: 0; }
 /* Edge hover / drag highlight overlays (inside the parent pipe track):
@@ -1021,6 +1028,15 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-splitter[data-trailing="true"][data-axis="y"] {
   height: calc(var(--layout-edge-hit-size) / 2);
 }
+/* Cross-axis edge (bottom of x-flow children / right of y-flow children): a
+   slimmer band centered on the boundary so it sits over the title bar without
+   swallowing header clicks/buttons. */
+.nl-root .nl-splitter[data-resize-field="crossSize"][data-axis="x"] {
+  width: calc(var(--layout-edge-hit-size) * .5);
+}
+.nl-root .nl-splitter[data-resize-field="crossSize"][data-axis="y"] {
+  height: calc(var(--layout-edge-hit-size) * .5);
+}
 .nl-root .nl-splitter::after {
   content: "";
   position: absolute;
@@ -1075,6 +1091,9 @@ export const LAYOUT_STYLES = `
   opacity: .64;
 }
 .nl-root .nl-pipe.is-settings-open { justify-content: flex-end; }
+/* Left strips anchor the settings panel on the left; right/top/bottom keep the
+   panel packed against its strip. */
+.nl-root .nl-pipe.is-settings-open[data-strip-position="left"] { justify-content: flex-start; }
 .nl-root .nl-pipe-settings {
   order: 1;
   flex: 0 1 auto;
@@ -1087,7 +1106,7 @@ export const LAYOUT_STYLES = `
   flex-direction: column;
   background: var(--layout-pane-bg);
   color: inherit;
-  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  font: 500 var(--layout-font-size)/1.45 var(--layout-font-family);
   touch-action: pan-y;
 }
 /* Settings content is an embedded stage pipe wrapping a centered inner
@@ -1274,7 +1293,6 @@ export const LAYOUT_STYLES = `
   width: 100%;
   height: auto;
   min-height: 0;
-  max-height: var(--layout-settings-pane-max-height, max-content);
   display: flex;
   flex-direction: column;
   transform: none;
@@ -1337,10 +1355,17 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-pane .nl-pipe-settings-panel {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--layout-ui-gap) * .8);
+  gap: var(--layout-ui-gap);
   min-height: 0;
   box-sizing: border-box;
-  padding: calc(var(--layout-ui-gap) + 2px);
+  padding: var(--layout-padding);
+  font: 500 var(--layout-font-size)/1.45 var(--layout-font-family);
+}
+.nl-root .nl-pipe-settings-preferences {
+  display: flex;
+  flex-direction: column;
+  gap: var(--layout-ui-gap);
+  min-width: 0;
 }
 .nl-root .nl-settings-embed-tab { cursor: pointer; }
 /* Non-root settings jump-to-root button: compact outline button matching the
@@ -1391,7 +1416,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-legend {
   padding: 0;
   margin: 0 0 2px;
-  font: 600 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  font: 600 var(--layout-font-size)/1.35 var(--layout-font-family);
   color: var(--layout-pane-header-fg);
   opacity: .9;
 }
@@ -1404,9 +1429,9 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: calc(var(--layout-ui-gap) * .6);
   min-width: 0;
-  font-size: var(--layout-font-size-sm);
+  font-size: var(--layout-font-size);
 }
 .nl-root .nl-pipe-settings-field-label {
   opacity: .7;
@@ -1444,7 +1469,7 @@ export const LAYOUT_STYLES = `
   border-radius: var(--layout-radius);
   background: var(--layout-tab-bg);
   color: inherit;
-  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  font: 500 var(--layout-font-size)/1.35 var(--layout-font-family);
   cursor: pointer;
   user-select: none;
   transition: border-color 120ms ease, background 120ms ease;
@@ -1540,7 +1565,7 @@ export const LAYOUT_STYLES = `
   border-radius: var(--layout-radius);
   background: var(--layout-tab-bg);
   color: inherit;
-  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  font: 500 var(--layout-font-size)/1.35 var(--layout-font-family);
 }
 .nl-root .nl-pipe-settings-field-control:focus-visible {
   outline: none;
@@ -1561,7 +1586,7 @@ export const LAYOUT_STYLES = `
   color: inherit;
   min-height: var(--layout-control-size);
   padding: 0 calc(var(--layout-ui-gap) + 2px);
-  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  font: 500 var(--layout-font-size)/1.35 var(--layout-font-family);
   cursor: pointer;
 }
 .nl-root .nl-pipe-settings-select:hover,
@@ -1632,10 +1657,7 @@ export const LAYOUT_STYLES = `
   flex-direction: column;
   gap: calc(var(--layout-ui-gap) * .5);
   min-height: 0;
-  max-height: min(42vh, 300px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: 2px;
+  overflow: visible;
 }
 .nl-root .nl-pipe-settings-row {
   display: flex;

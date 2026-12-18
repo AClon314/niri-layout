@@ -249,6 +249,7 @@ interface ResizeState {
   nextNodeId: NodeId | null;
   parentPipeId: NodeId;
   axis: "x" | "y";
+  field: "size" | "crossSize";
   mode: "extend" | "resize";
   grabEl: HTMLElement;
   startClientX: number;
@@ -518,6 +519,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const activeBox = activePaneId ? geometry.byId.get(activePaneId) : undefined;
     const containsActive = (id: NodeId): boolean =>
       activePaneId !== null && isAncestor(docNow, id, activePaneId);
+    if (edge.dataset.resizeField === "crossSize") {
+      const activeInside = containsActive(nodeId);
+      markEdgeTarget(
+        nodeId,
+        activeInside ? "active" : "adjust",
+        axis === "y" ? "down" : "right",
+      );
+      host.root.classList.add("is-edge-active");
+      host.root.dataset.edgeMode = "extend";
+      return;
+    }
 
     if (mode === "resize" && nextBox) {
       const beforeActive = containsActive(nodeId);
@@ -2019,15 +2031,21 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   function beginResize(event: PointerEvent, splitter: HTMLElement): void {
     const nodeId = splitter.dataset.nodeId;
-    const axis = splitter.dataset.axis === "y" ? "y" : "x";
     if (!nodeId) return;
     const geometry = host.getGeometry();
     const box = geometry.byId.get(nodeId);
     if (!box?.parentId) return;
     const parentBox = geometry.byId.get(box.parentId);
     if (!parentBox || parentBox.kind !== "pipe") return;
+    const crossField = splitter.dataset.resizeField === "crossSize";
+    const crossAxis: "x" | "y" = parentBox.flowAxis === "x" ? "y" : "x";
+    const axis: "x" | "y" = crossField
+      ? crossAxis
+      : splitter.dataset.axis === "y"
+        ? "y"
+        : "x";
     const index = parentBox.childIds.indexOf(nodeId);
-    const trailing = splitter.dataset.trailing === "true";
+    const trailing = crossField || splitter.dataset.trailing === "true";
     const nextId = !trailing && index >= 0 ? parentBox.childIds[index + 1] : undefined;
     const nextBox = nextId ? geometry.byId.get(nextId) : undefined;
     if (!trailing && !nextBox) return;
@@ -2044,6 +2062,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       nextNodeId: nextBox?.id ?? null,
       parentPipeId: parentBox.id,
       axis,
+      field: crossField ? "crossSize" : "size",
       mode,
       grabEl: splitter,
       startClientX: event.clientX,
@@ -2095,6 +2114,25 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const docNow = host.getDoc();
     const node = docNow.nodes[resize.nodeId];
     if (!node) return;
+    if (resize.field === "crossSize") {
+      const geometry = host.getGeometry();
+      const parentBox = geometry.byId.get(resize.parentPipeId);
+      const parentCross = parentBox
+        ? resize.axis === "x"
+          ? parentBox.inner.width
+          : parentBox.inner.height
+        : Number.POSITIVE_INFINITY;
+      const limits = nodeSizeLimits(node, resize.axis, host.getBounds());
+      const desired = Math.round(resize.startExtent + delta);
+      const size = Math.max(
+        limits.min,
+        Math.min(Math.min(limits.max, parentCross), desired),
+      );
+      resize.size = size;
+      host.previewSizes([{ nodeId: resize.nodeId, crossSize: size }]);
+      if (resize.scroller) autoScrollInto([resize.scroller]);
+      return;
+    }
     if (resize.mode === "resize" && resize.nextNodeId) {
       const nextNode = docNow.nodes[resize.nextNodeId];
       if (!nextNode) return;
@@ -2155,7 +2193,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
     if (state.moved) {
-      if (state.mode === "resize" && state.nextNodeId) {
+      if (state.field === "crossSize") {
+        host.emit({
+          type: "resize-nodes",
+          sizes: [{ nodeId: state.nodeId, crossSize: Math.round(state.size) }],
+        });
+      } else if (state.mode === "resize" && state.nextNodeId) {
         host.emit({
           type: "resize-pair",
           firstId: state.nodeId,
@@ -2455,8 +2498,37 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!box) return false;
     const bounds = host.getBounds();
     const current = axis === "x" ? box.width : box.height;
-    const limitsA = nodeSizeLimits(node, axis, bounds);
     const step = Math.max(1, config.resizeStep ?? 16);
+    if (splitter.dataset.resizeField === "crossSize") {
+      const parentBox = host.getGeometry().byId.get(pos.parentId);
+      const parentCross = parentBox
+        ? axis === "x"
+          ? parentBox.inner.width
+          : parentBox.inner.height
+        : Number.POSITIVE_INFINITY;
+      const limits = nodeSizeLimits(node, axis, bounds);
+      const max = Math.min(limits.max, parentCross);
+      const deltaKeys =
+        axis === "y"
+          ? { plus: "ArrowDown", minus: "ArrowUp" }
+          : { plus: "ArrowRight", minus: "ArrowLeft" };
+      const delta =
+        event.key === deltaKeys.plus ? step : event.key === deltaKeys.minus ? -step : 0;
+      let desired =
+        event.key === "Home"
+          ? limits.min
+          : event.key === "End"
+            ? max
+            : Math.round(current) + delta;
+      desired = Math.round(Math.max(limits.min, Math.min(max, desired)));
+      event.preventDefault();
+      host.emit({
+        type: "resize-nodes",
+        sizes: [{ nodeId, crossSize: desired }],
+      });
+      return true;
+    }
+    const limitsA = nodeSizeLimits(node, axis, bounds);
     const delta =
       event.key === "ArrowRight" || event.key === "ArrowDown"
         ? step
@@ -2652,6 +2724,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const splitter = target.closest<HTMLElement>(".nl-splitter");
     if (splitter) {
       event.preventDefault();
+      if (splitter.dataset.resizeField === "crossSize") return;
       const nodeId = splitter.dataset.nodeId;
       if (!nodeId) return;
       const docNow = host.getDoc();

@@ -117,9 +117,23 @@ audits and research notes live in [`UX.md`](./UX.md).
   positions, scroll-spy, and focused control/selection. Scroll positions are
   remembered per pipe in runtime memory across close/switch/reopen; an explicit
   tab jump skips memory and scrolls to that tab.
-- Settings panes have CSS `--layout-settings-pane-max-height: max-content`; JS
-  clamps resizing against computed max-height/natural content, and splitter
-  double-click restores fit-content.
+- Settings content is never capped with `max-height`/internal scroll: the
+  settings pane itself, tag tree, history list and shortcut list show their full
+  natural height; only the outer settings viewport scrolls and tabs jump to
+  sections. JS clamps optional settings-pane resizing against computed bounds;
+  splitter double-click restores natural fit-content. Typography and spacing in
+  settings panes use layout tokens (`--layout-font-size*`, `--layout-ui-gap`,
+  `--layout-padding`, `--layout-control-size`), so they follow density.
+- Cross-axis trailing splitters (`crossSplitters`, `data-resize-field="crossSize"`)
+  appear when a child is smaller than its parent's visible cross extent, or
+  when it is the root pipe's sole visible child (bottom edge for x-flow children,
+  right edge for y-flow children). Pointer/keyboard
+  drags emit a single `resize-nodes` crossSize command; double-click does not
+  touch flow-axis sizes. The active pane paints its 1px inner accent frame on
+  `::before` above children/header so the title bar cannot cover the active
+  border.
+- With a left strip, an open settings panel is anchored immediately after the
+  strip (`justify-content:flex-start`) rather than packed against the right edge.
 - `syncStrip` updates active/settings state in place (never rebuilds host chip
   DOM for active changes); `SettingsRenderKey` is a structured key and rebuild
   happens only on structural changes. Global single tabs bar renders nested
@@ -206,13 +220,17 @@ audits and research notes live in [`UX.md`](./UX.md).
   binding (or the no-shortcut sentence after clearing it) and refreshes on
   `shortcuts.onChange` and locale changes.
 - Demo root settings tabs: `tabs` → `preferences` (label 偏好; native pipe/form
-  fields + host preferences injected via `renderPipePreferences`) → `history`
-  (live operation history moved out of doc panes) → `keys` (shortcut manager) →
-  `import json`. Non-root settings expose `tabs` + `preferences` plus a trailing
-  real `<button type="button">` root-settings link. Host preferences include
-  theme, density, drag preview, shell editor, language (Auto browser detection
-  with explicit persistence), flush edges and allow overflow; they persist in
-  separate localStorage keys and never enter `LayoutDoc`.
+  fields + host preferences injected via `renderPipePreferences` **inside the
+  Global fieldset**) → `history` (live operation history moved out of doc panes)
+  → `keys` (shortcut manager) → `import json`. Non-root settings expose `tabs` +
+  `preferences` plus a trailing real `<button type="button">` root-settings
+  link. Host preferences include theme, density, drag preview, shell editor,
+  language (Auto browser detection with explicit persistence), flush edges and
+  allow overflow; two-option preferences (drag preview, shell editor) render as
+  radio groups, while theme/density/language stay selects. They persist in
+  separate localStorage keys and never enter `LayoutDoc`. Demo mocks, built-in
+  shell and settings keys/history/import/preferences use layout/ui density font
+  tokens so typography follows `data-density`.
 - Copy/Export JSON produces a LayoutDoc-shaped object plus a top-level
   `preferences` object. Import accepts either a raw LayoutDoc (preferences
   omitted) or the envelope; exporting applies valid preferences after loading

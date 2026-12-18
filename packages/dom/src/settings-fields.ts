@@ -29,6 +29,8 @@ export interface SettingsFieldsContext {
   gap: number;
   onCommand(command: LayoutCommand): void;
   render(): void;
+  /** Host preferences injected into the root Global fieldset. */
+  renderPreferences?: (slot: HTMLElement) => (() => void) | void;
 }
 
 export function renderPipeFieldsPane(
@@ -36,7 +38,8 @@ export function renderPipeFieldsPane(
   slot: HTMLElement,
   pipe: Pipe,
   recordId: NodeId,
-): void {
+): (() => void) | void {
+  let preferencesCleanup: (() => void) | void = undefined;
   const traits = resolvePipeTraits(ctx.doc(), recordId);
   const rootPipe = isRootPipe(ctx.doc(), recordId);
   const parentTraits = resolveParentPipeTraits(ctx.doc(), recordId) ?? defaultPipeTraits();
@@ -466,6 +469,14 @@ export function renderPipeFieldsPane(
         text: ctx.t("dom.settings.fields.sections.globalNote"),
       }),
     );
+    if (ctx.renderPreferences) {
+      const preferences = el("div", {
+        className: "nl-pipe-settings-preferences",
+        attrs: { "data-settings-preferences": "host" },
+      });
+      globalSection.appendChild(preferences);
+      preferencesCleanup = ctx.renderPreferences(preferences);
+    }
     form.appendChild(globalSection);
   }
   const inheritedSection = section(
@@ -675,4 +686,5 @@ export function renderPipeFieldsPane(
   );
   form.appendChild(inheritedSection);
   slot.replaceChildren(form);
+  return preferencesCleanup;
 }

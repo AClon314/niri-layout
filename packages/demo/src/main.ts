@@ -2354,14 +2354,14 @@ function refreshPreferencesControls(): void {
 
 function renderHostPreferences(slot: HTMLElement): () => void {
   const registered: Array<() => void> = [];
-  const wrap = div("host-preferences-panel preferences-panel");
+  const panel = div("host-preferences-panel preferences-panel");
   const heading = document.createElement("h3");
   heading.className = "preferences-heading";
   heading.textContent = t("demo.preferences.heading");
   const note = document.createElement("p");
   note.className = "muted preferences-note";
   note.textContent = t("demo.preferences.note");
-  wrap.append(heading, note);
+  panel.append(heading, note);
 
   const selectRow = (
     key: string,
@@ -2396,7 +2396,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     };
     select.addEventListener("change", () => onChange(select.value));
     label.append(caption, select);
-    wrap.appendChild(label);
+    panel.appendChild(label);
     preferenceControls.push(refresh);
     registered.push(refresh);
     refresh();
@@ -2426,7 +2426,57 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       if (DENSITY_ORDER.includes(value as DensityMode)) setDensityMode(value as DensityMode);
     },
   );
-  selectRow(
+  const radioRow = (
+    key: string,
+    labelKey: string,
+    options: Array<{ value: string; label: () => string }>,
+    current: () => string,
+    onChange: (value: string) => void,
+    hintKey?: string,
+  ): void => {
+    const row = document.createElement("div");
+    row.className = "preference-row preference-radio-row";
+    const caption = document.createElement("span");
+    caption.className = "preference-label";
+    const group = document.createElement("div");
+    group.className = "nl-pipe-settings-radio-group preference-radio-group";
+    group.setAttribute("role", "radiogroup");
+    const name = `demo-preference-${key}`;
+    const choices = options.map((option) => {
+      const label = document.createElement("label");
+      label.className = "nl-pipe-settings-radio";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = name;
+      input.value = option.value;
+      input.className = "nl-pipe-settings-radio-input";
+      input.dataset.preference = key;
+      const text = document.createElement("span");
+      text.className = "nl-pipe-settings-radio-text";
+      label.append(input, text);
+      group.appendChild(label);
+      input.addEventListener("change", () => {
+        if (input.checked) onChange(input.value);
+      });
+      return { option, input, label, text };
+    });
+    const refresh = (): void => {
+      caption.textContent = t(labelKey);
+      group.setAttribute("aria-label", t(labelKey));
+      for (const choice of choices) {
+        choice.text.textContent = choice.option.label();
+        choice.input.checked = current() === choice.option.value;
+      }
+      if (hintKey) row.title = t(hintKey);
+    };
+    row.append(caption, group);
+    panel.appendChild(row);
+    preferenceControls.push(refresh);
+    registered.push(refresh);
+    refresh();
+  };
+
+  radioRow(
     "dragPreview",
     "demo.preferences.dragPreview",
     [
@@ -2436,7 +2486,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     () => dragPreviewMode,
     (value) => setDragPreviewMode(value === "element" ? "element" : "label"),
   );
-  selectRow(
+  radioRow(
     "shellEditor",
     "demo.preferences.shellEditor",
     [
@@ -2486,7 +2536,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       onChange(input.checked);
     });
     label.append(caption, input);
-    wrap.appendChild(label);
+    panel.appendChild(label);
     preferenceControls.push(refresh);
     registered.push(refresh);
     refresh();
@@ -2507,7 +2557,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     (value) => setAllowLayoutOverflow(value),
   );
 
-  slot.appendChild(wrap);
+  slot.appendChild(panel);
   return () => {
     for (const refresh of registered) {
       const index = preferenceControls.indexOf(refresh);

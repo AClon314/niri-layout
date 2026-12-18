@@ -54,7 +54,7 @@ export const SHELL_STYLES = /* css */ `
   gap: 4px;
   flex: 0 0 auto;
   min-width: 0;
-  font: 9px/1.2 var(--_nl-shell-mono);
+  font: var(--layout-font-size-xs, 10px)/1.2 var(--_nl-shell-mono);
   letter-spacing: .04em;
   color: var(--_nl-shell-muted);
   white-space: nowrap;
@@ -101,12 +101,12 @@ export const SHELL_STYLES = /* css */ `
   }
   .nl-shell-bar.is-in-title .nl-shell-run::before {
     content: "▶";
-    font-size: 11px;
+    font-size: var(--layout-font-size-sm, 11px);
     line-height: 1;
   }
   .nl-shell-bar.is-in-title .nl-shell-clear::before {
     content: "⌫";
-    font-size: 12px;
+    font-size: var(--layout-font-size, 12px);
     line-height: 1;
   }
 }
@@ -128,7 +128,7 @@ export const SHELL_STYLES = /* css */ `
   color: var(--_nl-shell-fg);
   border: 1px solid var(--_nl-shell-border);
   border-radius: var(--layout-radius);
-  font: 10px/1.2 var(--_nl-shell-mono);
+  font: var(--layout-font-size-xs, 10px)/1.2 var(--_nl-shell-mono);
 }
 
 .nl-shell-btn {
@@ -139,7 +139,7 @@ export const SHELL_STYLES = /* css */ `
   border-radius: var(--layout-radius);
   background: var(--_nl-shell-button-bg);
   color: var(--_nl-shell-button-fg);
-  font: 500 10.5px/1 var(--_nl-shell-mono);
+  font: 500 var(--layout-font-size-sm, 11px)/1 var(--_nl-shell-mono);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -171,7 +171,7 @@ export const SHELL_STYLES = /* css */ `
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--_nl-shell-muted);
-  font: 10px/1.2 var(--_nl-shell-mono);
+  font: var(--layout-font-size-xs, 10px)/1.2 var(--_nl-shell-mono);
 }
 
 .nl-shell-editor {
@@ -328,7 +328,7 @@ export const SHELL_STYLES = /* css */ `
   border: 1px solid var(--_nl-shell-soft-border);
   box-shadow: 0 3px 10px oklch(0 0 0 / 0.18);
   color: var(--_nl-shell-muted);
-  font-size: 9.5px;
+  font-size: var(--layout-font-size-xs, 10px);
 }
 .nl-shell-inspect-bar[hidden] { display: none; }
 .nl-shell-inspect-label { opacity: .7; }
