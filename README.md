@@ -745,6 +745,7 @@ mountPopoutPage(document.getElementById("popout")!, {
   整个 demo 壳、toast、面板、mock 内容都随主题切换；pop-out / PiP 也会继承主题。
 - 旁边的 `Density` 按钮（或 `Alt+D` 键）循环 `Auto → Compact → Default → Touch` 并持久化；demo 工具栏按钮同样默认 32px、
   触屏 44px；pop-out / PiP 也会继承 `density` 模式。
+- demo 语言默认 **Auto (browser)**：无显式偏好时按 `navigator.languages` 顺序检测，中文变体（`zh`/`zh-CN`/`zh-SG`/`zh-Hans`/`zh-TW`…）→ `zh_CN`，英文变体 → `en_US`，其余回退 `en_US`；显式选择写入 `localStorage["niri-layout-demo/locale"]` 优先，选回 Auto 立即按当前浏览器语言解析并监听 `languagechange` 实时切换。
 - root 设置面板的宿主 `preferences` 分区（demo 注入）还提供 theme / density / drag preview / shell editor / language 下拉与
   **Flush layout edges**（`#layout[data-flush="true"]` 将 `--layout-padding` / `--layout-scroll-padding` 归零，消除 niri 实例外围留白）、
   **Allow layout overflow**（`#layout[data-overflow="visible"]` 放开根裁剪）开关；它们持久化在独立 localStorage key，不污染 `LayoutDoc`。

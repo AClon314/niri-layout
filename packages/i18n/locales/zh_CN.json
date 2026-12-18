@@ -909,7 +909,8 @@
     },
     "locales": {
       "en_US": "English",
-      "zh_CN": "简体中文"
+      "zh_CN": "简体中文",
+      "auto": "自动（浏览器）"
     },
     "settingsTabs": {
       "keys": {

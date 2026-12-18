@@ -95,17 +95,23 @@ import {
 } from "./shortcuts.ts";
 import { DEFAULT_ACTION_KEYS, EDITOR_KEYBINDINGS } from "./keymap.ts";
 import {
-  APP_LOCALES,
+  LOCALE_PREFERENCES,
   createAppI18n,
-  isAppLocale,
-  loadLocale,
+  isLocalePreference,
+  loadLocalePreference,
+  resolveLocalePreference,
   saveLocale,
   syncDocumentLocale,
   type AppLocale,
+  type LocalePreference,
 } from "./i18n.ts";
 import type { I18n, MessageParams } from "@niri-layout/i18n";
 
-let appLocale: AppLocale = loadLocale();
+// Language preference is `"auto"` until the user picks an explicit locale;
+// auto resolves through `navigator.languages` (Chinese variants → zh_CN,
+// English variants → en_US, unsupported → en_US).
+let localePreference: LocalePreference = loadLocalePreference();
+let appLocale: AppLocale = resolveLocalePreference(localePreference);
 const i18n: I18n = createAppI18n(appLocale);
 const t = (key: string, params?: MessageParams): string => i18n.t(key, params);
 const hasKey = (key: string): boolean => i18n.has(key);
@@ -427,9 +433,9 @@ function refreshI18nChrome(): void {
   }
   if (localeSelect) {
     for (const option of Array.from(localeSelect.options)) {
-      if (isAppLocale(option.value)) option.textContent = t(`demo.locales.${option.value}`);
+      if (isLocalePreference(option.value)) option.textContent = t(`demo.locales.${option.value}`);
     }
-    localeSelect.value = appLocale;
+    localeSelect.value = localePreference;
     localeSelect.setAttribute("aria-label", t("demo.toolbar.language.ariaLabel"));
   }
   const localeField = localeSelect?.closest<HTMLElement>(".locale-field");
@@ -459,10 +465,9 @@ function refreshI18nChrome(): void {
   applyDragPreviewButton();
 }
 
-function setAppLocale(next: AppLocale): void {
-  if (next === appLocale) return;
+function applyResolvedLocale(next: AppLocale): boolean {
+  if (next === appLocale) return false;
   appLocale = next;
-  saveLocale(next);
   i18n.setLocale(next);
   syncDocumentLocale(i18n);
   refreshI18nChrome();
@@ -470,7 +475,24 @@ function setAppLocale(next: AppLocale): void {
   renderStatus();
   renderLayers();
   window.dispatchEvent(new Event(DEMO_HISTORY_EVENT));
+  return true;
 }
+
+function setLocalePreference(next: LocalePreference): void {
+  localePreference = next;
+  saveLocale(next);
+  const resolved = resolveLocalePreference(next);
+  if (!applyResolvedLocale(resolved)) {
+    // Resolved language stayed the same (e.g. auto ↔ en_US while detected
+    // English): refresh selector value/labels without rebuilding the layout.
+    refreshI18nChrome();
+  }
+}
+
+window.addEventListener("languagechange", () => {
+  if (localePreference !== "auto") return;
+  applyResolvedLocale(resolveLocalePreference("auto"));
+});
 
 // --- boot: restore from localStorage or seed ------------------------------
 
@@ -1930,15 +1952,15 @@ function buildToolbar(): void {
   const localeEl = document.createElement("select");
   localeEl.id = "locale-select";
   localeEl.setAttribute("aria-label", t("demo.toolbar.language.ariaLabel"));
-  for (const code of APP_LOCALES) {
+  for (const code of LOCALE_PREFERENCES) {
     const option = document.createElement("option");
     option.value = code;
     option.textContent = t(`demo.locales.${code}`);
     localeEl.append(option);
   }
-  localeEl.value = appLocale;
+  localeEl.value = localePreference;
   localeEl.addEventListener("change", () => {
-    if (isAppLocale(localeEl.value)) setAppLocale(localeEl.value);
+    if (isLocalePreference(localeEl.value)) setLocalePreference(localeEl.value);
   });
   localeField.append(localeCaption, localeEl);
   toolbarHost.append(localeField);
@@ -2328,13 +2350,13 @@ function renderPreferencesPanel(slot: HTMLElement): () => void {
   selectRow(
     "language",
     "demo.preferences.language",
-    APP_LOCALES.map((value) => ({
+    LOCALE_PREFERENCES.map((value) => ({
       value,
       label: () => t(`demo.locales.${value}`),
     })),
-    () => appLocale,
+    () => localePreference,
     (value) => {
-      if (isAppLocale(value)) setAppLocale(value);
+      if (isLocalePreference(value)) setLocalePreference(value);
     },
   );
 

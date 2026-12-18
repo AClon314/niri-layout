@@ -148,7 +148,9 @@ test("toolbar add control: kind select + count adds blank ×5 to the current pip
 test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and help", async ({ page }) => {
   await open(page);
   const locale = page.locator("#locale-select");
-  await expect(locale).toHaveValue("en_US");
+  // No stored preference: Auto is selected and browser detection resolves English.
+  await expect(locale).toHaveValue("auto");
+  await expect(locale.locator("option")).toHaveText(["Auto (browser)", "English", "简体中文"]);
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
 
@@ -207,9 +209,69 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await page.locator("#locale-select").selectOption("en_US");
   await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/locale"))).toBe("en_US");
   await page.keyboard.press("?");
   await expect(page.locator("#help")).toContainText("group strip");
   await expect(page.locator("#help")).toContainText("mountPopoutPage");
+});
+
+test("i18n auto locale detects Chinese browser preference and can return to Auto", async ({
+  page,
+}) => {
+  // Simulate a zh-CN browser before any demo script runs (fresh storage).
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "language", { configurable: true, get: () => "zh-CN" });
+    Object.defineProperty(navigator, "languages", {
+      configurable: true,
+      get: () => ["zh-CN", "zh", "en-US"],
+    });
+  });
+  await open(page);
+  const locale = page.locator("#locale-select");
+  await expect(locale).toHaveValue("auto");
+  await expect(locale.locator('option[value="auto"]')).toHaveText("自动（浏览器）");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("主题：");
+  await expect(page.locator("#status-panes + i")).toHaveText("窗格");
+  // Auto follows live languagechange events while the preference stays Auto.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "languages", {
+      configurable: true,
+      get: () => ["en-US", "zh-CN"],
+    });
+    Object.defineProperty(navigator, "language", { configurable: true, get: () => "en-US" });
+    window.dispatchEvent(new Event("languagechange"));
+  });
+  await expect(locale).toHaveValue("auto");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
+  // Restoring a Chinese browser preference switches live again (still Auto).
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "languages", {
+      configurable: true,
+      get: () => ["zh-CN", "zh", "en-US"],
+    });
+    Object.defineProperty(navigator, "language", { configurable: true, get: () => "zh-CN" });
+    window.dispatchEvent(new Event("languagechange"));
+  });
+  await expect(locale).toHaveValue("auto");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  // Explicit English overrides detection and stores the preference.
+  await locale.selectOption("en_US");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/locale"))).toBe("en_US");
+  // Returning to Auto re-resolves from browser languages immediately.
+  await locale.selectOption("auto");
+  await expect(locale).toHaveValue("auto");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await expect(page.locator('#actions button[data-action="theme"]')).toContainText("主题：");
+  await expect(page.locator("#status-panes + i")).toHaveText("窗格");
+  // Explicit Chinese storage still wins after reload.
+  await locale.selectOption("zh_CN");
+  await page.reload();
+  await expect(page.locator("#locale-select")).toHaveValue("zh_CN");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 });
 
 test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ page }) => {
