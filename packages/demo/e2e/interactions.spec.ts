@@ -428,6 +428,41 @@ test("pop-out tab: same active branch bridge and restore", async ({ page }) => {
   await expect(page.locator("#status-geometry")).toContainText("surface none");
 });
 
+test("dragging a pane outside the layout defaults to a PiP pop-out", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  const supported = await page.evaluate(() => "documentPictureInPicture" in window);
+  test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
+
+  const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(header.x + 24, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 40, header.y + 12, { steps: 3 });
+  await page.mouse.move(viewport.width / 2, 18, { steps: 12 });
+  await expect(page.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator("#status-geometry")).toContainText("popout:pip");
+  await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pip = (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
+          .documentPictureInPicture?.window;
+        return pip?.document.querySelectorAll('.nl-pane[data-pane-id="symbols"]').length ?? 0;
+      }),
+    )
+    .toBeGreaterThan(0);
+  await page.evaluate(() => {
+    (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
+      .documentPictureInPicture?.window?.close();
+  });
+  await expect.poll(async () => (await snapshot(page)).detached.popout ?? false).toBe(false);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+});
+
 test("pop-out PiP: detaches the active branch and mounts it in the PiP document", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();

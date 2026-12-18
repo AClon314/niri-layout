@@ -6,7 +6,6 @@
  * settings/toolbar order), and the registry produces the `MountHooks` consumed
  * by the DOM adapter. Pane instances stay host-owned; hooks return cleanup.
  */
-import type { Pane } from "@niri-layout/core";
 import {
   createPaneTypeRegistry,
   type MountHooks,
@@ -35,8 +34,6 @@ export interface DemoPaneHookEnv {
   loadEditor?: ShellEditorLoader;
   /** Optional live preference: false forces the native plain-text fallback. */
   shouldLoadEditor?: () => boolean;
-  /** Main window supplies the live history pane renderer. */
-  renderHistory?: (pane: Pane, slot: HTMLElement) => void | (() => void);
   /** Close button in the pane header (main commits, popouts post a command). */
   closePane: (paneId: string) => void;
   /** Localized pane-kind label (registry choices stay dynamic across locale changes). */
@@ -51,7 +48,6 @@ export interface DemoPaneHooks {
 export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
   const renderPane: NonNullable<MountHooks["renderPane"]> = (pane, slot, context) => {
     const kind = paneKindOf(pane);
-    if (kind === "history" && env.renderHistory) return env.renderHistory(pane, slot);
     if (kind === "shell") {
       const titleSlot =
         context?.titleSlot ??

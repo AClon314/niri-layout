@@ -281,7 +281,6 @@ export type PaneKind =
   | "toolbar"
   | "iframe"
   | "palette"
-  | "history"
   | "shell"
   | "blank";
 
@@ -299,7 +298,7 @@ export const KINDS: readonly PaneKind[] = [
 ];
 
 /** Library-provided generic pane kinds; shown in the first settings row and toolbar select. */
-export const BUILTIN_PANE_KINDS: readonly PaneKind[] = ["shell", "blank"];
+export const BUILTIN_PANE_KINDS: readonly PaneKind[] = ["shell", "blank", "iframe"];
 
 /** Single source of truth for launchable demo pane kinds (builtins first, then host-injected). */
 export const ALL_PANE_KINDS: readonly PaneKind[] = [
@@ -314,9 +313,7 @@ export const ALL_PANE_KINDS: readonly PaneKind[] = [
   "properties",
   "timeline",
   "toolbar",
-  "iframe",
   "palette",
-  "history",
 ];
 
 const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
@@ -380,7 +377,6 @@ const SLUGS: Record<PaneKind, readonly string[]> = {
   toolbar: ["tools", "active tool"],
   iframe: ["live preview", "embedded docs"],
   palette: ["command palette", "focus mode"],
-  history: ["operations", "undo stack"],
   shell: ["js shell", "eval console"],
   blank: ["canvas", "empty", "scratch"],
 };
@@ -927,8 +923,6 @@ export function paneBodyHtml(pane: Pane): string {
       return logHtml(seed, pane);
     case "palette":
       return paletteHtml(pane);
-    case "history":
-      return `<div class="demo demo-history" data-pane="${escapeHtml(pane.id)}"><div class="demo-head"><span class="tag">history</span><span>live in the demo shell</span></div><div class="demo-foot"><span>operation log</span><span class="mono">${escapeHtml(pane.id)}</span></div></div>`;
     case "shell":
       return `<div class="demo demo-shell" data-pane="${escapeHtml(pane.id)}"><div class="demo-head"><span class="tag">js</span><span>live in the demo shell</span></div><div class="demo-foot"><span>eval console</span><span class="mono">${escapeHtml(pane.id)}</span></div></div>`;
     case "viewport":

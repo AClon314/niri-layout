@@ -59,7 +59,10 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   await dragButton.click();
   await expect(dragButton).toHaveText("Drag: whole DOM");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("element");
+  // Drag-preview shortcut is unassigned in the simplified keymap.
   await page.keyboard.press("Alt+g");
+  await expect(dragButton).toHaveText("Drag: whole DOM");
+  await dragButton.click();
   await expect(dragButton).toHaveText("Drag: title");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("label");
 });
@@ -115,7 +118,7 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveClass(/is-active/);
   const rows = sheet.locator(".shortcut-row");
   expect(await rows.count()).toBeGreaterThan(10);
-  await page.locator("#shortcuts-search").fill("History pane");
+  await page.locator("#shortcuts-search").fill("Jump to history");
   await expect(sheet.locator('.shortcut-row[data-shortcut-id="history-pane"]')).toHaveCount(1);
   await page.locator("#shortcuts-search").fill("Pane +");
   await expect(sheet.locator('.shortcut-row[data-shortcut-id="add-pane"]')).toHaveCount(1);
@@ -144,35 +147,38 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
     .toBe(before + 2);
 });
 
-test("history pane lists operations and supports undo/redo/jump", async ({ page }) => {
+test("history lives in the root settings pipe and supports undo/redo/jump", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Alt+e");
-  const historyPane = page.locator('.nl-pane[data-pane-id^="history-"]');
+  await page.keyboard.press("Alt+H");
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await expect(settings.locator('[data-settings-embed-tab="history"]')).toHaveClass(/is-active/);
+  const historyPane = settings.locator('.nl-settings-pane[data-settings-panel="history"]');
   await expect(historyPane).toBeVisible();
   await expect(historyPane.locator(".demo-history")).toBeVisible();
-  await expect(historyPane.locator(".history-row")).toHaveCount(1);
+  await expect(historyPane.locator(".history-row")).toHaveCount(0);
   await page.keyboard.press("Alt+t");
-  await expect(historyPane.locator(".history-row")).toHaveCount(2);
+  await expect(historyPane.locator(".history-row")).toHaveCount(1);
   const labels = await historyPane.locator(".history-row .history-label").allTextContents();
   expect(labels.join("\n")).toContain("insert-");
-  // Undo/redo buttons inside the pane update the list live (future rows are dimmed).
+  // Undo/redo buttons update the list live (future rows are dimmed).
   const pastRows = historyPane.locator(".history-row:not(.is-future)");
   await historyPane.locator(".history-btn").first().click();
-  await expect(pastRows).toHaveCount(1);
+  await expect(pastRows).toHaveCount(0);
   await expect(historyPane.locator(".history-row.is-future")).toHaveCount(1);
   await historyPane.locator(".history-btn").nth(1).click();
-  await expect(pastRows).toHaveCount(2);
-  await expect(historyPane.locator(".history-row.is-future")).toHaveCount(0);
-  // Clicking the second row undoes back to one entry (keeps the history pane).
-  await historyPane.locator('.history-row[data-history-index="1"]').click();
   await expect(pastRows).toHaveCount(1);
+  await expect(historyPane.locator(".history-row.is-future")).toHaveCount(0);
+  // Clicking the first past row undoes it again and leaves history visible.
+  await historyPane.locator('.history-row[data-history-index="0"]').click();
+  await expect(pastRows).toHaveCount(0);
   await expect(historyPane.locator(".history-row.is-future")).toHaveCount(1);
   await expect(historyPane).toBeVisible();
 });
 
 test("JS shell pane evaluates browser code, guards typing and reports missing bridge", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane).toBeVisible();
   await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
@@ -221,7 +227,7 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
 
 test("JS shell is one full-bleed surface with inline output, expression-first eval and smart Enter", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell).toBeVisible();
   await expect(shell.locator(".nl-shell-editor .cm-editor")).toBeVisible();
@@ -283,7 +289,7 @@ test("JS shell console inspector expands lazy values, never triggers getters, an
   page,
 }) => {
   await open(page);
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell.locator(".nl-shell-editor .cm-editor")).toBeVisible();
   // Let the pane's camera/transform transition settle before precise clicks.
@@ -343,7 +349,7 @@ test("JS shell launcher primitives search, activate panes, configure pipes and e
   page,
 }) => {
   await open(page);
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell.locator(".nl-shell-editor .cm-editor")).toBeVisible();
   await replaceShellCode(
@@ -385,7 +391,7 @@ test("shell editor toggle falls back to the native plain textarea for new JS she
   await toggle.click();
   await expect(toggle).toContainText("plain textarea");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shellEditor"))).toBe("plain");
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane).toBeVisible();
   await expect(shellPane.locator(".cm-editor")).toHaveCount(0);
@@ -397,7 +403,7 @@ test("shell editor toggle falls back to the native plain textarea for new JS she
   // Toggle back: a newly mounted shell uses CodeMirror again.
   await toggle.click();
   await expect(toggle).toContainText("CodeMirror");
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const cmShell = page.locator(".nl-pane").filter({ has: page.locator(".cm-editor") }).last();
   await expect(cmShell).toBeVisible();
 });
@@ -406,7 +412,7 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
   await open(page);
   await clearLayout(page);
   await page.waitForTimeout(100);
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   await expect(page.locator(".nl-pane .nl-shell-editor .cm-editor")).toHaveCount(1);
   const shellPane = page.locator(".nl-pane[data-pane-type=shell]").last();
   const shellId = (await shellPane.getAttribute("data-pane-id"))!;
@@ -486,7 +492,7 @@ test("CodeMirror shell highlights JS, completes niri API and loads lazily", asyn
   page.on("request", (request) => {
     if (request.resourceType() === "script") scriptRequests.push(request.url());
   });
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
   // Static bundling would leave the main entry self-contained; the editor
@@ -527,7 +533,7 @@ test("CodeMirror default shortcuts: Shift+Backspace deletes line, Alt+Space comp
   page,
 }) => {
   await open(page);
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   const editor = shell.locator(".nl-shell-editor .cm-content");
   await expect(editor).toBeVisible();
@@ -628,8 +634,13 @@ test("handle exposes stable pane/pipe parts and header action slot", async ({ pa
   expect(headerLayout.closeFontSize).toBeGreaterThanOrEqual(15);
 });
 
-test("dragging a pane outside wraps it in a pipe and two singleton panes can be regrouped", async ({ page }) => {
+test("dragging a pane outside wraps it in a pipe when dragOutPopout is none; two singleton panes regroup", async ({ page }) => {
   await open(page);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.handle.layout.update(demo.history.doc);
+  });
   const docState = () =>
     page.evaluate(() => {
       const doc = window.__niriDemo.doc();

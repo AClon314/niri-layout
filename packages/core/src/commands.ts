@@ -21,6 +21,7 @@ import {
   getPipe,
   isAncestor,
   isDefaultLengthValue,
+  isInputPriority,
   isMaxLengthValue,
   isRootPipe,
   layerNodeIds,
@@ -29,10 +30,13 @@ import {
   nextRootPipeLabel,
   parentPipeOf,
   resolvePipeTraits,
+  resolveDragOutPopout,
+  resolveInputPriority,
   resolveResizeMode,
   resolveSingleTabsBar,
   DEFAULT_DRAG_OUT_POPOUT,
   DEFAULT_DOUBLE_CLICK_INTERVAL,
+  DEFAULT_INPUT_PRIORITY,
   DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_NEW_PANE_TYPE,
   DEFAULT_DEFAULT_LENGTH,
@@ -40,6 +44,7 @@ import {
   type MinLength,
   type TitleDoubleClickAction,
   type DragOutPopoutAction,
+  type InputPriority,
   type Layer,
   type LayerId,
   type LayerStyle,
@@ -129,6 +134,7 @@ export type LayoutCommand =
   | { type: "set-single-tabs-bar"; enabled: boolean }
   | { type: "set-double-click-interval"; interval: number }
   | { type: "set-long-press-duration"; duration: number }
+  | { type: "set-input-priority"; inputPriority: InputPriority }
   | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
   | { type: "remove-pipe"; pipeId: PipeId }
   | { type: "dissolve-pipe"; pipeId: PipeId }
@@ -615,6 +621,10 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         command.duration > 0
         ? null
         : "set-long-press-duration: duration must be a positive finite number";
+    case "set-input-priority":
+      return isInputPriority(command.inputPriority)
+        ? null
+        : 'set-input-priority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
     case "insert-pipe": {
       if (!command.pipe?.id) return "insert-pipe: pipe.id is required";
       if (doc.nodes[command.pipe.id]) return `insert-pipe: node ${command.pipe.id} already exists`;
@@ -746,6 +756,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-double-click-interval ${Math.round(command.interval)}ms`;
     case "set-long-press-duration":
       return `set-long-press-duration ${Math.round(command.duration)}ms`;
+    case "set-input-priority":
+      return `set-input-priority shortcuts=${command.inputPriority.shortcuts.join(">")} gestures=${command.inputPriority.gestures.join(">")}`;
     case "insert-pipe":
       return `insert-pipe ${command.pipe.id}@${command.index ?? "end"}`;
     case "remove-pipe":
@@ -899,6 +911,8 @@ function applyCommandInternal(
         command.duration,
         DEFAULT_LONG_PRESS_DURATION,
       );
+    case "set-input-priority":
+      return setInputPriority(doc, command.inputPriority);
     case "insert-pipe":
       return insertPipe(doc, command.pipe, command.parentId, command.index, command.panes ?? []);
     case "remove-pipe":
@@ -1484,15 +1498,34 @@ function setTitleDoubleClick(doc: LayoutDoc, mode: TitleDoubleClickAction): Layo
 }
 
 function setDragOutPopout(doc: LayoutDoc, popout: DragOutPopoutAction): LayoutDoc {
-  const current = doc.dragOutPopout ?? DEFAULT_DRAG_OUT_POPOUT;
-  if (current === popout) return doc;
-  if (popout === "none") {
-    if (doc.dragOutPopout === undefined) return doc;
+  if (resolveDragOutPopout(doc) === popout) return doc;
+  if (popout === DEFAULT_DRAG_OUT_POPOUT) {
     const next = { ...doc };
     delete next.dragOutPopout;
     return next;
   }
   return { ...doc, dragOutPopout: popout };
+}
+
+function setInputPriority(doc: LayoutDoc, inputPriority: InputPriority): LayoutDoc {
+  if (!isInputPriority(inputPriority)) return doc;
+  const current = resolveInputPriority(doc);
+  const same = (a: InputPriority, b: InputPriority): boolean =>
+    a.shortcuts.length === b.shortcuts.length &&
+    a.gestures.length === b.gestures.length &&
+    a.shortcuts.every((scope, index) => scope === b.shortcuts[index]) &&
+    a.gestures.every((scope, index) => scope === b.gestures[index]);
+  if (same(current, inputPriority)) return doc;
+  const next = { ...doc };
+  if (same(inputPriority, DEFAULT_INPUT_PRIORITY)) {
+    delete next.inputPriority;
+  } else {
+    next.inputPriority = {
+      shortcuts: [...inputPriority.shortcuts],
+      gestures: [...inputPriority.gestures],
+    };
+  }
+  return next;
 }
 
 function setSingleTabsBar(doc: LayoutDoc, enabled: boolean): LayoutDoc {

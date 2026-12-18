@@ -80,12 +80,12 @@ describe("TUI session parity with Web flows", () => {
     const geometry = session.geometry();
     const initialActive = activePane(session)!;
     const target = neighborPane(geometry, initialActive, "right")!;
-    type(session, "\u001bl");
+    type(session, "\u001b[1;3C");
     expect(activePane(session)).toBe(target);
     expect(session.history.entries).toHaveLength(0);
 
     const beforeMove = session.history.doc;
-    type(session, "\u001bL");
+    type(session, "\u001b[1;4C");
     expect(session.history.doc).not.toBe(beforeMove);
     expect(session.history.entries.at(-1)?.label).toContain("move-pane");
     expect(session.history.entries.at(-1)?.label).toBe(session.note);
@@ -98,8 +98,8 @@ describe("TUI session parity with Web flows", () => {
 
   test("resize ±2 cells and flow toggle use resolved inherited traits", () => {
     const session = createTermSession(seedDoc(), 110, 32);
-    type(session, "\u001bl");
-    type(session, "\u001bl");
+    type(session, "\u001b[1;3C");
+    type(session, "\u001b[1;3C");
     type(session, "\u001b=");
     const active = activePane(session)!;
     const resized = Object.values(session.history.doc.nodes).find(
@@ -114,7 +114,7 @@ describe("TUI session parity with Web flows", () => {
     const p = findNodePosition(state, active2)!;
     const pipe = getPipe(state, p.parentId)!;
     const beforeFlow = resolvePipeTraits(state, pipe.id).flow;
-    type(session, "\u001bW");
+    type(session, "\u001bw");
     expect(resolvePipeTraits(session.history.doc, pipe.id).flow).toBe(
       beforeFlow === "tabs" ? "scroll" : "tabs",
     );
@@ -128,7 +128,7 @@ describe("TUI session parity with Web flows", () => {
     expect(resolvePipeTraits(doc, pipe.id).stripPosition).toBe("bottom");
     const edges = ["top", "left", "right", "bottom"] as const;
     for (const edge of edges) {
-      type(session, "\u001bs");
+      type(session, "\u001bT");
       expect(resolvePipeTraits(session.history.doc, pipe.id).stripPosition).toBe(edge);
       const geo = termGeometry(session.history.doc, 110, 32);
       const box = geo.byId.get(pipe.id)!;
@@ -160,11 +160,13 @@ describe("TUI session parity with Web flows", () => {
     expect(countPanes()).toBe(before + 1);
     expect(getNode(session.history.doc, added)).toBeDefined();
 
+    // Add-pipe is intentionally unassigned in the simplified keymap; close
+    // pane/pipe remain Alt+Q / Alt+Shift+Q.
     const pipesBefore = Object.values(session.history.doc.nodes).filter((n) => n.kind === "pipe").length;
-    type(session, "\u001bT");
-    const pipesAfter = Object.values(session.history.doc.nodes).filter((n) => n.kind === "pipe").length;
-    expect(pipesAfter).toBe(pipesBefore + 1);
-    type(session, "\u001bQ");
+    type(session, "\u001bt");
+    expect(countPanes()).toBe(before + 2);
+    type(session, "\u001bq");
+    expect(countPanes()).toBe(before + 1);
     expect(Object.values(session.history.doc.nodes).filter((n) => n.kind === "pipe").length).toBe(
       pipesBefore,
     );
@@ -184,9 +186,6 @@ describe("TUI session parity with Web flows", () => {
     type(session, "\u001bt");
     const addedPane = getNode(session.history.doc, activePane(session)!) as { paneType?: string };
     expect(addedPane.paneType).toBe("graph");
-    type(session, "\u001bT");
-    const addedPipePane = getNode(session.history.doc, activePane(session)!) as { paneType?: string };
-    expect(addedPipePane.paneType).toBe("graph");
     expect(countPanes().length).toBeGreaterThan(0);
   });
 
@@ -214,25 +213,25 @@ describe("TUI session parity with Web flows", () => {
     const session = createTermSession(undefined, 110, 32);
     expect(session.history.doc.layers.length).toBe(2);
     expect(session.history.doc.activeLayerId).toBe("workbench");
-    type(session, "\u001bu");
+    session.press("Alt+PageUp");
     expect(session.history.doc.activeLayerId).toBe("overlay");
-    type(session, "\u001bi");
+    session.press("Alt+PageDown");
     expect(session.history.doc.activeLayerId).toBe("workbench");
 
-    type(session, "\u001bo");
+    type(session, "\u001bl");
     expect(getLayer(session.history.doc, "overlay")?.style?.opacity).toBe("0");
     expect(session.history.doc.activeLayerId).toBe("workbench");
-    type(session, "\u001bo");
+    type(session, "\u001bl");
     expect(getLayer(session.history.doc, "overlay")?.style?.opacity).toBe("1");
 
-    type(session, "\u001bO");
+    type(session, "\u001bL");
     expect(session.panel).toBe("layers");
     expect(stripAnsi(session.frame())).toContain("workbench");
     expect(stripAnsi(session.frame())).toContain("overlay");
     type(session, "\u001b");
     expect(session.panel).toBeNull();
 
-    type(session, "\u001b?");
+    session.press("F1");
     expect(session.panel).toBe("help");
     expect(stripAnsi(session.frame())).toContain("Focus");
     type(session, "\u001b");

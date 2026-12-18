@@ -172,10 +172,10 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(settings.locator('[data-settings-action="close-all"]')).toHaveText("全部关闭");
   await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签页/);
   await expect(settings.locator('[data-settings-embed-tab="tabs"]')).toHaveText("标签页");
-  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("字段");
+  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("偏好");
+  await expect(settings.locator('[data-settings-embed-tab="history"]')).toHaveText("历史");
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
   await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveText("导入 JSON");
-  await expect(settings.locator('[data-settings-embed-tab="preferences"]')).toHaveText("偏好");
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
   ).toHaveAttribute("title", "向此分组添加窗格");
@@ -187,7 +187,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await rootLabel.click();
 
   // Shell pane uses localized UI strings (textarea fallback + labels).
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell).toBeVisible();
   await expect(shell.locator(".nl-shell-run")).toHaveText("▶ 运行");
@@ -196,7 +196,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(shell.locator(".nl-shell-foot span").first()).toContainText("未沙箱");
 
   // Help sheet is regenerated from the zh catalog.
-  await page.keyboard.press("?");
+  await page.keyboard.press("F1");
   await expect(page.locator("#help")).toBeVisible();
   await expect(page.locator("#help")).toContainText("键盘");
   await expect(page.locator("#help")).toContainText("浮出");
@@ -210,7 +210,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/locale"))).toBe("en_US");
-  await page.keyboard.press("?");
+  await page.keyboard.press("F1");
   await expect(page.locator("#help")).toContainText("group strip");
   await expect(page.locator("#help")).toContainText("mountPopoutPage");
 });
@@ -282,11 +282,26 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   const keyText = async (id: string) =>
     (await page.locator(`.shortcut-row[data-shortcut-id="${id}"] .shortcut-key-btn`).textContent()) ?? "";
   expect(await keyText("add-pane")).toContain("Alt+T");
-  expect(await keyText("add-pipe")).toContain("Alt+Shift+T");
+  expect(await keyText("add-pipe")).toContain("Unassigned");
   expect(await keyText("close-pane")).toContain("Alt+Q");
-  expect(await keyText("pipe-flow")).toContain("Alt+Shift+W");
+  expect(await keyText("close-pipe")).toContain("Alt+Shift+Q");
+  expect(await keyText("pipe-flow")).toContain("Alt+W");
   expect(await keyText("undo")).toContain("Alt+Z");
-  expect(await keyText("strip-cycle")).toContain("Alt+S");
+  expect(await keyText("redo")).toContain("Alt+Shift+Z");
+  expect(await keyText("history-pane")).toContain("Alt+H");
+  expect(await keyText("shell-pane")).toContain("Alt+R");
+  expect(await keyText("group-meta")).toContain("Alt+Shift+R");
+  expect(await keyText("strip-cycle")).toContain("Alt+Shift+T");
+  expect(await keyText("layer-prev")).toContain("Alt+PageDown");
+  expect(await keyText("layer-next")).toContain("Alt+PageUp");
+  expect(await keyText("overlay")).toContain("Alt+L");
+  expect(await keyText("layers")).toContain("Alt+Shift+L");
+  expect(await keyText("popout-layer")).toContain("Alt+P");
+  expect(await keyText("shortcuts")).toContain("Alt+/");
+  expect(await keyText("help")).toContain("F1");
+  for (const id of ["copy", "import", "theme", "density", "drag-preview", "shell-editor", "popout-pip", "popout-window", "popout-tab"]) {
+    expect(await keyText(id)).toContain("Unassigned");
+  }
   await page.keyboard.press("Escape");
   await expect(keyPanel).toHaveCount(0);
   // Alt+Q closes the active pane.
@@ -305,21 +320,41 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   await page.locator("#add-count-button").click();
   const pane = page.locator(".nl-pane[data-pane-type=iframe]").last();
   await expect(pane).toBeVisible();
-  // The host marks iframe panes exclusive: active embed keeps pointer input and
-  // layout/demo shortcuts do not fire while it is focused.
+  // The host still marks iframe panes exclusive-capable, but default input
+  // priority is layout-first: layout shortcuts win until runtime exclusive
+  // mode is toggled with Ctrl+Shift+Enter (or inputPriority puts pane first).
   await expect(pane).toHaveAttribute("data-exclusive", "true");
+  const iframeId = (await pane.getAttribute("data-pane-id"))!;
   expect(
     await page.evaluate(
       (id) => window.__niriDemo.handle.controls.isPaneExclusive(id),
-      (await pane.getAttribute("data-pane-id"))!,
+      iframeId,
     ),
   ).toBe(true);
-  const nodesBeforeShortcut = await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
+  const nodeCount = () => page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
+  const beforeShortcut = await nodeCount();
   await page.keyboard.press("Alt+t");
   await page.waitForTimeout(100);
-  expect(await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length)).toBe(
-    nodesBeforeShortcut,
-  );
+  expect(await nodeCount()).toBe(beforeShortcut + 1);
+  await page.keyboard.press("Alt+z");
+  await expect.poll(nodeCount).toBe(beforeShortcut);
+  // Focus the iframe pane, then toggle runtime exclusive input.
+  await page.evaluate((id) => {
+    window.__niriDemo.handle.controls.focusPane(id);
+  }, iframeId);
+  await page.keyboard.press("Control+Shift+Enter");
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-input-exclusive", "true");
+  expect(await page.evaluate(() => window.__niriDemo.handle.controls.inputExclusive)).toBe(true);
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(100);
+  expect(await nodeCount()).toBe(beforeShortcut);
+  await page.keyboard.press("Control+Shift+Enter");
+  await expect(page.locator(".nl-root")).not.toHaveAttribute("data-input-exclusive");
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(100);
+  expect(await nodeCount()).toBe(beforeShortcut + 1);
+  await page.keyboard.press("Alt+z");
+  await expect.poll(nodeCount).toBe(beforeShortcut);
   const frame = pane.locator(".demo-iframe-frame");
   expect(await frame.evaluate((node) => getComputedStyle(node).pointerEvents)).toBe("auto");
   await expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
@@ -371,7 +406,6 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   // Exclusive panes still drag by their title slot handles (address input and
   // reload stay interactive; the local mock badge drags the pane).
   await expect(pane.locator(".nl-pane-title-slot")).toHaveAttribute("data-drag-handle", "true");
-  const iframeId = (await pane.getAttribute("data-pane-id"))!;
   const parentBefore = await page.evaluate((id) => {
     const doc = window.__niriDemo.doc() as {
       nodes: Record<string, { id: string; kind: string; children?: string[] }>;
@@ -381,6 +415,11 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
     );
     return position?.id ?? null;
   }, iframeId);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.handle.layout.update(demo.history.doc);
+  });
   const badge = (await pane.locator(".demo-iframe-source").boundingBox())!;
   const viewport = page.viewportSize()!;
   await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2);
@@ -467,7 +506,7 @@ test("iframe fills a tall pane body and address/reload live in the title bar", a
   expect(metrics.headerHeight).toBeGreaterThan(0);
 });
 
-test("copy/import JSON is the pure layout tree: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
+test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
   page,
 }) => {
   await open(page);
@@ -481,30 +520,66 @@ test("copy/import JSON is the pure layout tree: Pipe.maxLength round-trips, host
     });
     demo.handle.layout.update(demo.doc());
   });
+  // Change a couple of host preferences through the toolbar/state API.
+  await page.locator('#actions button[data-action="theme"]').click();
+  await page.locator('#actions button[data-action="density"]').click();
   const json = await page.evaluate(() => window.__niriDemo.serialize());
   const parsed = JSON.parse(json) as {
     version: string;
     layers: unknown[];
     nodes: Record<string, { kind: string; maxLength?: string }>;
     activeLayerId: string;
+    preferences: Record<string, unknown>;
   };
-  expect(Object.keys(parsed).sort()).toEqual(["activeLayerId", "layers", "nodes", "version"]);
+  expect(Object.keys(parsed).sort()).toEqual([
+    "activeLayerId",
+    "layers",
+    "nodes",
+    "preferences",
+    "version",
+  ]);
   expect(parsed.nodes["pipe-source"]!.maxLength).toBe("50%");
-  // Copy/Import is LayoutDoc only: shortcut overrides remain in their host key.
+  expect(parsed.preferences).toMatchObject({
+    theme: "day",
+    density: "compact",
+    dragPreview: "label",
+    shellEditor: "auto",
+    language: "auto",
+    flush: false,
+    overflow: false,
+  });
+  // Shortcut overrides stay in their own host key, not in export JSON.
   await page.evaluate(() => localStorage.setItem("niri-layout-demo/shortcuts", JSON.stringify({ "add-pane": ["Mod+Alt+N"] })));
   expect(json).not.toContain("shortcuts");
   expect(json).not.toContain("Mod+Alt+N");
-  // Modify the imported maxLength and re-import through the settings Import JSON pane.
+  // Modify imported layout + preferences and re-import through Import JSON.
   parsed.nodes["pipe-source"]!.maxLength = "320px";
+  parsed.preferences.theme = "warm";
+  parsed.preferences.density = "touch";
+  parsed.preferences.flush = true;
   const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
   await rootLabel.click();
   const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
   await settings.locator('[data-settings-embed-tab="import"]').click();
+  await expect(page.locator("#import-apply")).toHaveText("Load");
+  await expect(page.locator("#import-fill")).toHaveText("Export & Copy");
   await page.locator("#import-text").fill(JSON.stringify(parsed));
   await page.locator("#import-apply").click();
   await expect.poll(() => page.evaluate(() => {
     const node = window.__niriDemo.doc().nodes["pipe-source"] as { maxLength?: string } | undefined;
     return node?.maxLength ?? null;
   })).toBe("320px");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "warm");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "touch");
+  await expect(page.locator("#layout")).toHaveAttribute("data-flush", "true");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/theme"))).toBe("warm");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
+  // Export & Copy fills the textarea with the current envelope and updates it.
+  await rootLabel.click();
+  await page.locator('[data-settings-embed-tab="import"]').click();
+  await page.locator("#import-fill").click();
+  const exported = JSON.parse(await page.locator("#import-text").inputValue()) as {
+    preferences: Record<string, unknown>;
+  };
+  expect(exported.preferences).toMatchObject({ theme: "warm", density: "touch", flush: true });
 });

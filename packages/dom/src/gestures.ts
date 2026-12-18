@@ -104,3 +104,52 @@ export function attachWindowPointerDrag(
     win.removeEventListener("pointercancel", cancel);
   };
 }
+
+
+export interface KeyboardComboLike {
+  key: string;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+}
+
+/** Parse a simple combo ("Control+Shift+Enter") and compare against a keydown event. */
+export function matchesShortcutCombo(
+  event: KeyboardComboLike,
+  combo: string | null | undefined,
+): boolean {
+  if (!combo) return false;
+  const parts = combo
+    .split("+")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  let ctrl = false;
+  let shift = false;
+  let alt = false;
+  let meta = false;
+  let key = "";
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (lower === "control" || lower === "ctrl") ctrl = true;
+    else if (lower === "shift") shift = true;
+    else if (lower === "alt" || lower === "option") alt = true;
+    else if (lower === "meta" || lower === "mod" || lower === "cmd" || lower === "command") meta = true;
+    else key = part;
+  }
+  if (!key) return false;
+  if (
+    Boolean(event.ctrlKey) !== ctrl ||
+    Boolean(event.shiftKey) !== shift ||
+    Boolean(event.altKey) !== alt ||
+    Boolean(event.metaKey) !== meta
+  ) {
+    return false;
+  }
+  const wanted = key === "Space" ? " " : key;
+  if (wanted.length === 1) {
+    return event.key.toLowerCase() === wanted.toLowerCase();
+  }
+  return event.key.toLowerCase() === wanted.toLowerCase();
+}

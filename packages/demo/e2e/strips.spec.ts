@@ -166,7 +166,13 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
     .toEqual(["symbols", "graph", "diagnostics"]);
   expect((await shape(page)).children["pipe-source"]).toEqual(["source", "imports"]);
 
-  // Detach by dragging a chip outside the layout (onto the toolbar).
+  // Detach by dragging a chip outside the layout (onto the toolbar) with
+  // drag-out pop-out disabled so the in-layout detach semantics are exercised.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.handle.layout.update(demo.history.doc);
+  });
   const before = await shape(page);
   // Bring the strip back to the start so the "symbols" chip is visible.
   await page.evaluate(() => {
@@ -299,7 +305,7 @@ test("singleton pipe shows its member title but keeps pipeName for when it grows
 
   // A blank pane added via the JS shell to another singleton pipe follows the
   // same rule; when a second pane joins, the stored pipeName comes back.
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
   await replaceShellCode(page, shellPane, 'return niri.pane.add("blank", { pipeId: "pipe-rail" }).id;');
@@ -421,9 +427,9 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   // adding another pipe gives two independent groups side by side in root.
   await clearLayout(page);
   await page.waitForTimeout(150);
-  await page.keyboard.press("Alt+Shift+t");
+  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
   await page.waitForTimeout(150);
-  await page.keyboard.press("Alt+Shift+t");
+  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
   await page.waitForTimeout(300);
   const twoPipes = await inspect();
   expect(twoPipes.pipes).toHaveLength(2);

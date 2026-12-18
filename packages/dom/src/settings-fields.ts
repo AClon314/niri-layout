@@ -8,6 +8,7 @@ import {
   resolveDragOutPopout,
   resolveParentPipeTraits,
   resolvePipeTraits,
+  resolveInputPriority,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
@@ -345,6 +346,56 @@ export function renderPipeFieldsPane(
         ],
         resolveTitleDoubleClick(ctx.doc()),
       ),
+    );
+    const priorityOrders: Array<readonly ["layout" | "host" | "pane", "layout" | "host" | "pane", "layout" | "host" | "pane"]> = [
+      ["layout", "pane", "host"],
+      ["layout", "host", "pane"],
+      ["pane", "layout", "host"],
+      ["pane", "host", "layout"],
+      ["host", "layout", "pane"],
+      ["host", "pane", "layout"],
+    ];
+    const priorityOrderText = (order: readonly ("layout" | "host" | "pane")[]): string =>
+      order
+        .map((scope) => ctx.t(`dom.settings.fields.inputPriorityScopes.${scope}`))
+        .join(" → ");
+    const prioritySelect = (
+      field: "inputPriorityShortcuts" | "inputPriorityGestures",
+      labelKey: string,
+      current: readonly ("layout" | "host" | "pane")[],
+    ): HTMLElement => {
+      const select = el("select", {
+        className: "nl-pipe-settings-field-control",
+      }) as HTMLSelectElement;
+      for (const order of priorityOrders) {
+        const option = document.createElement("option");
+        option.value = order.join(">");
+        option.textContent = priorityOrderText(order);
+        select.appendChild(option);
+      }
+      select.value = current.join(">");
+      return fieldRow(field, ctx.t(labelKey), select);
+    };
+    const inputPriority = resolveInputPriority(ctx.doc());
+    globalSection.appendChild(
+      prioritySelect(
+        "inputPriorityShortcuts",
+        "dom.settings.fields.inputPriorityShortcuts",
+        inputPriority.shortcuts,
+      ),
+    );
+    globalSection.appendChild(
+      prioritySelect(
+        "inputPriorityGestures",
+        "dom.settings.fields.inputPriorityGestures",
+        inputPriority.gestures,
+      ),
+    );
+    globalSection.appendChild(
+      el("p", {
+        className: "nl-pipe-settings-note muted",
+        text: ctx.t("dom.settings.fields.inputPriorityNote"),
+      }),
     );
     globalSection.appendChild(
       radioRow(

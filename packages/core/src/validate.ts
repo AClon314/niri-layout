@@ -366,6 +366,28 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
           raw.longPressDuration > 0
             ? raw.longPressDuration
             : undefined,
+        inputPriority: (() => {
+          const value = raw.inputPriority;
+          if (
+            typeof value !== "object" ||
+            value === null ||
+            Array.isArray(value)
+          ) {
+            return undefined;
+          }
+          const record = value as Record<string, unknown>;
+          const isOrder = (order: unknown): order is ("layout" | "host" | "pane")[] =>
+            Array.isArray(order) &&
+            order.length === 3 &&
+            new Set(order).size === 3 &&
+            order.every((item) => item === "layout" || item === "host" || item === "pane");
+          return isOrder(record.shortcuts) && isOrder(record.gestures)
+            ? {
+                shortcuts: [...record.shortcuts],
+                gestures: [...record.gestures],
+              }
+            : undefined;
+        })(),
       },
       "storage",
     ),

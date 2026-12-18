@@ -33,6 +33,8 @@ import {
   resolvePipeTraits,
   resolveDoubleClickInterval,
   resolveDragOutPopout,
+  resolveInputPriority,
+  isInputPriority,
   resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
@@ -171,6 +173,7 @@ interface SettingsRenderKey {
   defaultLength: string;
   minLength: string | null;
   newPaneType: string;
+  inputPriority: string;
   singleTabsBar: boolean;
   tree: Array<{
     id: string;
@@ -207,6 +210,7 @@ function sameSettingsRenderKey(a: SettingsRenderKey | null, b: SettingsRenderKey
     a.defaultLength !== b.defaultLength ||
     a.minLength !== b.minLength ||
     a.newPaneType !== b.newPaneType ||
+    a.inputPriority !== b.inputPriority ||
     a.singleTabsBar !== b.singleTabsBar
   ) {
     return false;
@@ -348,6 +352,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   let stripOverflowScheduled = false;
   const pendingStripOverflow = new Set<NodeId>();
   let settingsPipeId: NodeId | null = null;
+  /** Temporary per-pipe scroll memory restored when reopening settings. */
+  const settingsScrollMemory = new Map<
+    NodeId,
+    { innerTop: number; embedTop: number; tabsLeft: number; treeTop: number }
+  >();
+  const skipSettingsScrollMemory = new Set<NodeId>();
   const settingsSelection = new Set<NodeId>();
   const settingsActiveTab = new Map<NodeId, string>();
   const settingsTreeCollapsed = new Set<NodeId>();
@@ -1541,6 +1551,25 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       emit({ type: "set-single-tabs-bar", enabled: control.value === "true" });
       return;
     }
+    if (field === "inputPriorityShortcuts" || field === "inputPriorityGestures") {
+      const parseOrder = (raw: string): ("layout" | "host" | "pane")[] | null => {
+        const parts = raw.split(">");
+        const order = parts.filter(
+          (part): part is "layout" | "host" | "pane" =>
+            part === "layout" || part === "host" || part === "pane",
+        );
+        return order.length === 3 && new Set(order).size === 3 ? order : null;
+      };
+      const order = parseOrder(control.value);
+      if (!order) return;
+      const current = resolveInputPriority(currentDoc);
+      const next = {
+        shortcuts: field === "inputPriorityShortcuts" ? order : current.shortcuts,
+        gestures: field === "inputPriorityGestures" ? order : current.gestures,
+      };
+      if (isInputPriority(next)) emit({ type: "set-input-priority", inputPriority: next });
+      return;
+    }
     if (field === "doubleClickInterval" || field === "longPressDuration") {
       const value = Number(control.value);
       if (!Number.isFinite(value) || value < 10 || value > 10000) {
@@ -1732,6 +1761,30 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     syncSettingsSelectionUi(pipeId);
   }
 
+  function readSettingsScroll(panel: HTMLElement): {
+    innerTop: number;
+    embedTop: number;
+    tabsLeft: number;
+    treeTop: number;
+  } {
+    const innerBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-body",
+    );
+    const embedBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-embed > .nl-pipe-body",
+    );
+    const tabs = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-pipe-strip-tabs",
+    );
+    const tree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
+    return {
+      innerTop: innerBody?.scrollTop ?? 0,
+      embedTop: embedBody?.scrollTop ?? 0,
+      tabsLeft: tabs?.scrollLeft ?? 0,
+      treeTop: tree?.scrollTop ?? 0,
+    };
+  }
+
   function ensureSettingsPanel(record: PipeRecord): void {
     const open = settingsPipeId === record.id;
     record.el.classList.toggle("is-settings-open", open);
@@ -1752,6 +1805,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       for (const cleanup of record.settingsCleanups) cleanup();
       record.settingsCleanups = [];
       if (record.settings) {
+        settingsScrollMemory.set(record.id, readSettingsScroll(record.settings));
         record.settings.remove();
         record.settings = null;
         record.settingsKey = null;
@@ -2528,6 +2582,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       defaultLength: traits.defaultLength,
       minLength: traits.minLength,
       newPaneType: traits.newPaneType,
+      inputPriority: (() => {
+        const priority = resolveInputPriority(currentDoc);
+        return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
+      })(),
       singleTabsBar: resolveSingleTabsBar(currentDoc),
       tree: treeRows.map((row) => ({
         id: row.id,
@@ -2567,6 +2625,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
           resolveResizeMode(currentDoc),
           resolveTitleDoubleClick(currentDoc),
           resolveDragOutPopout(currentDoc),
+          (() => {
+            const priority = resolveInputPriority(currentDoc);
+            return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
+          })(),
           currentDoc.doubleClickInterval,
           currentDoc.longPressDuration,
           resolveDoubleClickInterval(currentDoc),
@@ -2629,6 +2691,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
           : {}),
       };
     }
+    const previousScroll = readSettingsScroll(panel);
+    if (panel.querySelector(".nl-pipe-settings-pipe")) {
+      settingsScrollMemory.set(record.id, previousScroll);
+    }
+    const rememberedScroll = settingsScrollMemory.get(record.id) ?? null;
+    const skipScrollMemory = skipSettingsScrollMemory.delete(record.id);
     record.settingsKey = key;
     for (const cleanup of record.settingsCleanups) cleanup();
     record.settingsCleanups = [];
@@ -3056,25 +3124,65 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     content.appendChild(foot);
 
     const fieldsPane = settingsPanes.get("fields");
-    if (fieldsPane) renderPipeFieldsPane(settingsFieldsContext(), fieldsPane.content, pipe, record.id);
+    if (fieldsPane) {
+      renderPipeFieldsPane(settingsFieldsContext(), fieldsPane.content, pipe, record.id);
+      const hostPreferences = el("div", {
+        className: "nl-pipe-settings-preferences",
+        attrs: { "data-settings-preferences": "host" },
+      });
+      fieldsPane.content.appendChild(hostPreferences);
+      const preferencesCleanup = mountOptions.renderPipePreferences(
+        pipe,
+        hostPreferences,
+        { pipeId: record.id, root: rootPipe },
+      );
+      if (typeof preferencesCleanup === "function") {
+        record.settingsCleanups.push(preferencesCleanup);
+      }
+    }
     const nextInnerBody = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-pipe > .nl-pipe-body",
     );
-    if (nextInnerBody && savedInnerScroll !== null && settingsFlow === "scroll") {
-      nextInnerBody.scrollTop = savedInnerScroll;
+    const targetInnerScroll =
+      savedInnerScroll !== null
+        ? savedInnerScroll
+        : !skipScrollMemory && rememberedScroll
+          ? rememberedScroll.innerTop
+          : 0;
+    if (nextInnerBody && settingsFlow === "scroll") {
+      nextInnerBody.scrollTop = targetInnerScroll;
     } else if (nextInnerBody) {
       nextInnerBody.scrollTop = 0;
     }
     const nextEmbedBody = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-embed > .nl-pipe-body",
     );
-    if (nextEmbedBody && savedEmbedScroll !== null) nextEmbedBody.scrollTop = savedEmbedScroll;
+    if (nextEmbedBody) {
+      nextEmbedBody.scrollTop =
+        savedEmbedScroll !== null
+          ? savedEmbedScroll
+          : !skipScrollMemory && rememberedScroll
+            ? rememberedScroll.embedTop
+            : 0;
+    }
     const nextSettingsTabs = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-pipe-strip-tabs",
     );
-    if (nextSettingsTabs && savedTabsScrollLeft > 0) nextSettingsTabs.scrollLeft = savedTabsScrollLeft;
+    const targetTabsLeft =
+      savedTabsScrollLeft > 0
+        ? savedTabsScrollLeft
+        : !skipScrollMemory && rememberedScroll
+          ? rememberedScroll.tabsLeft
+          : 0;
+    if (nextSettingsTabs && targetTabsLeft > 0) nextSettingsTabs.scrollLeft = targetTabsLeft;
     const nextSettingsTree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
-    if (nextSettingsTree && savedTreeScroll > 0) nextSettingsTree.scrollTop = savedTreeScroll;
+    const targetTreeTop =
+      savedTreeScroll > 0
+        ? savedTreeScroll
+        : !skipScrollMemory && rememberedScroll
+          ? rememberedScroll.treeTop
+          : 0;
+    if (nextSettingsTree && targetTreeTop > 0) nextSettingsTree.scrollTop = targetTreeTop;
     if (savedFocus) {
       let node: Element | null = panel;
       for (const index of savedFocus.path) {
@@ -4167,6 +4275,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     setDragPreview(mode) {
       if (interactions) interactions.setDragPreview(mode);
     },
+    setInputExclusive(enabled) {
+      if (interactions) interactions.setInputExclusive(enabled);
+    },
+    toggleInputExclusive() {
+      if (interactions) interactions.toggleInputExclusive();
+    },
+    get inputExclusive() {
+      return interactions ? interactions.inputExclusive : false;
+    },
     setTheme(mode) {
       if (themeMode === mode) return;
       themeMode = mode;
@@ -4250,7 +4367,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   };
   const overlaysHandle: LayoutOverlaysHandle = {
     openPipeSettings(pipeId, tabId) {
-      if (pipeId !== null && tabId !== undefined) settingsActiveTab.set(pipeId, tabId);
+      if (pipeId !== null && tabId !== undefined) {
+        settingsActiveTab.set(pipeId, tabId);
+        skipSettingsScrollMemory.add(pipeId);
+      }
       setPipeSettings(pipeId);
     },
     get pipeSettings() {

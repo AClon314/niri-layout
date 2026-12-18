@@ -244,7 +244,7 @@ test("group label/colour control cycles set-pipe-meta on the active pipe", async
   // Every pipe has a pipeName; seed pipes without an explicit label get "Group N".
   const initialLabel = (await stripLabel.textContent())?.trim() ?? "";
   expect(initialLabel).toMatch(/^Group \d+$/);
-  await page.keyboard.press("Alt+r");
+  await page.keyboard.press("Alt+Shift+r");
 
   await expect.poll(async () => (await snapshot(page)).meta["pipe-graph"]).toEqual({
     label: "Editors",
@@ -255,7 +255,7 @@ test("group label/colour control cycles set-pipe-meta on the active pipe", async
   ).toHaveText("Editors");
   await expect(page.locator("#status-command")).toContainText("set-pipe-meta");
 
-  await page.keyboard.press("Alt+r");
+  await page.keyboard.press("Alt+Shift+r");
   await expect.poll(async () => (await snapshot(page)).meta["pipe-graph"]).toEqual({
     label: "Docs",
     color: "#5eead4",
@@ -360,7 +360,7 @@ test("reduced motion removes transitions", async ({ page }) => {
 
 test("help overlay documents groups, strips and pop-outs", async ({ page }) => {
   await page.goto("/");
-  await page.keyboard.press("?");
+  await page.keyboard.press("F1");
   await expect(page.locator("#help")).toBeVisible();
   await expect(page.locator("#help")).toContainText("group strip");
   await expect(page.locator("#help")).toContainText("mountPopoutPage");

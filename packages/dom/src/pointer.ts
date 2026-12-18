@@ -42,6 +42,7 @@ import {
   resolveDoubleClickInterval,
   resolveDragOutPopout,
   resolveLongPressDuration,
+  resolveInputPriority,
   resolveMaxLengthPx,
   resolvePipeTraits,
   resolveResizeMode,
@@ -54,6 +55,7 @@ import {
   capturePointer,
   createDoubleClickTracker,
   isLongPressRelease,
+  matchesShortcutCombo,
 } from "./gestures.ts";
 import { createDragGhost, positionDragGhost } from "./drag-preview.ts";
 import {
@@ -124,6 +126,12 @@ export interface InteractionConfig {
   chipLongPressMs?: number;
   /** Hold delay (ms) on a splitter to toggle extend/resize on release. Default 500. */
   splitterLongPressMs?: number;
+  /**
+   * Runtime exclusive-input toggle combo (layout shortcuts/gestures yield to
+   * the active pane until toggled back). Default `"Control+Shift+Enter"`;
+   * `null` disables the shortcut (still available via handle.controls).
+   */
+  exclusiveShortcut?: string | null;
   /** Middle mouse button closes the hovered tab chip. Default true. */
   middleClickClose?: boolean;
   /** Enable 3-finger touch scroll of the root pipe. Default true. */
@@ -153,6 +161,10 @@ export interface Interactions {
   cancel(): boolean;
   readonly dragging: boolean;
   readonly resizing: boolean;
+  /** Runtime exclusive input mode (all layout shortcuts/gestures yield to pane). */
+  readonly inputExclusive: boolean;
+  setInputExclusive(enabled: boolean): void;
+  toggleInputExclusive(): void;
   /** Switch drag preview at runtime (also available through mount option `interactive.dragPreview`). */
   setDragPreview(mode: "label" | "element"): void;
 }
@@ -329,6 +341,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   let resize: ResizeState | null = null;
   let cornerResize: CornerResizeState | null = null;
   let stripSwipe: StripSwipeState | null = null;
+  let inputExclusive = false;
   let suppressClick = false;
   let suppressTimer: number | null = null;
   const layoutDoubleClick = createDoubleClickTracker({
@@ -802,6 +815,35 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (sizes.length > 0) host.emit({ type: "resize-nodes", sizes });
   }
 
+  // --- input routing priority / runtime exclusive mode --------------------
+
+  function setInputExclusive(enabled: boolean): void {
+    if (inputExclusive === enabled) return;
+    inputExclusive = enabled;
+    if (enabled) host.root.dataset.inputExclusive = "true";
+    else delete host.root.dataset.inputExclusive;
+    if (enabled) {
+      const active = activeLayer(host.getDoc())?.activePaneId ?? null;
+      const paneEl = active ? host.getPaneElement(active) : null;
+      const target =
+        paneEl?.querySelector<HTMLElement>("iframe, .nl-pane-content, [tabindex]") ?? paneEl;
+      target?.focus({ preventScroll: true });
+    }
+  }
+
+  function toggleInputExclusive(): void {
+    setInputExclusive(!inputExclusive);
+  }
+
+  function gesturesYieldToPane(target: Element, docNow: LayoutDoc): boolean {
+    const priority = resolveInputPriority(docNow);
+    if (priority.gestures[0] === "host") return true;
+    if (priority.gestures[0] === "pane") {
+      return Boolean(target.closest(".nl-pane-body, .nl-pane-content"));
+    }
+    return false;
+  }
+
   // --- pointer down -------------------------------------------------------
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -825,6 +867,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (event.button !== 0 || !event.isPrimary) return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
+    if (inputExclusive) return;
+    if (gesturesYieldToPane(target, host.getDoc())) return;
 
     // The embedded settings panel owns its own pointer/click interactions
     // (width handles, splitters, reorder drags, root link). Never start a doc
@@ -975,7 +1019,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!dragEnabled) return;
     const canStart = dragSource === "pane" || inHeader;
     if (!canStart) return;
-    if (host.isPaneExclusive(paneId) && !inHeader) return;
+    if (
+      host.isPaneExclusive(paneId) &&
+      !inHeader &&
+      resolveInputPriority(host.getDoc()).gestures[0] === "pane"
+    ) {
+      return;
+    }
 
     const docNow = host.getDoc();
     const paneNode = docNow.nodes[paneId];
@@ -2269,7 +2319,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (event.defaultPrevented) return;
     if (
       target.closest(
-        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pane.is-exclusive, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
+        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
       )
     ) {
       return;
@@ -2331,6 +2381,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (event.ctrlKey) return; // pinch-zoom, not strip scroll
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
+    if (inputExclusive) return;
+    if (gesturesYieldToPane(target, host.getDoc())) return;
     const label = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (label) {
       const pipeId = label.dataset.pipeId;
@@ -2449,11 +2501,27 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       }
       return;
     }
+    if (
+      !isInteractiveTarget(event.target) &&
+      matchesShortcutCombo(
+        event,
+        config.exclusiveShortcut === undefined
+          ? "Control+Shift+Enter"
+          : config.exclusiveShortcut,
+      )
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      toggleInputExclusive();
+      return;
+    }
+    if (inputExclusive) return;
     if (!keyboardEnabled) return;
     if (!event.altKey && !event.ctrlKey && !event.metaKey) {
       if (handleSplitterKeyboard(event)) return;
     }
     if (isInteractiveTarget(event.target)) return;
+    if (resolveInputPriority(host.getDoc()).shortcuts[0] !== "layout") return;
     const layoutModifier = config.keymapModifier ?? NIRI_MODIFIER;
     const hasLayoutModifier =
       layoutModifier === "Alt"
@@ -2466,7 +2534,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const active = activeLayer(docNow)?.activePaneId ?? null;
-    if (active && host.isPaneExclusive(active)) return;
     const resolved = resolveLayoutKey(event, { modifier: layoutModifier });
     if (!resolved) return;
 
@@ -2640,7 +2707,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onTouchStart = (event: TouchEvent): void => {
-    if (!threeFingerScroll) return;
+    if (!threeFingerScroll || inputExclusive) return;
+    if (resolveInputPriority(host.getDoc()).gestures[0] !== "layout") return;
     if (event.touches.length !== 3) {
       if (event.touches.length > 3) threeFinger = null;
       return;
@@ -2723,6 +2791,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     get resizing() {
       return resize !== null || cornerResize !== null;
     },
+    get inputExclusive() {
+      return inputExclusive;
+    },
+    setInputExclusive,
+    toggleInputExclusive,
     cancel() {
       const had = Boolean(drag || resize || cornerResize);
       finishDrag(false);

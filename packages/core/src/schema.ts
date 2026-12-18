@@ -9,6 +9,7 @@ import type {
   CrossSize,
   DefaultLength,
   DragOutPopoutAction,
+  InputPriority,
   Layer,
   LayerStyle,
   LayoutNode,
@@ -20,6 +21,7 @@ import type {
   StripPosition,
   TitleDoubleClickAction,
 } from "./doc.ts";
+import { DEFAULT_INPUT_PRIORITY, isInputPriority, sameInputPriority } from "./doc.ts";
 
 export type SchemaFieldKind =
   | "string"
@@ -45,7 +47,8 @@ export type SchemaFieldKind =
   | "titleDoubleClick"
   | "dragOutPopout"
   | "singleTabsBar"
-  | "duration";
+  | "duration"
+  | "inputPriority";
 
 export interface SchemaField {
   readonly key: string;
@@ -94,6 +97,7 @@ export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
   { key: "singleTabsBar", kind: "singleTabsBar" },
   { key: "doubleClickInterval", kind: "duration" },
   { key: "longPressDuration", kind: "duration" },
+  { key: "inputPriority", kind: "inputPriority" },
 ];
 
 /** Layer fields other than the structural id/rootId traversal keys. */
@@ -143,6 +147,7 @@ export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = [
   "singleTabsBar",
   "doubleClickInterval",
   "longPressDuration",
+  "inputPriority",
 ] as const;
 
 /** Error message suffix for a field value, or null when accepted. */
@@ -237,6 +242,10 @@ export function fieldValidationError(
         (typeof value === "number" && Number.isFinite(value) && value > 0)
         ? null
         : "expected a positive finite number";
+    case "inputPriority":
+      return value === undefined || isInputPriority(value)
+        ? null
+        : 'expected { shortcuts, gestures } orders of "layout" | "host" | "pane"';
   }
 }
 
@@ -354,6 +363,13 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return typeof value === "number" && Number.isFinite(value) && value > 0
         ? value
         : undefined;
+    case "inputPriority":
+      return isInputPriority(value)
+        ? {
+            shortcuts: [...value.shortcuts],
+            gestures: [...value.gestures],
+          }
+        : undefined;
   }
 }
 
@@ -464,6 +480,7 @@ export function pickDocGlobalFields(
     singleTabsBar?: boolean | undefined;
     doubleClickInterval?: number | undefined;
     longPressDuration?: number | undefined;
+    inputPriority?: InputPriority | undefined;
   },
   mode: "storage" | "create",
 ): {
@@ -473,6 +490,7 @@ export function pickDocGlobalFields(
   singleTabsBar?: boolean;
   doubleClickInterval?: number;
   longPressDuration?: number;
+  inputPriority?: InputPriority;
 } {
   const out: {
     resizeMode?: ResizeMode;
@@ -481,6 +499,7 @@ export function pickDocGlobalFields(
     singleTabsBar?: boolean;
     doubleClickInterval?: number;
     longPressDuration?: number;
+    inputPriority?: InputPriority;
   } = {};
   if (raw.resizeMode === "resize" || (mode === "storage" && raw.resizeMode === "extend")) {
     out.resizeMode = raw.resizeMode;
@@ -493,11 +512,10 @@ export function pickDocGlobalFields(
     out.titleDoubleClick = raw.titleDoubleClick;
   }
   if (
+    raw.dragOutPopout === "none" ||
     raw.dragOutPopout === "layer" ||
-    raw.dragOutPopout === "pip" ||
     raw.dragOutPopout === "window" ||
-    raw.dragOutPopout === "tab" ||
-    (mode === "storage" && raw.dragOutPopout === "none")
+    raw.dragOutPopout === "tab"
   ) {
     out.dragOutPopout = raw.dragOutPopout;
   }
@@ -517,6 +535,20 @@ export function pickDocGlobalFields(
     raw.longPressDuration > 0
   ) {
     out.longPressDuration = raw.longPressDuration;
+  }
+  if (isInputPriority(raw.inputPriority)) {
+    if (!sameInputPriority(raw.inputPriority, DEFAULT_INPUT_PRIORITY)) {
+      out.inputPriority = {
+        shortcuts: [...raw.inputPriority.shortcuts],
+        gestures: [...raw.inputPriority.gestures],
+      };
+    }
+  } else if (
+    mode === "storage" &&
+    raw.inputPriority !== undefined &&
+    !isInputPriority(raw.inputPriority)
+  ) {
+    // Invalid input fields were already dropped by repair/validate.
   }
   return out;
 }

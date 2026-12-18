@@ -17,6 +17,9 @@ import {
   resolveNewPaneType,
   resolveDoubleClickInterval,
   resolveDragOutPopout,
+  resolveInputPriority,
+  DEFAULT_INPUT_PRIORITY,
+  isInputPriority,
   resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
@@ -841,20 +844,25 @@ describe("global timing fields", () => {
 });
 
 describe("global drag-out popout and tagged trait patches", () => {
-  test("dragOutPopout is global, defaults none, validates, serializes and repairs", () => {
+  test("dragOutPopout is global, defaults to pip, validates, serializes and repairs", () => {
     const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
     expect(doc.dragOutPopout).toBeUndefined();
-    expect(resolveDragOutPopout(doc)).toBe("none");
+    expect(resolveDragOutPopout(doc)).toBe("pip");
     const layer = applyCommand(doc, { type: "set-drag-out-popout", popout: "layer" });
     expect(layer.dragOutPopout).toBe("layer");
     expect(resolveDragOutPopout(layer)).toBe("layer");
     expect(applyCommand(layer, { type: "set-drag-out-popout", popout: "layer" })).toBe(layer);
-    const reset = applyCommand(layer, { type: "set-drag-out-popout", popout: "none" });
+    const noPopout = applyCommand(layer, { type: "set-drag-out-popout", popout: "none" });
+    expect(noPopout.dragOutPopout).toBe("none");
+    expect(resolveDragOutPopout(noPopout)).toBe("none");
+    const reset = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "pip" });
     expect(reset.dragOutPopout).toBeUndefined();
     expect(reset).toEqual(doc);
-    expect(applyCommand(reset, { type: "set-drag-out-popout", popout: "none" })).toBe(reset);
+    expect(applyCommand(reset, { type: "set-drag-out-popout", popout: "pip" })).toBe(reset);
     const roundtrip = repair(JSON.parse(serialize(layer)) as unknown);
     expect(roundtrip.dragOutPopout).toBe("layer");
+    const roundtripNone = repair(JSON.parse(serialize(noPopout)) as unknown);
+    expect(roundtripNone.dragOutPopout).toBe("none");
     expect(validate({ ...doc, dragOutPopout: "bogus" }).errors).toContain(
       'dragOutPopout: expected "none" | "layer" | "pip" | "window" | "tab"',
     );
@@ -867,6 +875,40 @@ describe("global drag-out popout and tagged trait patches", () => {
         },
       }).errors,
     ).toContain("nodes.root.dragOutPopout: dragOutPopout is a global document property");
+  });
+
+  test("inputPriority is a global ordered routing list per shortcuts/gestures", () => {
+    const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
+    expect(doc.inputPriority).toBeUndefined();
+    expect(resolveInputPriority(doc)).toEqual(DEFAULT_INPUT_PRIORITY);
+    expect(serialize(doc)).not.toContain("inputPriority");
+    const custom = createLayout({
+      inputPriority: { shortcuts: ["host", "layout", "pane"], gestures: ["pane", "host", "layout"] },
+      layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }],
+    });
+    expect(isInputPriority(custom.inputPriority)).toBe(true);
+    expect(resolveInputPriority(custom)).toEqual({
+      shortcuts: ["host", "layout", "pane"],
+      gestures: ["pane", "host", "layout"],
+    });
+    const roundtrip = repair(JSON.parse(serialize(custom)) as unknown);
+    expect(roundtrip.inputPriority).toEqual(custom.inputPriority);
+    expect(applyCommand(doc, { type: "set-input-priority", inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] } })).toBe(doc);
+    const updated = applyCommand(doc, { type: "set-input-priority", inputPriority: { shortcuts: ["layout", "host", "pane"], gestures: ["pane", "layout", "host"] } });
+    expect(updated.inputPriority).toEqual({ shortcuts: ["layout", "host", "pane"], gestures: ["pane", "layout", "host"] });
+    const defaulted = applyCommand(updated, { type: "set-input-priority", inputPriority: DEFAULT_INPUT_PRIORITY });
+    expect(defaulted.inputPriority).toBeUndefined();
+    expect(defaulted).toEqual(doc);
+    expect(validateCommand(doc, { type: "set-input-priority", inputPriority: { shortcuts: ["host", "host", "layout"], gestures: ["layout", "pane", "host"] } as never })).toContain("set-input-priority");
+    expect(validate({ ...doc, inputPriority: { shortcuts: ["layout", "host", "pane"], gestures: ["pane", "layout"] } }).errors).toContain(
+      'inputPriority: expected { shortcuts, gestures } orders of "layout" | "host" | "pane"',
+    );
+    expect(
+      validate({
+        ...doc,
+        nodes: { ...doc.nodes, root: { ...doc.nodes.root!, inputPriority: DEFAULT_INPUT_PRIORITY } as never },
+      }).errors,
+    ).toContain("nodes.root.inputPriority: inputPriority is a global document property");
   });
 
   test("set-pipe-traits validates array/trait/inherit rules and applies multiple patches atomically", () => {

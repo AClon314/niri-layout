@@ -123,15 +123,18 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   expect(state.stored).toBe("auto");
 });
 
-test("keyboard T cycles theme", async ({ page }) => {
+test("theme shortcut is unassigned by default; toolbar button cycles all modes", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page);
   await page.keyboard.press("Alt+y");
-  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Day ink");
-  await page.keyboard.press("Alt+y");
-  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Night OLED");
-  await page.keyboard.press("Alt+y");
-  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Warm");
-  await page.keyboard.press("Alt+y");
   await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Auto · Day");
+  const button = page.locator('.actions button[data-action="theme"]');
+  await button.click();
+  await expect(button).toHaveText("Theme: Day ink");
+  await button.click();
+  await expect(button).toHaveText("Theme: Night OLED");
+  await button.click();
+  await expect(button).toHaveText("Theme: Warm");
+  await button.click();
+  await expect(button).toHaveText("Theme: Auto · Day");
 });

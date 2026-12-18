@@ -1,13 +1,10 @@
 /**
- * Demo-only live history pane.
- *
- * Demonstrates the host-owned pane-body contract: the layout renderer owns the
- * pane lifecycle (header/footer/geometry) and simply calls
- * `renderPane(pane, slot)`; the host can mount any stateful app inside `slot`.
- * The JS eval shell now lives in the optional `@niri-layout/shell-web` and
+ * Demo-only live operation history view rendered inside the root settings pipe.
+ * Kept host-owned and runtime-only (never part of `LayoutDoc`); the JS eval
+ * shell lives in the optional `@niri-layout/shell-web` and
  * `@niri-layout/shell-codemirror` packages.
  */
-import type { HistoryEntry, LayoutCommand, LayoutHistory, Pane } from "@niri-layout/core";
+import type { HistoryEntry, LayoutCommand, LayoutHistory } from "@niri-layout/core";
 
 export const DEMO_HISTORY_EVENT = "niri-demo:history";
 
@@ -41,12 +38,12 @@ function entryLabel(entry: HistoryEntry, describe: (command: LayoutCommand) => s
   return entry.label ?? describe(entry.command);
 }
 
-export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPaneEnv): (() => void) | void {
+export function renderHistoryPane(id: string, slot: HTMLElement, env: HistoryPaneEnv): (() => void) | void {
   const tr = (key: string, fallback: string, params?: Record<string, string | number>): string =>
     env.t ? env.t(key, params) : fallback;
   slot.replaceChildren();
   const root = div("demo demo-history");
-  root.dataset.pane = pane.id;
+  root.dataset.history = id;
   const head = div("demo-head");
   const tag = document.createElement("span");
   tag.className = "tag";
@@ -64,7 +61,7 @@ export function renderHistoryPane(pane: Pane, slot: HTMLElement, env: HistoryPan
   const footLeft = document.createElement("span");
   const footRight = document.createElement("span");
   footRight.className = "mono";
-  footRight.textContent = pane.id;
+  footRight.textContent = id;
   foot.append(footLeft, footRight);
   root.append(head, bar, list, foot);
   slot.appendChild(root);

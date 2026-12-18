@@ -193,6 +193,16 @@ export interface MountHooks {
     pipe: Pipe,
     context: PipeSettingsHostContext,
   ) => readonly PipeSettingsTab[];
+  /**
+   * Host preferences rendered inside the merged built-in Preferences (`fields`)
+   * settings pane, below the native fieldset form. Cleanup runs on panel close
+   * or rebuild.
+   */
+  renderPipePreferences?: (
+    pipe: Pipe,
+    slot: HTMLElement,
+    context: PipeSettingsHostContext,
+  ) => void | (() => void);
 }
 
 /** Host lifecycle/notification callbacks emitted by the renderer. */

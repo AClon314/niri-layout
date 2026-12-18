@@ -1,0 +1,227 @@
+# Architecture & behavior notes
+
+This file collects detailed, non-universal notes that used to live in `README.md`
+and `AGENTS.md`. The caller-facing guide is [`../README.md`](../README.md); the
+short contributor handbook is [`../AGENTS.md`](../AGENTS.md). Visual/ARIA/UX
+audits and research notes live in [`UX.md`](./UX.md).
+
+## 1. Document model
+
+- `LayoutDoc` is a flat serializable model: `nodes: Record<NodeId, Pipe | Pane>`
+  plus ordered `layers` and `activeLayerId`. There is no persisted `parentId` or
+  index; tree position is derived by `LayoutIndex` (`layoutIndex(doc)`, cached
+  per immutable doc with a `WeakMap`).
+- `Pipe` is both a tab group and a scroll tunnel. `flowAxis` is the flowing axis;
+  `flow: "scroll" | "tabs"` controls whether children stack/scroll or only the
+  active tab is presented. Nested pipes are nested groups; there is no `Tabs`
+  node.
+- Every pipe has a non-empty `label` (`pipeName`). Roots default to `niri`,
+  `niri 2`, …; nested pipes default to `Group N`. Singleton non-root pipes do
+  not show a strip; their parent chip shows the sole member's title while the
+  stored `pipeName` remains for when a second child joins.
+- `Pane.paneType?: string` is host-owned metadata. The DOM renderer never
+  infers types from titles or ids; demos/hosts resolve pane kinds from it.
+- Pipe inheritable traits (7): `flow`, `gap`, `stripPosition`, `maxLength`,
+  `defaultLength`, `minLength`, `newPaneType`. Omitted = inherit from parent;
+  explicit value overrides; `null` resets:
+  - `flow` → default `"scroll"`; `gap` → default layout gap;
+  - `stripPosition` → `"bottom"`; `maxLength` → unlimited (`null`) when explicit,
+    otherwise default cap `"100%"`; `defaultLength` → auto default (root x
+    `"50%"`, vertical pipes `"fit"`); `minLength` → no floor (`null`);
+  - `newPaneType` → default `"shell"`.
+  Resolution is cached per immutable doc in `resolvePipeTraits`; all DOM/TUI/
+  geometry consumers read the resolved values, not raw pipe fields.
+- Global document fields (not inherited, never on nodes): `resizeMode`
+  (`"extend"` default | `"resize"`), `titleDoubleClick` (`"niri"` | `"web"` |
+  `"screen"`), `singleTabsBar`, `doubleClickInterval` (ms, default 200),
+  `longPressDuration` (ms, default 500), `dragOutPopout` (default `"pip"`;
+  `"none"` disables drag-out pop-out), `inputPriority` (default
+  `{ shortcuts: ["layout","pane","host"], gestures: ["layout","pane","host"] }`).
+- `LAYOUT_VERSION` reads the package version (`0.1.0`) so schema and storage key
+  stay in sync. Current-schema `repair()` rebuilds defensively; no legacy schema
+  migration or aliases are kept. Any incompatible schema change bumps the major
+  SemVer.
+
+## 2. Sizes & geometry
+
+- `computeGeometry(doc, options, measurement)` is the single geometry source.
+  DOM only writes transforms/sizes and never derives positions. The sole DOM
+  measurement feedback is pane content height for `"fit"`.
+- `NodeBox.childIds` is flat; `Geometry.layer.boxes` is a preorder flat list and
+  `geometry.byId` indexes every box. No recursive `children` boxes.
+- `size` is along the parent pipe's `flowAxis`: fixed number, `"fit"`, or
+  `"fill"`. Missing `size` uses the pipe's resolved `defaultLength` (% of the
+  visible flow extent after strip and scroll padding). `minLength`/`maxLength`
+  hard-clamp all flow sizes (min wins over max); fixed/default sizes are also
+  clamped by these traits plus node minimums.
+- `crossSize` is along the non-flow axis: number, `"fit"`, `"fill"`, or CSS
+  length. Defaults: parent x → `100cqmin`; parent y → `"fill"`. Explicit
+  `crossSize` is clamped to parent cross extent and minimum. Cross-axis moves
+  clear stale flow-axis size tokens; cross-axis ungroup propagates pipe size +
+  crossSize to children.
+- `NodeBox.inner` is the visible content rect after `stripPosition` and
+  `scrollPadding` inset; all splitters, drop targets, indicators, scroll plans
+  and Expand calculations use `inner`. Root `maxLength: "100%"` resolves to the
+  same inner extent so the root does not overflow when a pane is dragged to fill.
+- `planPipeExpandOverrides` computes exact 100% flow sizes for the path from
+  root to target and its subtree; `computeGeometry` accepts `{ sizes,
+  crossSizes }` overrides bypassing min/max clamping (Expand runtime state is
+  not persisted). Target removal falls back along the original parent chain.
+- `"fit"` pane heights come from measured `.nl-pane-content` height written to
+  `measurement.panes[id]`; 0×0 measurements (hidden settings panel bodies) are
+  skipped so stale values do not silently shrink/scroll. Width is never fed back
+  (avoids shrink loop).
+
+## 3. DOM adapter
+
+- Every pipe (including the root) scrolls inside its own `.nl-pipe-body`; the
+  layer is a fixed viewport frame. Strips live outside `.nl-pipe-body` and stay
+  fixed while content scrolls. Splitter hit boxes belong to the parent pipe's
+  track, not the pipe element.
+- `MountOptions` is grouped: `{ doc, geometry, camera, appearance, interaction,
+  hooks, callbacks }`. `LayoutHandle` exposes `{ element, layout, dom, controls,
+  overlays, destroy }`; internals (scheduler/scroller/interactions) are not root
+  exports. Pane factories use `createPaneTypeRegistry(definitions, options)`.
+  Pane type definitions are host factories returning cleanup; instances never
+  enter `LayoutDoc`.
+- DOM public hooks: `renderPane`, `renderPaneTitle`, `renderPaneActions`,
+  `renderStripChip`, `renderPipeSettingsActions`, `pipeSettingsTabs`,
+  `renderPipePreferences`, `paneExclusive`, `paneTypes`, `paneTypeRegistry`.
+  Custom DOM slots are exposed through `getPaneParts/getPipeParts` and stable
+  `data-nl-part` markers. Title slots are drag handles (`data-drag-handle`);
+  interactive controls stay native.
+- Number of splitter DOM nodes per pipe is capped (`maxSplitterChildren`, default
+  12) for the 2000-pane performance target; longer pipes still support keyboard
+  resizing.
+- Settings panel is a protected runtime structure inside `.nl-pipe-settings`,
+  not document nodes. It contains a centered `.nl-settings-inner-wrap` (default
+  720px capped by root `maxLength`) with width handles and an embedded protected
+  vertical tabs pipe. The embedded pipe mirrors the configured pipe's resolved
+  `flow`: in `scroll` all sections stack and scroll-spy updates the active bottom
+  tab; in `tabs` only the active section shows. Rebuilds preserve scroll
+  positions, scroll-spy, and focused control/selection. Scroll positions are
+  remembered per pipe in runtime memory across close/switch/reopen; an explicit
+  tab jump skips memory and scrolls to that tab.
+- Settings panes have CSS `--layout-settings-pane-max-height: max-content`; JS
+  clamps resizing against computed max-height/natural content, and splitter
+  double-click restores fit-content.
+- `syncStrip` updates active/settings state in place (never rebuilds host chip
+  DOM for active changes); `SettingsRenderKey` is a structured key and rebuild
+  happens only on structural changes. Global single tabs bar renders nested
+  groups as a recursive disclosure tree with stable seeded OKLCH hues (FNV-1a
+  of pipe id), explicit `pipe.color` override, collapse animation gated by camera
+  motion/reduced motion, and drag targets based on real owning pipe + anchor.
+- Selection/ARIA follows APG conventions: strips are navigation buttons with
+  `aria-current`; embedded settings uses navigation in scroll mode and
+  tablist/tab/tabpanel with roving tabindex in tabs mode; tabs tree is a
+  list/listitem; active pane uses `data-pane-active`; splitters are focusable
+  separators with keyboard resize and ARIA values; polite live region announces
+  drag/drop fallbacks. See `UX.md`.
+- Theme/tokens: OKLCH author colors + OKLab color-mix only (no legacy
+  hex/rgb/hsl fallbacks). Three theme seeds (`night`, `day`, `warm`) derive shared
+  semantic and layout tokens; ghost/hint/root scopes share tokens so JS does not
+  copy computed style trees. `validCssColor()` checks via `CSS.supports`.
+
+## 4. Input priority, gestures & shortcuts
+
+- `inputPriority.shortcuts` and `.gestures` are ordered highest-first lists
+  containing each of `"layout"`, `"host"`, `"pane"` exactly once. Default
+  layout → pane → host:
+  - layout first: layout shortcuts/gestures win; Alt+ArrowLeft/Right is claimed
+    and never becomes browser history navigation; pane content still receives
+    normal editing keys because typing controls are excluded;
+  - host first: layout skips shortcut/gesture interception; browser Back/Forward
+    and F5 refresh behave natively (events stay unprevented);
+  - pane first: layout shortcuts are skipped and pane-body gestures are left to
+    the active pane/app (equivalent to exclusive input).
+- Runtime exclusive input mode is available independent of the doc field:
+  `handle.controls.setInputExclusive(bool)` / `toggleInputExclusive()` /
+  `inputExclusive`, default shortcut `Ctrl+Shift+Enter` (disable/rebind with
+  `interaction.exclusiveShortcut`). It sets `data-input-exclusive="true"` on the
+  root and suppresses layout shortcuts/gestures until toggled again; `Esc`/fill
+  still have their normal escape hatches.
+- Demo-host action shortcuts (`alt+T` add pane, `alt+Q` remove pane, etc.) run in
+  a capture listener before the layout keymap when `shortcuts` priority is
+  `"layout"` and not exclusive; this lets demo actions sharing combos with
+  layout letter navigation win. `Alt+T` is add-pane, so pipe flow is `Alt+W`
+  (the requested list used both `Alt+T` and `Alt+t`; canonical combos are
+  case-insensitive).
+- Drag out of the layout root calls `InteractionConfig.onDragOut({ nodeId,
+  isPipe, sourcePipeId, popout })` when `dragOutPopout !== "none"`. Default is
+  `"pip"`; returning `true` means the host opened the corresponding surface and
+  the pointer adapter skips the default in-layout detach/wrap. Returning false
+  falls back to the classic in-layout behavior. The demo focuses the branch
+  first, opens the requested surface via `openPopout`, and returns whether it
+  succeeded.
+- Drag preview modes: compact title chip (`"label"`) or whole pane/pipe DOM clone
+  (`"element"`). Ghost clones remove identity attributes/ids and apply the root
+  layout/theme variables; settings drags reuse the same primitives.
+- Drops never add a full-body tint. Edge insertion line (with caps/halo),
+  pointer-adjacent `.nl-drop-hint` for pipe bodies/empty pipes, and nested X
+  diamond/wedge cues carry `data-drop-*` semantics. Reorder/join/hoist reuse the
+  pipe's edge insertion line; X zones use `--layout-accent` only. `forced-colors`
+  and reduced-motion rules are provided.
+- Empty layout click, `Alt+T`, strip/settings `+`, shell omitted-kind calls,
+  pop-outs and TUI all resolve the target pipe's `newPaneType` trait to create
+  the default pane kind. Demo's chooser order: built-in row (`shell`, `blank`,
+  `iframe`) first, host kinds second; toolbar `<select>` mirrors it.
+- Touch: 4px drag threshold; strip chip swipe scrolls tabs, long-press starts
+  chip drag (duration from `longPressDuration`/config), tap clicks; three-finger
+  scroll moves the root pipe when layout owns gestures; pointer capture and
+  `lostpointercapture` are guarded against implicit touch capture changes.
+- Camera: focus/activation scroll tweens use CSS easing/duration overrides,
+  can be cancelled by wheel/pointer/touch or a new plan, and honor
+  `prefers-reduced-motion` and `data-camera-motion="off"`. `centerActive` /
+  continuous centering computes scroll plans for each ancestor pipe via
+  `scrollPlanForNode`.
+
+## 5. Shell & demo integration
+
+- Optional packages: `@niri-layout/shell-web` (zero external runtime deps;
+  textarea-first editor with optional async `loadEditor`, `ShellHost` bridge,
+  `ShellStateStore`, safe console inspector, launcher primitives
+  `niri.pane/pipe/layer/action/help`) and `@niri-layout/shell-codemirror` (only
+  package importing CodeMirror 6; CM packages are peer dependencies and loaded
+  via dynamic import). Shell single full-bleed surface puts output inline at the
+  end of the editor block widget; expression-first browser evaluation; CodeMirror
+  smart Enter, `Mod+Enter`, `Shift+Backspace` delete line, `Alt+Space`
+  completion; `@niri-layout/i18n` holds pure JSON catalogs (`en_US`, `zh_CN`).
+- Demo root settings tabs: `tabs` → `preferences` (label 偏好; native pipe/form
+  fields + host preferences injected via `renderPipePreferences`) → `history`
+  (live operation history moved out of doc panes) → `keys` (shortcut manager) →
+  `import json`. Non-root settings expose `tabs` + `preferences` plus a trailing
+  real `<button type="button">` root-settings link. Host preferences include
+  theme, density, drag preview, shell editor, language (Auto browser detection
+  with explicit persistence), flush edges and allow overflow; they persist in
+  separate localStorage keys and never enter `LayoutDoc`.
+- Copy/Export JSON produces a LayoutDoc-shaped object plus a top-level
+  `preferences` object. Import accepts either a raw LayoutDoc (preferences
+  omitted) or the envelope; exporting applies valid preferences after loading
+  the document, while shortcut overrides remain in their independent host key.
+  Import UI buttons are `Load` and `Export & Copy` (the latter fills the textarea
+  and copies the envelope). Runtime pop-out carrier layers and transient sizes
+  are excluded from exported/stored documents by `docForStorage`.
+- Pop-outs: `openSurface`/`mountPopoutPage` support layer (temporary in-doc
+  carrier), PiP (same-realm mount in Document PiP), window and tab
+  (`BroadcastChannel` batch command bridge from the main window; main validates
+  and applies atomic batches). Closing restores surviving branch nodes to their
+  original source slot/size and removes carrier layers; detached layers are
+  reattached on reload.
+
+## 6. Testing / repository conventions
+
+- `bun run typecheck` compiles all packages strict; `bun run test` runs core,
+  DOM, i18n, shell packages and demo tests; `bun run demo:build` builds all
+  packages plus Vite; `bun run e2e` runs Playwright against preview :4173;
+  `bun run perf` drives `packages/demo/perf.html`.
+- Core properties: random docs/commands must preserve id uniqueness, acyclic
+  trees, pane uniqueness, valid active focus, non-overlapping geometry and
+  serialize→repair stability. Pure reducer commands return the same doc reference
+  on invalid/no-op input. Runtime `scroll` is separated from undo history.
+- DOM e2e covers arbitrary pane focus, X-zone drag semantics, edge mouse/touch
+  long-press/double-click, corner resize, four strip positions, settings embed
+  resize/reorder/scroll memory/focus, single global tabs bar tree/ARIA, themes,
+  density, camera, fill/expand/ungroup/native fullscreen fallbacks, pop-outs and
+  iframe/pane-kind behavior.
+- Keep generated build output out of git (`dist/`/stray `src/*.js|d.ts|map`);
+  package manifests stay at version `0.1.0` until a deliberate release window.

@@ -57,6 +57,11 @@ export interface ResolvedMountOptions {
     context: PipeSettingsHostContext,
   ) => void | (() => void);
   pipeSettingsTabs: MountHooks["pipeSettingsTabs"];
+  renderPipePreferences: (
+    pipe: Pipe,
+    slot: HTMLElement,
+    context: PipeSettingsHostContext,
+  ) => void | (() => void);
 }
 
 export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
@@ -106,5 +111,6 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
     paneTypes,
     renderPipeSettingsActions: hooks.renderPipeSettingsActions ?? (() => undefined),
     pipeSettingsTabs: hooks.pipeSettingsTabs,
+    renderPipePreferences: hooks.renderPipePreferences ?? (() => undefined),
   };
 }

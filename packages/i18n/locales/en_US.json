@@ -121,7 +121,7 @@
       },
       "tabs": {
         "list": "tabs",
-        "fields": "fields"
+        "fields": "preferences"
       },
       "resetAll": "Reset all",
       "resetAllAria": "Restore the default layout",
@@ -203,7 +203,16 @@
             "sample": "avg {avg} ms · {count} samples"
           }
         },
-        "rootLinkAria": "Jump to the root niri pipe settings panel"
+        "rootLinkAria": "Jump to the root niri pipe settings panel",
+        "inputPriority": "Input priority",
+        "inputPriorityShortcuts": "Shortcuts",
+        "inputPriorityGestures": "Gestures",
+        "inputPriorityScopes": {
+          "layout": "niri-layout",
+          "host": "host system",
+          "pane": "pane app"
+        },
+        "inputPriorityNote": "Order from highest to lowest priority. Default niri-layout → pane app → host system: layout shortcuts and gestures win, e.g. Alt+ArrowLeft is handled by the layout. Host-first lets the browser keep Back/Forward and F5 refresh. Pane-first is exclusive input mode (iframe/game receives raw input); Ctrl+Shift+Enter toggles runtime exclusive mode."
       },
       "rootLinkAria": "Jump to the root niri pipe settings panel",
       "treeAriaLabel": "Pipe tabs and groups"
@@ -506,13 +515,13 @@
           "category": "History"
         },
         "history-pane": {
-          "label": "History pane",
-          "hint": "Insert a live operation-history pane",
+          "label": "Jump to history",
+          "hint": "Open the operation history in root settings",
           "category": "Panes"
         },
         "shell-pane": {
           "label": "JS shell pane",
-          "hint": "Insert a JS eval shell pane",
+          "hint": "Insert a JS evaluation shell pane",
           "category": "Panes"
         },
         "reset": {
@@ -531,32 +540,32 @@
         },
         "group-meta": {
           "label": "Group: —",
-          "hint": "Cycle the active pipe's label + colour (set-pipe-meta)",
+          "hint": "Randomly switch the active pipe label + color (set-pipe-meta + OKLCH hue)",
           "category": "Layout"
         },
         "copy": {
           "label": "Copy JSON",
-          "hint": "Copy serialize(doc) to the clipboard",
+          "hint": "Copy layout + preferences JSON to the clipboard",
           "category": "Layout"
         },
         "import": {
-          "label": "Import",
-          "hint": "Paste a layout doc and load it",
+          "label": "Load JSON",
+          "hint": "Paste and load a layout document (with preferences)",
           "category": "Layout"
         },
         "overlay": {
           "label": "Overlay",
-          "hint": "Show/hide the overlay layer",
+          "hint": "Show/hide the overlay layer (Alt+L)",
           "category": "View"
         },
         "layers": {
           "label": "Layers",
-          "hint": "Show the layer z stack (Alt+Shift+O)",
+          "hint": "Show the layer z stack (Alt+Shift+L)",
           "category": "View"
         },
         "popout-layer": {
-          "label": "Layer",
-          "hint": "Pop out: focus the overlay layer in this document",
+          "label": "Pop out",
+          "hint": "Pop out the active root branch (drag-out defaults to PiP)",
           "category": "Pop out"
         },
         "popout-pip": {
@@ -576,17 +585,17 @@
         },
         "theme": {
           "label": "Theme: Auto",
-          "hint": "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care",
+          "hint": "Cycle theme: Auto → Day ink → Night OLED → Warm eye-care",
           "category": "View"
         },
         "density": {
           "label": "Density: Auto",
-          "hint": "Cycle density (typography + spacing + controls): Auto → Compact → Default → Touch",
+          "hint": "Cycle density: Auto → Compact → Default → Touch",
           "category": "View"
         },
         "drag-preview": {
           "label": "Drag: title",
-          "hint": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (Alt+G)",
+          "hint": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone",
           "category": "View"
         },
         "shortcuts": {
@@ -596,12 +605,12 @@
         },
         "help": {
           "label": "Help",
-          "hint": "Show keyboard, pointer and model help (Alt+?)",
+          "hint": "Show keyboard, pointer and model help (F1)",
           "category": "Help"
         },
         "strip-cycle": {
           "label": "Strip",
-          "hint": "Cycle the active pipe's strip edge: bottom → top → left → right",
+          "hint": "Cycle the active pipe strip edge: bottom → top → left → right",
           "category": "Layout"
         },
         "layer-prev": {
@@ -720,7 +729,7 @@
         "ariaLabel": "Filter shortcuts"
       },
       "reset": "Reset all",
-      "note": "Defaults follow niri with Alt as Mod (Super on Wayland): Alt+H/J/K/L focus, Alt+Shift+H/J/K/L move pane, Alt+T/Q add/close, Alt+Z undo. Alt+ArrowLeft/Right is claimed so browser Back/Forward never fires. Click a keybinding, then press the new combination. Esc cancels recording; Ctrl+Backspace clears the selected binding. Overrides persist in localStorage; shortcuts are ignored while typing in inputs, textareas and the shell pane.",
+      "note": "Simplified defaults: Alt+T add pane, Alt+Q remove pane, Alt+Shift+Q remove pipe, Alt+Z / Alt+Shift+Z undo / redo, Alt+H history, Alt+R JS shell, Alt+W flow scroll/tabs, Alt+Shift+R random group label/color, Alt+Shift+T strip cycle, Alt+L overlay, Alt+Shift+L layers, Alt+PageUp/PageDown layers, Alt+P pop out, Alt+/ keys, F1 help. Ctrl+Shift+Enter toggles runtime exclusive input. Demo actions win shared combos over layout navigation; rebind anything here, overrides persist; keys are ignored inside inputs, textareas and editors.",
       "empty": "No shortcuts match this filter.",
       "key": {
         "title": "Click, then press a key combination (Esc cancels)",
@@ -754,9 +763,11 @@
     "importSheet": {
       "title": "Import layout JSON",
       "closeAria": "Close import",
-      "note": "Parsed with deserialize(); invalid parts are repaired by repair() and reported instead of throwing. Only the current schema is accepted.",
-      "apply": "Load layout",
-      "fill": "Fill with current"
+      "note": "Parsed with deserialize(); invalid parts are repaired by repair() and reported instead of throwing. Only the current schema is accepted. Exported JSON also carries host preferences; importing restores layout + preferences.",
+      "apply": "Load",
+      "fill": "Export & Copy",
+      "copied": "Exported JSON copied.",
+      "copyBlocked": "Clipboard blocked; JSON is in the textarea."
     },
     "help": {
       "title": "Keyboard, gestures & the v0.1.0 model",
@@ -764,20 +775,20 @@
       "sections": {
         "keyboard": {
           "title": "Keyboard",
-          "focus": "Alt+H/J/K/L or Alt+Arrows: focus the nearest pane (geometry based, crosses nested pipes / groups; niri Alt ≈ Super). Alt+ArrowLeft/Right is claimed by the layout so browser Back/Forward never fires.",
+          "focus": "Alt+H/J/K/L or Alt+Arrows focus the nearest pane; Alt+ArrowLeft/Right is claimed by the layout in default priority so browser Back/Forward never fires.",
           "move": "Alt+Shift+H/J/K/L or Alt+Shift+Arrows: move the active pane along its pipe or into the neighbouring sibling pipe (group)",
           "movePipe": "Alt+Control+H/L: move the whole owning pipe one slot inside its parent pipe",
           "resize": "Alt+Minus / Alt+Equal: resize the slot that owns the active pane (2 cells in TUI, resizeStep in Web)",
           "escape": "Cancel a drag / resize, close a sheet",
-          "toggles": "Alt+O overlay · Alt+Shift+O layers · Alt+Y theme · Alt+D density · Alt+G drag preview · Alt+? help",
-          "addClose": "Alt+T add pane · Alt+Shift+T add pipe · Alt+Q close pane · Alt+Shift+Q close pipe",
-          "panes": "Alt+E history pane · Alt+Shift+E JS eval shell pane (CodeMirror 6, lazily loaded; Ctrl/Cmd+Enter runs)",
+          "toggles": "Alt+L overlay · Alt+Shift+L layers · Alt+Shift+T strip · Alt+W flow · Alt+Shift+R group random · F1 help · Alt+/ keys",
+          "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R JS shell pane · Alt+H history",
+          "panes": "History and preferences live in root settings; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane.",
           "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings panel",
           "editor": "CodeMirror shell editor: Ctrl/Cmd+Enter runs the code; Shift+Backspace deletes the cursor line including its newline; Alt+Space opens the completion list (Ctrl/Cmd+Space remains available). These live-editable commands are listed under the CodeMirror section in Keys (Alt+/)."
         },
         "pointer": {
           "title": "Pointer",
-          "dragPane": "Drag a pane header to move it into any pipe or nested group (4px threshold, drop indicator line, edge auto-scroll). The title slot .nl-pane-title-slot is a drag handle by default; input/select/button/a/contenteditable keep their own input and [data-no-drag] opts out. Non-input areas of an iframe address bar (e.g. the local mock badge) stay draggable even for exclusive iframe panes. Hovering another pane uses two hit layers: the outer X reorders/joins, the inner diamond always creates a new nested pipe; Shift hoists to the nearest matching-axis ancestor. Dragging outside the layout wraps the pane in a new pipe. Drop feedback never paints a translucent wash over the whole destination pipe: the target is shown by the pipe-edge insertion line, the inner diamond/outer wedge X zones, and a pointer-anchored text hint for pipe-body/empty targets; stable data-drop-kind / data-drop-pipe-id / data-drop-index attributes expose the resolved action for automation.",
+          "dragPane": "Drag a pane title or chip to reorder/join/group. Dragging outside the layout defaults to pop-out PiP (set dragOutPopout=none to keep in-layout detach).",
           "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the settings tab is pinned and not closable). With singleTabsBar enabled, the root strip renders nested pipe groups like Chrome/Firefox tab groups: colored group headers with an underline, count badge and chevron. Group color falls back to a deterministic OKLCH hue seeded from the stable pipe.id (FNV-1a); an explicit Pipe.color still overrides it. Clicking a group header expands/collapses it (collapsed groups keep an active-tab proxy); dragging a group header reorders/moves that pipe, while dragging a nested leaf resolves its true parent group and insertion anchor so a small drag inside a nested group never ungroups to root; dropping onto another group's members joins that group. Long-press (hold without moving, then release) a pipe chip, group header or pipe label to open that pipe's settings panel without changing the document or collapse state. Expansion/collapse fade/scale animations follow the existing data-camera-motion setting (cameraAnimation=false disables them) and prefers-reduced-motion. Leaf click activates its pane; expansion is runtime-only and never changes the document.",
           "settingsTab": "Click the pipeName tab to open the settings panel: an outer protected stage pipe wraps a centered inner vertical multi-pane pipe (default fixed 720px reading width, capped by the root maxLength trait and filling narrow screens; drag either edge handle to resize while centered; double-click resets to 720px). The root niri pipe has tabs, fields, keys and import json sections; other pipes expose only tabs and fields plus a trailing real <button type=button> 'Root settings' control styled like the shell Clear button (no UA blue link/underline). fields is a native HTML fieldset form: identity (label, color), root-only Global (resizeMode, titleDoubleClick action: Full niri / Web fill / Screen, single global tabs bar, and timing fields doubleClickInterval/longPressDuration with numeric input + tap/press detectors), and Inherited traits (flow, gap, stripPosition, maxLength, defaultLength, minLength, newPaneType); all enum fields are one-click radio groups. The embedded settings pipe follows the configured pipe flow: scroll stacks every section and scroll-spy updates the active bottom tab as you scroll; tabs shows only the active section and chip clicks switch it; field/detector rebuilds preserve the scroll position and the focused control (field radio/input, tree toggle, checkbox or tab) instead of dropping focus to body; opening focuses the active settings tab and closing/Escape restores the group header or pipe label. import json has Load layout / Fill with current only (no Cancel; Esc closes the panel). The tabs tree disclosure arrows use a full control-size hit target and large glyph. stripPosition (title-bar edge) lives in fields as an inherited trait, not in the tab-management actions. In non-root pipes blank fields inherit the parent's computed value (shown as 'Inherit: <value>' in placeholders) and explicit values override the parent; maxLength empty = unlimited/null, defaultLength empty = schema default, minLength empty = no minimum; newPaneType defaults to JS shell and new child pipes inherit them. Single global tabs bar hides nested group strips and keeps one root strip; enable it to reduce visual clutter and manage nested groups from the tabs tree. The tabs section is a hierarchical tree of all descendant groups/panes: expand/collapse groups, select nodes for Close selected, focus any pane, open a group's settings from its gear button, or close individual nested nodes. Drag pane headers or strip chips to reorder inside the settings pipe: the tab bar shows the same accent insertion line / highlighted strip / edge auto-scroll as normal pipe strips, mirroring pane-body targets, and dragging outside cancels without ungroup/detach; drag splitters to resize panes (double-click resets fit). Esc closes it.",
           "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe. Wheel over non-interactive background (gaps, padding, empty panes) scrolls the nearest pipe along its flowAxis; the pinned \"+\" separator shadow appears only when chips overflow.",
@@ -803,7 +814,7 @@
         },
         "demo": {
           "title": "Demo",
-          "body": "Every toolbar action is a LayoutCommand applied to an immutable LayoutDoc through createHistory; the toolbar is one horizontally scrollable row grouped state → layout → context → popout with state indicators first and no divider clutter, and its kind <select> + count <input> + + button adds N panes of a kind to the current pipe in one undo step (the kind select is compact). Two demo scenarios are built in: code-graph and a mock Blender workspace. Iframe panes embed a local sandboxed srcdoc mock or an http(s) URL; the address bar and reload button live in the pane title slot and the frame fills the body; iframes are host-exclusive (paneExclusive hook) and allow pointer lock so games capture mouse input, while their title slot remains draggable (e.g. drag the local mock badge). The JS shell pane body is one full-bleed editor/input surface (CodeMirror 6 or native textarea fallback) with no separate output card: CodeMirror renders the host output as an inline end-of-document block widget inside .cm-content (the fallback docks the same output inside the shared surface), so code and output scroll together in one component. Browser eval is expression-first (1 + 1 and top-level await show their value without return; program bodies with explicit return still work). Smart Enter runs a complete single-line snippet; Shift+Enter inserts a newline, Mod+Enter always runs, Mod+K clears the inline transcript and keeps the draft. Diagnostic errors render inline in the transcript. Runtime/Run/Clear/status stay in the pane title slot and remain visible at narrow widths: the runtime select hides under 220px and Run/Clear collapse to icon-only buttons (▶ / ⌫) under 150px, never clipping; the Editor action switches new shells between lazily loaded CodeMirror 6 and the native plain textarea fallback. The inline JS shell output is a devtools-style lazy inspector: object values render summaries and are inspected only on explicit expansion using property descriptors (accessor getters and Proxy get taps are never invoked), large inspections are chunked with a Cancel control, and re-expanding refreshes plain data values. Shell primitives are launcher-friendly: niri.pane.search/get/activate/close/add, niri.pipe.search/get/activate/close/ungroup/add/set, niri.layer.search/get/activate, niri.action.list/run, niri.help() plus legacy niri.pane.add/pipe.add/action.run/pipe.closeChildren. The Global timing fields pair each number input with a detector: repeated double-click pairs sync their average gap into doubleClickInterval, and press-hold-release durations sync their average into longPressDuration (the long-press detector changes shape only after release). Import JSON has only Load layout and Fill with current (no Cancel button); Copy/Import JSON is the pure LayoutDoc tree (global resizeMode/titleDoubleClick/singleTabsBar and Pipe.maxLength round-trip; Pane.paneType preserves explicit kinds; shortcut overrides stay in their own localStorage). Theme and shell CSS color tokens are OKLCH-only and derived with color-mix(in oklab); the global single tabs bar generates fallback group hues from the stable pipe.id seed instead of a fixed palette, and the non-root Root settings control is a real button matching the shell Clear button."
+          "body": "Settings panel: root has tabs (标签页), preferences (偏好 merged layout fields + host prefs), history (历史), keys (快捷键) and import JSON (导入 JSON); other pipes expose tabs + preferences plus a Root settings link. Copy/Export JSON includes layout + preferences; drag-out defaults to PiP; pane type chooser puts built-ins shell/blank/iframe in row 1 and host types in row 2. Root settings remembers its scroll position when reopened."
         }
       }
     },
@@ -919,8 +930,8 @@
       "import": {
         "label": "import json"
       },
-      "preferences": {
-        "label": "preferences"
+      "history": {
+        "label": "history"
       }
     },
     "shellEditor": {
@@ -930,7 +941,7 @@
       "buttonTitle": "Toggle shell editor for new JS shell panes: CodeMirror 6 when available ↔ native plain textarea fallback"
     },
     "preferences": {
-      "note": "Appearance and demo layout-surface preferences. These are host settings, stored outside LayoutDoc and not inherited by pipes.",
+      "note": "Merged into the root Preferences tab below the native pipe fields. Appearance, demo layout-surface, editor, language and drag/overflow preferences stay host runtime state: stored separately in localStorage and never inherited by pipes, but included in Export/Copy JSON and restored by Import.",
       "theme": "Theme",
       "density": "Density",
       "dragPreview": "Drag preview",
@@ -941,7 +952,8 @@
       "flush": "Flush layout edges",
       "flushHint": "Remove layout padding and scroll inset around the niri instance.",
       "overflow": "Allow layout overflow",
-      "overflowHint": "Let the layout root overflow its stage instead of clipping (debug/clip escape hatch)."
+      "overflowHint": "Let the layout root overflow its stage instead of clipping (debug/clip escape hatch).",
+      "heading": "Demo preferences (stored outside LayoutDoc, exported with JSON)"
     }
   }
 }

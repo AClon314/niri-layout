@@ -50,16 +50,16 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   expect(Math.abs(centered.leftGap - centered.rightGap)).toBeLessThan(3);
   await expect(settings.locator("[data-settings-embed-tab]")).toHaveText([
     "tabs",
-    "fields",
+    "preferences",
+    "history",
     "keys",
     "import json",
-    "preferences",
   ]);
   // The settings tabs are protected runtime panes (fit-content height)
   // stacked/scrollable in a normal vertical pipe: all visible at once.
   const settingsPanes = settings.locator(".nl-settings-pane");
   await expect(settingsPanes).toHaveCount(5);
-  for (const id of ["tabs", "fields", "keys", "import", "preferences"]) {
+  for (const id of ["tabs", "fields", "history", "keys", "import"]) {
     await expect(settings.locator(`.nl-settings-pane[data-settings-panel="${id}"]`)).toBeVisible();
   }
   await expect(settings.locator(".nl-settings-splitter")).toHaveCount(5);
@@ -147,7 +147,10 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   await expect(settings).toHaveCount(0);
 
   const reopened = await openRootSettings(page);
-  await expect(reopened.locator('[data-settings-embed-tab="tabs"]')).toHaveClass(/is-active/);
+  // Root settings remembers its scroll position; the last section (import)
+  // was at the bottom, so reopening restores that scroll and scroll-spy marks
+  // the corresponding section active.
+  await expect(reopened.locator('[data-settings-embed-tab="import"]')).toHaveClass(/is-active/);
   await expect(reopened.locator('[data-host-settings-action="layers"]')).toHaveText("Layers");
   await reopened.locator('[data-host-settings-action="layers"]').click();
   const layers = page.locator("#layers");
@@ -248,7 +251,7 @@ test("pipe names and pane titles preserve their case and JS shell closeChildren 
   ).toBe("none");
   await label.click();
 
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell).toBeVisible();
   await replaceShellCode(page, shell, "niri.pipe.closeChildren();");
@@ -344,8 +347,8 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       ),
     };
   });
-  expect(order.panes).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
-  expect(order.chips).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
+  expect(order.panes).toEqual(["keys", "tabs", "fields", "history", "import"]);
+  expect(order.chips).toEqual(["keys", "tabs", "fields", "history", "import"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
 
   // Dragging a settings chip outside the embedded body cancels (no detach, no
@@ -367,7 +370,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       doc: window.__niriDemo.serialize(),
     };
   });
-  expect(afterOutside.panes).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
+  expect(afterOutside.panes).toEqual(["keys", "tabs", "fields", "history", "import"]);
   expect(afterOutside.pipes).toBe(9);
   expect(afterOutside.doc).toBe(beforeDoc);
 
@@ -395,7 +398,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       doc: window.__niriDemo.serialize(),
     };
   });
-  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
+  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "fields", "history", "import"]);
   expect(afterHeaderOutside.ghosts).toBe(0);
   expect(afterHeaderOutside.doc).toBe(beforeDoc);
 });
@@ -418,7 +421,7 @@ test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line
         (pane) => pane.dataset.settingsPanel,
       ),
     );
-  expect(await chipOrder()).toEqual(["tabs", "fields", "keys", "import", "preferences"]);
+  expect(await chipOrder()).toEqual(["tabs", "fields", "history", "keys", "import"]);
 
   const importChip = settings.locator('[data-settings-embed-tab="import"]');
   const tabsChip = settings.locator('[data-settings-embed-tab="tabs"]');
@@ -463,8 +466,8 @@ test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line
   await page.waitForTimeout(180);
   await expect(settings.locator(".nl-drop-line")).toHaveCount(0);
   await expect(settings.locator(".nl-pipe-settings-embed .nl-pipe-strip")).not.toHaveClass(/is-drop-target/);
-  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
-  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
+  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "history", "keys"]);
+  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "history", "keys"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
 
   // Drag outside the embedded settings pipe cancels: no insertion line, no
@@ -482,8 +485,8 @@ test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line
   await expect(page.locator(".nl-drag-ghost")).toBeVisible();
   await page.mouse.up();
   await page.waitForTimeout(160);
-  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
-  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
+  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "history", "keys"]);
+  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "history", "keys"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
   await expect(page.locator(".nl-pipe-settings")).toHaveCount(1);
 });
@@ -579,7 +582,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
 }) => {
   await open(page);
   const settings = await openRootSettings(page);
-  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("fields");
+  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("preferences");
   const form = settings.locator(".nl-pipe-settings-form");
   await expect(form).toHaveCount(1);
   expect(await form.evaluate((node) => node.tagName)).toBe("FORM");
@@ -600,26 +603,36 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   await expect(
     settings.locator('[data-settings-section="identity"] [data-settings-field]'),
   ).toHaveCount(2);
-  // Radio groups expose one input per option: global = 2+3+5+2 = 12 radios
-  // + 2 numeric inputs = 14; inherited = flow(2)+gap(1)+strip(4)+max/default/min(3)+newPaneType(15).
+  // Global = 2+3+5+2 radios + 2 numeric inputs + 2 input-priority selects = 16;
+  // inherited = flow(2)+gap(1)+strip(4)+max/default/min(3)+newPaneType(15).
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(14);
+  ).toHaveCount(16);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
-  ).toHaveCount(25);
+  ).toHaveCount(24);
   for (const key of ["flow", "gap", "stripPosition", "maxLength", "defaultLength", "minLength", "newPaneType"]) {
     expect(await settings.locator(`[data-settings-section="inherited"] [data-settings-field="${key}"]`).count()).toBeGreaterThan(0);
   }
   await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
-  // fields enums are one-click radio groups (no <select> double-click).
-  await expect(settings.locator('select[data-settings-field]')).toHaveCount(0);
+  // Field enums are one-click radio groups; input-priority lists are ordered
+  // permutation <select>s (one per input channel).
+  await expect(settings.locator('form select[data-settings-field="inputPriorityShortcuts"]')).toHaveCount(1);
+  await expect(settings.locator('form select[data-settings-field="inputPriorityGestures"]')).toHaveCount(1);
+  await expect(settings.locator('form select[data-settings-field]:not([data-settings-field="inputPriorityShortcuts"]):not([data-settings-field="inputPriorityGestures"])')).toHaveCount(0);
   await expect(settings.locator('input[type="radio"][data-settings-field="flow"]')).toHaveCount(2);
   await expect(
     settings.locator('[data-settings-section="global"] input[type="radio"][data-settings-field="resizeMode"]'),
   ).toHaveCount(2);
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveCount(1);
   await expect(settings.locator('input[type="radio"][data-settings-field="stripPosition"]')).toHaveCount(4);
+  const dragOutRadios = settings.locator('input[type="radio"][data-settings-field="dragOutPopout"]');
+  await expect(dragOutRadios).toHaveCount(5);
+  expect(
+    await dragOutRadios.evaluateAll((inputs) =>
+      (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value,
+    ),
+  ).toBe("pip");
   const titleRadios = settings.locator('input[type="radio"][data-settings-field="titleDoubleClick"]');
   await expect(titleRadios).toHaveCount(3);
   expect(await titleRadios.evaluateAll((inputs) => (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value)).toBe("niri");
@@ -636,7 +649,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     ["screen", "Screen (native fullscreen)"],
   ]);
   const newPaneRadios = settings.locator('input[type="radio"][data-settings-field="newPaneType"]');
-  await expect(newPaneRadios).toHaveCount(15);
+  await expect(newPaneRadios).toHaveCount(14);
   expect(await newPaneRadios.evaluateAll((inputs) => (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value)).toBe("shell");
   expect(await newPaneRadios.evaluateAll((inputs) => (inputs.find((input) => (input as HTMLInputElement).value === "shell") as HTMLInputElement | undefined)?.closest(".nl-pipe-settings-radio")?.querySelector(".nl-pipe-settings-radio-text")?.textContent)).toBe("JS shell");
   expect(
@@ -763,7 +776,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     const root = window.__niriDemo.doc().nodes.root as { children: string[] };
     return [...root.children];
   });
-  await page.keyboard.press("Alt+Shift+t");
+  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
   await page.waitForTimeout(160);
   const inherited = await page.evaluate((known) => {
     const handle = window.__niriDemo.handle;
@@ -867,11 +880,12 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
   expect(await activePaneTypes()).toEqual(["blank", "blank"]);
   await page.keyboard.press("Escape");
 
-  // Alt+T inserts into the active owner pipe (inherits trait); Alt+Shift+T
-  // creates a new pipe whose first pane also uses the inherited trait.
+  // Alt+T inserts into the active owner pipe (inherits trait); add-pipe shows
+  // up as unassigned in the simplified shortcut list but still creates a new
+  // pipe whose first pane uses the inherited trait.
   await page.keyboard.press("Alt+t");
   await page.waitForTimeout(100);
-  await page.keyboard.press("Alt+Shift+t");
+  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
   await page.waitForTimeout(100);
   expect(await activePaneTypes()).toEqual(["blank", "blank", "blank", "blank"]);
 
@@ -882,7 +896,7 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
   expect((await activePaneTypes()).every((type) => type === "blank")).toBe(true);
 
   // JS shell omitted kinds resolve the target pipe trait; explicit kind wins.
-  await page.keyboard.press("Alt+Shift+E");
+  await page.keyboard.press("Alt+R");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell.locator(".nl-shell-editor .cm-editor")).toHaveCount(1);
   const blankBeforeShellAdd = await activeBlankCount();
@@ -921,7 +935,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await page.locator(`${strip} > .nl-pipe-strip .nl-pipe-strip-label`).click();
   const settings = page.locator(`${strip} > .nl-pipe-settings`);
   await expect(settings).toBeVisible();
-  await expect(settings.locator("[data-settings-embed-tab]")).toHaveText(["tabs", "fields"]);
+  await expect(settings.locator("[data-settings-embed-tab]")).toHaveText(["tabs", "preferences"]);
   await expect(settings.locator(".nl-settings-pane")).toHaveCount(2);
   await expect(settings.locator('.nl-settings-pane[data-settings-panel="keys"]')).toHaveCount(0);
   await expect(settings.locator('.nl-settings-pane[data-settings-panel="import"]')).toHaveCount(0);
@@ -954,7 +968,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await expect(settings.locator('fieldset[data-settings-section="inherited"] legend')).toHaveText(
     "Inherited traits (blank = inherit from parent)",
   );
-  await expect(settings.locator('[data-settings-section="inherited"] [data-settings-field]')).toHaveCount(28);
+  await expect(settings.locator('[data-settings-section="inherited"] [data-settings-field]')).toHaveCount(27);
   const flowSelect = settings.locator('input[type="radio"][data-settings-field="flow"]');
   await expect(flowSelect).toHaveCount(3);
   await expect(flowSelect.first()).toBeChecked();
@@ -980,7 +994,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
     "Inherit: Unlimited",
   );
   const paneTypeSelect = settings.locator('input[type="radio"][data-settings-field="newPaneType"]');
-  await expect(paneTypeSelect).toHaveCount(16);
+  await expect(paneTypeSelect).toHaveCount(15);
   await expect(paneTypeSelect.first()).toBeChecked();
   await expect(paneTypeSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: shell");
 
@@ -1067,10 +1081,10 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await expect(rootSettings).toBeVisible();
   await expect(rootSettings.locator("[data-settings-embed-tab]")).toHaveText([
     "tabs",
-    "fields",
+    "preferences",
+    "history",
     "keys",
     "import json",
-    "preferences",
   ]);
 });
 
@@ -1080,7 +1094,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const globalFields = settings.locator('[data-settings-section="global"] [data-settings-field]');
-  await expect(globalFields).toHaveCount(14);
+  await expect(globalFields).toHaveCount(16);
   const singleSelect = settings.locator('input[type="radio"][data-settings-field="singleTabsBar"]');
   await expect(singleSelect).toHaveCount(2);
   await expect(singleSelect.first()).toBeChecked();
@@ -1203,7 +1217,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await expect(root.locator(":scope > .nl-pipe-settings")).toHaveCount(0);
   const nestedSettings = page.locator('.nl-pipe[data-node-id="editors"] > .nl-pipe-settings');
   await expect(nestedSettings).toBeVisible();
-  await expect(nestedSettings.locator("[data-settings-embed-tab]")).toHaveText(["tabs", "fields"]);
+  await expect(nestedSettings.locator("[data-settings-embed-tab]")).toHaveText(["tabs", "preferences"]);
   await nestedSettings.locator("[data-settings-root-link]").click();
   await page.waitForTimeout(120);
   await expect(root.locator(":scope > .nl-pipe-settings")).toBeVisible();
@@ -1709,7 +1723,7 @@ test("settings pipe preserves scroll on updates, syncs active tab while scrollin
     el.scrollTop = el.scrollHeight;
   });
   await page.waitForTimeout(80);
-  await expect(settings.locator('[data-settings-embed-tab="preferences"]')).toHaveClass(/is-active/);
+  await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveClass(/is-active/);
 
   // flow:tabs on the configured pipe switches the embedded settings pipe to
   // the same tabs presentation: only the active settings pane is visible and
@@ -1752,7 +1766,7 @@ test("root settings strip reset-all button restores the scenario seed; pane type
     .nth(0)
     .locator('input[type="radio"][data-settings-field="newPaneType"]')
     .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
-  expect(builtinValues).toEqual(["shell", "blank"]);
+  expect(builtinValues).toEqual(["shell", "blank", "iframe"]);
   const hostValues = await rows
     .nth(1)
     .locator('input[type="radio"][data-settings-field="newPaneType"]')
@@ -1762,8 +1776,8 @@ test("root settings strip reset-all button restores the scenario seed; pane type
   const toolbarValues = await page
     .locator("#add-kind-select option")
     .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
-  expect(toolbarValues.slice(0, 2)).toEqual(["shell", "blank"]);
-  expect(toolbarValues.slice(2, 5)).toEqual(["graph", "code", "list"]);
+  expect(toolbarValues.slice(0, 3)).toEqual(["shell", "blank", "iframe"]);
+  expect(toolbarValues.slice(3, 6)).toEqual(["graph", "code", "list"]);
 
   const reset = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all");
   await expect(reset).toHaveText("Reset all");
@@ -1780,14 +1794,17 @@ test("root settings strip reset-all button restores the scenario seed; pane type
 });
 
 
-test("root preferences tab edits host appearance and flush/overflow layout surface prefs outside the doc", async ({
+test("merged preferences tab edits layout fields and host appearance/flush/overflow; host prefs stay outside LayoutDoc", async ({
   page,
 }) => {
   await open(page);
-  const beforeDoc = await page.evaluate(() => window.__niriDemo.serialize());
+  const beforeLayout = await page.evaluate(() => window.__niriDemo.layoutJson());
   const settings = await openRootSettings(page);
-  await settings.locator('[data-settings-embed-tab="preferences"]').click();
-  const prefs = settings.locator(".preferences-panel");
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const pane = settings.locator('.nl-settings-pane[data-settings-panel="fields"]');
+  const form = pane.locator(".nl-pipe-settings-form");
+  await expect(form).toBeVisible();
+  const prefs = pane.locator(".preferences-panel");
   await expect(prefs).toBeVisible();
   await expect(prefs.locator('[data-preference="theme"]')).toBeVisible();
   await expect(prefs.locator('[data-preference="flush"]')).not.toBeChecked();
@@ -1806,11 +1823,170 @@ test("root preferences tab edits host appearance and flush/overflow layout surfa
   await expect(page.locator("#layout")).toHaveAttribute("data-overflow", "visible");
   const overflow = await page.locator("#layout").evaluate((node) => getComputedStyle(node).overflow);
   expect(overflow).toBe("visible");
-  // Host preferences never leak into LayoutDoc.
-  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
+  // Host preferences never leak into LayoutDoc, but are part of export JSON.
+  expect(await page.evaluate(() => window.__niriDemo.layoutJson())).toBe(beforeLayout);
+  const exported = JSON.parse(await page.evaluate(() => window.__niriDemo.serialize()));
+  expect(exported.preferences).toMatchObject({
+    theme: "warm",
+    density: "compact",
+    dragPreview: "element",
+    flush: true,
+    overflow: true,
+  });
   // Turning flush off restores default spacing.
   await prefs.locator('[data-preference="flush"]').uncheck();
   await expect.poll(() =>
     page.evaluate(() => window.__niriDemo.handle.layout.options.padding),
   ).toBeGreaterThan(0);
+});
+
+
+test("input priority routes shortcuts/gestures between layout, host and pane; persisted on the doc", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const shortSelect = settings.locator('select[data-settings-field="inputPriorityShortcuts"]');
+  const gestureSelect = settings.locator('select[data-settings-field="inputPriorityGestures"]');
+  await expect(shortSelect).toHaveValue("layout>pane>host");
+  await expect(gestureSelect).toHaveValue("layout>pane>host");
+  expect(await shortSelect.locator("option").evaluateAll((opts) => opts.length)).toBe(6);
+  await shortSelect.selectOption("host>layout>pane");
+  await gestureSelect.selectOption("pane>layout>host");
+  await page.waitForTimeout(120);
+  expect(await page.evaluate(() => (window.__niriDemo.doc() as { inputPriority?: unknown }).inputPriority)).toEqual({
+    shortcuts: ["host", "layout", "pane"],
+    gestures: ["pane", "layout", "host"],
+  });
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toContain(
+    '"inputPriority":{"shortcuts":["host","layout","pane"],"gestures":["pane","layout","host"]}',
+  );
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  // Host-first shortcuts leave Alt+ArrowLeft unprevented (browser Back wins);
+  // F5 is never intercepted. Layout-first default claims Alt+ArrowLeft.
+  await page.evaluate(() => {
+    const probe: Array<{ key: string; prevented: boolean }> = [];
+    (window as unknown as { __keyProbe: typeof probe }).__keyProbe = probe;
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft" || event.key === "F5") {
+        probe.push({ key: event.key, prevented: event.defaultPrevented });
+      }
+    });
+    window.__niriDemo.handle.layout.invalidate();
+  });
+  await page.locator(".nl-pane[data-pane-id=graph] .nl-pane-header").click({ position: { x: 12, y: 10 } });
+  const activeBefore = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((l) => l.id === doc.activeLayerId)?.activePaneId ?? null;
+  });
+  await page.keyboard.press("Alt+ArrowLeft");
+  const hostProbe = await page.evaluate(() => {
+    const probe = (window as unknown as { __keyProbe: Array<{ key: string; prevented: boolean }> }).__keyProbe;
+    const synthetic = new KeyboardEvent("keydown", { key: "F5", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(synthetic);
+    return { probe, f5Prevented: synthetic.defaultPrevented };
+  });
+  expect(hostProbe.probe.find((item) => item.key === "ArrowLeft")).toEqual({
+    key: "ArrowLeft",
+    prevented: false,
+  });
+  expect(hostProbe.f5Prevented).toBe(false);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return doc.layers.find((l) => l.id === doc.activeLayerId)?.activePaneId ?? null;
+    }),
+  ).toBe(activeBefore);
+
+  // Pane-first shortcuts/gestures: demo/layout shortcuts are skipped and
+  // pointerdown inside pane content is not activated by the layout adapter.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "set-input-priority",
+      inputPriority: { shortcuts: ["pane", "layout", "host"], gestures: ["pane", "layout", "host"] },
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const nodeCount = () => page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
+  const beforeAdd = await nodeCount();
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(100);
+  expect(await nodeCount()).toBe(beforeAdd);
+  // Host-first gestures: dragging a pane header does not start a layout drag.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "set-input-priority",
+      inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["host", "layout", "pane"] },
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const symbolsHeader = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
+  await page.mouse.move(symbolsHeader.x + 20, symbolsHeader.y + symbolsHeader.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(symbolsHeader.x + 40, symbolsHeader.y - 10, { steps: 4 });
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+  await expect(page.locator(".nl-root.is-dragging")).toHaveCount(0);
+  await page.mouse.up();
+
+  // Restore default layout-first: Alt+t works and Alt+ArrowLeft is prevented.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "set-input-priority",
+      inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] },
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await page.locator(".nl-pane[data-pane-id=graph] .nl-pane-header").click({ position: { x: 12, y: 10 } });
+  await page.keyboard.press("Alt+t");
+  await expect.poll(nodeCount).toBe(beforeAdd + 1);
+  await page.keyboard.press("Alt+ArrowLeft");
+  expect(
+    await page.evaluate(() => {
+      const probe = (window as unknown as { __keyProbe: Array<{ key: string; prevented: boolean }> }).__keyProbe;
+      return probe.filter((item) => item.key === "ArrowLeft").at(-1);
+    }),
+  ).toEqual({ key: "ArrowLeft", prevented: true });
+});
+
+test("root settings remembers its scroll position across close/switch/reopen", async ({ page }) => {
+  await open(page);
+  const rootLabel = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label');
+  await rootLabel.click();
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  const scrollBody = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body");
+  const target = await scrollBody.evaluate((el) => {
+    const max = el.scrollHeight - el.clientHeight;
+    const next = Math.min(max, 240);
+    el.scrollTop = next;
+    return next;
+  });
+  expect(target).toBeGreaterThan(100);
+  await page.waitForTimeout(280);
+  await rootLabel.click();
+  await expect(settings).toHaveCount(0);
+  // Open another pipe's settings in between, then reopen root.
+  const nestedLabel = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label');
+  await page.waitForTimeout(280);
+  await nestedLabel.click();
+  await expect(page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings')).toBeVisible();
+  await page.waitForTimeout(280);
+  await nestedLabel.click();
+  await page.waitForTimeout(280);
+  await rootLabel.click();
+  await expect(settings).toBeVisible();
+  const restored = await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").evaluate((el) => el.scrollTop);
+  expect(Math.abs(restored - target)).toBeLessThan(4);
+  // An explicit tab jump (import) still scrolls to its target instead of
+  // blindly restoring the old offset.
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await page.evaluate(() => window.__niriDemo.runAction("import"));
+  await expect(page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings')).toBeVisible();
 });

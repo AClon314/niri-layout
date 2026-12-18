@@ -716,6 +716,23 @@ body {
   gap: 8px;
 }
 
+.host-preferences-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--layout-pane-border);
+}
+
+.preferences-heading {
+  margin: 0;
+  font: 600 var(--layout-font-size-sm, 12px) / 1.35 var(--layout-font-family);
+  color: var(--text-strong, var(--fg));
+}
+
+.import-copy-status {
+  align-self: center;
+  font-size: var(--layout-font-size-xs, 11px);
+}
+
 .preferences-note {
   margin: 0 0 2px;
   font-size: var(--layout-font-size-sm, 11px);

@@ -60,6 +60,10 @@ export interface LayoutControlsHandle {
   setShowSplitters(visible: boolean): void;
   /** Switch drag preview between compact label chip and whole-DOM clone. */
   setDragPreview(mode: "label" | "element"): void;
+  /** Runtime exclusive input mode: layout shortcuts/gestures yield to the active pane. */
+  setInputExclusive(enabled: boolean): void;
+  toggleInputExclusive(): void;
+  readonly inputExclusive: boolean;
   /** Theme control: auto follows prefers-color-scheme between day/night. */
   setTheme(mode: ThemeMode): void;
   readonly themeMode: ThemeMode;

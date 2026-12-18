@@ -77,12 +77,112 @@ export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 
 /**
  * Global drag-out behavior: when a pane/pipe/tab is dragged outside the
- * layout root, `"none"` (default, omitted) keeps the in-layout detach/wrap
- * behavior; `"layer" | "pip" | "window" | "tab"` asks the host to pop the
- * dragged branch out with that surface method. Global, not inherited.
+ * layout root, `"pip"` (default, omitted) asks the host to pop the dragged
+ * branch out as a Document Picture-in-Picture window; `"layer" | "window" |
+ * "tab"` select other surfaces; `"none"` disables drag-out pop-out and keeps
+ * the in-layout detach/wrap behavior. Global, not inherited.
  */
 export type DragOutPopoutAction = "none" | "layer" | "pip" | "window" | "tab";
-export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "none";
+export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "pip";
+
+/**
+ * Who receives an interaction (keyboard shortcut or pointer/touch gesture)
+ * when several layers can consume the same input. Global document property,
+ * never inherited by pipes. Order is highest priority first.
+ * - `"layout"`: niri-layout handlers (shortcuts / drag-resize gestures).
+ * - `"host"`: the host system/browser (browser back/forward, refresh, native
+ *   controls); layout leaves the event unprevented.
+ * - `"pane"`: the active pane's inner application (iframe/game/editor raw
+ *   input; equivalent to exclusive mode).
+ */
+export type InputPriorityScope = "layout" | "host" | "pane";
+export const INPUT_PRIORITY_SCOPES: readonly InputPriorityScope[] = [
+  "layout",
+  "host",
+  "pane",
+];
+
+export interface InputPriority {
+  /** Ordered shortcut consumers, highest priority first. */
+  shortcuts: InputPriorityScope[];
+  /** Ordered pointer/touch gesture consumers, highest priority first. */
+  gestures: InputPriorityScope[];
+}
+
+/** Default: niri-layout wins shortcuts and gestures, then pane, then host. */
+export const DEFAULT_INPUT_PRIORITY: InputPriority = {
+  shortcuts: ["layout", "pane", "host"],
+  gestures: ["layout", "pane", "host"],
+};
+
+export function isInputPriorityScope(value: unknown): value is InputPriorityScope {
+  return value === "layout" || value === "host" || value === "pane";
+}
+
+function isPriorityOrder(value: unknown): value is InputPriorityScope[] {
+  if (!Array.isArray(value) || value.length !== INPUT_PRIORITY_SCOPES.length) return false;
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isInputPriorityScope(item) || seen.has(item)) return false;
+    seen.add(item);
+  }
+  return INPUT_PRIORITY_SCOPES.every((scope) => seen.has(scope));
+}
+
+export function isInputPriority(value: unknown): value is InputPriority {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return isPriorityOrder(record.shortcuts) && isPriorityOrder(record.gestures);
+}
+
+export function sameInputPriority(
+  a: unknown,
+  b: unknown = DEFAULT_INPUT_PRIORITY,
+): boolean {
+  if (!isInputPriority(a) || !isInputPriority(b)) return false;
+  return (
+    a.shortcuts.length === b.shortcuts.length &&
+    a.gestures.length === b.gestures.length &&
+    a.shortcuts.every((scope, index) => scope === b.shortcuts[index]) &&
+    a.gestures.every((scope, index) => scope === b.gestures[index])
+  );
+}
+
+/** Clone a valid input priority or return a fresh default copy. */
+export function resolveInputPriority(doc: LayoutDoc): InputPriority {
+  const value = doc.inputPriority;
+  if (isInputPriority(value)) {
+    return {
+      shortcuts: [...value.shortcuts],
+      gestures: [...value.gestures],
+    };
+  }
+  return {
+    shortcuts: [...DEFAULT_INPUT_PRIORITY.shortcuts],
+    gestures: [...DEFAULT_INPUT_PRIORITY.gestures],
+  };
+}
+
+/** Highest-priority consumer for a channel ("shortcuts" or "gestures"). */
+export function resolveInputPriorityWinner(
+  doc: LayoutDoc,
+  channel: keyof InputPriority,
+): InputPriorityScope {
+  return resolveInputPriority(doc)[channel][0] ?? "layout";
+}
+
+/** True when `scope` ranks above every listed competitor for `channel`. */
+export function inputPriorityPrefers(
+  doc: LayoutDoc,
+  channel: keyof InputPriority,
+  scope: InputPriorityScope,
+  competitor: InputPriorityScope,
+): boolean {
+  const order = resolveInputPriority(doc)[channel];
+  const a = order.indexOf(scope);
+  const b = order.indexOf(competitor);
+  return a >= 0 && b >= 0 && a < b;
+}
 
 /**
  * Global visual layout mode for tab strips. `false` (default, omitted): every
@@ -263,8 +363,10 @@ export interface LayoutDoc {
   doubleClickInterval?: number;
   /** Global long-press duration in ms for mouse/touch/pen (default 500 / omitted). */
   longPressDuration?: number;
-  /** Global drag-out surface choice (default `"none"` / omitted = keep in-layout detach). */
+  /** Global drag-out surface choice (default `"pip"` / omitted = PiP). */
   dragOutPopout?: DragOutPopoutAction;
+  /** Global input routing priority for shortcuts and gestures (not inherited). */
+  inputPriority?: InputPriority;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -326,8 +428,10 @@ export interface CreateLayoutInput {
   doubleClickInterval?: number;
   /** Global long-press duration in ms (default 500). */
   longPressDuration?: number;
-  /** Global drag-out surface choice (default `"none"`). */
+  /** Global drag-out surface choice (default `"pip"`). */
   dragOutPopout?: DragOutPopoutAction;
+  /** Global input routing priority for shortcuts and gestures. */
+  inputPriority?: InputPriority;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -649,10 +753,14 @@ export function resolveDoubleClickInterval(doc: LayoutDoc): number {
     : DEFAULT_DOUBLE_CLICK_INTERVAL;
 }
 
-/** Global drag-out surface choice (default `"none"` = keep in-layout detach). */
+/** Global drag-out surface choice (default `"pip"`). `"none"` disables pop-out. */
 export function resolveDragOutPopout(doc: LayoutDoc): DragOutPopoutAction {
   const value = doc.dragOutPopout;
-  return value === "layer" || value === "pip" || value === "window" || value === "tab"
+  return value === "none" ||
+    value === "layer" ||
+    value === "pip" ||
+    value === "window" ||
+    value === "tab"
     ? value
     : DEFAULT_DRAG_OUT_POPOUT;
 }

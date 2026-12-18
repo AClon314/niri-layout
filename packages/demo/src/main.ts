@@ -31,6 +31,7 @@ import {
   planLayoutAction,
   planPaneInsertion,
   removablePipeOf as coreRemovablePipeOf,
+  resolveInputPriority,
   resolvePipeTraits,
   rootBranchInsertIndex,
   serialize,
@@ -277,8 +278,7 @@ const INTERACTION: InteractionConfig = {
     const paneId = info.isPipe ? firstPaneInSubtree(docNow, info.nodeId) : info.nodeId;
     if (!paneId) return false;
     commit(`focus-pane ${paneId}`, [{ type: "focus-pane", paneId }]);
-    openPopout(info.popout);
-    return true;
+    return openPopout(info.popout);
   },
 };
 
@@ -810,10 +810,6 @@ function addPipe(): void {
   addPipeOfKind();
 }
 
-function addHistoryPane(): void {
-  insertNewPane({ kind: "history" });
-}
-
 function addShellPane(): void {
   insertNewPane({ kind: "shell" });
 }
@@ -1054,8 +1050,64 @@ function switchScenario(next: ScenarioId): void {
   notify(t("demo.notifications.scenarioLoaded", { scenario: scenarioId }), "info");
 }
 
+function collectExportPreferences(): Record<string, unknown> {
+  return {
+    theme: themeMode,
+    density: densityMode,
+    dragPreview: dragPreviewMode,
+    shellEditor: shellEditorMode,
+    language: localePreference,
+    flush: flushLayout,
+    overflow: allowLayoutOverflow,
+  };
+}
+
+/** Copy/Export JSON: the pure LayoutDoc fields plus host preferences. */
+function exportJson(): string {
+  const layout = JSON.parse(serialize(docForStorage())) as Record<string, unknown>;
+  layout.preferences = collectExportPreferences();
+  return JSON.stringify(layout);
+}
+
+function applyImportedPreferences(raw: unknown): string[] {
+  if (raw === undefined) return [];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return ["preferences: expected an object"];
+  }
+  const prefs = raw as Record<string, unknown>;
+  const errors: string[] = [];
+  const pickEnum = <T extends string>(
+    key: string,
+    allowed: readonly T[],
+    apply: (value: T) => void,
+  ): void => {
+    const value = prefs[key];
+    if (value === undefined) return;
+    if (typeof value === "string" && allowed.includes(value as T)) apply(value as T);
+    else errors.push(`preferences.${key}: invalid value`);
+  };
+  pickEnum("theme", THEME_ORDER, setThemeMode);
+  pickEnum("density", DENSITY_ORDER, setDensityMode);
+  pickEnum("dragPreview", ["label", "element"] as const, (value) =>
+    setDragPreviewMode(value),
+  );
+  pickEnum("shellEditor", ["auto", "plain"] as const, (value) =>
+    setShellEditorMode(value),
+  );
+  pickEnum("language", LOCALE_PREFERENCES, (value) => setLocalePreference(value));
+  const pickBool = (key: string, apply: (value: boolean) => void): void => {
+    const value = prefs[key];
+    if (value === undefined) return;
+    if (typeof value === "boolean") apply(value);
+    else errors.push(`preferences.${key}: expected boolean`);
+  };
+  pickBool("flush", setFlushLayout);
+  pickBool("overflow", setAllowLayoutOverflow);
+  return errors;
+}
+
 async function copyJson(): Promise<void> {
-  const json = serialize(docForStorage());
+  const json = exportJson();
   lastCommand = "copy-json";
   renderStatus();
   try {
@@ -1074,9 +1126,26 @@ function applyImport(rawInput: string): void {
     return;
   }
   closeAllSurfaces();
-  const { doc, errors } = deserialize(raw);
+  let layoutRaw = raw;
+  let importedPreferences: unknown;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      if ("preferences" in record) {
+        importedPreferences = record.preferences;
+        const { preferences: _preferences, ...layout } = record;
+        layoutRaw = JSON.stringify(layout);
+      }
+    }
+  } catch {
+    // deserialize reports the parse error consistently below.
+  }
+  const { doc, errors } = deserialize(layoutRaw);
   history.reset(doc);
   handle.layout.update(history.doc);
+  const preferenceErrors = applyImportedPreferences(importedPreferences);
+  errors.push(...preferenceErrors);
   lastCommand = errors.length > 0 ? `import · repaired ${errors.length} issue(s)` : "import";
   renderStatus();
   renderLayers();
@@ -1396,19 +1465,19 @@ function popoutMountOptions() {
   };
 }
 
-function openPopout(kind: SurfaceKind): void {
+function openPopout(kind: SurfaceKind): boolean {
   const existing = [...surfaces.entries()].find(([, record]) => record.popout);
   if (existing) {
     const [existingLayerId, existingRecord] = existing;
     const sameLayerToggle = kind === "layer" && existingRecord.kind === "layer";
     closeSurface(existingLayerId);
-    if (sameLayerToggle) return;
+    if (sameLayerToggle) return true;
   }
 
   const origin = popupTargetOf(history.doc);
   if (!origin) {
     notify(t("demo.notifications.selectPane"), "warn");
-    return;
+    return false;
   }
   const rootPipe: Pipe = {
     kind: "pipe",
@@ -1436,7 +1505,7 @@ function openPopout(kind: SurfaceKind): void {
   ];
   if (!history.applyBatch(commands, `pop-out ${kind}`)) {
     notify(t("demo.notifications.popoutFailed", { kind, message: "active branch not movable" }), "warn");
-    return;
+    return false;
   }
   const record: SurfaceRecord = {
     kind,
@@ -1452,7 +1521,7 @@ function openPopout(kind: SurfaceKind): void {
   if (kind === "layer") {
     refreshChrome();
     handle.controls.focusPane(origin.activePaneId);
-    return;
+    return true;
   }
 
   try {
@@ -1472,6 +1541,7 @@ function openPopout(kind: SurfaceKind): void {
     record.detached = Boolean(getLayer(history.doc, origin.layerId)?.detached);
     record.opened = record.detached;
     refreshChrome();
+    return record.opened;
   } catch (error) {
     surfaces.delete(origin.layerId);
     restorePopoutRecord(origin.layerId, record);
@@ -1484,6 +1554,7 @@ function openPopout(kind: SurfaceKind): void {
       }),
       "warn",
     );
+    return false;
   }
 }
 
@@ -1556,16 +1627,16 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
   {
     id: "history-pane",
-    label: "History pane",
-    hint: "Insert a live operation-history pane",
+    label: "Jump to history",
+    hint: "Open the operation history in root settings",
     category: "Panes",
     defaultKeys: actionKeys("history-pane"),
-    run: addHistoryPane,
+    run: () => openRootSettingsTab("history"),
   },
   {
     id: "shell-pane",
     label: "JS shell pane",
-    hint: "Insert a JS eval shell pane",
+    hint: "Insert a JS evaluation shell pane",
     category: "Panes",
     defaultKeys: actionKeys("shell-pane"),
     run: addShellPane,
@@ -1583,7 +1654,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "group-meta",
     label: "Group: —",
-    hint: "Cycle the active pipe's label + colour (set-pipe-meta)",
+    hint: "Randomly switch the active pipe's label + color (set-pipe-meta + OKLCH hue)",
     category: "Layout",
     defaultKeys: actionKeys("group-meta"),
     run: cycleGroupMeta,
@@ -1592,7 +1663,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "copy",
     label: "Copy JSON",
-    hint: "Copy serialize(doc) to the clipboard",
+    hint: "Copy layout + preferences JSON to the clipboard",
     category: "Layout",
     defaultKeys: actionKeys("copy"),
     run: () => void copyJson(),
@@ -1600,7 +1671,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "import",
     label: "Import",
-    hint: "Paste a layout doc and load it",
+    hint: "Paste and load a layout JSON document (with preferences)",
     category: "Layout",
     defaultKeys: actionKeys("import"),
     run: () => openImportTab(),
@@ -1648,8 +1719,8 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
   {
     id: "popout-layer",
-    label: "Layer",
-    hint: "Pop out: focus the overlay layer in this document",
+    label: "Pop out",
+    hint: "Pop out the active root branch (drag-out default: PiP)",
     category: "Pop out",
     defaultKeys: actionKeys("popout-layer"),
     run: () => openPopout("layer"),
@@ -1701,7 +1772,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "drag-preview",
     label: "Drag: title",
-    hint: "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (G)",
+    hint: "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone",
     category: "View",
     defaultKeys: actionKeys("drag-preview"),
     run: cycleDragPreview,
@@ -1725,7 +1796,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "help",
     label: "Help",
-    hint: "Show keyboard, pointer and model help (?)",
+    hint: "Show keyboard, pointer and model help (F1)",
     category: "Help",
     defaultKeys: actionKeys("help"),
     run: toggleHelp,
@@ -2256,13 +2327,16 @@ function refreshPreferencesControls(): void {
   for (const refresh of preferenceControls) refresh();
 }
 
-function renderPreferencesPanel(slot: HTMLElement): () => void {
+function renderHostPreferences(slot: HTMLElement): () => void {
   const registered: Array<() => void> = [];
-  const wrap = div("settings-tab-panel preferences-panel");
+  const wrap = div("host-preferences-panel preferences-panel");
+  const heading = document.createElement("h3");
+  heading.className = "preferences-heading";
+  heading.textContent = t("demo.preferences.heading");
   const note = document.createElement("p");
   note.className = "muted preferences-note";
   note.textContent = t("demo.preferences.note");
-  wrap.appendChild(note);
+  wrap.append(heading, note);
 
   const selectRow = (
     key: string,
@@ -2440,7 +2514,9 @@ function renderImportPanel(slot: HTMLElement): () => void {
   fill.id = "import-fill";
   fill.className = "btn";
   fill.textContent = t("demo.importSheet.fill");
-  actions.append(apply, fill);
+  const status = document.createElement("span");
+  status.className = "import-copy-status muted";
+  actions.append(apply, fill, status);
   wrap.append(note, textarea, actions);
   slot.replaceChildren(wrap);
   const onInput = (): void => {
@@ -2448,9 +2524,18 @@ function renderImportPanel(slot: HTMLElement): () => void {
   };
   textarea.addEventListener("input", onInput);
   const onApply = (): void => applyImport(textarea.value);
-  const onFill = (): void => {
-    textarea.value = serialize(docForStorage());
-    importDraft = textarea.value;
+  const onFill = async (): Promise<void> => {
+    const json = exportJson();
+    textarea.value = json;
+    importDraft = json;
+    status.textContent = "";
+    try {
+      await navigator.clipboard.writeText(json);
+      status.textContent = t("demo.importSheet.copied");
+      notify(t("demo.notifications.jsonCopied"), "info");
+    } catch {
+      status.textContent = t("demo.importSheet.copyBlocked");
+    }
   };
   apply.addEventListener("click", onApply);
   fill.addEventListener("click", onFill);
@@ -2517,15 +2602,6 @@ const demoHooks = createDemoPaneHooks({
   shellHost: demoShellHost,
   loadEditor: loadCodeMirrorEditor,
   shouldLoadEditor: () => shellEditorMode === "auto",
-  renderHistory: (pane, slot) =>
-    renderHistoryPane(pane, slot, {
-      history,
-      describe,
-      undo: () => undo(),
-      redo: () => redo(),
-      undoTo: jumpHistoryTo,
-      t,
-    }),
   closePane: (paneId) => {
     commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
   },
@@ -2574,6 +2650,19 @@ handle = mountLayout(layoutEl, {
       if (!context.root) return [];
       return [
         {
+          id: "history",
+          label: t("demo.settingsTabs.history.label"),
+          render: (slot) =>
+            renderHistoryPane("root-settings", slot, {
+              history,
+              describe,
+              undo: () => undo(),
+              redo: () => redo(),
+              undoTo: jumpHistoryTo,
+              t,
+            }),
+        },
+        {
           id: "keys",
           label: t("demo.settingsTabs.keys.label"),
           render: (slot) => renderShortcutsPanel(slot),
@@ -2583,12 +2672,11 @@ handle = mountLayout(layoutEl, {
           label: t("demo.settingsTabs.import.label"),
           render: (slot) => renderImportPanel(slot),
         },
-        {
-          id: "preferences",
-          label: t("demo.settingsTabs.preferences.label"),
-          render: (slot) => renderPreferencesPanel(slot),
-        },
       ];
+    },
+    renderPipePreferences(_pipe, slot, context) {
+      if (!context.root) return;
+      return renderHostPreferences(slot);
     },
     renderPipeSettingsActions(pipe, slot, context) {
       if (!context.root) return;
@@ -2886,6 +2974,34 @@ window.addEventListener(
   true,
 );
 
+function shortcutsAllowedByPriority(): boolean {
+  if (!handle || handle.controls.inputExclusive) return false;
+  return resolveInputPriority(history.doc).shortcuts[0] === "layout";
+}
+
+// Demo action shortcuts are captured before the layout's default keymap so
+// explicitly assigned demo actions (e.g. Alt+H history, Alt+L overlay) win the
+// shared combo; unbound combos continue to the layout adapter.
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (!shortcutsAllowedByPriority()) return;
+    const target = event.target;
+    const typing =
+      target instanceof HTMLElement &&
+      target.closest("input, textarea, select, [contenteditable='true']") !== null;
+    if (typing) return;
+    const actionId = shortcuts.match(event);
+    if (!actionId) return;
+    const action = actionById.get(actionId);
+    if (!action || (action.enabled && !action.enabled())) return;
+    event.preventDefault();
+    event.stopPropagation();
+    action.run();
+  },
+  true,
+);
+
 window.addEventListener("keydown", (event) => {
   const target = event.target;
   const typing =
@@ -2905,22 +3021,12 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (typing) return;
-  // Keep browser Back/Forward off the demo while Alt is the layout Mod.
+  if (!shortcutsAllowedByPriority()) return;
+  // Keep browser Back/Forward off the demo while Alt is the layout Mod and
+  // layout owns shortcut priority (host-first mode leaves browser navigation).
   if (event.altKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     event.preventDefault();
   }
-
-  // Exclusive panes own raw input (e.g. iframe games); let their own handlers
-  // see the keyboard event instead of firing layout/demo shortcuts.
-  const activePane = activePaneOf(history.doc);
-  if (activePane && handle?.controls.isPaneExclusive(activePane.id)) return;
-  const actionId = shortcuts.match(event);
-  if (!actionId) return;
-  const action = actionById.get(actionId);
-  if (!action) return;
-  if (action.enabled && !action.enabled()) return;
-  event.preventDefault();
-  action.run();
 });
 
 window.addEventListener("pagehide", flushSave);
@@ -2934,6 +3040,8 @@ declare global {
       history: LayoutHistory;
       doc(): LayoutDoc;
       serialize(): string;
+      layoutJson(): string;
+      runAction(id: string): boolean;
       surface(): string;
       scenario(): string;
     };
@@ -2944,7 +3052,15 @@ window.__niriDemo = {
   handle,
   history,
   doc: () => history.doc,
-  serialize: () => serialize(docForStorage()),
+  serialize: () => exportJson(),
+  layoutJson: () => serialize(docForStorage()),
+  runAction: (id: string) => {
+    const action = actionById.get(id);
+    if (!action) return false;
+    if (action.enabled && !action.enabled()) return false;
+    action.run();
+    return true;
+  },
   surface: () => surfaceKindSummary(),
   scenario: () => scenarioId,
 };
