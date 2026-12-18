@@ -15,18 +15,19 @@ async function cycleStrip(page: Page, pipeId: string): Promise<void> {
   const settings = page.locator(`.nl-pipe.is-settings-open[data-node-id="${pipeId}"]`);
   const alreadyOpen = (await settings.count()) > 0;
   if (!alreadyOpen) await label.click();
-  const select = page.locator(
-    `.nl-pipe.is-settings-open .nl-pipe-settings select[data-settings-field="stripPosition"]`,
-  );
   const order = ["bottom", "top", "left", "right"] as const;
-  // Non-root fields show the inherit placeholder as "" until overridden, so
-  // cycle from the resolved geometry trait rather than the raw select value.
+  // Non-root fields show the inherit option as "" until overridden, so cycle
+  // from the resolved geometry trait rather than the raw radio checked value.
   const current = (await page.evaluate(
     (id) => window.__niriDemo.handle.geometry.byId.get(id)?.stripPosition,
     pipeId,
   )) as (typeof order)[number];
   const next = order[(order.indexOf(current) + 1) % order.length]!;
-  await select.selectOption(next);
+  await page
+    .locator(
+      `.nl-pipe.is-settings-open .nl-pipe-settings input[type="radio"][data-settings-field="stripPosition"][value="${next}"]`,
+    )
+    .check();
   await page.waitForTimeout(120);
   if (!alreadyOpen) {
     await label.click();

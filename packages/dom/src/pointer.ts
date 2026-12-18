@@ -70,6 +70,8 @@ export interface InteractionHost {
     entries: ReadonlyArray<{ nodeId: NodeId; size?: number; crossSize?: number }> | null,
   ): void;
   addPaneToPipe(pipeId: NodeId): void;
+  /** Toggle a nested pipe group in the global single tabs bar. */
+  toggleTabGroup(pipeId: NodeId): void;
   /** Group strip name tab (`pipeName`) was activated. */
   pipeLabelClick(pipeId: NodeId): void;
   /** Open / close the built-in pipe settings tab (null closes it). */
@@ -840,7 +842,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (earlyTarget instanceof Element && event.button === 1) {
       if (middleClickClose) {
         const chip = earlyTarget.closest<HTMLElement>(CHIPS);
-        if (chip && !chip.classList.contains("is-settings-tab") && chip.dataset.childId) {
+        if (
+          chip &&
+          !chip.classList.contains("is-settings-tab") &&
+          !chip.classList.contains("nl-single-tab-group-header") &&
+          chip.dataset.childId
+        ) {
           event.preventDefault();
           event.stopPropagation();
           closeStripTab(chip.dataset.childId);
@@ -898,6 +905,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const chip = target.closest<HTMLElement>(CHIPS);
     if (chip) {
       suppressClick = false;
+      // Single-bar nested group headers are disclosure buttons, not drag chips.
+      if (chip.classList.contains("nl-single-tab-group-header")) return;
       // Embedded settings-panel tabs are protected runtime tabs, never doc chips.
       if (chip.closest(".nl-pipe-settings") || chip.closest(".nl-settings-panel")) return;
       // Custom chip content may embed its own control/opt-out region; keep
@@ -2080,6 +2089,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (pipeId) host.pipeLabelClick(pipeId);
       return;
     }
+    const groupToggle = target.closest<HTMLElement>("[data-single-tab-group]");
+    if (groupToggle?.dataset.singleTabGroup) {
+      event.preventDefault();
+      host.toggleTabGroup(groupToggle.dataset.singleTabGroup);
+      return;
+    }
     const tab = target.closest<HTMLElement>(CHIPS);
     if (tab) {
       if (target !== tab) {
@@ -2316,6 +2331,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (splitter?.dataset.nodeId) return `splitter:${splitter.dataset.nodeId}`;
     const label = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (label?.dataset.pipeId) return `label:${label.dataset.pipeId}`;
+    if (target.closest("[data-single-tab-group]")) return null;
     const chip = target.closest<HTMLElement>(CHIPS);
     if (chip?.dataset.childId) return `chip:${chip.dataset.childId}`;
     const header = target.closest<HTMLElement>(".nl-pane-header");

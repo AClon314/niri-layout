@@ -25,6 +25,35 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   }
   await expect(page.locator('#actions button[data-action="undo"]')).toHaveText("↶");
   await expect(page.locator('#actions button[data-action="redo"]')).toHaveText("↷");
+  // Toolbar is one horizontally scrollable row, grouped with current-state
+  // indicators first and scenario/lang/copy/popout later.
+  const toolbarLayout = await page.evaluate(() => {
+    const actions = document.querySelector("#actions") as HTMLElement;
+    const style = getComputedStyle(actions);
+    const groups = Array.from(actions.querySelectorAll<HTMLElement>(":scope > .toolbar-group")).map(
+      (group) => group.dataset.toolbarGroup,
+    );
+    const firstAction = actions.querySelector("button[data-action]") as HTMLElement | null;
+    const stateGroup = actions.querySelector('.toolbar-group[data-toolbar-group="state"]') as HTMLElement;
+    const select = document.querySelector("#add-kind-select") as HTMLElement;
+    return {
+      groups,
+      flexWrap: style.flexWrap,
+      overflowX: style.overflowX,
+      firstAction: firstAction?.dataset.action,
+      stateText: stateGroup?.textContent ?? "",
+      addSelectWidth: select.getBoundingClientRect().width,
+      dividers: actions.querySelectorAll(".divider").length,
+    };
+  });
+  expect(toolbarLayout.groups).toEqual(["state", "layout", "context", "popout"]);
+  expect(toolbarLayout.flexWrap).toBe("nowrap");
+  expect(toolbarLayout.overflowX).toBe("auto");
+  expect(toolbarLayout.firstAction).toBe("pipe-flow");
+  expect(toolbarLayout.stateText).toContain("Theme:");
+  expect(toolbarLayout.stateText).toContain("Density:");
+  expect(toolbarLayout.addSelectWidth).toBeLessThanOrEqual(90);
+  expect(toolbarLayout.dividers).toBe(0);
   const dragButton = page.locator('#actions button[data-action="drag-preview"]');
   await expect(dragButton).toHaveText("Drag: title");
   await dragButton.click();

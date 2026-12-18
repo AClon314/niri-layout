@@ -438,12 +438,14 @@ body {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: calc(var(--ui-space) + 2px);
+  flex-wrap: nowrap;
+  gap: calc(var(--ui-space) + 4px);
   padding: 6px 12px;
   background: linear-gradient(180deg, var(--toolbar-bg), var(--toolbar-bg-2));
   border-bottom: 1px solid var(--line);
   position: relative;
   z-index: 20;
+  min-width: 0;
 }
 
 .brand {
@@ -471,20 +473,30 @@ body {
 
 .actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: calc(var(--ui-space) / 2);
+  gap: calc(var(--ui-space) + 6px);
   flex: 1 1 auto;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding-bottom: 2px;
 }
-
-.actions .divider {
-  width: 1px;
-  align-self: stretch;
-  min-height: 18px;
-  margin: 0 4px;
+.actions::-webkit-scrollbar { height: 6px; }
+.actions::-webkit-scrollbar-thumb {
   background: var(--line);
+  border-radius: 999px;
 }
+.toolbar-group {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: calc(var(--ui-space) / 2);
+  flex: 0 0 auto;
+}
+.toolbar > .btn-icon { flex: 0 0 auto; }
 
 .actions .tool-label {
   padding: 0 2px;
@@ -606,6 +618,13 @@ body {
   outline-offset: 1px;
 }
 .add-panes-field { gap: 4px; padding: 0 3px 0 6px; }
+.add-panes-field select {
+  width: 86px;
+  max-width: 86px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.add-panes-field input[type="number"] { width: 42px; }
 .add-panes-field .btn.add-panes-button {
   min-width: var(--ui-control);
   min-height: calc(var(--ui-control) - 8px);

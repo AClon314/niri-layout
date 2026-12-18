@@ -553,6 +553,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const settingsSelection = new Set<NodeId>();
   const settingsActiveTab = new Map<NodeId, string>();
   const settingsTreeCollapsed = new Set<NodeId>();
+  const singleTabsCollapsed = new Set<NodeId>();
   const settingsPaneOrder = new Map<NodeId, string[]>();
   const settingsPaneSizes = new Map<string, number>();
   const settingsPaneWidths = new Map<NodeId, number>(); // px; default 720 capped by root maxLength
@@ -825,6 +826,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   function render(): void {
     if (destroyed) return;
+    if (!resolveSingleTabsBar(currentDoc)) singleTabsCollapsed.clear();
     if (ownsContainerLabel) container.setAttribute("aria-label", t("dom.root.ariaLabel"));
     measure = measureOptions(container, userOptions);
     let expandedOverrides: { sizes?: Record<NodeId, number>; crossSizes?: Record<NodeId, number> } | null = null;
@@ -1167,6 +1169,279 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     return nodeDisplayTitle(currentDoc, childId);
   }
 
+  const SINGLE_BAR_GROUP_PALETTE = [
+    "#4aa8ff",
+    "#5eead4",
+    "#c39dff",
+    "#f0b072",
+    "#8fd47a",
+    "#f472b6",
+    "#facc15",
+    "#38bdf8",
+  ] as const;
+
+  function singleBarGroupColor(pipe: Pipe): string {
+    if (pipe.color) return cssColor(pipe.color);
+    let hash = 0;
+    for (let index = 0; index < pipe.id.length; index += 1) {
+      hash = (Math.imul(hash, 31) + pipe.id.charCodeAt(index)) >>> 0;
+    }
+    return SINGLE_BAR_GROUP_PALETTE[hash % SINGLE_BAR_GROUP_PALETTE.length]!;
+  }
+
+  function singleBarPaneCount(pipeId: NodeId, memo: Map<NodeId, number>): number {
+    const cached = memo.get(pipeId);
+    if (cached !== undefined) return cached;
+    const node = currentDoc.nodes[pipeId];
+    if (!node || node.kind !== "pipe") return 0;
+    let count = 0;
+    for (const childId of node.children) {
+      const child = currentDoc.nodes[childId];
+      if (!child) continue;
+      if (child.kind === "pane") count += 1;
+      else count += singleBarPaneCount(childId, memo);
+    }
+    memo.set(pipeId, count);
+    return count;
+  }
+
+  function singleBarGroupPath(pipe: Pipe, activePane: PaneId | null): boolean {
+    return activePane !== null && isAncestor(currentDoc, pipe.id, activePane);
+  }
+
+  function singleBarSignature(
+    pipe: Pipe,
+    activePane: PaneId | null,
+    countMemo: Map<NodeId, number>,
+  ): string {
+    const children = pipe.children
+      .map((childId) => {
+        const child = currentDoc.nodes[childId];
+        if (!child) return "";
+        if (child.kind === "pane") {
+          return `p:${child.id}:${child.title ?? ""}:${child.paneType ?? ""}:${activePane === child.id ? "1" : "0"}`;
+        }
+        const collapsed = singleTabsCollapsed.has(childId);
+        const activePath = singleBarGroupPath(child, activePane);
+        return `g:${child.id}:${child.label ?? ""}:${child.color ?? ""}:${collapsed ? "c" : "e"}:${activePath ? "a" : "-"}:${singleBarPaneCount(childId, countMemo)}:{${singleBarSignature(child, activePane, countMemo)}}`;
+      })
+      .join("|");
+    return `${pipe.id}:${pipe.label ?? ""}:${pipe.color ?? ""}:${children}`;
+  }
+
+  function syncSingleTabsBar(
+    record: PipeRecord,
+    pipe: Pipe,
+    activePane: PaneId | null,
+    settingsOpen: boolean,
+  ): void {
+    if (!record.strip) return;
+    const countMemo = new Map<NodeId, number>();
+    const key = `single|${i18nRevision()}|${settingsOpen ? "1" : "0"}|${activePane ?? ""}|${singleBarSignature(pipe, activePane, countMemo)}`;
+    if (record.stripKey === key && record.strip.childElementCount > 0) return;
+    const prevTabs = record.strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
+    const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
+    const scrollLeft = prevTabs ? (vertical ? prevTabs.scrollTop : prevTabs.scrollLeft) : 0;
+    const prevActive = record.stripActive;
+    record.stripKey = key;
+    record.stripActive = activePane;
+    record.strip.setAttribute("role", "navigation");
+    record.strip.setAttribute("aria-label", t("dom.strip.group.treeAriaLabel"));
+    for (const cleanup of record.stripCleanups) cleanup();
+    record.stripCleanups = [];
+    record.strip.replaceChildren();
+
+    const tabs = el("div", { className: "nl-pipe-strip-tabs nl-single-tabs-track" });
+    const labelText = pipe.label ?? pipe.id;
+    const settingsLabel = el("button", {
+      className: "nl-pipe-strip-label is-settings-tab" + (settingsOpen ? " is-active" : ""),
+      text: labelText,
+      attrs: {
+        type: "button",
+        role: "tab",
+        "aria-selected": settingsOpen ? "true" : "false",
+        title: t("dom.strip.settingsTab.title", { label: labelText }),
+        "data-pipe-id": record.id,
+        "data-settings-tab": "true",
+        "aria-label": t("dom.strip.settingsTab.ariaLabel", { label: labelText }),
+      },
+    });
+    tabs.appendChild(settingsLabel);
+
+    const leafCache = new Map<string, HTMLElement>();
+    const makeLeaf = (
+      childId: NodeId,
+      parentPipeId: NodeId,
+      proxy = false,
+    ): HTMLElement | null => {
+      const cacheKey = `${proxy ? "proxy" : "leaf"}:${parentPipeId}:${childId}`;
+      const cached = leafCache.get(cacheKey);
+      if (cached) return cached;
+      const childNode = currentDoc.nodes[childId];
+      if (!childNode) return null;
+      const title = nodeDisplayTitle(currentDoc, childId);
+      const active = activePane === childId;
+      const leaf = el("button", {
+        className:
+          "nl-pipe-strip-tab nl-single-tab-leaf" +
+          (proxy ? " nl-single-tab-proxy" : "") +
+          (active ? " is-active" : ""),
+        attrs: {
+          type: "button",
+          role: "tab",
+          "aria-selected": active ? "true" : "false",
+          "data-child-id": childId,
+          "data-child-kind": childNode.kind,
+          "data-pipe-id": parentPipeId,
+          title,
+          "aria-label": title,
+        },
+      });
+      if (!proxy && mountOptions.renderStripChip) {
+        const cleanup = mountOptions.renderStripChip(childNode, leaf, {
+          pipeId: parentPipeId,
+          childId,
+          title,
+          active,
+          kind: childNode.kind,
+          node: childNode,
+        });
+        if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
+      } else {
+        leaf.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: title }));
+      }
+      if (proxy) {
+        leaf.style.setProperty("--group-color", singleBarGroupColor(
+          currentDoc.nodes[parentPipeId]?.kind === "pipe"
+            ? (currentDoc.nodes[parentPipeId] as Pipe)
+            : pipe,
+        ));
+      }
+      leafCache.set(cacheKey, leaf);
+      return leaf;
+    };
+
+    const makeGroup = (
+      groupPipeId: NodeId,
+      parentPipeId: NodeId,
+      depth: number,
+    ): HTMLElement | null => {
+      const groupPipe = currentDoc.nodes[groupPipeId];
+      if (!groupPipe || groupPipe.kind !== "pipe") return null;
+      const collapsed = singleTabsCollapsed.has(groupPipeId);
+      const activePath = singleBarGroupPath(groupPipe, activePane);
+      const groupLabel = groupPipe.label ?? groupPipeId;
+      const count = singleBarPaneCount(groupPipeId, countMemo);
+      const headLabel = t(
+        activePath ? "dom.strip.group.ariaLabelActive" : "dom.strip.group.ariaLabel",
+        { label: groupLabel, count },
+      );
+      const group = el("div", {
+        className:
+          "nl-single-tab-group" +
+          (collapsed ? " is-collapsed" : " is-expanded") +
+          (activePath ? " is-active-path" : ""),
+        attrs: {
+          role: "group",
+          "data-single-tab-group-wrap": groupPipeId,
+          "data-depth": String(depth),
+          "data-collapsed": collapsed ? "true" : "false",
+          "data-active-path": activePath ? "true" : "false",
+          "aria-label": headLabel,
+        },
+      });
+      group.style.setProperty("--nl-group-color", singleBarGroupColor(groupPipe));
+      const header = el("button", {
+        className:
+          "nl-pipe-strip-tab nl-single-tab-group-header" +
+          (activePath ? " is-active-path" : ""),
+        attrs: {
+          type: "button",
+          "aria-expanded": collapsed ? "false" : "true",
+          "aria-label": headLabel,
+          title: t(collapsed ? "dom.strip.group.expandTitle" : "dom.strip.group.collapseTitle", {
+            label: groupLabel,
+            count,
+          }),
+          "data-single-tab-group": groupPipeId,
+          "data-pipe-id": parentPipeId,
+          "data-child-id": groupPipeId,
+          "data-child-kind": "pipe",
+        },
+      });
+      header.append(
+        el("span", { className: "nl-single-tab-group-dot", attrs: { "aria-hidden": "true" } }),
+        el("span", { className: "nl-single-tab-group-label", text: groupLabel }),
+        el("span", { className: "nl-single-tab-group-count", text: String(count) }),
+        el("span", {
+          className: "nl-single-tab-group-chevron",
+          text: "▾",
+          attrs: { "aria-hidden": "true" },
+        }),
+      );
+      group.appendChild(header);
+      if (collapsed) {
+        if (activePath && activePane) {
+          const pos = findNodePosition(currentDoc, activePane);
+          if (pos) {
+            const proxy = makeLeaf(activePane, pos.parentId, true);
+            if (proxy) group.appendChild(proxy);
+          }
+        }
+        return group;
+      }
+      const members = el("div", {
+        className: "nl-single-tab-group-members",
+        attrs: { role: "group" },
+      });
+      for (const childId of groupPipe.children) {
+        const child = currentDoc.nodes[childId];
+        if (!child) continue;
+        if (child.kind === "pipe") {
+          const nested = makeGroup(childId, groupPipeId, depth + 1);
+          if (nested) members.appendChild(nested);
+        } else {
+          const leaf = makeLeaf(childId, groupPipeId);
+          if (leaf) members.appendChild(leaf);
+        }
+      }
+      if (members.childElementCount > 0) group.appendChild(members);
+      return group;
+    };
+
+    for (const childId of pipe.children) {
+      const child = currentDoc.nodes[childId];
+      if (!child) continue;
+      if (child.kind === "pipe") {
+        const group = makeGroup(childId, record.id, 1);
+        if (group) tabs.appendChild(group);
+      } else {
+        const leaf = makeLeaf(childId, record.id);
+        if (leaf) tabs.appendChild(leaf);
+      }
+    }
+
+    const add = el("button", {
+      className: "nl-pipe-strip-add",
+      text: "+",
+      attrs: {
+        type: "button",
+        title: t("dom.strip.addPane.title"),
+        "data-pipe-id": record.id,
+        "aria-label": t("dom.strip.addPane.label"),
+      },
+    });
+    record.strip.append(tabs, add);
+    if (scrollLeft > 0) {
+      if (vertical) tabs.scrollTop = scrollLeft;
+      else tabs.scrollLeft = scrollLeft;
+    }
+    if (activePane && (prevActive !== activePane || prevTabs === null)) {
+      scheduleReveal(record.id);
+    }
+    scheduleStripOverflow(record.id);
+  }
+
   /**
    * The strip lists the special pinned settings tab (pipeName, not closable)
    * plus this pipe's child tabs. Layout: `[scrolling tab track][pinned +]`;
@@ -1179,6 +1454,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const layer = layerOfNode(currentDoc, record.id);
     const activePane = layer?.activePaneId ?? null;
     const settingsOpen = settingsPipeId === record.id;
+    const singleBarRoot =
+      resolveSingleTabsBar(currentDoc) && isRootPipe(currentDoc, record.id);
+    if (singleBarRoot && layer) {
+      syncSingleTabsBar(record, pipe, activePane, settingsOpen);
+      return;
+    }
+    record.strip.setAttribute("role", "tablist");
+    record.strip.removeAttribute("aria-label");
     const entries = pipe.children.map((childId) => {
       const child = currentDoc.nodes[childId];
       const title = nodeTitle(childId);
@@ -1374,7 +1657,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     activate(childId, { by: "settings", camera: "nearest", closeSettings: true });
   }
 
+  function settingsFlowMode(panel: HTMLElement): "scroll" | "tabs" {
+    const inner = panel.querySelector<HTMLElement>(".nl-pipe-settings-pipe");
+    return inner?.dataset.flowMode === "tabs" ? "tabs" : "scroll";
+  }
+
   function syncSettingsActive(panel: HTMLElement, tabId: string): void {
+    const flowMode = settingsFlowMode(panel);
     for (const chip of panel.querySelectorAll<HTMLElement>("[data-settings-embed-tab]")) {
       const active = chip.dataset.settingsEmbedTab === tabId;
       chip.classList.toggle("is-active", active);
@@ -1383,10 +1672,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     for (const pane of panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]")) {
       const active = pane.dataset.settingsPanel === tabId;
       pane.classList.toggle("is-settings-focus", active);
+      const hidden = flowMode === "tabs" && !active;
+      pane.classList.toggle("is-tab-hidden", hidden);
+      pane.setAttribute("aria-hidden", hidden ? "true" : "false");
+      const splitter = panel.querySelector<HTMLElement>(
+        `.nl-settings-splitter[data-settings-splitter="${pane.dataset.settingsPanel ?? ""}"]`,
+      );
+      splitter?.classList.toggle("is-tab-hidden", hidden);
     }
   }
 
   function scrollSettingsTab(panel: HTMLElement, tabId: string): void {
+    if (settingsFlowMode(panel) === "tabs") return;
     const body = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-pipe > .nl-pipe-body",
     );
@@ -1885,12 +2182,72 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     settingsPanes: Map<string, SettingsPaneEntry>,
   ): void {
     let detachActive: (() => void) | null = null;
+    let settingsScrollFrame = 0;
+    let settingsScrollBody: HTMLElement | null = null;
+    const onSettingsScroll = (): void => {
+      if (settingsScrollFrame) return;
+      settingsScrollFrame = win.requestAnimationFrame(() => {
+        settingsScrollFrame = 0;
+        if (!panel.isConnected || !settingsScrollBody) return;
+        if (settingsFlowMode(panel) !== "scroll") return;
+        const panes = Array.from(
+          panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]"),
+        );
+        if (panes.length === 0) return;
+        const bodyRect = settingsScrollBody.getBoundingClientRect();
+        if (bodyRect.height <= 0) return;
+        const threshold = bodyRect.top + Math.min(48, bodyRect.height * 0.2);
+        let next = panes[0]!.dataset.settingsPanel ?? "";
+        for (const pane of panes) {
+          if (pane.getBoundingClientRect().top <= threshold) {
+            next = pane.dataset.settingsPanel ?? next;
+          } else {
+            break;
+          }
+        }
+        if (
+          settingsScrollBody.scrollTop + settingsScrollBody.clientHeight >=
+          settingsScrollBody.scrollHeight - 2
+        ) {
+          next = panes.at(-1)!.dataset.settingsPanel ?? next;
+        }
+        if (!next) return;
+        const previous = settingsActiveTab.get(record.id);
+        settingsActiveTab.set(record.id, next);
+        if (previous !== next) {
+          syncSettingsActive(panel, next);
+          const tabsTrack = panel.querySelector<HTMLElement>(
+            ".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-pipe-strip-tabs",
+          );
+          const activeChip = panel.querySelector<HTMLElement>(
+            `[data-settings-embed-tab="${next}"]`,
+          );
+          if (tabsTrack && activeChip && tabsTrack.scrollWidth > tabsTrack.clientWidth) {
+            const target =
+              activeChip.offsetLeft - Math.max(0, (tabsTrack.clientWidth - activeChip.offsetWidth) / 2);
+            tabsTrack.scrollLeft = Math.max(0, Math.min(tabsTrack.scrollWidth - tabsTrack.clientWidth, target));
+          }
+        } else if (!panel.querySelector('[data-settings-embed-tab].is-active')) {
+          syncSettingsActive(panel, next);
+        }
+      });
+    };
     const cleanup = (): void => {
       detachActive?.();
       detachActive = null;
+      if (settingsScrollFrame) win.cancelAnimationFrame(settingsScrollFrame);
+      settingsScrollFrame = 0;
+      settingsScrollBody?.removeEventListener("scroll", onSettingsScroll);
+      settingsScrollBody = null;
       panel.removeEventListener("pointerdown", onPointerDown);
     };
     record.settingsCleanups.push(cleanup);
+    settingsScrollBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-body",
+    );
+    if (settingsScrollBody && settingsFlowMode(panel) === "scroll") {
+      settingsScrollBody.addEventListener("scroll", onSettingsScroll, { passive: true });
+    }
 
     const paneElements = (): HTMLElement[] =>
       orderedTabs
@@ -2354,16 +2711,36 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       input.value = value;
       return input;
     };
-    const select = (options: Array<[string, string]>, value: string): HTMLSelectElement => {
-      const node = el("select", { className: "nl-pipe-settings-field-control" }) as HTMLSelectElement;
-      for (const [optionValue, label] of options) {
-        const option = document.createElement("option");
-        option.value = optionValue;
-        option.textContent = label;
-        node.appendChild(option);
+    const radioRow = (
+      key: string,
+      labelText: string,
+      options: Array<[string, string]>,
+      value: string,
+    ): HTMLElement => {
+      seq += 1;
+      const groupName = `${idBase}-${key}-${seq}`;
+      const wrap = el("div", { className: "nl-pipe-settings-field" });
+      wrap.appendChild(
+        el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
+      );
+      const group = el("div", {
+        className: "nl-pipe-settings-radio-group",
+        attrs: { role: "radiogroup", "aria-label": labelText },
+      });
+      for (const [index, [optionValue, optionLabel]] of options.entries()) {
+        const optionId = `${groupName}-${index}`;
+        const label = el("label", { className: "nl-pipe-settings-radio" });
+        const input = el("input", {
+          className: "nl-pipe-settings-radio-input",
+          attrs: { type: "radio", name: groupName, value: optionValue, id: optionId },
+        }) as HTMLInputElement;
+        input.dataset.settingsField = key;
+        input.checked = value === optionValue;
+        label.append(input, el("span", { className: "nl-pipe-settings-radio-text", text: optionLabel }));
+        group.appendChild(label);
       }
-      node.value = value;
-      return node;
+      wrap.appendChild(group);
+      return wrap;
     };
     const createDurationDetector = (
       kind: "doubleClickInterval" | "longPressDuration",
@@ -2529,43 +2906,37 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         t("dom.settings.fields.sections.global"),
       );
       globalSection.appendChild(
-        fieldRow(
+        radioRow(
           "resizeMode",
           t("dom.settings.fields.resizeMode"),
-          select(
-            [
-              ["extend", "extend"],
-              ["resize", "resize"],
-            ],
-            resolveResizeMode(currentDoc),
-          ),
+          [
+            ["extend", "extend"],
+            ["resize", "resize"],
+          ],
+          resolveResizeMode(currentDoc),
         ),
       );
       globalSection.appendChild(
-        fieldRow(
+        radioRow(
           "titleDoubleClick",
           t("dom.settings.fields.titleDoubleClick"),
-          select(
-            [
-              ["niri", t("dom.settings.fields.titleDoubleClickOptions.niri")],
-              ["web", t("dom.settings.fields.titleDoubleClickOptions.web")],
-              ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
-            ],
-            resolveTitleDoubleClick(currentDoc),
-          ),
+          [
+            ["niri", t("dom.settings.fields.titleDoubleClickOptions.niri")],
+            ["web", t("dom.settings.fields.titleDoubleClickOptions.web")],
+            ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
+          ],
+          resolveTitleDoubleClick(currentDoc),
         ),
       );
       globalSection.appendChild(
-        fieldRow(
+        radioRow(
           "singleTabsBar",
           t("dom.settings.fields.singleTabsBar"),
-          select(
-            [
-              ["false", t("dom.settings.fields.singleTabsBarOptions.perPipe")],
-              ["true", t("dom.settings.fields.singleTabsBarOptions.single")],
-            ],
-            resolveSingleTabsBar(currentDoc) ? "true" : "false",
-          ),
+          [
+            ["false", t("dom.settings.fields.singleTabsBarOptions.perPipe")],
+            ["true", t("dom.settings.fields.singleTabsBarOptions.single")],
+          ],
+          resolveSingleTabsBar(currentDoc) ? "true" : "false",
         ),
       );
       const doubleClickInput = el("input", {
@@ -2632,7 +3003,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       traits.flow,
     );
     inheritedSection.appendChild(
-      fieldRow("flow", t("dom.settings.fields.flow"), select(flow.options, flow.value)),
+      radioRow("flow", t("dom.settings.fields.flow"), flow.options, flow.value),
     );
     const gapInput = el("input", {
       className: "nl-pipe-settings-field-control",
@@ -2661,10 +3032,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       traits.stripPosition,
     );
     inheritedSection.appendChild(
-      fieldRow(
+      radioRow(
         "stripPosition",
         t("dom.settings.fields.stripPosition"),
-        select(strip.options, strip.value),
+        strip.options,
+        strip.value,
       ),
     );
     const maxLengthListId = `${idBase}-maxlength-list`;
@@ -2787,10 +3159,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       traits.newPaneType,
     );
     inheritedSection.appendChild(
-      fieldRow(
+      radioRow(
         "newPaneType",
         t("dom.settings.fields.newPaneType"),
-        select(paneType.options, paneType.value),
+        paneType.options,
+        paneType.value,
       ),
     );
     inheritedSection.appendChild(
@@ -2854,6 +3227,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
     const traits = resolvePipeTraits(currentDoc, record.id);
+    const settingsFlow = traits.flow === "tabs" ? "tabs" : "scroll";
     const allDescendantIds: NodeId[] = [];
     const treeRows: Array<{
       id: NodeId;
@@ -2980,6 +3354,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       }),
     };
     if (sameSettingsRenderKey(record.settingsKey, key) && panel.childElementCount > 0) return;
+    // Preserve the embedded settings pipe's scroll positions across a rebuild
+    // (e.g. a field/detector update) so camera/viewport never jumps back to the
+    // start of the settings sections.
+    const prevInnerBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-body",
+    );
+    const savedInnerScroll = prevInnerBody ? prevInnerBody.scrollTop : null;
+    const prevEmbedBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-embed > .nl-pipe-body",
+    );
+    const savedEmbedScroll = prevEmbedBody ? prevEmbedBody.scrollTop : null;
+    const prevSettingsTabs = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-pipe-strip-tabs",
+    );
+    const savedTabsScrollLeft = prevSettingsTabs ? prevSettingsTabs.scrollLeft : 0;
+    const prevSettingsTree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
+    const savedTreeScroll = prevSettingsTree ? prevSettingsTree.scrollTop : 0;
     record.settingsKey = key;
     for (const cleanup of record.settingsCleanups) cleanup();
     record.settingsCleanups = [];
@@ -3013,7 +3404,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       attrs: {
         role: "group",
         "data-flow": "y",
-        "data-flow-mode": "scroll",
+        "data-flow-mode": settingsFlow,
         "data-strip-position": "bottom",
         "data-settings-embed": "pipe",
         "data-protected": "true",
@@ -3027,13 +3418,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const settingsPanes = new Map<string, SettingsPaneEntry>();
     for (const tab of orderedTabs) {
       const selected = tab.id === activeTab;
+      const hidden = settingsFlow === "tabs" && !selected;
       const pane = el("div", {
-        className: "nl-pane nl-settings-pane" + (selected ? " is-settings-focus" : ""),
+        className:
+          "nl-pane nl-settings-pane" +
+          (selected ? " is-settings-focus" : "") +
+          (hidden ? " is-tab-hidden" : ""),
         attrs: {
           role: "region",
           "data-settings-panel": tab.id,
           "data-protected": "true",
           "aria-label": tab.label,
+          "aria-hidden": hidden ? "true" : "false",
         },
       });
       const sizeKey = `${record.id}:${tab.id}`;
@@ -3049,7 +3445,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       header.appendChild(el("span", { className: "nl-pane-title", text: tab.label }));
       pane.append(paneBody, header);
       const splitter = el("div", {
-        className: "nl-settings-splitter",
+        className: "nl-settings-splitter" + (hidden ? " is-tab-hidden" : ""),
         attrs: {
           role: "separator",
           "aria-orientation": "horizontal",
@@ -3148,7 +3544,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       });
       if (typeof cleanup === "function") record.settingsCleanups.push(cleanup);
     }
-    if (activeTab !== orderedTabs[0]?.id) {
+    if (savedInnerScroll === null && activeTab !== orderedTabs[0]?.id) {
       win.requestAnimationFrame(() => {
         if (panel.isConnected) scrollSettingsTab(panel, activeTab);
       });
@@ -3361,6 +3757,24 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
     const fieldsPane = settingsPanes.get("fields");
     if (fieldsPane) renderPipeFieldsPane(fieldsPane.content, pipe, record.id);
+    const nextInnerBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-body",
+    );
+    if (nextInnerBody && savedInnerScroll !== null && settingsFlow === "scroll") {
+      nextInnerBody.scrollTop = savedInnerScroll;
+    } else if (nextInnerBody) {
+      nextInnerBody.scrollTop = 0;
+    }
+    const nextEmbedBody = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-embed > .nl-pipe-body",
+    );
+    if (nextEmbedBody && savedEmbedScroll !== null) nextEmbedBody.scrollTop = savedEmbedScroll;
+    const nextSettingsTabs = panel.querySelector<HTMLElement>(
+      ".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-pipe-strip-tabs",
+    );
+    if (nextSettingsTabs && savedTabsScrollLeft > 0) nextSettingsTabs.scrollLeft = savedTabsScrollLeft;
+    const nextSettingsTree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
+    if (nextSettingsTree && savedTreeScroll > 0) nextSettingsTree.scrollTop = savedTreeScroll;
   }
 
   function scheduleReveal(pipeId: NodeId): void {
@@ -4081,6 +4495,23 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     return true;
   }
 
+  function toggleSingleTabsGroup(pipeId: NodeId): void {
+    const node = currentDoc.nodes[pipeId];
+    if (!node || node.kind !== "pipe" || isRootPipe(currentDoc, pipeId)) return;
+    if (singleTabsCollapsed.has(pipeId)) singleTabsCollapsed.delete(pipeId);
+    else singleTabsCollapsed.add(pipeId);
+    render();
+    win.requestAnimationFrame(() => {
+      if (destroyed) return;
+      for (const header of container.querySelectorAll<HTMLElement>("[data-single-tab-group]")) {
+        if (header.dataset.singleTabGroup === pipeId) {
+          header.focus({ preventScroll: true });
+          break;
+        }
+      }
+    });
+  }
+
   function togglePipeExpand(pipeId: NodeId): void {
     const node = currentDoc.nodes[pipeId];
     if (!node || node.kind !== "pipe") return;
@@ -4182,6 +4613,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
               render();
             },
             addPaneToPipe: (pipeId) => mountOptions.onAddPane?.({ pipeId }),
+            toggleTabGroup: (pipeId) => toggleSingleTabsGroup(pipeId),
             pipeLabelClick: (pipeId) => {
               togglePipeSettings(pipeId);
               mountOptions.onPipeLabelClick?.(pipeId);

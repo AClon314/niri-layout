@@ -119,6 +119,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
 
   await settings.locator('[data-settings-embed-tab="import"]').click();
   await expect(settings.locator("#import-text")).toBeVisible();
+  await expect(settings.locator("#import-cancel")).toHaveCount(0);
   const importFit = await page.evaluate(() => {
     const pane = document.querySelector('.nl-settings-pane[data-settings-panel="import"]') as HTMLElement;
     const body = document.querySelector(".nl-pipe-settings-embed > .nl-pipe-body") as HTMLElement;
@@ -140,7 +141,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   expect(importFit.headerText).toBe("import json");
   expect(importFit.applyColor).toBe("rgb(255, 255, 255)");
   expect(importFit.applyBg).toBe("rgb(17, 17, 17)");
-  await page.locator("#import-cancel").click();
+  await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
   const reopened = await openRootSettings(page);
@@ -595,29 +596,34 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   await expect(
     settings.locator('[data-settings-section="identity"] [data-settings-field]'),
   ).toHaveCount(2);
+  // Radio groups expose one input per option: global = 2+3+2 = 7 radios
+  // + 2 numeric inputs = 9; inherited = flow(2)+gap(1)+strip(4)+max/default/min(3)+newPaneType(15).
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(5);
+  ).toHaveCount(9);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
-  ).toHaveCount(7);
+  ).toHaveCount(25);
   for (const key of ["flow", "gap", "stripPosition", "maxLength", "defaultLength", "minLength", "newPaneType"]) {
-    await expect(settings.locator(`[data-settings-section="inherited"] [data-settings-field="${key}"]`)).toHaveCount(1);
+    expect(await settings.locator(`[data-settings-section="inherited"] [data-settings-field="${key}"]`).count()).toBeGreaterThan(0);
   }
   await expect(settings.locator('form [data-settings-field="label"]')).toHaveCount(1);
-  await expect(settings.locator('select[data-settings-field="flow"]')).toHaveCount(1);
+  // fields enums are one-click radio groups (no <select> double-click).
+  await expect(settings.locator('select[data-settings-field]')).toHaveCount(0);
+  await expect(settings.locator('input[type="radio"][data-settings-field="flow"]')).toHaveCount(2);
   await expect(
-    settings.locator('[data-settings-section="global"] select[data-settings-field="resizeMode"]'),
-  ).toHaveCount(1);
+    settings.locator('[data-settings-section="global"] input[type="radio"][data-settings-field="resizeMode"]'),
+  ).toHaveCount(2);
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveCount(1);
-  await expect(settings.locator('select[data-settings-field="stripPosition"]')).toHaveCount(1);
-  const titleClick = settings.locator('select[data-settings-field="titleDoubleClick"]');
-  await expect(titleClick).toHaveValue("niri");
+  await expect(settings.locator('input[type="radio"][data-settings-field="stripPosition"]')).toHaveCount(4);
+  const titleRadios = settings.locator('input[type="radio"][data-settings-field="titleDoubleClick"]');
+  await expect(titleRadios).toHaveCount(3);
+  expect(await titleRadios.evaluateAll((inputs) => (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value)).toBe("niri");
   expect(
-    await titleClick.locator("option").evaluateAll((options) =>
-      options.map((option) => [
-        (option as HTMLOptionElement).value,
-        (option as HTMLOptionElement).textContent,
+    await titleRadios.evaluateAll((inputs) =>
+      inputs.map((input) => [
+        (input as HTMLInputElement).value,
+        input.closest(".nl-pipe-settings-radio")?.querySelector(".nl-pipe-settings-radio-text")?.textContent,
       ]),
     ),
   ).toEqual([
@@ -625,13 +631,13 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     ["web", "Web fill"],
     ["screen", "Screen (native fullscreen)"],
   ]);
-  const newPaneSelect = settings.locator('select[data-settings-field="newPaneType"]');
-  await expect(newPaneSelect).toHaveValue("shell");
-  await expect(newPaneSelect.locator("option")).toHaveCount(15);
-  await expect(newPaneSelect.locator("option:checked")).toHaveText("JS shell");
+  const newPaneRadios = settings.locator('input[type="radio"][data-settings-field="newPaneType"]');
+  await expect(newPaneRadios).toHaveCount(15);
+  expect(await newPaneRadios.evaluateAll((inputs) => (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value)).toBe("shell");
+  expect(await newPaneRadios.evaluateAll((inputs) => (inputs.find((input) => (input as HTMLInputElement).value === "shell") as HTMLInputElement | undefined)?.closest(".nl-pipe-settings-radio")?.querySelector(".nl-pipe-settings-radio-text")?.textContent)).toBe("JS shell");
   expect(
-    await newPaneSelect.locator("option").evaluateAll((options) =>
-      options.map((option) => (option as HTMLOptionElement).value),
+    await newPaneRadios.evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
     ),
   ).toContain("blank");
   const maxInput = settings.locator('input[data-settings-field="maxLength"]');
@@ -703,13 +709,13 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     .poll(() => page.evaluate(() => document.querySelector(".nl-settings-inner-wrap")!.getBoundingClientRect().width))
     .toBeCloseTo(480, 0);
 
-  await settings.locator('select[data-settings-field="flow"]').selectOption("tabs");
-  await settings.locator('select[data-settings-field="resizeMode"]').selectOption("resize");
-  await titleClick.selectOption("web");
+  await settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]').check();
+  await settings.locator('input[type="radio"][data-settings-field="resizeMode"][value="resize"]').check();
+  await settings.locator('input[type="radio"][data-settings-field="titleDoubleClick"][value="web"]').check();
   await settings.locator('input[data-settings-field="gap"]').fill("14");
   await settings.locator('input[data-settings-field="gap"]').press("Enter");
-  await settings.locator('select[data-settings-field="stripPosition"]').selectOption("top");
-  await newPaneSelect.selectOption("blank");
+  await settings.locator('input[type="radio"][data-settings-field="stripPosition"][value="top"]').check();
+  await settings.locator('input[type="radio"][data-settings-field="newPaneType"][value="blank"]').check();
   await page.waitForTimeout(120);
   const fields = await page.evaluate(() => {
     const doc = window.__niriDemo.doc() as unknown as {
@@ -927,17 +933,19 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await expect(settings.locator('fieldset[data-settings-section="inherited"] legend')).toHaveText(
     "Inherited traits (blank = inherit from parent)",
   );
-  await expect(settings.locator('[data-settings-section="inherited"] [data-settings-field]')).toHaveCount(7);
-  const flowSelect = settings.locator('select[data-settings-field="flow"]');
-  await expect(flowSelect).toHaveValue("");
-  await expect(flowSelect.locator("option").first()).toHaveText("Inherit: scroll");
+  await expect(settings.locator('[data-settings-section="inherited"] [data-settings-field]')).toHaveCount(28);
+  const flowSelect = settings.locator('input[type="radio"][data-settings-field="flow"]');
+  await expect(flowSelect).toHaveCount(3);
+  await expect(flowSelect.first()).toBeChecked();
+  await expect(flowSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: scroll");
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveAttribute(
     "placeholder",
     "Inherit: 8",
   );
-  const stripSelect = settings.locator('select[data-settings-field="stripPosition"]');
-  await expect(stripSelect).toHaveValue("");
-  await expect(stripSelect.locator("option").first()).toHaveText("Inherit: bottom");
+  const stripSelect = settings.locator('input[type="radio"][data-settings-field="stripPosition"]');
+  await expect(stripSelect).toHaveCount(5);
+  await expect(stripSelect.first()).toBeChecked();
+  await expect(stripSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: bottom");
   await expect(settings.locator('input[data-settings-field="maxLength"]')).toHaveAttribute(
     "placeholder",
     "Inherit: 100%",
@@ -950,14 +958,15 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
     "placeholder",
     "Inherit: Unlimited",
   );
-  const paneTypeSelect = settings.locator('select[data-settings-field="newPaneType"]');
-  await expect(paneTypeSelect).toHaveValue("");
-  await expect(paneTypeSelect.locator("option").first()).toHaveText("Inherit: shell");
+  const paneTypeSelect = settings.locator('input[type="radio"][data-settings-field="newPaneType"]');
+  await expect(paneTypeSelect).toHaveCount(16);
+  await expect(paneTypeSelect.first()).toBeChecked();
+  await expect(paneTypeSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: shell");
 
   // Explicit values override the parent and serialize on the pipe.
-  await flowSelect.selectOption("tabs");
-  await settings.locator('select[data-settings-field="stripPosition"]').selectOption("top");
-  await paneTypeSelect.selectOption("blank");
+  await settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]').check();
+  await settings.locator('input[type="radio"][data-settings-field="stripPosition"][value="top"]').check();
+  await settings.locator('input[type="radio"][data-settings-field="newPaneType"][value="blank"]').check();
   await settings.locator('input[data-settings-field="gap"]').fill("18");
   await settings.locator('input[data-settings-field="gap"]').press("Enter");
   await settings.locator('input[data-settings-field="maxLength"]').fill("80%");
@@ -990,9 +999,9 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   });
 
   // Clearing every inherited field removes the explicit override (dash = inherit).
-  await flowSelect.selectOption("");
-  await settings.locator('select[data-settings-field="stripPosition"]').selectOption("");
-  await paneTypeSelect.selectOption("");
+  await flowSelect.first().check();
+  await stripSelect.first().check();
+  await paneTypeSelect.first().check();
   const clearField = async (key: string) => {
     const input = settings.locator(`input[data-settings-field="${key}"]`);
     await input.fill("");
@@ -1049,10 +1058,11 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const globalFields = settings.locator('[data-settings-section="global"] [data-settings-field]');
-  await expect(globalFields).toHaveCount(5);
-  const singleSelect = settings.locator('select[data-settings-field="singleTabsBar"]');
-  await expect(singleSelect).toHaveValue("false");
-  await singleSelect.selectOption("true");
+  await expect(globalFields).toHaveCount(9);
+  const singleSelect = settings.locator('input[type="radio"][data-settings-field="singleTabsBar"]');
+  await expect(singleSelect).toHaveCount(2);
+  await expect(singleSelect.first()).toBeChecked();
+  await settings.locator('input[type="radio"][data-settings-field="singleTabsBar"][value="true"]').check();
   await page.waitForTimeout(180);
   expect(await page.evaluate(() => window.__niriDemo.doc().singleTabsBar)).toBe(true);
   await page.keyboard.press("Escape");
@@ -1078,6 +1088,47 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
     nestedStrips: 0,
     rootStripVisible: true,
   });
+  // Global single bar renders nested pipe groups like browser tab groups:
+  // group headers + color underline, expandable members, active leaf/path.
+  const singleBar = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip');
+  await expect(singleBar.locator(".nl-single-tab-group")).toHaveCount(7);
+  await expect(singleBar.locator(".nl-single-tab-group-header")).toHaveCount(7);
+  await expect(singleBar.locator('[data-single-tab-group-wrap="pipe-graph"]')).toHaveAttribute("data-collapsed", "false");
+  await expect(singleBar.locator('.nl-single-tab-leaf[data-child-id="graph"]')).toHaveClass(/is-active/);
+  const groupGraphHeader = singleBar.locator('[data-single-tab-group="pipe-graph"]');
+  await expect(groupGraphHeader).toHaveAttribute("aria-expanded", "true");
+  // Collapsing a group keeps the active tab visible as a Firefox-style proxy,
+  // without changing the active pane or closing settings.
+  await groupGraphHeader.click();
+  await page.waitForTimeout(100);
+  const graphGroupWrap = singleBar.locator('[data-single-tab-group-wrap="pipe-graph"]');
+  await expect(graphGroupWrap).toHaveAttribute("data-collapsed", "true");
+  await expect(graphGroupWrap.locator('[data-single-tab-group="pipe-graph"]')).toHaveAttribute("aria-expanded", "false");
+  await expect(graphGroupWrap.locator('.nl-single-tab-leaf[data-child-id="graph"]:not(.nl-single-tab-proxy)')).toHaveCount(0);
+  await expect(graphGroupWrap.locator('.nl-single-tab-proxy[data-child-id="graph"]')).toHaveClass(/is-active/);
+  expect(await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId;
+  })).toBe("graph");
+  // Re-expanding restores the real leaf; nested groups are independently
+  // expandable and leaves activate their pane.
+  await groupGraphHeader.click();
+  await page.waitForTimeout(100);
+  await expect(graphGroupWrap.locator('.nl-single-tab-leaf[data-child-id="graph"]')).toHaveClass(/is-active/);
+  const editorsGroupWrap = singleBar.locator('[data-single-tab-group-wrap="editors"]');
+  await expect(editorsGroupWrap.locator('.nl-single-tab-leaf[data-child-id="editor-model"]')).toHaveCount(1);
+  await singleBar.locator('[data-single-tab-group="editors"]').click();
+  await page.waitForTimeout(100);
+  await expect(editorsGroupWrap).toHaveAttribute("data-collapsed", "true");
+  await expect(editorsGroupWrap.locator('.nl-single-tab-leaf[data-child-id="editor-model"]')).toHaveCount(0);
+  await expect(singleBar.locator('[data-single-tab-group-wrap="pipe-source"] [data-child-id="diagnostics"]')).toHaveCount(1);
+  await singleBar.locator('.nl-single-tab-leaf[data-child-id="diagnostics"]').click();
+  await page.waitForTimeout(180);
+  await expect(singleBar.locator('.nl-single-tab-leaf[data-child-id="diagnostics"]')).toHaveClass(/is-active/);
+  expect(await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId;
+  })).toBe("diagnostics");
 
   // Reopen root settings: tab list is now a tree with nested groups/panes.
   const root = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
@@ -1086,6 +1137,15 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await expect(reopened).toBeVisible();
   await expect(reopened.locator(".nl-pipe-settings-actions select[data-settings-strip]")).toHaveCount(0);
   const tree = reopened.locator(".nl-pipe-settings-tree");
+  // The tree disclosure arrow is a real control-sized target with a large glyph.
+  const toggleStyle = await tree.locator('[data-settings-tree-toggle="pipe-column"]').evaluate((el) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return { width: box.width, height: box.height, fontSize: Number.parseFloat(style.fontSize) };
+  });
+  expect(toggleStyle.width).toBeGreaterThanOrEqual(32);
+  expect(toggleStyle.height).toBeGreaterThanOrEqual(32);
+  expect(toggleStyle.fontSize).toBeGreaterThanOrEqual(16);
   await expect(tree.locator('[data-child-id="editors"]')).toHaveAttribute("data-child-depth", "1");
   await expect(tree.locator('[data-child-id="editor-model"]')).toHaveAttribute("data-child-depth", "2");
   await expect(tree.locator('[data-child-id="symbols"]')).toHaveAttribute("data-child-depth", "1");
@@ -1123,7 +1183,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   const root2 = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
   await root2.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
   const s2 = root2.locator(":scope > .nl-pipe-settings");
-  await s2.locator('select[data-settings-field="singleTabsBar"]').selectOption("false");
+  await s2.locator('input[type="radio"][data-settings-field="singleTabsBar"][value="false"]').check();
   await page.waitForTimeout(150);
   expect(await page.evaluate(() => window.__niriDemo.doc().singleTabsBar)).toBeUndefined();
   expect(
@@ -1241,4 +1301,79 @@ test("global timing fields: detectors sync values and govern double-click and lo
   await page.mouse.up();
   await page.waitForTimeout(160);
   expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("resize");
+});
+
+
+test("settings pipe preserves scroll on updates, syncs active tab while scrolling, and follows flow:tabs", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const innerBody = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body");
+  // Change a field while scrolled down inside fields: the rebuild must
+  // preserve the viewport (no snap back to the start of settings).
+  const before = await innerBody.evaluate((el) => {
+    el.scrollTop = 220;
+    return el.scrollTop;
+  });
+  expect(before).toBeGreaterThan(120);
+  const dcInput = settings.locator('input[data-settings-field="doubleClickInterval"]');
+  await dcInput.evaluate((el, value) => {
+    (el as HTMLInputElement).value = value;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, "230");
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window.__niriDemo.doc() as { doubleClickInterval?: number }).doubleClickInterval),
+    )
+    .toBe(230);
+  await page.waitForTimeout(80);
+  const after = await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").evaluate((el) => el.scrollTop);
+  expect(Math.abs(after - before)).toBeLessThan(3);
+
+  // Scroll-spy: moving through the settings pipe updates the active bottom tab.
+  const scrollToPanel = async (tab: string) => {
+    await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").evaluate((body, id) => {
+      const pane = body.querySelector<HTMLElement>(`.nl-settings-pane[data-settings-panel="${id}"]`)!;
+      const bodyRect = body.getBoundingClientRect();
+      const paneRect = pane.getBoundingClientRect();
+      body.scrollTop += paneRect.top - bodyRect.top;
+    }, tab);
+    await page.waitForTimeout(80);
+  };
+  await scrollToPanel("keys");
+  await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveClass(/is-active/);
+  await expect(settings.locator('[data-settings-panel="keys"]')).toHaveClass(/is-settings-focus/);
+  await settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(80);
+  await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveClass(/is-active/);
+
+  // flow:tabs on the configured pipe switches the embedded settings pipe to
+  // the same tabs presentation: only the active settings pane is visible and
+  // clicking chips swaps panes without scrolling.
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  await settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]').check();
+  await page.waitForTimeout(100);
+  const inner = settings.locator(".nl-pipe-settings-pipe");
+  await expect(inner).toHaveAttribute("data-flow-mode", "tabs");
+  await expect(settings.locator('[data-settings-panel="fields"]')).toBeVisible();
+  await expect(settings.locator('[data-settings-panel="keys"]')).toBeHidden();
+  await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(3);
+  await settings.locator('[data-settings-embed-tab="keys"]').click();
+  await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
+  await expect(settings.locator('[data-settings-panel="fields"]')).toBeHidden();
+  await expect(settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body")).toHaveJSProperty(
+    "scrollTop",
+    0,
+  );
+  // Back to scroll restores all stacked panes.
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  await settings.locator('input[type="radio"][data-settings-field="flow"][value="scroll"]').check();
+  await page.waitForTimeout(100);
+  await expect(inner).toHaveAttribute("data-flow-mode", "scroll");
+  await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(0);
+  await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
 });

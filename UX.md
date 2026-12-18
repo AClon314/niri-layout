@@ -54,6 +54,27 @@
 - **dnd-kit nested sortable**（<https://github.com/clauderic/dnd-kit/issues/1780>）：嵌套 drop 要用 `pointerWithin`/同层过滤；本库仍用 `elementFromPoint` + `closest(.nl-pane)` + 祖先关系校验（不把 pipe 放进自己后代）。
 - **Zendesk Garden / SAP Fiori**：同一时刻只显示一个明确指示（line 或 border，不叠加）；跨容器才给容器框，本库用 hint + semantic color 区分。
 
+## 全局唯一 tabs 栏（`singleTabsBar`）与浏览器标签组参考
+
+当 `LayoutDoc.singleTabsBar=true`，嵌套 group pipe 的独立 strip 全部隐藏，只保留 root strip；此时 root strip 不是扁平 chip 列表，而是一棵**运行时可展开的嵌套分组树**（状态只在 mount runtime 的 `singleTabsCollapsed`，不改 doc、不进 undo）：
+
+- **分组视觉**：每个 pipe 一个彩色 `.nl-single-tab-group` 容器（`pipe.color` 优先，否则按 pipe id 稳定映射到调色板），带圆角色点 + 着色下划线/容器底色 + 胶囊分组头（标签、成员 pane 数 badge、展开箭头 `▾`）；展开后成员叶子沿用组色下划线，active 叶子加强底色/字重/`aria-current`/`is-active`，不只靠颜色表达。
+- **交互**：点击分组头**只切换展开/折叠**（不激活、不关闭设置、不改布局），折叠且包含 active pane 时显示 Firefox 式 `.nl-single-tab-proxy` active leaf；点击叶子沿用通用 strip 激活路径（focus + camera nearest + 关设置）；双击标题仍按 `titleDoubleClick`；分组头不触发中键关闭整组、不参与拖拽，避免误删空间 pipe。嵌套层级可独立展开/收起；全部展开时仍是一条可横向滚动的单行条带（strip 高度/几何不变）。
+- **可访问性**：分组头是原生 `<button aria-expanded aria-label="<label>, group, N panes[, contains active pane]">`，叶子 `role=tab` + `aria-selected`，唯一栏容器 `role=navigation` + aria-label；`forced-colors` 下保留下划线与 focus 轮廓；`prefers-reduced-motion` 关闭 chevron transition。完整 roving-focus/树语义留作后续增强。
+- **设置树分工**：唯一栏负责「导航/展开」；settings 的 `tabs` tree 负责「批量管理（勾选 Close selected、打开任意 group 设置、重命名等）」。
+
+### 参考规范（官方/开发者资料）
+
+| 来源 | 采用要点 |
+| --- | --- |
+| Google Chrome 博客 "Keep tabs on your tabs in Google Chrome" (2020) / "Organize your tabs and stay productive in Chrome" (collapse) | 颜色只是组身份的一个通道；**彩色分组 chip + 组内 tab 着色下划线 + 点击组名折叠** 的经典三件套；组名短可截断；折叠组当作单个可操作项 |
+| Chromium `chrome/browser/ui/views/tabs/tab_group_header.cc` / `tab_group_style.h` / `chrome/app/generated_resources.grd` | 语义化 group color token（主题双 shade）而非硬编码颜色；solid-color 控件使用 outline+ring 双层 focus；collapsed group 的 accessible name 包含 "Group <name> - ... - Collapsed" 结构；组内上下文进入 tab 名 |
+| Chrome for Developers Modern Web Guidance — Tabs (`https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs`) | 选中不要只靠颜色（加下划线/形状）；tab strip 溢出管理；键盘 focus 与 selection 分离 |
+| Firefox 博客 "You asked, we built it: Firefox tab groups are here" (`https://blog.mozilla.org/en/firefox/tab-groups-community/`) 与 Firefox Tab groups 支持文档 (`https://support.mozilla.org/en-US/kb/tab-groups`) | 单击组标签折叠/展开；**collapsed group 仍保留 active tab 可见**（本库以 active leaf proxy 实现）；组色下划线/边线；标签可命名或仅按颜色 |
+| Mozilla Bugzilla/Phabricator tab-grouping UX 讨论 | 折叠状态只显示组标签 + active tab（避免用户误以为当前页消失）；标签 hover/focus 轮廓不要与选中边框混淆；减少多余动画 |
+
+**取舍**：浏览器没有任意递归嵌套的 tab group，本库不照搬「一个 group 只显示一个 active tab」的浏览器语义（pipe 仍可能是 `flow:scroll` 空间列），分组折叠只影响条带显示；不增加常显关闭 X/中键关整组等破坏性浏览器默认；分组展开状态不写入 LayoutDoc（避免污染 schema/undo）。
+
 ## 组合 / 解体时的尺寸记忆
 
 - `size` 永远是沿**当前父 pipe.flowAxis** 的长度 token。

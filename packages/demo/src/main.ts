@@ -1694,18 +1694,21 @@ let flowButton: HTMLButtonElement | null = null;
 let layersButton: HTMLButtonElement | null = null;
 let sizeSelect: HTMLSelectElement | null = null;
 
-function addDivider(): void {
-  const divider = document.createElement("span");
-  divider.className = "divider";
-  divider.setAttribute("aria-hidden", "true");
-  actionsEl.append(divider);
+let toolbarHost: HTMLElement = actionsEl;
+function useToolbarGroup(name: string): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "toolbar-group";
+  group.dataset.toolbarGroup = name;
+  actionsEl.append(group);
+  toolbarHost = group;
+  return group;
 }
 
 function addToolLabel(text: string): void {
   const label = document.createElement("span");
   label.className = "tool-label";
   label.textContent = text;
-  actionsEl.append(label);
+  toolbarHost.append(label);
 }
 
 function addButton(id: string): HTMLButtonElement {
@@ -1718,7 +1721,7 @@ function addButton(id: string): HTMLButtonElement {
   button.title = actionHint(action);
   button.textContent = actionLabel(action);
   button.addEventListener("click", () => action.run());
-  actionsEl.append(button);
+  toolbarHost.append(button);
   actionButtons.set(action.id, button);
   return button;
 }
@@ -1776,12 +1779,56 @@ function addManyPanesControl(): void {
     addManyPanesOfKind(kind, Number.isFinite(raw) ? raw : 1);
   });
   field.append(kindSelect, countInput, add);
-  actionsEl.append(field);
+  toolbarHost.append(field);
   addKindSelect = kindSelect;
   addCountInput = countInput;
 }
 
 function buildToolbar(): void {
+  // Keep current-state indicators first (useful in screenshots/diagnostics),
+  // group related controls without heavy separators, and keep the whole bar
+  // on one horizontally scrollable row.
+  useToolbarGroup("state");
+  flowButton = addButton("pipe-flow");
+
+  const sizeField = document.createElement("label");
+  sizeField.className = "size-field";
+  sizeField.title = t("demo.toolbar.size.title");
+  const sizeCaption = document.createElement("span");
+  sizeCaption.textContent = t("demo.toolbar.size.caption");
+  const sizeSelectEl = document.createElement("select");
+  sizeSelectEl.id = "size-select";
+  sizeSelectEl.setAttribute("aria-label", t("demo.toolbar.size.ariaLabel"));
+  for (const value of ["fit", "fill", "420", "240"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    sizeSelectEl.append(option);
+  }
+  const custom = document.createElement("option");
+  custom.value = "";
+  custom.textContent = t("demo.toolbar.size.auto");
+  sizeSelectEl.append(custom);
+  sizeSelectEl.addEventListener("change", () => {
+    if (sizeSelectEl.value === "") return;
+    setNodeSize(sizeSelectEl.value);
+  });
+  sizeField.append(sizeCaption, sizeSelectEl);
+  toolbarHost.append(sizeField);
+  sizeSelect = sizeSelectEl;
+
+  themeButton = addButton("theme");
+  densityButton = addButton("density");
+  addButton("drag-preview");
+  addButton("shell-editor");
+
+  useToolbarGroup("layout");
+  addButton("undo");
+  addButton("redo");
+  addButton("reset");
+  addManyPanesControl();
+
+  useToolbarGroup("context");
   const scenarioField = document.createElement("label");
   scenarioField.className = "size-field scenario-field";
   const scenarioCaption = document.createElement("span");
@@ -1802,7 +1849,7 @@ function buildToolbar(): void {
     if (isScenarioId(scenarioEl.value)) switchScenario(scenarioEl.value);
   });
   scenarioField.append(scenarioCaption, scenarioEl);
-  actionsEl.append(scenarioField);
+  toolbarHost.append(scenarioField);
   scenarioSelect = scenarioEl;
 
   const localeField = document.createElement("label");
@@ -1825,58 +1872,18 @@ function buildToolbar(): void {
     if (isAppLocale(localeEl.value)) setAppLocale(localeEl.value);
   });
   localeField.append(localeCaption, localeEl);
-  actionsEl.append(localeField);
+  toolbarHost.append(localeField);
   localeSelect = localeEl;
 
-  addButton("undo");
-  addButton("redo");
-  addButton("reset");
-  addButton("pipe-flow");
-
-  const field = document.createElement("label");
-  field.className = "size-field";
-  field.title = t("demo.toolbar.size.title");
-  const caption = document.createElement("span");
-  caption.textContent = t("demo.toolbar.size.caption");
-  const select = document.createElement("select");
-  select.id = "size-select";
-  select.setAttribute("aria-label", t("demo.toolbar.size.ariaLabel"));
-  for (const value of ["fit", "fill", "420", "240"]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = value;
-    select.append(option);
-  }
-  const custom = document.createElement("option");
-  custom.value = "";
-  custom.textContent = t("demo.toolbar.size.auto");
-  select.append(custom);
-  select.addEventListener("change", () => {
-    if (select.value === "") return;
-    setNodeSize(select.value);
-  });
-  field.append(caption, select);
-  actionsEl.append(field);
-  sizeSelect = select;
-
-  addDivider();
-  addButton("drag-preview");
-  addButton("shell-editor");
-  addDivider();
-  addManyPanesControl();
-  addDivider();
   addButton("copy");
-  addDivider();
-  themeButton = addButton("theme");
-  densityButton = addButton("density");
-  addDivider();
+
+  useToolbarGroup("popout");
   addToolLabel(t("demo.toolbar.popOutLabel"));
   addButton("popout-layer");
   addButton("popout-pip");
   addButton("popout-window");
   addButton("popout-tab");
 
-  flowButton = actionButtons.get("pipe-flow") ?? null;
   dragPreviewButton = actionButtons.get("drag-preview") ?? null;
   shellEditorButton = actionButtons.get("shell-editor") ?? null;
   applyDragPreviewButton();
@@ -2174,12 +2181,7 @@ function renderImportPanel(slot: HTMLElement): () => void {
   fill.id = "import-fill";
   fill.className = "btn";
   fill.textContent = t("demo.importSheet.fill");
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.id = "import-cancel";
-  cancel.className = "btn";
-  cancel.textContent = t("demo.importSheet.cancel");
-  actions.append(apply, fill, cancel);
+  actions.append(apply, fill);
   wrap.append(note, textarea, actions);
   slot.replaceChildren(wrap);
   const onInput = (): void => {
@@ -2191,13 +2193,8 @@ function renderImportPanel(slot: HTMLElement): () => void {
     textarea.value = serialize(docForStorage());
     importDraft = textarea.value;
   };
-  const onCancel = (): void => {
-    handle.openPipeSettings(null);
-    focusActivePane();
-  };
   apply.addEventListener("click", onApply);
   fill.addEventListener("click", onFill);
-  cancel.addEventListener("click", onCancel);
   requestAnimationFrame(() => {
     const activeImport = document.querySelector(
       '[data-settings-embed-tab="import"].is-active',
@@ -2211,7 +2208,6 @@ function renderImportPanel(slot: HTMLElement): () => void {
     textarea.removeEventListener("input", onInput);
     apply.removeEventListener("click", onApply);
     fill.removeEventListener("click", onFill);
-    cancel.removeEventListener("click", onCancel);
   };
 }
 
