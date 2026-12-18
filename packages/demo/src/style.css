@@ -700,6 +700,57 @@ body {
   min-height: 0;
 }
 
+/* Demo host surface preferences (root settings → preferences). */
+#layout[data-flush="true"] {
+  --layout-padding: 0px;
+  --layout-scroll-padding: 0px;
+}
+
+#layout[data-overflow="visible"] {
+  overflow: visible;
+}
+
+.preferences-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preferences-note {
+  margin: 0 0 2px;
+  font-size: var(--layout-font-size-sm, 11px);
+}
+
+.preference-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--layout-control-size, 32px);
+}
+
+.preference-label {
+  font-size: var(--layout-font-size, 12px);
+  color: var(--fg);
+}
+
+.preference-select {
+  min-width: 160px;
+  min-height: calc(var(--layout-control-size, 32px) - 4px);
+  padding: 2px 6px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--layout-radius);
+  background: var(--field-bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.preference-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
 #root {
   position: fixed;
   inset: 0;

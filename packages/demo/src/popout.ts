@@ -35,10 +35,8 @@ import {
 import {
   ALL_PANE_KINDS,
   DEMO_BOUNDS,
-  isExclusivePane,
   loadShellEditorMode,
   makePane,
-  paneTypeChoices as makePaneTypeChoices,
   resolveNewPaneKind,
   type PaneKind,
 } from "./layoutDoc.ts";
@@ -49,9 +47,6 @@ const root = document.getElementById("root");
 if (!(root instanceof HTMLElement)) throw new Error("popout: missing #root");
 const i18n = createAppI18n(loadLocale());
 syncDocumentLocale(i18n);
-function paneTypeChoices(): Array<{ id: string; label: string }> {
-  return makePaneTypeChoices((key, fallback) => (i18n.has(key) ? i18n.t(key) : fallback));
-}
 document.title = i18n.t("demo.app.popoutTitle");
 root.setAttribute("aria-label", i18n.t("demo.app.popoutRootAria"));
 
@@ -118,7 +113,7 @@ function nextPane(kind: PaneKind, options?: { id?: string; title?: string; size?
     throw new Error(`unknown pane kind "${kind}"; expected ${ALL_PANE_KINDS.join(" | ")}`);
   }
   if (!handle) return null;
-  const doc = handle.doc;
+  const doc = handle.layout.doc;
   if (options?.id !== undefined && (!options.id || doc.nodes[options.id])) {
     throw new Error(`invalid or duplicate pane id "${options.id}"`);
   }
@@ -138,7 +133,7 @@ function nextPane(kind: PaneKind, options?: { id?: string; title?: string; size?
   };
 }
 
-function uniquePopPipeId(doc: LayoutHandle["doc"]): string {
+function uniquePopPipeId(doc: LayoutHandle["layout"]["doc"]): string {
   for (;;) {
     paneSeq += 1;
     const id = `pop-pipe-${paneSeq}`;
@@ -146,7 +141,7 @@ function uniquePopPipeId(doc: LayoutHandle["doc"]): string {
   }
 }
 
-function activeLayerRoot(doc: LayoutHandle["doc"]) {
+function activeLayerRoot(doc: LayoutHandle["layout"]["doc"]) {
   const layer = activeLayer(doc);
   const root = activeRootPipe(doc);
   return layer && root ? { layer, root } : null;
@@ -154,7 +149,7 @@ function activeLayerRoot(doc: LayoutHandle["doc"]) {
 
 function addPaneFromShell(kind: string | undefined, options?: { id?: string; title?: string; size?: Pane["size"]; pipeId?: string }): string | null {
   if (!handle) return null;
-  const doc = handle.doc;
+  const doc = handle.layout.doc;
   const plan = planPaneInsertion(
     doc,
     options?.pipeId !== undefined ? { targetPipeId: options.pipeId } : {},
@@ -173,7 +168,7 @@ function addPaneFromShell(kind: string | undefined, options?: { id?: string; tit
 
 function addPipeFromShell(kind: string | undefined, options?: { title?: string; size?: Pane["size"] }): string | null {
   if (!handle) return null;
-  const doc = handle.doc;
+  const doc = handle.layout.doc;
   const info = activeLayerRoot(doc);
   if (!info) return null;
   const resolvedKind = kind ?? resolveNewPaneKind(doc, info.root.id);
@@ -204,7 +199,7 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
 const shellHost: ShellHost = {
   kinds: ALL_PANE_KINDS,
   actions: ["add-pane", "add-pipe", "close-pane"],
-  getDoc: () => handle?.doc ?? null,
+  getDoc: () => handle?.layout.doc ?? null,
   dispatch: (commands) => postCommands(commands),
   addPane: (kind, options) => addPaneFromShell(kind, options),
   addPipe: (kind, options) => addPipeFromShell(kind, options),
@@ -213,7 +208,7 @@ const shellHost: ShellHost = {
     if (actionId === "add-pane") return addPaneFromShell(undefined) !== null;
     if (actionId === "add-pipe") return addPipeFromShell(undefined) !== null;
     if (actionId === "close-pane") {
-      const active = activeLayerRoot(handle.doc)?.layer.activePaneId;
+      const active = activeLayerRoot(handle.layout.doc)?.layer.activePaneId;
       if (!active) return false;
       postCommand({ type: "remove-pane", paneId: active });
       return true;
@@ -222,9 +217,9 @@ const shellHost: ShellHost = {
   },
   closeAll: () => {
     if (!handle) return;
-    const info = activeLayerRoot(handle.doc);
+    const info = activeLayerRoot(handle.layout.doc);
     if (!info) return;
-    postCommands(closePipeChildrenCommands(handle.doc, info.root.id));
+    postCommands(closePipeChildrenCommands(handle.layout.doc, info.root.id));
   },
 };
 
@@ -240,11 +235,12 @@ const hooks = createDemoPaneHooks({
   loadEditor,
   shouldLoadEditor: () => loadShellEditorMode() === "auto",
   closePane: (paneId) => postCommand({ type: "remove-pane", paneId }),
+  paneTypeLabel: (kind) => (i18n.has(`demo.panes.kinds.${kind}.label`) ? i18n.t(`demo.panes.kinds.${kind}.label`) : kind),
 });
 
 function addPaneToPipe(pipeId: NodeId): void {
   if (!handle) return;
-  const doc = handle.doc;
+  const doc = handle.layout.doc;
   const plan = planPaneInsertion(doc, { targetPipeId: pipeId });
   if (!plan) return;
   const pane = nextPane(resolveNewPaneKind(doc, pipeId));
@@ -253,7 +249,7 @@ function addPaneToPipe(pipeId: NodeId): void {
 }
 
 function renamePipe(pipeId: NodeId): void {
-  const pipe = handle?.doc.nodes[pipeId];
+  const pipe = handle?.layout.doc.nodes[pipeId];
   if (!pipe || pipe.kind !== "pipe") return;
   const next = window.prompt(i18n.t("demo.dialogs.pipeName"), pipe.label ?? "");
   if (next === null) return;
@@ -263,22 +259,22 @@ function renamePipe(pipeId: NodeId): void {
 }
 
 mountPopoutPage(root, {
-  ...hooks,
-  paneExclusive: isExclusivePane,
-  paneTypes: paneTypeChoices,
-  bounds: DEMO_BOUNDS,
-  interactive: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },
-  theme: themeMode,
-  onThemeChange(theme) {
-    applyDocumentTheme(theme);
+  geometry: { bounds: DEMO_BOUNDS },
+  appearance: { theme: themeMode, density: densityMode, i18n },
+  interaction: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },
+  hooks: {
+    paneTypeRegistry: hooks.registry,
   },
-  density: densityMode,
-  onDensityChange(density) {
-    applyDocumentDensity(density);
+  callbacks: {
+    onThemeChange(theme) {
+      applyDocumentTheme(theme);
+    },
+    onDensityChange(density) {
+      applyDocumentDensity(density);
+    },
+    onAddPane: ({ pipeId }) => addPaneToPipe(pipeId),
+    onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
   },
-  onAddPane: ({ pipeId }) => addPaneToPipe(pipeId),
-  onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
-  i18n,
   onHandle(next) {
     handle = next;
   },

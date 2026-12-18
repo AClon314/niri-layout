@@ -37,9 +37,7 @@ import {
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
-  DEFAULT_DEFAULT_LENGTH,
   DEFAULT_LAYOUT_OPTIONS,
-  DEFAULT_NEW_PANE_TYPE,
   defaultPipeTraits,
   scrollPlanForNode,
   type CommandBounds,
@@ -47,7 +45,6 @@ import {
   type Layer,
   type LayerId,
   type LayoutDoc,
-  type LayoutGeometry,
   type LayoutNode,
   type LayoutOptions,
   type NodeBox,
@@ -58,7 +55,7 @@ import {
   type ScrollStep,
 } from "@niri-layout/core";
 import { createInteractions, type InteractionConfig, type Interactions } from "./pointer.ts";
-import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
+import { defaultLayoutI18n, translatorFor } from "./i18n.ts";
 import { createFrameScheduler, createSizeWatcher, type FrameScheduler, type SizeWatcher } from "./resize.ts";
 import {
   el,
@@ -69,13 +66,43 @@ import {
   readVar,
   setTranslate,
   stripAxis,
+  validCssColor,
 } from "./dom.ts";
 import type {
   ActivateOptions,
-  ActivationEvent,
   ActivationCamera,
 } from "./activation.ts";
 import { DEFAULT_CAMERA_EASING, parseCssEasing } from "./easing.ts";
+import { resolveMountOptions } from "./mount-options-resolve.ts";
+import {
+  capturePointer,
+  createDoubleClickTracker,
+  releasePointerCapture,
+} from "./gestures.ts";
+import { createDragGhost } from "./drag-preview.ts";
+import type {
+  CameraCenterMode,
+  MountOptions,
+  PaneRenderContext,
+} from "./mount-options.ts";
+import {
+  renderPipeFieldsPane,
+  type SettingsFieldsContext,
+} from "./settings-fields.ts";
+import {
+  syncSingleTabsBar as syncSingleTabsBarState,
+  type SingleTabsContext,
+} from "./single-tabs.ts";
+
+import type {
+  CameraAnimationOptions,
+  FillMode,
+  LayoutCoreHandle,
+  LayoutDomHandle,
+  LayoutControlsHandle,
+  LayoutHandle,
+  LayoutOverlaysHandle,
+} from "./layout-handle.ts";
 import {
   ensureStyles,
   resolveDensity,
@@ -86,288 +113,36 @@ import {
   type ThemeName,
 } from "./styles.ts";
 
-/** Stable DOM parts of a rendered pane for progressive host customization. */
-export interface PaneParts {
-  root: HTMLElement;
-  body: HTMLElement;
-  content: HTMLElement;
-  header: HTMLElement;
-  /** Full title row (container query scope). */
-  title: HTMLElement;
-  /** Default `pane.title ?? pane.id` text node (hidden while custom title/slot is active). */
-  titleText: HTMLElement;
-  /** Dedicated host custom-title slot; also a drag handle (`data-drag-handle`). */
-  titleSlot: HTMLElement;
-  actions: HTMLElement;
-  tail: HTMLElement;
-}
-
-/** Narrow context passed to pane progressive hooks (renderPane/title/actions). */
-export interface PaneRenderContext {
-  paneId: PaneId;
-  pane: Pane;
-  root: HTMLElement;
-  titleText: HTMLElement;
-  titleSlot: HTMLElement;
-}
-
-export interface StripChipContext {
-  pipeId: NodeId;
-  childId: NodeId;
-  title: string;
-  active: boolean;
-  kind: "pipe" | "pane";
-  node: LayoutNode;
-  /** Library-owned outer chip button. */
-  chip: HTMLElement;
-  /** Host-owned inner content slot appended inside the outer chip. */
-  content: HTMLElement;
-}
-
-export interface AfterRenderContext {
-  root: HTMLElement;
-  doc: LayoutDoc;
-  geometry: LayoutGeometry;
-}
-
-/** Host action slot inside the built-in `.nl-pipe-settings` panel. */
-export interface PipeSettingsHostContext {
-  pipeId: NodeId;
-  root: boolean;
-}
-
-/** Extra tab rendered inside the pipe settings's embedded vertical tabs pipe. */
-export interface PipeSettingsTab {
-  id: string;
-  label: string;
-  render: (slot: HTMLElement, context: PipeSettingsHostContext) => void | (() => void);
-}
-
-/** Stable DOM parts of a rendered pipe for progressive host customization. */
-export interface PipeParts {
-  root: HTMLElement;
-  body: HTMLElement;
-  track: HTMLElement;
-  strip: HTMLElement | null;
-}
-
-/** Host-defined pane type choices shown in the settings `newPaneType` select. */
-export interface PaneTypeOption {
-  id: string;
-  label?: string;
-  /**
-   * Built-in/library-provided pane type (rendered in the first settings row).
-   * Host-injected types (default) render in the second row.
-   */
-  builtin?: boolean;
-}
-
-export interface MountOptions {
-  doc: LayoutDoc;
-  options?: Partial<LayoutOptions>;
-  bounds?: Partial<CommandBounds>;
-  onCommand?: (command: LayoutCommand) => void;
-  onFocus?: (paneId: PaneId | null, layerId: LayerId) => void;
-  /** Fill a pane body. Called once per pane element; may return a cleanup. */
-  renderPane?: (pane: Pane, slot: HTMLElement, context: PaneRenderContext) => void | (() => void);
-  /**
-   * Custom pane title content. Default renders `pane.title ?? pane.id` as text.
-   * Return `false` to decline for this pane and keep the default title, or a
-   * cleanup function removed when the title is rebuilt / pane disposed.
-   */
-  renderPaneTitle?: (
-    pane: Pane,
-    slot: HTMLElement,
-    context: PaneRenderContext,
-  ) => void | (() => void) | false;
-  /** Add controls/buttons to the pane header. Buttons are excluded from drags. */
-  renderPaneActions?: (
-    pane: Pane,
-    slot: HTMLElement,
-    context: PaneRenderContext,
-  ) => void | (() => void);
-  /**
-   * Customize a strip chip's inner content (the library still owns the button,
-   * data attributes, active state and drag/click delegation).
-   */
-  renderStripChip?: (
-    node: LayoutNode,
-    content: HTMLElement,
-    context: StripChipContext,
-  ) => void | (() => void);
-  /** Post-render pipeline hook: inspect/adjust the rendered DOM after each render. */
-  onAfterRender?: (context: AfterRenderContext) => void;
-  /**
-   * Host hook: return true when this pane owns raw input (game iframe, editor,
-   * canvas…). Exclusive panes keep layout drag/drag/background-wheel and
-   * layout keyboard shortcuts out of the way; Escape/fill/expand still work.
-   */
-  paneExclusive?: (pane: Pane) => boolean;
-  /** Group strip "+" button: host adds a pane to that pipe. */
-  onAddPane?: (context: { pipeId: NodeId }) => void;
-  /**
-   * Host pane types offered by the root fields `newPaneType` select. Pass a
-   * function to refresh labels when i18n/locale changes (the settings panel
-   * re-renders on i18n revision changes).
-   */
-  paneTypes?: ReadonlyArray<PaneTypeOption> | (() => ReadonlyArray<PaneTypeOption>);
-  /** Group strip name tab (pipeName) click: host notification (settings tab opens automatically). */
-  onPipeLabelClick?: (pipeId: NodeId) => void;
-  /** Rename action inside the built-in pipe settings tab. */
-  onPipeRenameRequest?: (pipeId: NodeId) => void;
-  /**
-   * Root settings strip button "Reset all": restore the host's default
-   * layout/document. Only rendered when provided.
-   */
-  onResetAll?: () => void;
-  /**
-   * Add host buttons to the built-in pipe settings actions row. The cleanup is
-   * invoked when the panel closes or re-renders.
-   */
-  renderPipeSettingsActions?: (
-    pipe: Pipe,
-    slot: HTMLElement,
-    context: PipeSettingsHostContext,
-  ) => void | (() => void);
-  /**
-   * Extra settings tabs appended after the built-in `tabs` section inside the
-   * pipe settings's embedded vertical tabs pipe. Labels are re-read whenever
-   * the settings re-renders (including locale invalidation).
-   */
-  pipeSettingsTabs?: (
-    pipe: Pipe,
-    context: PipeSettingsHostContext,
-  ) => readonly PipeSettingsTab[];
-  interactive?: InteractionConfig | false;
-  /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
-  i18n?: LayoutI18n;
-  className?: string;
-  /** Theme mode: auto (day/night by prefers-color-scheme), night, day, warm. Default auto. */
-  theme?: ThemeMode;
-  /** Called when the resolved theme changes (initial mount included). */
-  onThemeChange?: (theme: ThemeName, mode: ThemeMode) => void;
-  /** Density preset: auto (touch on coarse pointers, default otherwise), compact, default, touch. */
-  density?: DensityMode;
-  /** Called when the resolved density changes (initial mount included). */
-  onDensityChange?: (density: DensityName, mode: DensityMode) => void;
-  /** Called for every activation (pointer, strip, wheel, keyboard, settings, API, …). */
-  onActivate?: (event: ActivationEvent) => void;
-  /**
-   * Camera / layout motion. Default true; false makes focus/scroll changes
-   * instant and disables transform transitions. Respects prefers-reduced-motion.
-   */
-  cameraAnimation?: boolean;
-  /** Camera scroll tween duration in ms (default reads --layout-camera-duration, 180ms). */
-  cameraDuration?: number;
-  /** CSS easing for camera scroll (default reads --layout-camera-easing). */
-  cameraEasing?: string;
-  /** Continuous active-pane camera centering. Default "off"; one-shot via API/settings. */
-  cameraCenter?: CameraCenterMode;
-  autoResize?: boolean;
-  injectStyles?: boolean;
-  styleNonce?: string;
-  /** Observe pane content to drive `size: "fit"`. Default true. */
-  measure?: boolean;
-  /**
-   * Pipes with more children than this don't render splitter handles (one DOM
-   * node per gap). Default 12.
-   */
-  maxSplitterChildren?: number;
-  /**
-   * Show the visible splitter bar inside the edge hit-boxes. Default false:
-   * edges are invisible hit-boxes and interaction is indicated by the pane
-   * overlay highlights (active outer border / peer dashed bbox / extend fade). Callers can
-   * also set `data-splitters="visible"` on the root or override
-   * `--layout-splitter-opacity` in CSS.
-   */
-  showSplitters?: boolean;
-}
-
-export type FillMode = "niri" | "web";
+export type {
+  AfterRenderContext,
+  CameraCenterMode,
+  MountGeometryOptions,
+  MountCameraOptions,
+  MountAppearanceOptions,
+  MountHooks,
+  MountCallbacks,
+  MountOptions,
+  PaneParts,
+  PaneRenderContext,
+  PipeParts,
+  PipeSettingsHostContext,
+  PipeSettingsTab,
+  StripChipContext,
+} from "./mount-options.ts";
+export type { PaneTypeOption } from "./pane-types.ts";
+export type {
+  CameraAnimationOptions,
+  FillMode,
+  FillState,
+  LayoutCoreHandle,
+  LayoutDomHandle,
+  LayoutControlsHandle,
+  LayoutHandle,
+  LayoutOverlaysHandle,
+} from "./layout-handle.ts";
 
 /** Default fixed reading width of the centered inner settings pipe. */
 const DEFAULT_SETTINGS_WIDTH = 720;
-
-export interface FillState {
-  nodeId: NodeId;
-  mode: FillMode;
-  screen: boolean;
-}
-
-export interface CameraAnimationOptions {
-  enabled: boolean;
-  duration: number;
-  easing: string;
-}
-
-/** Continuous active-pane camera mode. One-shot centering is `centerActive()`. */
-export type CameraCenterMode = "off" | "continuous";
-
-export interface LayoutHandle {
-  readonly element: HTMLElement;
-  readonly doc: LayoutDoc;
-  readonly geometry: LayoutGeometry;
-  readonly options: LayoutOptions;
-  update(doc: LayoutDoc): void;
-  setOptions(options: Partial<LayoutOptions>): void;
-  /** Subscribe to applied documents (fires on `update`). Returns unsubscribe. */
-  onUpdate(listener: (doc: LayoutDoc) => void): () => void;
-  getNodeElement(nodeId: NodeId): HTMLElement | null;
-  getPaneElement(paneId: PaneId): HTMLElement | null;
-  getLayerElement(layerId: LayerId): HTMLElement | null;
-  /** Stable DOM parts of a pane (root/body/content/header/title/actions/tail). */
-  getPaneParts(paneId: PaneId): PaneParts | null;
-  /** Stable DOM parts of a pipe (root/body/track/strip). */
-  getPipeParts(pipeId: NodeId): PipeParts | null;
-  /** Host-exclusive predicate resolved for a pane (single source of truth). */
-  isPaneExclusive(paneId: PaneId): boolean;
-  /** Toggle the optional visible splitter bars (same as `showSplitters`). */
-  setShowSplitters(visible: boolean): void;
-  /** Switch drag preview between compact label chip and whole-DOM clone. */
-  setDragPreview(mode: "label" | "element"): void;
-  /** Open/close the built-in pipe settings tab (null closes it). */
-  openPipeSettings(pipeId: NodeId | null, tabId?: string): void;
-  readonly pipeSettings: NodeId | null;
-  /** Toggle a fill overlay: "niri" = layout root area, "web" = browser viewport. */
-  toggleFill(nodeId: NodeId, mode?: FillMode): void;
-  exitFill(): boolean;
-  /** Active fill overlay state, or null. */
-  readonly fill: FillState | null;
-  /** Toggle the in-layout Expand action for a non-root pipe (keeps scroll). */
-  togglePipeExpand(pipeId: NodeId): void;
-  readonly expandedPipe: NodeId | null;
-  /** Theme control: auto follows prefers-color-scheme between day/night. */
-  setTheme(mode: ThemeMode): void;
-  readonly themeMode: ThemeMode;
-  readonly theme: ThemeName;
-  /** Density control (typography + spacing + control size preset). */
-  setDensity(mode: DensityMode): void;
-  readonly densityMode: DensityMode;
-  readonly density: DensityName;
-  /** Camera scroll / transform motion control. */
-  setCameraAnimation(next: boolean | Partial<CameraAnimationOptions>): void;
-  readonly cameraAnimation: CameraAnimationOptions;
-  /** One-shot: center the active pane (or a specific node) in every ancestor scroller. */
-  centerActive(nodeId?: NodeId): void;
-  /** Enable/disable continuous active-pane centering (follows focus + layout changes). */
-  setCameraCenter(mode: CameraCenterMode): void;
-  readonly cameraCenter: CameraCenterMode;
-  /** Request native Fullscreen API on the layout root. */
-  requestFullscreen(): Promise<void>;
-  /** Current native scroll offsets of every pipe (root pipes report their layer). */
-  scrollOffsets(): Record<NodeId, { left: number; top: number }>;
-  restoreScroll(offsets: Record<NodeId, { left: number; top: number }>): void;
-  scrollToPane(paneId: PaneId, align?: "start" | "nearest" | "center"): void;
-  focusPane(paneId: PaneId | null): void;
-  /**
-   * Unified activation primitive. `target` may be a Pipe or Pane; a Pipe
-   * resolves to the active pane inside it (or its first pane). Defaults:
-   * `by: "api"`, `camera: "none"` (preserve scroll), DOM focus + `focus-pane` on.
-   */
-  activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
-  invalidate(): void;
-  destroy(): void;
-}
 
 interface SettingsTabSnapshot {
   id: string;
@@ -549,7 +324,9 @@ const ROOT_CLASS = "nl-root";
 
 let mountInstanceCount = 0;
 
-export function mountLayout(container: HTMLElement, mountOptions: MountOptions): LayoutHandle {
+export function mountLayout(container: HTMLElement, inputOptions: MountOptions): LayoutHandle {
+  const mountOptions = resolveMountOptions(inputOptions);
+  mountOptions.i18n ??= defaultLayoutI18n;
   const instanceId = ++mountInstanceCount;
   const doc = container.ownerDocument;
   const domId = (kind: string, key: string): string => {
@@ -1225,339 +1002,35 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   /**
-   * Stable OKLCH hue seed for the global single tabs bar. `pipe.id` is the
-   * immutable identity of a pipe; label/color/children/size can change without
-   * the group hue jumping around. Explicit Pipe.color still wins as an override.
-   */
-  function singleBarGroupHue(pipe: Pipe): number {
-    let hash = 2166136261;
-    for (let index = 0; index < pipe.id.length; index += 1) {
-      hash ^= pipe.id.charCodeAt(index);
-      hash = Math.imul(hash, 16777619) >>> 0;
-    }
-    return Math.round((hash % 3600) / 10);
-  }
-
-  function applySingleBarGroupColor(element: HTMLElement, pipe: Pipe): void {
-    const explicit = pipe.color ? validCssColor(pipe.color) : null;
-    if (explicit) {
-      element.style.setProperty("--nl-group-color", explicit);
-      element.style.removeProperty("--nl-group-hue");
-    } else {
-      element.style.removeProperty("--nl-group-color");
-      element.style.setProperty("--nl-group-hue", String(singleBarGroupHue(pipe)));
-    }
-  }
-
-  function singleBarPaneCount(pipeId: NodeId, memo: Map<NodeId, number>): number {
-    const cached = memo.get(pipeId);
-    if (cached !== undefined) return cached;
-    const node = currentDoc.nodes[pipeId];
-    if (!node || node.kind !== "pipe") return 0;
-    let count = 0;
-    for (const childId of node.children) {
-      const child = currentDoc.nodes[childId];
-      if (!child) continue;
-      if (child.kind === "pane") count += 1;
-      else count += singleBarPaneCount(childId, memo);
-    }
-    memo.set(pipeId, count);
-    return count;
-  }
-
-  function singleBarGroupPath(pipe: Pipe, activePane: PaneId | null): boolean {
-    return activePane !== null && isAncestor(currentDoc, pipe.id, activePane);
-  }
-
-  function singleBarSignature(
-    pipe: Pipe,
-    activePane: PaneId | null,
-    countMemo: Map<NodeId, number>,
-  ): string {
-    const children = pipe.children
-      .map((childId) => {
-        const child = currentDoc.nodes[childId];
-        if (!child) return "";
-        if (child.kind === "pane") {
-          return `p:${child.id}:${child.title ?? ""}:${child.paneType ?? ""}:${activePane === child.id ? "1" : "0"}`;
-        }
-        const collapsed = singleTabsCollapsed.has(childId);
-        const activePath = singleBarGroupPath(child, activePane);
-        return `g:${child.id}:${child.label ?? ""}:${child.color ?? ""}:${collapsed ? "c" : "e"}:${activePath ? "a" : "-"}:${singleBarPaneCount(childId, countMemo)}:{${singleBarSignature(child, activePane, countMemo)}}`;
-      })
-      .join("|");
-    return `${pipe.id}:${pipe.label ?? ""}:${pipe.color ?? ""}:${children}`;
-  }
-
-  function syncSingleTabsBar(
-    record: PipeRecord,
-    pipe: Pipe,
-    activePane: PaneId | null,
-    settingsOpen: boolean,
-  ): void {
-    if (!record.strip) return;
-    const countMemo = new Map<NodeId, number>();
-    const key = `single|${i18nRevision()}|${settingsOpen ? "1" : "0"}|${activePane ?? ""}|${singleBarSignature(pipe, activePane, countMemo)}`;
-    if (record.stripKey === key && record.strip.childElementCount > 0) return;
-    const prevTabs = record.strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
-    const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
-    const scrollLeft = prevTabs ? (vertical ? prevTabs.scrollTop : prevTabs.scrollLeft) : 0;
-    const prevActive = record.stripActive;
-    // Preserve keyboard focus across a strip rebuild (activation/toggle/drag).
-    const prevFocus = doc.activeElement;
-    let focusDescriptor: { kind: "group" | "leaf" | "settings"; id: string; pipeId?: string; proxy?: boolean } | null = null;
-    if (prevFocus instanceof HTMLElement && record.strip.contains(prevFocus)) {
-      if (prevFocus.classList.contains("nl-single-tab-group-header")) {
-        const id = prevFocus.dataset.singleTabGroup;
-        if (id) focusDescriptor = { kind: "group", id };
-      } else if (prevFocus.classList.contains("nl-single-tab-leaf")) {
-        const id = prevFocus.dataset.childId;
-        if (id) {
-          focusDescriptor = {
-            kind: "leaf",
-            id,
-            pipeId: prevFocus.dataset.pipeId ?? "",
-            proxy: prevFocus.classList.contains("nl-single-tab-proxy"),
-          };
-        }
-      } else if (prevFocus.classList.contains("nl-pipe-strip-label")) {
-        focusDescriptor = { kind: "settings", id: prevFocus.dataset.pipeId ?? "" };
-      }
-    }
-    record.stripKey = key;
-    record.stripActive = activePane;
-    record.strip.setAttribute("role", "navigation");
-    record.strip.setAttribute("aria-label", t("dom.strip.group.treeAriaLabel"));
-    for (const cleanup of record.stripCleanups) cleanup();
-    record.stripCleanups = [];
-    record.strip.replaceChildren();
-
-    const tabs = el("div", { className: "nl-pipe-strip-tabs nl-single-tabs-track" });
-    const labelText = pipe.label ?? pipe.id;
-    const settingsLabel = el("button", {
-      className: "nl-pipe-strip-label is-settings-tab" + (settingsOpen ? " is-active" : ""),
-      text: labelText,
-      attrs: {
-        type: "button",
-        "aria-expanded": settingsOpen ? "true" : "false",
-        ...(settingsOpen ? { "aria-controls": settingsDomId(record.id) } : {}),
-        title: t("dom.strip.settingsTab.title", { label: labelText }),
-        "data-pipe-id": record.id,
-        "data-settings-tab": "true",
-        "aria-label": t("dom.strip.settingsTab.ariaLabel", { label: labelText }),
-      },
-    });
-    tabs.appendChild(settingsLabel);
-
-    const leafCache = new Map<string, HTMLElement>();
-    const makeLeaf = (
-      childId: NodeId,
-      parentPipeId: NodeId,
-      proxy = false,
-    ): HTMLElement | null => {
-      const cacheKey = `${proxy ? "proxy" : "leaf"}:${parentPipeId}:${childId}`;
-      const cached = leafCache.get(cacheKey);
-      if (cached) return cached;
-      const childNode = currentDoc.nodes[childId];
-      if (!childNode) return null;
-      const title = nodeDisplayTitle(currentDoc, childId);
-      const active = activePane === childId;
-      const leaf = el("button", {
-        className:
-          "nl-pipe-strip-tab nl-single-tab-leaf" +
-          (proxy ? " nl-single-tab-proxy" : "") +
-          (active ? " is-active" : ""),
-        attrs: {
-          type: "button",
-          ...(active ? { "aria-current": "true" } : {}),
-          "data-child-id": childId,
-          "data-child-kind": childNode.kind,
-          "data-pipe-id": parentPipeId,
-          title,
-          "aria-label": title,
-        },
-      });
-      const leafContent = el("span", {
-        className: "nl-pipe-strip-tab-content",
-        attrs: { "data-nl-part": "chip-content" },
-      });
-      leaf.appendChild(leafContent);
-      if (!proxy && mountOptions.renderStripChip) {
-        const cleanup = mountOptions.renderStripChip(childNode, leafContent, {
-          pipeId: parentPipeId,
-          childId,
-          title,
-          active,
-          kind: childNode.kind,
-          node: childNode,
-          chip: leaf,
-          content: leafContent,
-        });
-        if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
-      } else {
-        leafContent.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: title }));
-      }
-      leafCache.set(cacheKey, leaf);
-      return leaf;
-    };
-
-    const makeGroup = (
-      groupPipeId: NodeId,
-      parentPipeId: NodeId,
-      depth: number,
-    ): HTMLElement | null => {
-      const groupPipe = currentDoc.nodes[groupPipeId];
-      if (!groupPipe || groupPipe.kind !== "pipe") return null;
-      const collapsed = singleTabsCollapsed.has(groupPipeId);
-      const activePath = singleBarGroupPath(groupPipe, activePane);
-      const groupLabel = groupPipe.label ?? groupPipeId;
-      const count = singleBarPaneCount(groupPipeId, countMemo);
-      const headLabel = t(
-        activePath ? "dom.strip.group.ariaLabelActive" : "dom.strip.group.ariaLabel",
-        { label: groupLabel, count },
-      );
-      const groupDomId = `nl-single-group-${instanceId}-${++singleBarGroupSeq}`;
-      const group = el("div", {
-        className:
-          "nl-single-tab-group" +
-          (collapsed ? " is-collapsed" : " is-expanded") +
-          (activePath ? " is-active-path" : ""),
-        attrs: {
-          id: groupDomId,
-          role: "group",
-          "data-single-tab-group-wrap": groupPipeId,
-          "data-depth": String(depth),
-          "data-collapsed": collapsed ? "true" : "false",
-          "data-active-path": activePath ? "true" : "false",
-          "aria-label": headLabel,
-          ...(pendingSingleTabsToggle?.pipeId === groupPipeId
-            ? { "data-single-tab-animate": pendingSingleTabsToggle.collapsed ? "collapse" : "expand" }
-            : {}),
-        },
-      });
-      applySingleBarGroupColor(group, groupPipe);
-      const header = el("button", {
-        className:
-          "nl-pipe-strip-tab nl-single-tab-group-header" +
-          (activePath ? " is-active-path" : ""),
-        attrs: {
-          type: "button",
-          "aria-expanded": collapsed ? "false" : "true",
-          "aria-controls": groupDomId,
-          "aria-label": headLabel,
-          title: t(collapsed ? "dom.strip.group.expandTitle" : "dom.strip.group.collapseTitle", {
-            label: groupLabel,
-            count,
-          }),
-          "data-single-tab-group": groupPipeId,
-          "data-pipe-id": parentPipeId,
-          "data-child-id": groupPipeId,
-          "data-child-kind": "pipe",
-        },
-      });
-      header.append(
-        el("span", { className: "nl-single-tab-group-dot", attrs: { "aria-hidden": "true" } }),
-        el("span", { className: "nl-single-tab-group-label", text: groupLabel }),
-        el("span", { className: "nl-single-tab-group-count", text: String(count) }),
-        el("span", {
-          className: "nl-single-tab-group-chevron",
-          text: "▾",
-          attrs: { "aria-hidden": "true" },
-        }),
-      );
-      group.appendChild(header);
-      if (collapsed) {
-        if (activePath && activePane) {
-          const pos = findNodePosition(currentDoc, activePane);
-          if (pos) {
-            const proxy = makeLeaf(activePane, pos.parentId, true);
-            if (proxy) group.appendChild(proxy);
-          }
-        }
-        return group;
-      }
-      const members = el("div", {
-        className: "nl-single-tab-group-members",
-        attrs: { role: "group" },
-      });
-      for (const childId of groupPipe.children) {
-        const child = currentDoc.nodes[childId];
-        if (!child) continue;
-        if (child.kind === "pipe") {
-          const nested = makeGroup(childId, groupPipeId, depth + 1);
-          if (nested) members.appendChild(nested);
-        } else {
-          const leaf = makeLeaf(childId, groupPipeId);
-          if (leaf) members.appendChild(leaf);
-        }
-      }
-      if (members.childElementCount > 0) group.appendChild(members);
-      return group;
-    };
-
-    for (const childId of pipe.children) {
-      const child = currentDoc.nodes[childId];
-      if (!child) continue;
-      if (child.kind === "pipe") {
-        const group = makeGroup(childId, record.id, 1);
-        if (group) tabs.appendChild(group);
-      } else {
-        const leaf = makeLeaf(childId, record.id);
-        if (leaf) tabs.appendChild(leaf);
-      }
-    }
-    pendingSingleTabsToggle = null;
-
-    const add = el("button", {
-      className: "nl-pipe-strip-add",
-      text: "+",
-      attrs: {
-        type: "button",
-        title: t("dom.strip.addPane.title"),
-        "data-pipe-id": record.id,
-        "aria-label": t("dom.strip.addPane.label"),
-      },
-    });
-    record.strip.append(tabs, add);
-    if (scrollLeft > 0) {
-      if (vertical) tabs.scrollTop = scrollLeft;
-      else tabs.scrollLeft = scrollLeft;
-    }
-    if (focusDescriptor) {
-      let el: HTMLElement | null = null;
-      if (focusDescriptor.kind === "group") {
-        el = Array.from(
-          record.strip.querySelectorAll<HTMLElement>("[data-single-tab-group]"),
-        ).find((item) => item.dataset.singleTabGroup === focusDescriptor!.id) ?? null;
-      } else if (focusDescriptor.kind === "leaf") {
-        el = Array.from(
-          record.strip.querySelectorAll<HTMLElement>(".nl-single-tab-leaf"),
-        ).find(
-          (item) =>
-            item.dataset.childId === focusDescriptor!.id &&
-            item.dataset.pipeId === focusDescriptor!.pipeId &&
-            (focusDescriptor!.proxy
-              ? item.classList.contains("nl-single-tab-proxy")
-              : !item.classList.contains("nl-single-tab-proxy")),
-        ) ?? null;
-      } else {
-        el = Array.from(
-          record.strip.querySelectorAll<HTMLElement>(".nl-pipe-strip-label"),
-        ).find((item) => item.dataset.pipeId === focusDescriptor!.id) ?? null;
-      }
-      el?.focus({ preventScroll: true });
-    }
-    if (activePane && (prevActive !== activePane || prevTabs === null)) {
-      scheduleReveal(record.id);
-    }
-    scheduleStripOverflow(record.id);
-  }
-
-  /**
    * The strip lists the special pinned settings tab (pipeName, not closable)
    * plus this pipe's child tabs. Layout: `[scrolling tab track][pinned +]`;
    * the settings tab is sticky at the start of the tab track.
    */
+  const singleTabsContext: SingleTabsContext = {
+    doc: () => currentDoc,
+    t,
+    get renderStripChip() {
+      return mountOptions.renderStripChip;
+    },
+    i18nRevision,
+    settingsDomId,
+    instanceId,
+    get singleBarGroupSeq() {
+      return singleBarGroupSeq;
+    },
+    set singleBarGroupSeq(value) {
+      singleBarGroupSeq = value;
+    },
+    collapsed: singleTabsCollapsed,
+    pendingToggle: () => pendingSingleTabsToggle,
+    clearPendingToggle: () => {
+      pendingSingleTabsToggle = null;
+    },
+    scheduleReveal,
+    scheduleStripOverflow: (pipeId) => scheduleStripOverflow(pipeId),
+    activeElement: () => doc.activeElement,
+  };
+
   function syncStrip(record: PipeRecord): void {
     if (!record.strip) return;
     const pipe = currentDoc.nodes[record.id];
@@ -1568,7 +1041,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const singleBarRoot =
       resolveSingleTabsBar(currentDoc) && isRootPipe(currentDoc, record.id);
     if (singleBarRoot && layer) {
-      syncSingleTabsBar(record, pipe, activePane, settingsOpen);
+      syncSingleTabsBarState(singleTabsContext, record, pipe, activePane, settingsOpen);
       return;
     }
     record.strip.setAttribute("role", "navigation");
@@ -2352,14 +1825,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   function createSettingsGhost(label: string, x: number, y: number): HTMLElement {
-    const ghost = doc.createElement("div");
-    ghost.className = "nl-drag-ghost";
-    ghost.textContent = label;
-    if (container.dataset.theme) ghost.dataset.theme = container.dataset.theme;
-    if (container.dataset.density) ghost.dataset.density = container.dataset.density;
-    setTranslate(ghost, x - 24, y - 16);
-    doc.body.appendChild(ghost);
-    return ghost;
+    return createDragGhost({
+      doc,
+      sourceEl: null,
+      label,
+      mode: "label",
+      pointerX: x,
+      pointerY: y,
+      theme: container.dataset.theme,
+      density: container.dataset.density,
+    }).ghost;
   }
 
   function bindSettingsInteractions(
@@ -2542,7 +2017,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         .map((tab) => settingsPanes.get(tab.id)?.pane)
         .filter((pane): pane is HTMLElement => Boolean(pane));
 
-    let lastSettingsDouble: { key: string; time: number; x: number; y: number } | null = null;
+    const settingsDoubleClick = createDoubleClickTracker({
+      interval: () => resolveDoubleClickInterval(currentDoc),
+    });
     const performSettingsDoubleClick = (key: string): void => {
       if (key === "width") {
         settingsPaneWidths.delete(record.id);
@@ -2561,20 +2038,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       key: string,
       event: { clientX: number; clientY: number },
     ): void => {
-      const now = performance.now();
-      const interval = resolveDoubleClickInterval(currentDoc);
-      const previous = lastSettingsDouble;
-      if (
-        previous &&
-        previous.key === key &&
-        now - previous.time <= interval &&
-        Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 12
-      ) {
-        lastSettingsDouble = null;
-        performSettingsDoubleClick(key);
-      } else {
-        lastSettingsDouble = { key, time: now, x: event.clientX, y: event.clientY };
-      }
+      if (settingsDoubleClick.note(key, event)) performSettingsDoubleClick(key);
     };
 
     const onPointerDown = (event: PointerEvent): void => {
@@ -2663,11 +2127,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         const key = `${record.id}:${tabId}`;
         let moved = false;
         entry.splitter.classList.add("is-resizing");
-        try {
-          entry.splitter.setPointerCapture(pointerId);
-        } catch {
-          // best effort
-        }
+        capturePointer(entry.splitter, pointerId);
         const move = (ev: PointerEvent): void => {
           if (ev.pointerId !== pointerId) return;
           ev.preventDefault();
@@ -2686,13 +2146,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           win.removeEventListener("pointerup", up);
           win.removeEventListener("pointercancel", cancel);
           entry.splitter.classList.remove("is-resizing");
-          try {
-            if (entry.splitter.hasPointerCapture(pointerId)) {
-              entry.splitter.releasePointerCapture(pointerId);
-            }
-          } catch {
-            // already released
-          }
+          releasePointerCapture(entry.splitter, pointerId);
           detachActive = null;
         };
         const up = (ev: PointerEvent): void => {
@@ -2942,603 +2396,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     panel.addEventListener("pointerdown", onPointerDown);
   }
 
-  function renderPipeFieldsPane(slot: HTMLElement, pipe: Pipe, recordId: NodeId): void {
-    const traits = resolvePipeTraits(currentDoc, recordId);
-    const rootPipe = isRootPipe(currentDoc, recordId);
-    const parentTraits = resolveParentPipeTraits(currentDoc, recordId) ?? defaultPipeTraits();
-    const unlimited = t("dom.settings.fields.unlimited");
-    const inheritLabel = (value: string): string =>
-      t("dom.settings.fields.inheritPlaceholder", { value });
-    const traitToken = (value: string | null | undefined): string =>
-      value === null || value === undefined ? unlimited : String(value);
-    const form = el("form", {
-      className: "nl-pipe-settings-form",
-      attrs: { novalidate: "true", "data-settings-form": "pipe" },
-    }) as HTMLFormElement;
-    const idBase = `nl-pipe-field-${recordId}`;
-    let seq = 0;
-    const fieldRow = (
-      key: string,
-      labelText: string,
-      control: HTMLInputElement | HTMLSelectElement,
-      extra?: HTMLElement,
-    ): HTMLElement => {
-      seq += 1;
-      const id = `${idBase}-${key}-${seq}`;
-      control.id = id;
-      control.classList.add("nl-pipe-settings-field-control");
-      control.dataset.settingsField = key;
-      if (!extra) {
-        const label = el("label", {
-          className: "nl-pipe-settings-field",
-          attrs: { for: id },
-        });
-        label.append(
-          el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
-          control,
-        );
-        return label;
-      }
-      const wrap = el("div", { className: "nl-pipe-settings-field" });
-      wrap.appendChild(
-        el("label", {
-          className: "nl-pipe-settings-field-label",
-          text: labelText,
-          attrs: { for: id },
-        }),
-      );
-      const row = el("div", { className: "nl-pipe-settings-field-row" });
-      row.append(control, extra);
-      wrap.appendChild(row);
-      return wrap;
-    };
-    const textInput = (value: string, placeholder: string): HTMLInputElement => {
-      const input = el("input", {
-        className: "nl-pipe-settings-field-control",
-        attrs: { type: "text", placeholder, spellcheck: "false", autocomplete: "off" },
-      }) as HTMLInputElement;
-      input.value = value;
-      return input;
-    };
-    const appendRadioOptions = (
-      group: HTMLElement,
-      key: string,
-      groupName: string,
-      options: Array<[string, string]>,
-      value: string,
-      idOffset: number,
-    ): void => {
-      for (const [index, [optionValue, optionLabel]] of options.entries()) {
-        const optionId = `${groupName}-${idOffset + index}`;
-        const label = el("label", { className: "nl-pipe-settings-radio" });
-        const input = el("input", {
-          className: "nl-pipe-settings-radio-input",
-          attrs: { type: "radio", name: groupName, value: optionValue, id: optionId },
-        }) as HTMLInputElement;
-        input.dataset.settingsField = key;
-        input.checked = value === optionValue;
-        label.append(input, el("span", { className: "nl-pipe-settings-radio-text", text: optionLabel }));
-        group.appendChild(label);
-      }
-    };
-    const radioRow = (
-      key: string,
-      labelText: string,
-      options: Array<[string, string]>,
-      value: string,
-    ): HTMLElement => {
-      seq += 1;
-      const groupName = `${idBase}-${key}-${seq}`;
-      const wrap = el("div", { className: "nl-pipe-settings-field" });
-      wrap.appendChild(
-        el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
-      );
-      const group = el("div", {
-        className: "nl-pipe-settings-radio-group",
-        attrs: { role: "radiogroup", "aria-label": labelText },
-      });
-      appendRadioOptions(group, key, groupName, options, value, 0);
-      wrap.appendChild(group);
-      return wrap;
-    };
-    const radioRowsField = (
-      key: string,
-      labelText: string,
-      rows: Array<{ row: string; options: Array<[string, string]> }>,
-      value: string,
-    ): HTMLElement => {
-      seq += 1;
-      const groupName = `${idBase}-${key}-${seq}`;
-      const wrap = el("div", { className: "nl-pipe-settings-field" });
-      wrap.appendChild(
-        el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
-      );
-      const group = el("div", {
-        className: "nl-pipe-settings-radio-group nl-pipe-settings-pane-types",
-        attrs: { role: "radiogroup", "aria-label": labelText },
-      });
-      let offset = 0;
-      for (const { row, options } of rows) {
-        if (options.length === 0) continue;
-        const rowEl = el("div", {
-          className: "nl-pipe-settings-radio-row",
-          attrs: { "data-pane-type-row": row },
-        });
-        appendRadioOptions(rowEl, key, groupName, options, value, offset);
-        offset += options.length;
-        group.appendChild(rowEl);
-      }
-      wrap.appendChild(group);
-      return wrap;
-    };
-    const createDurationDetector = (
-      kind: "doubleClickInterval" | "longPressDuration",
-      input: HTMLInputElement,
-    ): HTMLButtonElement => {
-      const stateKey = `${recordId}:${kind}`;
-      const getState = (): { samples: number[]; firstAt: number | null; pressedAt: number | null } => {
-        let state = settingsDetectorState.get(stateKey);
-        if (!state) {
-          state = { samples: [], firstAt: null, pressedAt: null };
-          settingsDetectorState.set(stateKey, state);
-        }
-        return state;
-      };
-      const button = el("button", {
-        className: "nl-settings-detector",
-        attrs: {
-          type: "button",
-          "data-settings-detector": kind,
-          "aria-label": t(`dom.settings.fields.detectors.${kind}.ariaLabel`),
-          title: t(`dom.settings.fields.detectors.${kind}.title`),
-        },
-      }) as HTMLButtonElement;
-      const label = el("span", {
-        className: "nl-settings-detector-label",
-        text: t(`dom.settings.fields.detectors.${kind}.label`),
-      });
-      const meta = el("span", { className: "nl-settings-detector-meta" });
-      button.append(label, meta);
-      const refreshDetector = (): void => {
-        const state = getState();
-        const average =
-          state.samples.length > 0
-            ? Math.round(state.samples.reduce((sum, value) => sum + value, 0) / state.samples.length)
-            : null;
-        meta.textContent =
-          average !== null
-            ? t(`dom.settings.fields.detectors.${kind}.sample`, {
-                avg: average,
-                count: state.samples.length,
-              })
-            : t(`dom.settings.fields.detectors.${kind}.hint`);
-        button.classList.toggle("is-recorded", state.samples.length > 0);
-      };
-      const commitSample = (sample: number): void => {
-        const state = getState();
-        state.samples.push(sample);
-        const average = Math.round(
-          state.samples.reduce((sum, value) => sum + value, 0) / state.samples.length,
-        );
-        input.value = String(average);
-        input.setCustomValidity("");
-        refreshDetector();
-        const command: LayoutCommand =
-          kind === "doubleClickInterval"
-            ? { type: "set-double-click-interval", interval: average }
-            : { type: "set-long-press-duration", duration: average };
-        mountOptions.onCommand?.(command);
-        render();
-      };
-      refreshDetector();
-      if (kind === "doubleClickInterval") {
-        button.addEventListener("pointerdown", (event) => {
-          if (event.button !== 0) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const state = getState();
-          const now = performance.now();
-          if (state.firstAt === null || now - state.firstAt > 5000) {
-            state.firstAt = now;
-            return;
-          }
-          const gap = now - state.firstAt;
-          if (gap >= 10 && gap <= 5000) {
-            state.firstAt = null;
-            commitSample(gap);
-          } else {
-            state.firstAt = now;
-          }
-        });
-      } else {
-        button.addEventListener("pointerdown", (event) => {
-          if (event.button !== 0) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const state = getState();
-          state.pressedAt = performance.now();
-          try {
-            button.setPointerCapture(event.pointerId);
-          } catch {
-            // best effort
-          }
-        });
-        const release = (event: PointerEvent): void => {
-          if (event.button !== 0) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const state = getState();
-          if (state.pressedAt === null) return;
-          const duration = performance.now() - state.pressedAt;
-          state.pressedAt = null;
-          if (duration >= 10) commitSample(Math.round(duration));
-        };
-        button.addEventListener("pointerup", release);
-        button.addEventListener("pointercancel", () => {
-          getState().pressedAt = null;
-        });
-        button.addEventListener("contextmenu", (event) => event.preventDefault());
-      }
-      return button;
-    };
-    const inheritedOptions = (
-      options: Array<[string, string]>,
-      explicit: string | null | undefined,
-      inheritedValue: string,
-      computedValue: string,
-    ): { options: Array<[string, string]>; value: string } => {
-      if (rootPipe) {
-        return {
-          options,
-          value:
-            options.find(([value]) => value === computedValue)?.[0] ??
-            options[0]?.[0] ??
-            "",
-        };
-      }
-      return {
-        options: [["", inheritLabel(inheritedValue)], ...options],
-        value: explicit === undefined ? "" : explicit === null ? (options[0]?.[0] ?? "") : explicit,
-      };
-    };
-
-    const section = (key: string, legendText: string): HTMLFieldSetElement => {
-      const fieldset = el("fieldset", {
-        className: "nl-pipe-settings-fieldset",
-        attrs: { "data-settings-section": key },
-      }) as HTMLFieldSetElement;
-      fieldset.appendChild(
-        el("legend", { className: "nl-pipe-settings-legend", text: legendText }),
-      );
-      return fieldset;
-    };
-    const identitySection = section(
-      "identity",
-      t("dom.settings.fields.sections.identity"),
-    );
-    identitySection.appendChild(
-      fieldRow("label", t("dom.settings.fields.label"), textInput(pipe.label ?? "", t("dom.settings.fields.labelPlaceholder"))),
-    );
-    identitySection.appendChild(
-      fieldRow("color", t("dom.settings.fields.color"), textInput(pipe.color ?? "", t("dom.settings.fields.colorPlaceholder"))),
-    );
-    identitySection.appendChild(
-      el("p", {
-        className: "nl-pipe-settings-note muted",
-        text: t("dom.settings.fields.sections.identityNote"),
-      }),
-    );
-    form.appendChild(identitySection);
-    if (rootPipe) {
-      const globalSection = section(
-        "global",
-        t("dom.settings.fields.sections.global"),
-      );
-      globalSection.appendChild(
-        radioRow(
-          "resizeMode",
-          t("dom.settings.fields.resizeMode"),
-          [
-            ["extend", "extend"],
-            ["resize", "resize"],
-          ],
-          resolveResizeMode(currentDoc),
-        ),
-      );
-      globalSection.appendChild(
-        radioRow(
-          "titleDoubleClick",
-          t("dom.settings.fields.titleDoubleClick"),
-          [
-            ["niri", t("dom.settings.fields.titleDoubleClickOptions.niri")],
-            ["web", t("dom.settings.fields.titleDoubleClickOptions.web")],
-            ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
-          ],
-          resolveTitleDoubleClick(currentDoc),
-        ),
-      );
-      globalSection.appendChild(
-        radioRow(
-          "dragOutPopout",
-          t("dom.settings.fields.dragOutPopout"),
-          [
-            ["none", t("dom.settings.fields.dragOutPopoutOptions.none")],
-            ["layer", t("dom.settings.fields.dragOutPopoutOptions.layer")],
-            ["pip", t("dom.settings.fields.dragOutPopoutOptions.pip")],
-            ["window", t("dom.settings.fields.dragOutPopoutOptions.window")],
-            ["tab", t("dom.settings.fields.dragOutPopoutOptions.tab")],
-          ],
-          resolveDragOutPopout(currentDoc),
-        ),
-      );
-      globalSection.appendChild(
-        radioRow(
-          "singleTabsBar",
-          t("dom.settings.fields.singleTabsBar"),
-          [
-            ["false", t("dom.settings.fields.singleTabsBarOptions.perPipe")],
-            ["true", t("dom.settings.fields.singleTabsBarOptions.single")],
-          ],
-          resolveSingleTabsBar(currentDoc) ? "true" : "false",
-        ),
-      );
-      const doubleClickInput = el("input", {
-        className: "nl-pipe-settings-field-control",
-        attrs: {
-          type: "number",
-          min: "10",
-          max: "10000",
-          step: "10",
-          inputmode: "numeric",
-        },
-      }) as HTMLInputElement;
-      doubleClickInput.value = String(resolveDoubleClickInterval(currentDoc));
-      globalSection.appendChild(
-        fieldRow(
-          "doubleClickInterval",
-          t("dom.settings.fields.doubleClickInterval"),
-          doubleClickInput,
-          createDurationDetector("doubleClickInterval", doubleClickInput),
-        ),
-      );
-      const longPressInput = el("input", {
-        className: "nl-pipe-settings-field-control",
-        attrs: {
-          type: "number",
-          min: "10",
-          max: "10000",
-          step: "10",
-          inputmode: "numeric",
-        },
-      }) as HTMLInputElement;
-      longPressInput.value = String(resolveLongPressDuration(currentDoc));
-      globalSection.appendChild(
-        fieldRow(
-          "longPressDuration",
-          t("dom.settings.fields.longPressDuration"),
-          longPressInput,
-          createDurationDetector("longPressDuration", longPressInput),
-        ),
-      );
-      globalSection.appendChild(
-        el("p", {
-          className: "nl-pipe-settings-note muted",
-          text: t("dom.settings.fields.sections.globalNote"),
-        }),
-      );
-      form.appendChild(globalSection);
-    }
-    const inheritedSection = section(
-      "inherited",
-      t(
-        rootPipe
-          ? "dom.settings.fields.sections.inherited"
-          : "dom.settings.fields.sections.inheritedNonRoot",
-      ),
-    );
-    const flow = inheritedOptions(
-      [
-        ["scroll", "scroll"],
-        ["tabs", "tabs"],
-      ],
-      pipe.flow,
-      parentTraits.flow,
-      traits.flow,
-    );
-    inheritedSection.appendChild(
-      radioRow("flow", t("dom.settings.fields.flow"), flow.options, flow.value),
-    );
-    const gapInput = el("input", {
-      className: "nl-pipe-settings-field-control",
-      attrs: {
-        type: "number",
-        min: "0",
-        step: "1",
-        inputmode: "numeric",
-        placeholder: rootPipe
-          ? t("dom.settings.fields.gapPlaceholder", {
-              gap: Math.round(geometry.options.gap),
-            })
-          : inheritLabel(String(parentTraits.gap ?? geometry.options.gap)),
-      },
-    }) as HTMLInputElement;
-    gapInput.value =
-      pipe.gap === undefined || pipe.gap === null ? "" : String(pipe.gap);
-    inheritedSection.appendChild(fieldRow("gap", t("dom.settings.fields.gap"), gapInput));
-    const strip = inheritedOptions(
-      (["bottom", "top", "left", "right"] as const).map((position) => [
-        position,
-        t(`dom.settings.stripPositions.${position}`),
-      ]),
-      pipe.stripPosition,
-      parentTraits.stripPosition,
-      traits.stripPosition,
-    );
-    inheritedSection.appendChild(
-      radioRow(
-        "stripPosition",
-        t("dom.settings.fields.stripPosition"),
-        strip.options,
-        strip.value,
-      ),
-    );
-    const maxLengthListId = `${idBase}-maxlength-list`;
-    const maxLengthInput = textInput(
-      (() => {
-        if (rootPipe) {
-          return pipe.maxLength === undefined
-            ? (traits.maxLength ?? "")
-            : pipe.maxLength === null
-              ? ""
-              : pipe.maxLength;
-        }
-        if (pipe.maxLength === undefined) return "";
-        return pipe.maxLength === null ? "∞" : pipe.maxLength;
-      })(),
-      rootPipe
-        ? t("dom.settings.fields.maxLengthPlaceholder")
-        : inheritLabel(traitToken(parentTraits.maxLength)),
-    );
-    maxLengthInput.setAttribute("list", maxLengthListId);
-    maxLengthInput.setAttribute("aria-label", t("dom.settings.fields.maxLength"));
-    const maxLengthWrap = fieldRow("maxLength", t("dom.settings.fields.maxLength"), maxLengthInput);
-    const datalist = document.createElement("datalist");
-    datalist.id = maxLengthListId;
-    for (const value of ["100%", "100cqmin", "100cqmax"]) {
-      const option = document.createElement("option");
-      option.value = value;
-      datalist.appendChild(option);
-    }
-    maxLengthWrap.appendChild(datalist);
-    inheritedSection.appendChild(maxLengthWrap);
-    const defaultLengthListId = `${idBase}-defaultlength-list`;
-    const defaultLengthValue = rootPipe
-      ? pipe.defaultLength === undefined || pipe.defaultLength === null
-        ? traits.defaultLength
-        : pipe.defaultLength
-      : pipe.defaultLength === undefined
-        ? ""
-        : pipe.defaultLength === null
-          ? currentDoc.nodes[recordId]?.kind === "pipe" &&
-            (currentDoc.nodes[recordId] as Pipe).flowAxis === "x"
-            ? DEFAULT_DEFAULT_LENGTH
-            : "fit"
-          : pipe.defaultLength;
-    const defaultLengthInput = textInput(
-      defaultLengthValue,
-      rootPipe
-        ? t("dom.settings.fields.defaultLengthPlaceholder")
-        : inheritLabel(parentTraits.defaultLength),
-    );
-    defaultLengthInput.setAttribute("list", defaultLengthListId);
-    defaultLengthInput.setAttribute("aria-label", t("dom.settings.fields.defaultLength"));
-    const defaultLengthWrap = fieldRow(
-      "defaultLength",
-      t("dom.settings.fields.defaultLength"),
-      defaultLengthInput,
-    );
-    const defaultLengthList = document.createElement("datalist");
-    defaultLengthList.id = defaultLengthListId;
-    for (const value of ["50%", "100%", "fit", "fill"]) {
-      const option = document.createElement("option");
-      option.value = value;
-      defaultLengthList.appendChild(option);
-    }
-    defaultLengthWrap.appendChild(defaultLengthList);
-    inheritedSection.appendChild(defaultLengthWrap);
-    const minLengthListId = `${idBase}-minlength-list`;
-    const minLengthValue = rootPipe
-      ? pipe.minLength === undefined || pipe.minLength === null
-        ? ""
-        : pipe.minLength
-      : pipe.minLength === undefined
-        ? ""
-        : pipe.minLength === null
-          ? "∞"
-          : pipe.minLength;
-    const minLengthInput = textInput(
-      minLengthValue,
-      rootPipe
-        ? t("dom.settings.fields.minLengthPlaceholder")
-        : inheritLabel(traitToken(parentTraits.minLength)),
-    );
-    minLengthInput.setAttribute("list", minLengthListId);
-    minLengthInput.setAttribute("aria-label", t("dom.settings.fields.minLength"));
-    const minLengthWrap = fieldRow(
-      "minLength",
-      t("dom.settings.fields.minLength"),
-      minLengthInput,
-    );
-    const minLengthList = document.createElement("datalist");
-    minLengthList.id = minLengthListId;
-    for (const value of ["120px", "160px", "20%", "50%"]) {
-      const option = document.createElement("option");
-      option.value = value;
-      minLengthList.appendChild(option);
-    }
-    minLengthWrap.appendChild(minLengthList);
-    inheritedSection.appendChild(minLengthWrap);
-    const rawPaneTypes =
+  const settingsFieldsContext = (): SettingsFieldsContext => ({
+    doc: () => currentDoc,
+    t,
+    detectorState: settingsDetectorState,
+    paneTypes: () =>
       typeof mountOptions.paneTypes === "function"
         ? mountOptions.paneTypes()
-        : (mountOptions.paneTypes ?? []);
-    const builtinPaneChoices: Array<[string, string]> = [];
-    const hostPaneChoices: Array<[string, string]> = [];
-    const seenPaneTypes = new Set<string>();
-    const addPaneChoice = (choice: PaneTypeOption): void => {
-      if (!choice || typeof choice.id !== "string" || choice.id.length === 0) return;
-      if (seenPaneTypes.has(choice.id)) return;
-      seenPaneTypes.add(choice.id);
-      const pair: [string, string] = [choice.id, choice.label ?? choice.id];
-      const builtin =
-        choice.builtin === true ||
-        (!("builtin" in choice) && choice.id === DEFAULT_NEW_PANE_TYPE);
-      (builtin ? builtinPaneChoices : hostPaneChoices).push(pair);
-    };
-    for (const choice of rawPaneTypes) addPaneChoice(choice);
-    if (!seenPaneTypes.has(DEFAULT_NEW_PANE_TYPE)) {
-      addPaneChoice({ id: DEFAULT_NEW_PANE_TYPE, label: DEFAULT_NEW_PANE_TYPE, builtin: true });
-    }
-    if (!seenPaneTypes.has(traits.newPaneType)) {
-      addPaneChoice({ id: traits.newPaneType, label: traits.newPaneType });
-    }
-    const paneRows: Array<{ row: string; options: Array<[string, string]> }> = [];
-    if (!rootPipe) {
-      paneRows.push({ row: "inherit", options: [["", inheritLabel(parentTraits.newPaneType)]] });
-    }
-    paneRows.push({ row: "builtin", options: builtinPaneChoices });
-    paneRows.push({ row: "host", options: hostPaneChoices });
-    const paneTypeValue = rootPipe
-      ? builtinPaneChoices.some(([value]) => value === traits.newPaneType) ||
-        hostPaneChoices.some(([value]) => value === traits.newPaneType)
-        ? traits.newPaneType
-        : (builtinPaneChoices[0]?.[0] ?? hostPaneChoices[0]?.[0] ?? "")
-      : pipe.newPaneType === undefined
-        ? ""
-        : pipe.newPaneType === null
-          ? (builtinPaneChoices[0]?.[0] ?? hostPaneChoices[0]?.[0] ?? "")
-          : pipe.newPaneType;
-    inheritedSection.appendChild(
-      radioRowsField(
-        "newPaneType",
-        t("dom.settings.fields.newPaneType"),
-        paneRows,
-        paneTypeValue,
-      ),
-    );
-    inheritedSection.appendChild(
-      el("p", {
-        className: "nl-pipe-settings-note muted",
-        text: t(
-          rootPipe
-            ? "dom.settings.fields.note"
-            : "dom.settings.fields.noteNonRoot",
-        ),
-      }),
-    );
-    form.appendChild(inheritedSection);
-    slot.replaceChildren(form);
-  }
+        : (mountOptions.paneTypes ?? []),
+    gap: geometry.options.gap,
+    onCommand: (command) => mountOptions.onCommand?.(command),
+    render: () => render(),
+  });
 
   function renderSettingsPanel(record: PipeRecord): void {
     ensureSettingsPanel(record);
@@ -4187,7 +3056,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     content.appendChild(foot);
 
     const fieldsPane = settingsPanes.get("fields");
-    if (fieldsPane) renderPipeFieldsPane(fieldsPane.content, pipe, record.id);
+    if (fieldsPane) renderPipeFieldsPane(settingsFieldsContext(), fieldsPane.content, pipe, record.id);
     const nextInnerBody = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-pipe > .nl-pipe-body",
     );
@@ -5228,8 +4097,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   render();
 
-  const handle: LayoutHandle = {
-    element: container,
+  const layoutHandle: LayoutCoreHandle = {
     get doc() {
       return currentDoc;
     },
@@ -5252,6 +4120,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       updateListeners.add(listener);
       return () => updateListeners.delete(listener);
     },
+    invalidate() {
+      scheduler.cancel();
+      render();
+    },
+  };
+  const domHandle: LayoutDomHandle = {
     getNodeElement(nodeId) {
       return nodes.get(nodeId)?.el ?? null;
     },
@@ -5281,6 +4155,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       if (!record || record.kind !== "pipe") return null;
       return { root: record.el, body: record.body, track: record.track, strip: record.strip };
     },
+  };
+  const controlsHandle: LayoutControlsHandle = {
     isPaneExclusive(paneId) {
       const record = nodes.get(paneId);
       return record?.kind === "pane" && record.exclusive;
@@ -5290,28 +4166,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     },
     setDragPreview(mode) {
       if (interactions) interactions.setDragPreview(mode);
-    },
-    openPipeSettings(pipeId, tabId) {
-      if (pipeId !== null && tabId !== undefined) settingsActiveTab.set(pipeId, tabId);
-      setPipeSettings(pipeId);
-    },
-    get pipeSettings() {
-      return settingsPipeId;
-    },
-    toggleFill(nodeId, mode = "niri") {
-      toggleFillAction(nodeId, mode);
-    },
-    exitFill() {
-      return exitFill();
-    },
-    get fill() {
-      return fillNodeId === null ? null : { nodeId: fillNodeId, mode: fillMode, screen: fillScreen };
-    },
-    togglePipeExpand(pipeId) {
-      togglePipeExpand(pipeId);
-    },
-    get expandedPipe() {
-      return expandedPipeId;
     },
     setTheme(mode) {
       if (themeMode === mode) return;
@@ -5393,10 +4247,37 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     activate(targetId, options) {
       return activate(targetId, options);
     },
-    invalidate() {
-      scheduler.cancel();
-      render();
+  };
+  const overlaysHandle: LayoutOverlaysHandle = {
+    openPipeSettings(pipeId, tabId) {
+      if (pipeId !== null && tabId !== undefined) settingsActiveTab.set(pipeId, tabId);
+      setPipeSettings(pipeId);
     },
+    get pipeSettings() {
+      return settingsPipeId;
+    },
+    toggleFill(nodeId, mode = "niri") {
+      toggleFillAction(nodeId, mode);
+    },
+    exitFill() {
+      return exitFill();
+    },
+    get fill() {
+      return fillNodeId === null ? null : { nodeId: fillNodeId, mode: fillMode, screen: fillScreen };
+    },
+    togglePipeExpand(pipeId) {
+      togglePipeExpand(pipeId);
+    },
+    get expandedPipe() {
+      return expandedPipeId;
+    },
+  };
+  const handle: LayoutHandle = {
+    element: container,
+    layout: layoutHandle,
+    dom: domHandle,
+    controls: controlsHandle,
+    overlays: overlaysHandle,
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -5473,15 +4354,4 @@ function measureDefaults(): LayoutOptions {
   // DOM defaults mirror core geometry; only scrollPadding differs because the
   // DOM stylesheet reserves a default inner inset (core geometry stays 0).
   return { ...DEFAULT_LAYOUT_OPTIONS, scrollPadding: 4 };
-}
-
-/** Accept any valid CSS color (named/hex/oklch/var()/…); invalid tokens fall back to accent. */
-function validCssColor(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const css = typeof CSS !== "undefined" ? CSS : undefined;
-  if (css && typeof css.supports === "function") {
-    return css.supports("color", trimmed) ? trimmed : null;
-  }
-  return trimmed;
 }

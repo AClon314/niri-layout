@@ -12,7 +12,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       const root = document.querySelector(".nl-root") as HTMLElement;
       const cs = getComputedStyle(root);
       const toolbar = document.querySelector(".toolbar .btn") as HTMLElement;
-      const rootBox = (window as unknown as { __niriDemo: { handle: { geometry: { byId: Map<string, { stripHeight: number }> } } } }).__niriDemo.handle.geometry.byId.get("root")!;
+      const rootBox = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle.layout.geometry.byId.get("root")!;
       return {
         density: root.dataset.density,
         mode: root.dataset.densityMode,
@@ -65,18 +65,18 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       const root = document.querySelector(".nl-root") as HTMLElement;
       root.style.removeProperty("--layout-font-size");
       root.style.removeProperty("--layout-gap");
-      (window as unknown as { __niriDemo: { handle: { setDensity(mode: string): void } } }).__niriDemo.handle.setDensity("touch");
+      (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle.controls.setDensity("touch");
     });
     const touch = await page.evaluate(() => {
       const root = document.querySelector(".nl-root") as HTMLElement;
       const cs = getComputedStyle(root);
-      const h = (window as unknown as { __niriDemo: { handle: { geometry: { byId: Map<string, { stripHeight: number }> } } } }).__niriDemo.handle;
+      const h = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle;
       return {
         density: root.dataset.density,
         header: cs.getPropertyValue("--layout-header-size").trim(),
         gap: cs.getPropertyValue("--layout-gap").trim(),
         control: cs.getPropertyValue("--layout-control-size").trim(),
-        stripHeight: h.geometry.byId.get("root")!.stripHeight,
+        stripHeight: h.layout.geometry.byId.get("root")!.stripHeight,
         toolbarHeight: (document.querySelector(".toolbar .btn") as HTMLElement).getBoundingClientRect().height,
       };
     });
@@ -90,7 +90,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     });
 
     await page.evaluate(() =>
-      (window as unknown as { __niriDemo: { handle: { setDensity(mode: string): void } } }).__niriDemo.handle.setDensity("compact"),
+      (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle.controls.setDensity("compact"),
     );
     const compact = await page.evaluate(() => {
       const root = document.querySelector(".nl-root") as HTMLElement;
@@ -99,7 +99,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
         density: root.dataset.density,
         header: cs.getPropertyValue("--layout-header-size").trim(),
         control: cs.getPropertyValue("--layout-control-size").trim(),
-        stripHeight: (window as unknown as { __niriDemo: { handle: { geometry: { byId: Map<string, { stripHeight: number }> } } } }).__niriDemo.handle.geometry.byId.get("root")!.stripHeight,
+        stripHeight: (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle.layout.geometry.byId.get("root")!.stripHeight,
       };
     });
     expect(compact).toEqual({ density: "compact", header: "28px", control: "26px", stripHeight: 28 });
@@ -122,14 +122,14 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
   test("pane/pipe spacing uses one gap family and supports per-pipe inherited gap overrides", async ({ page }) => {
     await open(page);
     const result = await page.evaluate(() => {
-      const demo = (window as unknown as { __niriDemo: { handle: { doc: Record<string, any>; update(doc: any): void; geometry: any; invalidate(): void } } }).__niriDemo;
+      const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
       const handle = demo.handle;
-      const before = handle.geometry.byId.get("pipe-source")!.gap;
+      const before = handle.layout.geometry.byId.get("pipe-source")!.gap;
       // Per-pipe gap override, then null resets to the root layout gap.
-      const doc1 = structuredClone(handle.doc);
+      const doc1 = structuredClone(handle.layout.doc);
       doc1.nodes["pipe-source"].gap = 24;
-      handle.update(doc1);
-      const geo1 = handle.geometry;
+      handle.layout.update(doc1);
+      const geo1 = handle.layout.geometry;
       const src1 = geo1.byId.get("pipe-source")!;
       const panes1 = src1.childIds
         .map((id: string) => geo1.byId.get(id))
@@ -138,10 +138,10 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       const childGap1 = panes1.length > 1 ? panes1[1].y - (panes1[0].y + panes1[0].height) : null;
       const doc2 = structuredClone(doc1);
       doc2.nodes["pipe-source"].gap = null;
-      handle.update(doc2);
-      const src2 = handle.geometry.byId.get("pipe-source")!;
+      handle.layout.update(doc2);
+      const src2 = handle.layout.geometry.byId.get("pipe-source")!;
       const panes2 = src2.childIds
-        .map((id: string) => handle.geometry.byId.get(id))
+        .map((id: string) => handle.layout.geometry.byId.get(id))
         .filter((c: any) => c?.kind === "pane")
         .sort((a: any, b: any) => a.y - b.y);
       const childGap2 = panes2.length > 1 ? panes2[1].y - (panes2[0].y + panes2[0].height) : null;
@@ -165,9 +165,9 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
   test("inherited flow: a new child pipe inherits tabs from its parent; explicit scroll breaks it", async ({ page }) => {
     await open(page);
     const state = await page.evaluate(() => {
-      const demo = (window as unknown as { __niriDemo: { handle: { doc: any; update(doc: any): void; geometry: any } } }).__niriDemo;
+      const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
       const handle = demo.handle;
-      const doc = structuredClone(handle.doc);
+      const doc = structuredClone(handle.layout.doc);
       const parent = doc.nodes["pipe-source"];
       parent.flow = "tabs";
       const newChildId = "child-inherit";
@@ -181,12 +181,12 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       parent.children = [newChildId, "diagnostics"];
       doc.layers = doc.layers.map((l: any) => (l.activePaneId === "diagnostics" ? { ...l, activePaneId: "source" } : l));
       // Remove panes from parent except what lives inside the child to keep doc valid.
-      handle.update(doc);
-      const child = handle.geometry.byId.get(newChildId)!;
+      handle.layout.update(doc);
+      const child = handle.layout.geometry.byId.get(newChildId)!;
       const childFlow = child.flowMode;
       const rootEl = document.querySelector(".nl-root")!;
-      handle.update({ ...structuredClone(handle.doc), nodes: { ...handle.doc.nodes, [newChildId]: { ...handle.doc.nodes[newChildId], flow: "scroll" } } });
-      const childExplicit = handle.geometry.byId.get(newChildId)!.flowMode;
+      handle.layout.update({ ...structuredClone(handle.layout.doc), nodes: { ...handle.layout.doc.nodes, [newChildId]: { ...handle.layout.doc.nodes[newChildId], flow: "scroll" } } });
+      const childExplicit = handle.layout.geometry.byId.get(newChildId)!.flowMode;
       return { childFlow, childExplicit, rootEl: rootEl.className, data: document.querySelector(`[data-node-id="${newChildId}"]`)!.getAttribute("data-flow-mode") };
     });
     expect(state.childFlow).toBe("tabs");
@@ -200,9 +200,9 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     const chip = page.locator('.nl-pipe[data-node-id="root"] .nl-pipe-strip-tab[data-child-id="pipe-rail"]');
 
     const initial = await page.evaluate(() => {
-      const demo = (window as unknown as { __niriDemo: { handle: { cameraAnimation: any } } }).__niriDemo;
+      const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
       return {
-        camera: demo.handle.cameraAnimation,
+        camera: demo.handle.controls.cameraAnimation,
         attr: document.querySelector(".nl-root")!.getAttribute("data-camera-motion"),
       };
     });
@@ -213,8 +213,8 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     // Long duration: immediately after activating the off-screen branch the
     // scroll is still in flight, then settles at the target.
     await page.evaluate(() => {
-      const demo = (window as unknown as { __niriDemo: { handle: { setCameraAnimation(v: any): void; scrollOffsets(): any } } }).__niriDemo;
-      demo.handle.setCameraAnimation({ duration: 900, easing: "linear" });
+      const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
+      demo.handle.controls.setCameraAnimation({ duration: 900, easing: "linear" });
     });
     const before = await rootScroller.evaluate((node) => node.scrollLeft);
     await chip.click();
@@ -230,19 +230,19 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       const root = document.querySelector(".nl-root") as HTMLElement;
       root.style.setProperty("--layout-camera-easing", "ease-in-out");
       root.style.setProperty("--layout-camera-duration", "0.4s");
-      const demo = (window as unknown as { __niriDemo: { handle: { setCameraAnimation(v: any): void } } }).__niriDemo;
-      demo.handle.setCameraAnimation({ easing: undefined, duration: undefined });
+      const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
+      demo.handle.controls.setCameraAnimation({ easing: undefined, duration: undefined });
     });
     const fromCss = await page.evaluate(() =>
-      (window as unknown as { __niriDemo: { handle: { cameraAnimation: any } } }).__niriDemo.handle.cameraAnimation,
+      (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle.controls.cameraAnimation,
     );
     expect(fromCss.easing).toBe("ease-in-out");
     expect(fromCss.duration).toBe(400);
 
     // Turning it off makes camera jumps synchronous and disables transitions.
     await page.evaluate(() => {
-      const demo = (window as unknown as { __niriDemo: { handle: { setCameraAnimation(v: any): void } } }).__niriDemo;
-      demo.handle.setCameraAnimation(false);
+      const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
+      demo.handle.controls.setCameraAnimation(false);
     });
     await rootScroller.evaluate((node) => {
       node.scrollLeft = 0;
@@ -252,7 +252,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     expect(immediate).toBeGreaterThan(before + 100);
     const off = await page.evaluate(() => ({
       attr: document.querySelector(".nl-root")!.getAttribute("data-camera-motion"),
-      enabled: (window as unknown as { __niriDemo: { handle: { cameraAnimation: any } } }).__niriDemo.handle.cameraAnimation.enabled,
+      enabled: (window as unknown as { __niriDemo: { handle: any } }).__niriDemo.handle.controls.cameraAnimation.enabled,
     }));
     expect(off).toEqual({ attr: "off", enabled: false });
   });
@@ -299,7 +299,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     });
     const first = await page.evaluate(() => {
       const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
-      return demo.handle.activate("pipe-rail", { by: "api", camera: "none", focusDom: true });
+      return demo.handle.controls.activate("pipe-rail", { by: "api", camera: "none", focusDom: true });
     });
     expect(first).toBe("outline");
     await expect.poll(activePane).toBe("outline");
@@ -312,7 +312,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     });
     const second = await page.evaluate(() => {
       const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
-      return demo.handle.activate("pipe-source", { by: "keyboard", camera: "nearest" });
+      return demo.handle.controls.activate("pipe-source", { by: "keyboard", camera: "nearest" });
     });
     expect(second).toBe("source");
     await expect.poll(activePane).toBe("source");
@@ -320,17 +320,17 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     // A pipe target uses its layer's active pane when it lies inside the pipe.
     await page.evaluate(() => {
       const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
-      demo.handle.activate("pipe-source", { by: "api", camera: "none" });
-      demo.handle.activate("diagnostics", { by: "api", camera: "none" });
+      demo.handle.controls.activate("pipe-source", { by: "api", camera: "none" });
+      demo.handle.controls.activate("diagnostics", { by: "api", camera: "none" });
     });
     const resolved = await page.evaluate(() => {
       const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
-      return demo.handle.activate("pipe-source", { by: "api", camera: "none" });
+      return demo.handle.controls.activate("pipe-source", { by: "api", camera: "none" });
     });
     expect(resolved).toBe("diagnostics");
     expect(await page.evaluate(() => {
       const demo = (window as unknown as { __niriDemo: { handle: any } }).__niriDemo;
-      return demo.handle.activate("missing-node", { by: "api" });
+      return demo.handle.controls.activate("missing-node", { by: "api" });
     })).toBeNull();
   });
 
@@ -341,8 +341,8 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     // Disable tweening for deterministic scroll assertions.
     await page.evaluate(() => {
       const handle = window.__niriDemo.handle;
-      handle.setCameraAnimation(false);
-      handle.activate("doc-readme", { by: "api", camera: "none", focusDom: false });
+      handle.controls.setCameraAnimation(false);
+      handle.controls.activate("doc-readme", { by: "api", camera: "none", focusDom: false });
     });
     // Fill the nested docs pipe so its vertical scroller overflows.
     await page.locator("#add-kind-select").selectOption("blank");
@@ -353,12 +353,12 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
       const doc = window.__niriDemo.doc();
       const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
       const firstActive = layer.activePaneId!;
-      const docs = window.__niriDemo.handle.geometry.byId.get(firstActive)!.parentId!;
+      const docs = window.__niriDemo.handle.layout.geometry.byId.get(firstActive)!.parentId!;
       const pipe = doc.nodes[docs]!;
       // Pick a middle member so both above/below content exists and the
       // centered target is not clamped at the end of the scroll range.
       const active = pipe.kind === "pipe" ? pipe.children[Math.floor(pipe.children.length / 2)]! : firstActive;
-      window.__niriDemo.handle.activate(active, { by: "api", camera: "none", focusDom: false });
+      window.__niriDemo.handle.controls.activate(active, { by: "api", camera: "none", focusDom: false });
       return { active, docs };
     });
 
@@ -392,7 +392,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
         return {
           dx: p.left + p.width / 2 - (r.left + r.width / 2),
           dy: p.top + p.height / 2 - (d.top + d.height / 2),
-          cameraCenter: window.__niriDemo.handle.cameraCenter,
+          cameraCenter: window.__niriDemo.handle.controls.cameraCenter,
         };
       }, state0);
 
@@ -445,7 +445,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     await expect(rootSettings).toHaveCount(0);
     await page.waitForTimeout(120);
     expect((await scrollers()).rootLeft).toBeGreaterThan(100);
-    expect(await page.evaluate(() => window.__niriDemo.handle.cameraCenter)).toBe("continuous");
+    expect(await page.evaluate(() => window.__niriDemo.handle.controls.cameraCenter)).toBe("continuous");
 
     // Reopen settings shows the pressed/toggled state.
     await rootLabel.click();
@@ -466,7 +466,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     expect((await scrollers()).rootLeft).toBe(0);
     await page.evaluate(() => {
       const handle = window.__niriDemo.handle;
-      handle.activate("doc-changelog", { by: "api", camera: "none", focusDom: false });
+      handle.controls.activate("doc-changelog", { by: "api", camera: "none", focusDom: false });
     });
     await page.waitForTimeout(120);
     expect((await scrollers()).rootLeft).toBeGreaterThan(100);
@@ -474,15 +474,15 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     // Turning follow off restores camera:"none" behavior.
     await page.evaluate(() => {
       const handle = window.__niriDemo.handle;
-      handle.setCameraCenter("off");
+      handle.controls.setCameraCenter("off");
       const rootBody = document.querySelector(
         '.nl-layer[data-layer-id="workbench"] .nl-pipe.is-root > .nl-pipe-body',
       ) as HTMLElement;
       rootBody.scrollLeft = 0;
-      handle.activate("outline", { by: "api", camera: "none", focusDom: false });
+      handle.controls.activate("outline", { by: "api", camera: "none", focusDom: false });
     });
     await page.waitForTimeout(80);
-    expect(await page.evaluate(() => window.__niriDemo.handle.cameraCenter)).toBe("off");
+    expect(await page.evaluate(() => window.__niriDemo.handle.controls.cameraCenter)).toBe("off");
     expect((await scrollers()).rootLeft).toBe(0);
   });
 });

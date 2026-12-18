@@ -19,7 +19,7 @@ async function cycleStrip(page: Page, pipeId: string): Promise<void> {
   // Non-root fields show the inherit option as "" until overridden, so cycle
   // from the resolved geometry trait rather than the raw radio checked value.
   const current = (await page.evaluate(
-    (id) => window.__niriDemo.handle.geometry.byId.get(id)?.stripPosition,
+    (id) => window.__niriDemo.handle.layout.geometry.byId.get(id)?.stripPosition,
     pipeId,
   )) as (typeof order)[number];
   const next = order[(order.indexOf(current) + 1) % order.length]!;
@@ -111,7 +111,7 @@ test("vertical strip supports chip drag reorder and splitter geometry excludes t
 
   // pipe-graph flows on y: its horizontal splitter width equals the body width
   // and stays inside the body (does not cover the vertical strip).
-  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.options.scrollPadding);
+  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.layout.options.scrollPadding);
   const splitter = (await pipe.locator('.nl-splitter[data-node-id="graph"]').boundingBox())!;
   expect(splitter.width).toBeCloseTo(bodyBox.width - scrollPad * 2, 0);
   expect(splitter.x).toBeGreaterThanOrEqual(bodyBox.x + scrollPad - 1);

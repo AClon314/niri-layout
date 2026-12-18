@@ -917,6 +917,9 @@
       },
       "import": {
         "label": "导入 JSON"
+      },
+      "preferences": {
+        "label": "偏好"
       }
     },
     "shellEditor": {
@@ -924,6 +927,20 @@
       "plain": "纯文本 textarea",
       "button": "编辑器: {label}",
       "buttonTitle": "切换新 JS shell 窗格的编辑器：可用时 CodeMirror 6 ↔ 回退原生纯文本 textarea"
+    },
+    "preferences": {
+      "note": "外观与 demo 布局表面偏好。这些是宿主设置，不写入 LayoutDoc，也不会被管道继承。",
+      "theme": "主题",
+      "density": "密度",
+      "dragPreview": "拖拽预览",
+      "shellEditor": "Shell 编辑器",
+      "language": "语言",
+      "dragLabel": "标题 chip",
+      "dragElement": "整个 DOM",
+      "flush": "铺满布局边缘",
+      "flushHint": "移除 niri 实例四周的布局 padding 与滚动内边距。",
+      "overflow": "允许布局溢出",
+      "overflowHint": "允许布局根越过舞台而不是裁剪（调试/解除裁切的逃生口）。"
     }
   }
 }

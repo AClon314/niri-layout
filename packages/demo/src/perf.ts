@@ -4,7 +4,7 @@
  * Exposes `window.runPerf(n)` which measures, in a real browser:
  * - `geometry`: pure core geometry for an n-pane doc
  * - `mount`:     mountLayout() from empty container to first painted layout
- * - `update`:    handle.update() after a structural command batch
+ * - `update`:    handle.layout.update() after a structural command batch
  * - `scroll`:    frame deltas while the root layer is scrolled (native scrolling)
  * - `drag`:      frame deltas of the rAF loop during a synthetic pointer drag
  *
@@ -131,13 +131,15 @@ async function runPerf(paneCount: number): Promise<unknown> {
   const mountStart = performance.now();
   let handle: LayoutHandle = mountLayout(stage, {
     doc,
-    renderPane(pane, slot) {
-      slot.textContent = pane.title ?? pane.id;
+    hooks: {
+      renderPane(pane, slot) {
+        slot.textContent = pane.title ?? pane.id;
+      },
     },
   });
   const mountMs = performance.now() - mountStart;
   const mountedPanes = stage.querySelectorAll(".nl-pane").length;
-  const totalWidth = handle.geometry.layerById.get(LAYER_ID)?.root.contentWidth ?? 0;
+  const totalWidth = handle.layout.geometry.layerById.get(LAYER_ID)?.root.contentWidth ?? 0;
 
   // 3. update: structural batch (move one pane out of the last pipe and back,
   //    so the pipe tree and both endpoints re-render)
@@ -153,8 +155,8 @@ async function runPerf(paneCount: number): Promise<unknown> {
         { type: "move-pane", paneId: movingPane, parentId: lastPipe.id, index: 0 },
       ];
       const started = performance.now();
-      const next = applyCommands(handle.doc, commands).doc;
-      handle.update(next);
+      const next = applyCommands(handle.layout.doc, commands).doc;
+      handle.layout.update(next);
       updateSamples.push(performance.now() - started);
     }
   }
@@ -164,7 +166,7 @@ async function runPerf(paneCount: number): Promise<unknown> {
   await settle();
 
   // 4. native scroll frames: the root pipe scrolls through its own body
-  const layerEl = handle
+  const layerEl = handle.dom
     .getNodeElement(rootPipe.id)
     ?.querySelector<HTMLElement>(":scope > .nl-pipe-body") ?? null;
   if (layerEl) layerEl.scrollLeft = 0;
@@ -184,7 +186,7 @@ async function runPerf(paneCount: number): Promise<unknown> {
   // 5. drag frames: synthetic pointer sequence through the real adapter
   const dragPaneId =
     firstPipe.kind === "pipe" ? firstPipe.children.find((id) => id.startsWith("p")) : undefined;
-  const dragPaneEl = dragPaneId ? handle.getPaneElement(dragPaneId) : null;
+  const dragPaneEl = dragPaneId ? handle.dom.getPaneElement(dragPaneId) : null;
   const header = dragPaneEl?.querySelector<HTMLElement>(".nl-pane-header") ?? dragPaneEl;
   const dragFrames = measureFrameDeltas(700);
   if (header) {

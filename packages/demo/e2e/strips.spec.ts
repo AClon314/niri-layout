@@ -378,8 +378,8 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
     await page.evaluate(() => {
       const doc = window.__niriDemo.doc();
       const paneId = (doc.nodes.root as { children: string[] }).children[0]!;
-      const paneBox = window.__niriDemo.handle.geometry.byId.get(paneId)!;
-      const rootBox = window.__niriDemo.handle.geometry.byId.get("root")!;
+      const paneBox = window.__niriDemo.handle.layout.geometry.byId.get(paneId)!;
+      const rootBox = window.__niriDemo.handle.layout.geometry.byId.get("root")!;
       return { paneHeight: paneBox.height, innerHeight: rootBox.inner.height };
     }),
   ).toEqual({ paneHeight: expect.any(Number), innerHeight: expect.any(Number) });
@@ -387,8 +387,8 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
     await page.evaluate(() => {
       const doc = window.__niriDemo.doc();
       const paneId = (doc.nodes.root as { children: string[] }).children[0]!;
-      const paneBox = window.__niriDemo.handle.geometry.byId.get(paneId)!;
-      const rootBox = window.__niriDemo.handle.geometry.byId.get("root")!;
+      const paneBox = window.__niriDemo.handle.layout.geometry.byId.get(paneId)!;
+      const rootBox = window.__niriDemo.handle.layout.geometry.byId.get("root")!;
       return Math.abs(paneBox.height - rootBox.inner.height) < 1;
     }),
   ).toBe(true);

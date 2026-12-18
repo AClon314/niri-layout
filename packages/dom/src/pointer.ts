@@ -49,7 +49,19 @@ import {
 import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
 import { createAutoScroller, type AutoScroller } from "./scroll.ts";
-import { isInteractiveTarget, readVar, setTranslate, stripAxis } from "./dom.ts";
+import { isInteractiveTarget, readVar } from "./dom.ts";
+import {
+  capturePointer,
+  createDoubleClickTracker,
+} from "./gestures.ts";
+import { createDragGhost, positionDragGhost } from "./drag-preview.ts";
+import {
+  chipIndexFromStrip,
+  positionSingleBarDropLine,
+  resolveSingleBarStripTarget,
+  stripChips,
+  stripScrollAxis,
+} from "./single-bar-target.ts";
 import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
 
 export interface InteractionHost {
@@ -297,13 +309,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   const scrollers = new Map<HTMLElement, AutoScroller>();
   const CHIPS = ".nl-pipe-strip-tab";
 
-  function stripScrollAxis(element: Element | null): "x" | "y" {
-    const strip = element?.closest<HTMLElement>(".nl-pipe-strip");
-    return stripAxis(
-      strip?.dataset.stripPosition ?? strip?.closest<HTMLElement>(".nl-pipe")?.dataset.stripPosition,
-    );
-  }
-
   function dropOffsetInPipe(
     pipeId: NodeId,
     box: NodeBox,
@@ -325,7 +330,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   let stripSwipe: StripSwipeState | null = null;
   let suppressClick = false;
   let suppressTimer: number | null = null;
-  let lastLayoutDoubleClick: { key: string; time: number; x: number; y: number } | null = null;
+  const layoutDoubleClick = createDoubleClickTracker({
+    interval: () => resolveDoubleClickInterval(host.getDoc()),
+  });
   let lastAnnouncement = "";
   let frameQueued = false;
   let hoveredEdge: HTMLElement | null = null;
@@ -336,80 +343,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     scroller: HTMLElement;
     axis: "x" | "y";
   } | null = null;
-
-  // --- drag preview helpers ------------------------------------------------
-  // The preview lives on <body> (never clipped by the layout root). Ghost and
-  // hint elements carry data-theme/data-density and share the layout token
-  // scope from LAYOUT_STYLES, so no per-gesture computed-style copying is needed.
-  function stripCloneIdentity(root: HTMLElement): void {
-    const elements = [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))];
-    for (const item of elements) {
-      item.removeAttribute("data-node-id");
-      item.removeAttribute("data-pane-id");
-      item.removeAttribute("data-layer-id");
-      item.removeAttribute("data-pipe-id");
-      item.removeAttribute("data-child-id");
-      item.removeAttribute("id");
-      item.removeAttribute("tabindex");
-      item.setAttribute("aria-hidden", "true");
-      item.removeAttribute("role");
-    }
-  }
-
-  function createElementGhost(
-    sourceEl: HTMLElement | null,
-    label: string,
-    pointerX: number,
-    pointerY: number,
-  ): { ghost: HTMLElement; offsetX: number; offsetY: number } {
-    const useElement = dragPreview === "element" && sourceEl;
-    if (!useElement) {
-      const ghost = doc.createElement("div");
-      ghost.className = "nl-drag-ghost";
-      ghost.textContent = label;
-      if (host.root.dataset.theme) ghost.dataset.theme = host.root.dataset.theme;
-      if (host.root.dataset.density) ghost.dataset.density = host.root.dataset.density;
-      doc.body.appendChild(ghost);
-      return { ghost, offsetX: 24, offsetY: 16 };
-    }
-    const source = sourceEl!;
-    const rect = source.getBoundingClientRect();
-    const ghost = doc.createElement("div");
-    ghost.className = "nl-drag-ghost is-element nl-root";
-    if (host.root.dataset.theme) ghost.dataset.theme = host.root.dataset.theme;
-    if (host.root.dataset.density) ghost.dataset.density = host.root.dataset.density;
-    if (host.root.dataset.splitters) ghost.dataset.splitters = host.root.dataset.splitters;
-    const clone = source.cloneNode(true) as HTMLElement;
-    stripCloneIdentity(clone);
-    clone.removeAttribute("aria-hidden");
-    clone.removeAttribute("aria-current");
-    clone.classList.remove("is-active", "is-drag-source", "is-drop-target");
-    clone.style.transform = "none";
-    clone.style.left = "0";
-    clone.style.top = "0";
-    clone.style.position = "relative";
-    clone.style.width = `${rect.width}px`;
-    clone.style.height = `${rect.height}px`;
-    clone.style.margin = "0";
-    ghost.appendChild(clone);
-    doc.body.appendChild(ghost);
-    return {
-      ghost,
-      offsetX: Math.max(0, Math.min(rect.width, pointerX - rect.left)),
-      offsetY: Math.max(0, Math.min(rect.height, pointerY - rect.top)),
-    };
-  }
-
-  function positionGhost(
-    ghost: HTMLElement | null,
-    offsetX: number,
-    offsetY: number,
-    x: number,
-    y: number,
-  ): void {
-    if (!ghost) return;
-    setTranslate(ghost, x - offsetX, y - offsetY);
-  }
 
   // --- gesture frame loop -------------------------------------------------
 
@@ -1205,22 +1138,23 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     state.started = true;
     state.mode = "drag";
     if (state.source !== "pane") suppressNextClick();
-    try {
-      state.grabEl.setPointerCapture(state.pointerId);
-    } catch {
-      // capture is best effort; window listeners still finish the gesture
-    }
+    capturePointer(state.grabEl, state.pointerId);
     state.grabEl.classList.add("is-drag-source");
     const sourceEl =
       state.source === "pane"
         ? (host.getPaneElement(state.nodeId) ?? state.grabEl)
         : (host.getNodeElement(state.nodeId) ?? state.grabEl);
-    const preview = createElementGhost(
+    const preview = createDragGhost({
+      doc,
       sourceEl,
-      state.label,
-      state.lastClientX,
-      state.lastClientY,
-    );
+      label: state.label,
+      mode: dragPreview,
+      pointerX: state.lastClientX,
+      pointerY: state.lastClientY,
+      theme: host.root.dataset.theme,
+      density: host.root.dataset.density,
+      splitters: host.root.dataset.splitters,
+    });
     state.ghost = preview.ghost;
     state.ghostOffsetX = preview.offsetX;
     state.ghostOffsetY = preview.offsetY;
@@ -1238,280 +1172,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!pipe || pipe.kind !== "pipe") return false;
     if (!isPipe) return true;
     return pipeId !== nodeId && !isAncestor(docNow, nodeId, pipeId);
-  }
-
-  function stripChips(tabs: HTMLElement, draggedId: NodeId): HTMLElement[] {
-    return Array.from(tabs.querySelectorAll<HTMLElement>(CHIPS)).filter(
-      (item) => item.dataset.childId !== draggedId,
-    );
-  }
-
-  function chipIndexFromStrip(
-    tabs: HTMLElement | null,
-    clientX: number,
-    clientY: number,
-    draggedId: NodeId,
-  ): number {
-    if (!tabs) return 0;
-    const vertical = stripScrollAxis(tabs) === "y";
-    const chips = stripChips(tabs, draggedId);
-    for (let index = 0; index < chips.length; index += 1) {
-      const rect = chips[index]!.getBoundingClientRect();
-      const midpoint = vertical ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
-      if ((vertical ? clientY : clientX) < midpoint) return index;
-    }
-    return chips.length;
-  }
-
-  /** Direct child representative elements of targetPipeId inside the global single tabs bar. */
-  function singleBarDirectItems(
-    docNow: LayoutDoc,
-    tabs: HTMLElement,
-    rootPipeId: NodeId,
-    targetPipeId: NodeId,
-  ): HTMLElement[] {
-    const targetPipe = docNow.nodes[targetPipeId];
-    if (!targetPipe || targetPipe.kind !== "pipe") return [];
-    let items: HTMLElement[];
-    if (targetPipeId === rootPipeId) {
-      items = Array.from(tabs.children).filter((child): child is HTMLElement => {
-        if (!(child instanceof HTMLElement)) return false;
-        if (child.classList.contains("nl-pipe-strip-label")) return false;
-        if (child.classList.contains("nl-drop-line")) return false;
-        if (child.classList.contains("nl-drop-indicator")) return false;
-        return (
-          child.matches("[data-single-tab-group-wrap]") ||
-          child.matches(".nl-single-tab-leaf")
-        );
-      });
-    } else {
-      const wrap = Array.from(
-        tabs.querySelectorAll<HTMLElement>("[data-single-tab-group-wrap]"),
-      ).find((item) => item.dataset.singleTabGroupWrap === targetPipeId);
-      const members = wrap?.querySelector<HTMLElement>(":scope > .nl-single-tab-group-members");
-      if (!members) return [];
-      items = Array.from(members.children).filter((child): child is HTMLElement => {
-        if (!(child instanceof HTMLElement)) return false;
-        return (
-          child.matches("[data-single-tab-group-wrap]") ||
-          child.matches(".nl-single-tab-leaf")
-        );
-      });
-    }
-    const childIds = new Set(targetPipe.children);
-    return items.filter((item) => {
-      const id = item.matches("[data-single-tab-group-wrap]")
-        ? item.dataset.singleTabGroupWrap
-        : item.dataset.childId;
-      return id !== undefined && childIds.has(id);
-    });
-  }
-
-  function singleBarItemId(item: HTMLElement): NodeId | undefined {
-    return item.matches("[data-single-tab-group-wrap]")
-      ? item.dataset.singleTabGroupWrap
-      : item.dataset.childId;
-  }
-
-  function singleBarInsertionIndexFromAnchor(
-    pipe: Pipe,
-    draggedId: NodeId,
-    anchorId: NodeId | null,
-    after: boolean,
-  ): number {
-    const rest = pipe.children.filter((id) => id !== draggedId);
-    if (anchorId === null) return rest.length;
-    if (anchorId === draggedId) {
-      const original = pipe.children.indexOf(draggedId);
-      return original < 0 ? rest.length : Math.min(original, rest.length);
-    }
-    const at = rest.indexOf(anchorId);
-    return at < 0 ? rest.length : at + (after ? 1 : 0);
-  }
-
-  function singleBarDirectItemElement(
-    docNow: LayoutDoc,
-    tabs: HTMLElement,
-    rootPipeId: NodeId,
-    targetPipeId: NodeId,
-    childId: NodeId,
-  ): HTMLElement | null {
-    return (
-      singleBarDirectItems(docNow, tabs, rootPipeId, targetPipeId).find(
-        (item) => singleBarItemId(item) === childId,
-      ) ?? null
-    );
-  }
-
-  function resolveSingleBarStripTarget(
-    docNow: LayoutDoc,
-    tabs: HTMLElement,
-    rootPipeId: NodeId,
-    under: Element,
-    state: NodeDragState,
-    clientX: number,
-    clientY: number,
-  ): Extract<DropTarget, { kind: "strip" }> | null {
-    const axis = stripScrollAxis(tabs);
-    const pointAfter = (el: HTMLElement): boolean => {
-      const rect = el.getBoundingClientRect();
-      const midpoint = axis === "y" ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
-      return (axis === "y" ? clientY : clientX) >= midpoint;
-    };
-    const makeTarget = (
-      parentId: NodeId,
-      anchorId: NodeId | null,
-      after: boolean,
-      visualAnchorEl?: HTMLElement,
-    ): Extract<DropTarget, { kind: "strip" }> | null => {
-      if (!dragValidParent(docNow, parentId, state.nodeId, state.isPipe)) return null;
-      const parentPipe = docNow.nodes[parentId];
-      if (!parentPipe || parentPipe.kind !== "pipe") return null;
-      return {
-        kind: "strip",
-        parentId,
-        index: singleBarInsertionIndexFromAnchor(
-          parentPipe,
-          state.nodeId,
-          anchorId,
-          after,
-        ),
-        singleBar: true,
-        rootPipeId,
-        anchorId,
-        after,
-        ...(visualAnchorEl ? { visualAnchorEl } : {}),
-      };
-    };
-    const nearestItem = (items: HTMLElement[]): HTMLElement | null => {
-      if (items.length === 0) return null;
-      for (const item of items) {
-        const rect = item.getBoundingClientRect();
-        const midpoint = axis === "y" ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
-        if ((axis === "y" ? clientY : clientX) < midpoint) return item;
-      }
-      return items.at(-1)!;
-    };
-
-    const header = under.closest<HTMLElement>(".nl-single-tab-group-header");
-    if (header?.dataset.singleTabGroup && header.dataset.pipeId) {
-      const groupId = header.dataset.singleTabGroup;
-      const parentPipeId = header.dataset.pipeId;
-      const wrap = header.closest<HTMLElement>("[data-single-tab-group-wrap]") ?? header;
-      if (state.isPipe) {
-        // Reorder/move the dragged pipe relative to the hovered group header.
-        return makeTarget(parentPipeId, groupId, pointAfter(header), wrap);
-      }
-      // Pane dropped on a group header joins that group's children; put the
-      // insertion line at the rendered group edge or its first/last member.
-      const groupPipe = docNow.nodes[groupId];
-      if (!groupPipe || groupPipe.kind !== "pipe") return null;
-      const rest = groupPipe.children.filter((id) => id !== state.nodeId);
-      if (rest.length === 0) return makeTarget(groupId, null, true, header);
-      const after = pointAfter(header);
-      const anchorId = after ? rest.at(-1)! : rest[0]!;
-      const anchorEl =
-        singleBarDirectItemElement(docNow, tabs, rootPipeId, groupId, anchorId) ??
-        header;
-      return makeTarget(groupId, anchorId, after, anchorEl);
-    }
-
-    const leaf = under.closest<HTMLElement>(".nl-single-tab-leaf, .nl-single-tab-proxy");
-    if (leaf?.dataset.childId && leaf.dataset.pipeId) {
-      // Includes collapsed proxies: `data-pipe-id` is the active pane's real
-      // parent pipe, not the visually enclosing collapsed wrapper.
-      return makeTarget(
-        leaf.dataset.pipeId,
-        leaf.dataset.childId,
-        pointAfter(leaf),
-        leaf,
-      );
-    }
-
-    const members = under.closest<HTMLElement>(".nl-single-tab-group-members");
-    if (members) {
-      const ownerWrap = members.closest<HTMLElement>("[data-single-tab-group-wrap]");
-      const ownerId = ownerWrap?.dataset.singleTabGroupWrap;
-      if (!ownerId) return null;
-      const items = singleBarDirectItems(docNow, tabs, rootPipeId, ownerId);
-      const hit = nearestItem(items);
-      if (hit) {
-        return makeTarget(
-          ownerId,
-          singleBarItemId(hit) ?? null,
-          pointAfter(hit),
-          hit,
-        );
-      }
-      return makeTarget(ownerId, null, true, ownerWrap ?? members);
-    }
-
-    const wrap = under.closest<HTMLElement>("[data-single-tab-group-wrap]");
-    if (wrap?.dataset.singleTabGroupWrap) {
-      const parentId =
-        wrap.parentElement?.closest<HTMLElement>("[data-single-tab-group-wrap]")?.dataset
-          .singleTabGroupWrap ?? rootPipeId;
-      return makeTarget(
-        parentId,
-        wrap.dataset.singleTabGroupWrap,
-        pointAfter(wrap),
-        wrap,
-      );
-    }
-
-    const items = singleBarDirectItems(docNow, tabs, rootPipeId, rootPipeId);
-    const hit = nearestItem(items);
-    if (hit) {
-      return makeTarget(
-        rootPipeId,
-        singleBarItemId(hit) ?? null,
-        pointAfter(hit),
-        hit,
-      );
-    }
-    return makeTarget(rootPipeId, null, true, tabs);
-  }
-
-  function positionSingleBarDropLine(
-    line: HTMLElement,
-    tabs: HTMLElement,
-    target: Extract<DropTarget, { kind: "strip" }>,
-    docNow: LayoutDoc,
-  ): void {
-    const rootPipeId = target.rootPipeId ?? target.parentId;
-    let anchorEl = target.visualAnchorEl ?? null;
-    if (target.anchorId) {
-      const direct = singleBarDirectItemElement(
-        docNow,
-        tabs,
-        rootPipeId,
-        target.parentId,
-        target.anchorId,
-      );
-      if (direct) anchorEl = direct;
-    }
-    if (anchorEl === tabs || anchorEl === null) {
-      line.dataset.dropScope = "single";
-      line.style.transform = stripScrollAxis(tabs) === "y" ? "translateY(2px)" : "translateX(2px)";
-      return;
-    }
-    const vertical = stripScrollAxis(tabs) === "y";
-    const tabsRect = tabs.getBoundingClientRect();
-    const anchorRect = anchorEl.getBoundingClientRect();
-    const after = target.after ?? false;
-    line.dataset.dropScope = "single";
-    let offset: number;
-    if (vertical) {
-      offset = after
-        ? anchorRect.bottom - tabsRect.top + tabs.scrollTop + 1
-        : anchorRect.top - tabsRect.top + tabs.scrollTop - 1;
-      line.style.transform = `translateY(${offset}px)`;
-    } else {
-      offset = after
-        ? anchorRect.right - tabsRect.left + tabs.scrollLeft + 1
-        : anchorRect.left - tabsRect.left + tabs.scrollLeft - 1;
-      line.style.transform = `translateX(${offset}px)`;
-    }
   }
 
   function setDragGhostDetach(state: NodeDragState, detach: boolean): void {
@@ -1839,6 +1499,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           state,
           clientX,
           clientY,
+          dragValidParent,
         );
       }
       if (!dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
@@ -1950,7 +1611,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!state?.started) return;
     const pointerX = state.lastClientX;
     const pointerY = state.lastClientY;
-    positionGhost(state.ghost, state.ghostOffsetX, state.ghostOffsetY, pointerX, pointerY);
+    positionDragGhost(state.ghost, state.ghostOffsetX, state.ghostOffsetY, pointerX, pointerY);
 
     const target = resolveDragTarget(state, pointerX, pointerY);
     state.target = target;
@@ -2876,28 +2537,19 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function notePointerUpForDoubleClick(event: PointerEvent, wasGesture: boolean): void {
     const target = event.target;
     if (!(target instanceof Element)) {
-      lastLayoutDoubleClick = null;
+      layoutDoubleClick.reset();
       return;
     }
     if (wasGesture || event.button !== 0) {
-      lastLayoutDoubleClick = null;
+      layoutDoubleClick.reset();
       return;
     }
     const key = doubleClickRegionKey(target);
     if (!key) {
-      lastLayoutDoubleClick = null;
+      layoutDoubleClick.reset();
       return;
     }
-    const now = performance.now();
-    const interval = resolveDoubleClickInterval(host.getDoc());
-    const previous = lastLayoutDoubleClick;
-    if (
-      previous &&
-      previous.key === key &&
-      now - previous.time <= interval &&
-      Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 12
-    ) {
-      lastLayoutDoubleClick = null;
+    if (layoutDoubleClick.note(key, event)) {
       // Let the second click's own click handler run first (matching native
       // dblclick ordering: click, click, dblclick) before applying the double
       // click action.
@@ -2905,8 +2557,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       win.setTimeout(() => {
         onDoubleClick(targetEvent);
       }, 0);
-    } else {
-      lastLayoutDoubleClick = { key, time: now, x: event.clientX, y: event.clientY };
     }
   }
 

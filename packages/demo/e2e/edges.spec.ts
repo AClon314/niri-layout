@@ -195,7 +195,7 @@ test("long-press toggles extend ↔ resize directly; drag changes both siblings 
   expect(undone.sizes.diagnostics).toBeUndefined();
 
   // Long-press again switches back to extend.
-  await page.evaluate(() => window.__niriDemo.handle.scrollToPane("source", "center"));
+  await page.evaluate(() => window.__niriDemo.handle.controls.scrollToPane("source", "center"));
   await page.waitForTimeout(160);
   await longPressEdge(page, SOURCE_EDGE);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
@@ -234,14 +234,14 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: null }] });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(180);
   await doubleClickEdge(page, SOURCE_EDGE);
   const full = (await edgeDoc(page, "pipe-source")).sizes.source;
   expect(typeof full).toBe("number");
   const parentLength = await page.evaluate(() => {
-    const box = window.__niriDemo.handle.geometry.byId.get("pipe-source")!;
+    const box = window.__niriDemo.handle.layout.geometry.byId.get("pipe-source")!;
     return box.inner.height;
   });
   expect(full).toBeCloseTo(parentLength, 0);
@@ -253,8 +253,8 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
       { type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] },
       { type: "set-node-size", nodeId: "source", size: "fit" },
     ]);
-    demo.handle.update(demo.history.doc);
-    demo.handle.scrollToPane("source", "center");
+    demo.handle.layout.update(demo.history.doc);
+    demo.handle.controls.scrollToPane("source", "center");
   });
   await page.waitForTimeout(180);
   expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
@@ -307,7 +307,7 @@ test("edges are hidden visually by default, but stay interactive and can be show
   await page.waitForTimeout(80);
   expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "1")).toBe(0);
 
-  await page.evaluate(() => window.__niriDemo.handle.setShowSplitters(true));
+  await page.evaluate(() => window.__niriDemo.handle.controls.setShowSplitters(true));
   await expect
     .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
     .toBeGreaterThan(0.2);
@@ -316,7 +316,7 @@ test("edges are hidden visually by default, but stay interactive and can be show
     .poll(async () => parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "0"))
     .toBeGreaterThan(0.6);
 
-  await page.evaluate(() => window.__niriDemo.handle.setShowSplitters(false));
+  await page.evaluate(() => window.__niriDemo.handle.controls.setShowSplitters(false));
   await page.mouse.move(8, 8);
   await page.evaluate(() => {
     const root = document.querySelector(".nl-root") as HTMLElement;
@@ -336,11 +336,11 @@ test("splitter drag hit-box uses the density-derived CSS variable calc", async (
   const normal = await thickness();
   // CSS: calc(var(--layout-control-size) * 0.65) = 20.8px at default 32px controls.
   expect(normal).toBeGreaterThan(19);
-  await page.evaluate(() => window.__niriDemo.handle.setDensity("compact"));
+  await page.evaluate(() => window.__niriDemo.handle.controls.setDensity("compact"));
   await page.waitForTimeout(80);
   const compact = await thickness();
   expect(compact).toBeLessThan(normal - 2);
-  await page.evaluate(() => window.__niriDemo.handle.setDensity("touch"));
+  await page.evaluate(() => window.__niriDemo.handle.controls.setDensity("touch"));
   await page.waitForTimeout(80);
   const touch = await thickness();
   expect(touch).toBeGreaterThan(normal + 5);
@@ -751,9 +751,9 @@ test("diagonal corner drag resizes pane and owning pipe across both axes in one 
     const doc = window.__niriDemo.doc();
     return {
       sourceSize: doc.nodes.source!.size,
-      sourceHeight: handle.geometry.byId.get("source")!.height,
+      sourceHeight: handle.layout.geometry.byId.get("source")!.height,
       pipeSize: doc.nodes["pipe-source"]!.size,
-      pipeWidth: handle.geometry.byId.get("pipe-source")!.width,
+      pipeWidth: handle.layout.geometry.byId.get("pipe-source")!.width,
     };
   });
   const box = (await page.locator('.nl-pane[data-pane-id="source"]').boundingBox())!;
@@ -807,9 +807,9 @@ test("diagonal corner drag resizes pane and owning pipe across both axes in one 
     const doc = window.__niriDemo.doc();
     return {
       sourceSize: doc.nodes.source!.size,
-      sourceHeight: handle.geometry.byId.get("source")!.height,
+      sourceHeight: handle.layout.geometry.byId.get("source")!.height,
       pipeSize: doc.nodes["pipe-source"]!.size,
-      pipeWidth: handle.geometry.byId.get("pipe-source")!.width,
+      pipeWidth: handle.layout.geometry.byId.get("pipe-source")!.width,
       status: document.querySelector("#status-command")?.textContent ?? "",
     };
   });
@@ -825,8 +825,8 @@ test("diagonal corner drag resizes pane and owning pipe across both axes in one 
   const undone = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
     return {
-      sourceHeight: handle.geometry.byId.get("source")!.height,
-      pipeWidth: handle.geometry.byId.get("pipe-source")!.width,
+      sourceHeight: handle.layout.geometry.byId.get("source")!.height,
+      pipeWidth: handle.layout.geometry.byId.get("pipe-source")!.width,
     };
   });
   expect(undone.sourceHeight).toBeCloseTo(before.sourceHeight, 0);
@@ -910,8 +910,8 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
     const handle = window.__niriDemo.handle;
     const doc = window.__niriDemo.doc();
     const node = doc.nodes[id] as { size?: unknown };
-    const paneBox = handle.geometry.byId.get(id)!;
-    const rootBox = handle.geometry.byId.get("root")!;
+    const paneBox = handle.layout.geometry.byId.get(id)!;
+    const rootBox = handle.layout.geometry.byId.get("root")!;
     const body = document.querySelector(".nl-pipe.is-root > .nl-pipe-body") as HTMLElement;
     const track = body.querySelector(":scope > .nl-pipe-track") as HTMLElement;
     return {
@@ -923,7 +923,7 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
       bodyScrollWidth: body.scrollWidth,
       bodyScrollLeft: body.scrollLeft,
       trackWidth: track.getBoundingClientRect().width,
-      scrollPadding: handle.geometry.options.scrollPadding,
+      scrollPadding: handle.layout.geometry.options.scrollPadding,
     };
   }, paneId);
   expect(typeof result.size).toBe("number");
@@ -951,8 +951,8 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
   const dragged = await page.evaluate((id) => {
     const handle = window.__niriDemo.handle;
     const doc = window.__niriDemo.doc();
-    const paneBox = handle.geometry.byId.get(id)!;
-    const rootBox = handle.geometry.byId.get("root")!;
+    const paneBox = handle.layout.geometry.byId.get(id)!;
+    const rootBox = handle.layout.geometry.byId.get("root")!;
     const body = document.querySelector(".nl-pipe.is-root > .nl-pipe-body") as HTMLElement;
     return {
       size: (doc.nodes[id] as { size?: unknown }).size,

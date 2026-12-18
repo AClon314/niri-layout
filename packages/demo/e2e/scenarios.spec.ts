@@ -173,6 +173,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("字段");
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
   await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveText("导入 JSON");
+  await expect(settings.locator('[data-settings-embed-tab="preferences"]')).toHaveText("偏好");
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
   ).toHaveAttribute("title", "向此分组添加窗格");
@@ -247,7 +248,7 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   await expect(pane).toHaveAttribute("data-exclusive", "true");
   expect(
     await page.evaluate(
-      (id) => window.__niriDemo.handle.isPaneExclusive(id),
+      (id) => window.__niriDemo.handle.controls.isPaneExclusive(id),
       (await pane.getAttribute("data-pane-id"))!,
     ),
   ).toBe(true);
@@ -416,7 +417,7 @@ test("copy/import JSON is the pure layout tree: Pipe.maxLength round-trips, host
       nodeId: "source",
       size: 222,
     });
-    demo.handle.update(demo.doc());
+    demo.handle.layout.update(demo.doc());
   });
   const json = await page.evaluate(() => window.__niriDemo.serialize());
   const parsed = JSON.parse(json) as {

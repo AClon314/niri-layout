@@ -61,8 +61,8 @@ test("Full niri fills the layout root and never lets content bleed over the stri
   await page.waitForTimeout(300);
 
   await expect(page.locator(".nl-root")).toHaveClass(/is-fill-active/);
-  expect(await page.evaluate(() => window.__niriDemo.handle.fill?.mode)).toBe("niri");
-  expect(await page.evaluate(() => window.__niriDemo.handle.fill?.nodeId)).toBe("pipe-source");
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill?.mode)).toBe("niri");
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill?.nodeId)).toBe("pipe-source");
 
   const report = await page.evaluate(() => {
     const root = document.querySelector(".nl-root")!.getBoundingClientRect();
@@ -133,7 +133,7 @@ test("Full niri fills the layout root and never lets content bleed over the stri
   await expect(settings.locator('[data-settings-action="fill-niri"]')).toHaveText("Exit full niri");
   await settings.locator('[data-settings-action="fill-niri"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
-  expect(await page.evaluate(() => window.__niriDemo.handle.fill)).toBeNull();
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill)).toBeNull();
 });
 
 test("Web fill covers the browser viewport, distinct from Full niri", async ({ page }) => {
@@ -144,7 +144,7 @@ test("Web fill covers the browser viewport, distinct from Full niri", async ({ p
   await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fill-web"]`).click();
   await page.waitForTimeout(300);
 
-  expect(await page.evaluate(() => window.__niriDemo.handle.fill?.mode)).toBe("web");
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill?.mode)).toBe("web");
   const target = page.locator(".nl-root [data-node-id].is-fill-target");
   const rect = (await target.boundingBox())!;
   expect(rect.x).toBeCloseTo(0, 0);
@@ -155,7 +155,7 @@ test("Web fill covers the browser viewport, distinct from Full niri", async ({ p
 
   // Synthetic geometry also uses the full browser viewport (minus the pipe's
   // inner scroll inset, which keeps the active border visible).
-  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.options.scrollPadding);
+  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.layout.options.scrollPadding);
   const paneWidth = await page
     .locator('.nl-pipe[data-node-id="pipe-source"] .nl-pane[data-pane-id="source"]')
     .evaluate((element) => element.getBoundingClientRect().width);
@@ -185,7 +185,7 @@ test("Screen action requests native Fullscreen API and toggles off", async ({ pa
   await page.locator(`${SOURCE_SETTINGS} [data-settings-action="screen"]`).click();
   await page.waitForTimeout(220);
   expect(await page.evaluate(() => (window as unknown as { __fsCalls: number }).__fsCalls)).toBe(1);
-  expect(await page.evaluate(() => window.__niriDemo.handle.fill?.nodeId)).toBe("pipe-source");
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill?.nodeId)).toBe("pipe-source");
   const rect = (await page.locator(".nl-root [data-node-id].is-fill-target").boundingBox())!;
   expect(rect.x).toBeCloseTo(rootRect.x, 0);
   expect(rect.y).toBeCloseTo(rootRect.y, 0);
@@ -197,13 +197,13 @@ test("Screen action requests native Fullscreen API and toggles off", async ({ pa
   await expect(settings.locator('[data-settings-action="screen"]')).toHaveText("Exit screen");
   await settings.locator('[data-settings-action="screen"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
-  expect(await page.evaluate(() => window.__niriDemo.handle.fill)).toBeNull();
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill)).toBeNull();
 });
 
 test("Expand enlarges to 100% after strips, keeps scroll and document, Escape restores", async ({ page }) => {
   await open(page);
   const before = await page.evaluate(() => {
-    const docJson = JSON.stringify(window.__niriDemo.handle.doc);
+    const docJson = JSON.stringify(window.__niriDemo.handle.layout.doc);
     const rootBody = document.querySelector(".nl-pipe.is-root > .nl-pipe-body") as HTMLElement;
     const colBody = document.querySelector('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-body') as HTMLElement;
     rootBody.scrollLeft = 120;
@@ -230,12 +230,12 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
   await openSourceSettings(page);
   await page.locator(`${SOURCE_SETTINGS} [data-settings-action="expand"]`).click();
   await page.waitForTimeout(300);
-  expect(await page.evaluate(() => window.__niriDemo.handle.expandedPipe)).toBe("pipe-source");
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.expandedPipe)).toBe("pipe-source");
   await expect(page.locator(SOURCE_SETTINGS)).toHaveCount(0);
 
   const expanded = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
-    const geometry = handle.geometry;
+    const geometry = handle.layout.geometry;
     const root = geometry.layerById.get("workbench")!.root;
     const col = geometry.byId.get("pipe-source")!;
     const panes = Array.from(document.querySelectorAll('.nl-pipe[data-node-id="pipe-source"] .nl-pane')).map(
@@ -259,7 +259,7 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
       panes,
       scrollLeft: rootBody.scrollLeft,
       scrollTop: colBody.scrollTop,
-      docJson: JSON.stringify(handle.doc),
+      docJson: JSON.stringify(handle.layout.doc),
     };
   });
   expect(expanded.docJson).toBe(before.docJson);
@@ -283,7 +283,7 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
   // Escape collapses without changing the doc and restores original sizes.
   await page.keyboard.press("Escape");
   await page.waitForTimeout(260);
-  expect(await page.evaluate(() => window.__niriDemo.handle.expandedPipe)).toBeNull();
+  expect(await page.evaluate(() => window.__niriDemo.handle.overlays.expandedPipe)).toBeNull();
   const after = await page.evaluate(() => {
     const col = document.querySelector('.nl-pipe[data-node-id="pipe-source"]')!.getBoundingClientRect();
     const panes = Array.from(document.querySelectorAll('.nl-pipe[data-node-id="pipe-source"] .nl-pane')).map(
@@ -297,7 +297,7 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
   expect(after.colWidth).toBeCloseTo(before.colWidth, 0);
   expect(after.colHeight).toBeCloseTo(before.colHeight, 0);
   expect(after.panes[0]!.height).toBeCloseTo(before.panes[0]!.height, 0);
-  expect(await page.evaluate(() => JSON.stringify(window.__niriDemo.handle.doc))).toBe(before.docJson);
+  expect(await page.evaluate(() => JSON.stringify(window.__niriDemo.handle.layout.doc))).toBe(before.docJson);
 });
 
 test("Expand state machine is single-target and toggles cleanly", async ({ page }) => {
@@ -305,24 +305,24 @@ test("Expand state machine is single-target and toggles cleanly", async ({ page 
   const state = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
     const widthOf = (id: string) => {
-      const box = handle.geometry.byId.get(id)!;
-      const root = handle.geometry.layerById.get("workbench")!.root;
+      const box = handle.layout.geometry.byId.get(id)!;
+      const root = handle.layout.geometry.layerById.get("workbench")!.root;
       return { width: box.width, rootWidth: root.width };
     };
-    const scrollPadding = handle.geometry.options.scrollPadding;
+    const scrollPadding = handle.layout.geometry.options.scrollPadding;
     const before = { source: widthOf("pipe-source"), graph: widthOf("pipe-graph") };
-    handle.togglePipeExpand("root"); // root cannot expand
-    const afterRootAttempt = handle.expandedPipe;
-    handle.togglePipeExpand("pipe-source");
-    const sourceActive = handle.expandedPipe;
+    handle.overlays.togglePipeExpand("root"); // root cannot expand
+    const afterRootAttempt = handle.overlays.expandedPipe;
+    handle.overlays.togglePipeExpand("pipe-source");
+    const sourceActive = handle.overlays.expandedPipe;
     const sourceExpanded = widthOf("pipe-source");
     const graphWhileSource = widthOf("pipe-graph");
-    handle.togglePipeExpand("pipe-graph"); // switching target is exclusive
-    const graphActive = handle.expandedPipe;
+    handle.overlays.togglePipeExpand("pipe-graph"); // switching target is exclusive
+    const graphActive = handle.overlays.expandedPipe;
     const sourceRestored = widthOf("pipe-source");
     const graphExpanded = widthOf("pipe-graph");
-    handle.togglePipeExpand("pipe-graph");
-    const cleared = handle.expandedPipe;
+    handle.overlays.togglePipeExpand("pipe-graph");
+    const cleared = handle.overlays.expandedPipe;
     const after = { source: widthOf("pipe-source"), graph: widthOf("pipe-graph") };
     return {
       scrollPadding,
@@ -388,9 +388,9 @@ test("flow:tabs shows only the active tab, preserves hidden DOM, and the strip s
   await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
     const refs = {
-      source: handle.getPaneElement("source"),
-      diagnostics: handle.getPaneElement("diagnostics"),
-      imports: handle.getPaneElement("imports"),
+      source: handle.dom.getPaneElement("source"),
+      diagnostics: handle.dom.getPaneElement("diagnostics"),
+      imports: handle.dom.getPaneElement("imports"),
     };
     (window as unknown as { __tabRefs: typeof refs }).__tabRefs = refs;
     const content = document.querySelector('.nl-pane[data-pane-id="source"] .nl-pane-content') as HTMLElement;
@@ -408,28 +408,28 @@ test("flow:tabs shows only the active tab, preserves hidden DOM, and the strip s
   await expect(page.locator('.nl-pane[data-pane-id="imports"]')).toBeHidden();
   const tabsState = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
-    const doc = handle.doc;
+    const doc = handle.layout.doc;
     const layer = doc.layers.find((item) => item.id === doc.activeLayerId) ?? doc.layers[0];
-    const pipeBox = handle.geometry.byId.get("pipe-source")!;
-    const sourceBox = handle.geometry.byId.get("source")!;
+    const pipeBox = handle.layout.geometry.byId.get("pipe-source")!;
+    const sourceBox = handle.layout.geometry.byId.get("source")!;
     const source = document.querySelector('.nl-pane[data-pane-id="source"]') as HTMLElement;
     const refs = (window as unknown as { __tabRefs: Record<string, HTMLElement | null> }).__tabRefs;
     const content = source.querySelector(".nl-pane-content") as HTMLElement;
-    const visiblePaneIds = handle.geometry.layerById.get("workbench")!.panes.map((pane) => pane.id);
+    const visiblePaneIds = handle.layout.geometry.layerById.get("workbench")!.panes.map((pane) => pane.id);
     return {
       flow: doc.nodes["pipe-source"]?.kind === "pipe" ? doc.nodes["pipe-source"].flow : null,
       activePane: layer?.activePaneId ?? null,
-      scrollPadding: handle.geometry.options.scrollPadding,
+      scrollPadding: handle.layout.geometry.options.scrollPadding,
       pipeWidth: pipeBox.width,
       pipeHeight: pipeBox.height,
       pipeStrip: pipeBox.stripHeight,
       sourceBoxHeight: sourceBox.height,
       sourceBoxWidth: sourceBox.width,
       sourceRectHeight: source.getBoundingClientRect().height,
-      refSourceSame: refs.source === handle.getPaneElement("source"),
-      refDiagSame: refs.diagnostics === handle.getPaneElement("diagnostics"),
-      refImportsSame: refs.imports === handle.getPaneElement("imports"),
-      diagDisplay: getComputedStyle(handle.getPaneElement("diagnostics")!).display,
+      refSourceSame: refs.source === handle.dom.getPaneElement("source"),
+      refDiagSame: refs.diagnostics === handle.dom.getPaneElement("diagnostics"),
+      refImportsSame: refs.imports === handle.dom.getPaneElement("imports"),
+      diagDisplay: getComputedStyle(handle.dom.getPaneElement("diagnostics")!).display,
       marker: content.dataset.marker,
       visiblePaneIds: visiblePaneIds.filter((id) => ["source", "diagnostics", "imports"].includes(id)),
       sourceInVisible: visiblePaneIds.includes("source"),
@@ -464,20 +464,20 @@ test("flow:tabs shows only the active tab, preserves hidden DOM, and the strip s
     const handle = window.__niriDemo.handle;
     const refs = (window as unknown as { __tabRefs: Record<string, HTMLElement | null> }).__tabRefs;
     const diag = document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement;
-    const pipeBox = handle.geometry.byId.get("pipe-source")!;
+    const pipeBox = handle.layout.geometry.byId.get("pipe-source")!;
     return {
       activePane: layer?.activePaneId ?? null,
-      diagSame: refs.diagnostics === handle.getPaneElement("diagnostics"),
+      diagSame: refs.diagnostics === handle.dom.getPaneElement("diagnostics"),
       diagHeight: diag.getBoundingClientRect().height,
       expectedHeight: pipeBox.height - pipeBox.stripHeight,
     };
   })).toMatchObject({ activePane: "diagnostics", diagSame: true });
   const diagHeight = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
-    const pipeBox = handle.geometry.byId.get("pipe-source")!;
+    const pipeBox = handle.layout.geometry.byId.get("pipe-source")!;
     return {
       actual: (document.querySelector('.nl-pane[data-pane-id="diagnostics"]') as HTMLElement).getBoundingClientRect().height,
-      expected: pipeBox.height - pipeBox.stripHeight - handle.geometry.options.scrollPadding * 2,
+      expected: pipeBox.height - pipeBox.stripHeight - handle.layout.geometry.options.scrollPadding * 2,
     };
   });
   expect(diagHeight.actual).toBeCloseTo(diagHeight.expected, 0);
@@ -492,9 +492,9 @@ test("flow:tabs shows only the active tab, preserves hidden DOM, and the strip s
     const handle = window.__niriDemo.handle;
     const refs = (window as unknown as { __tabRefs: Record<string, HTMLElement | null> }).__tabRefs;
     return {
-      sourceSame: refs.source === handle.getPaneElement("source"),
-      diagSame: refs.diagnostics === handle.getPaneElement("diagnostics"),
-      importsSame: refs.imports === handle.getPaneElement("imports"),
+      sourceSame: refs.source === handle.dom.getPaneElement("source"),
+      diagSame: refs.diagnostics === handle.dom.getPaneElement("diagnostics"),
+      importsSame: refs.imports === handle.dom.getPaneElement("imports"),
       marker: (document.querySelector('.nl-pane[data-pane-id="source"] .nl-pane-content') as HTMLElement).dataset.marker,
     };
   })).toEqual({ sourceSame: true, diagSame: true, importsSame: true, marker: "keep-me" });
@@ -551,10 +551,10 @@ test("full actions retarget to the nearest surviving parent DOM when the target 
   page,
 }) => {
   await open(page);
-  await page.evaluate(() => window.__niriDemo.handle.toggleFill("source", "web"));
+  await page.evaluate(() => window.__niriDemo.handle.overlays.toggleFill("source", "web"));
   await page.waitForTimeout(160);
   const initial = await page.evaluate(() => ({
-    fill: window.__niriDemo.handle.fill,
+    fill: window.__niriDemo.handle.overlays.fill,
     targetId: document.querySelector(".is-fill-target")?.getAttribute("data-node-id") ?? null,
     mode: document.querySelector(".nl-root")?.getAttribute("data-fill-mode") ?? null,
   }));
@@ -568,7 +568,7 @@ test("full actions retarget to the nearest surviving parent DOM when the target 
   await page.locator('.nl-pane[data-pane-id="source"] .pane-close-btn').click();
   await page.waitForTimeout(200);
   const afterClose = await page.evaluate(() => ({
-    fill: window.__niriDemo.handle.fill,
+    fill: window.__niriDemo.handle.overlays.fill,
     targetId: document.querySelector(".is-fill-target")?.getAttribute("data-node-id") ?? null,
     mode: document.querySelector(".nl-root")?.getAttribute("data-fill-mode") ?? null,
     active: document.querySelector(".nl-root")?.classList.contains("is-fill-active") ?? false,
@@ -587,11 +587,11 @@ test("full actions retarget to the nearest surviving parent DOM when the target 
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "dissolve-pipe", pipeId: "pipe-source" });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(200);
   const afterUngroup = await page.evaluate(() => ({
-    fill: window.__niriDemo.handle.fill,
+    fill: window.__niriDemo.handle.overlays.fill,
     targetId: document.querySelector(".is-fill-target")?.getAttribute("data-node-id") ?? null,
     mode: document.querySelector(".nl-root")?.getAttribute("data-fill-mode") ?? null,
     active: document.querySelector(".nl-root")?.classList.contains("is-fill-active") ?? false,

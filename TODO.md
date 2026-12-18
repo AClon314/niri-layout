@@ -70,6 +70,7 @@
 | M6.53 | P1 起步 + DOM 渐进 API 收窄：core 新增 `view.ts` 扁平 `LayoutView`/`ViewNode[]`/`ViewState`（create/update/get、box 可选、layers/byId/nodesByLayer）并导出；shell-web API 改用 `createLayoutView` 驱动 pane/pipe 列表；DOM 删除 `paneClass`、自动 `data-pane-type`（demo CSS/e2e 选择器同步）、删除 `PaneHeaderContext`/收窄 `PaneRenderContext`、`renderStripChip` 改传内层 content slot + 稳定 `data-nl-part` 部件属性；新增 view 单测（389 unit / 137 e2e） | ✅ | 2026-12-18 |
 | M6.54 | 几何扁平化 + TUI LayoutView 消费：`NodeBox.children` → `childIds`，`LayerGeometry.boxes` preorder flat + `LayoutGeometry.byId` 查询；pointer/mount/term/main/tests 全仓适配；TUI PaintContext 持有 `createLayoutView` 的 `LayoutView` 读取 flow/chip title；删除 `scrollPlanForPane` 别名统一 `scrollPlanForNode`（389 unit / 137 e2e） | ✅ | 2026-12-18 |
 | M6.55 | P0/P1 中段清理：set-pipe-*→set-pipe-traits tagged patch、scroll 分离、insert-nodes 移除、planPipeExpandOverrides 单接口；keymap demo action 分离 + modifier 可配；dragOutPopout 全局字段 + onDragOut；shell API 去 legacy/统一 target/结构化错误；root Reset all、paneTypes builtin/host 双行、settings max-height 配置、hitbox 调大、settings selection 局部更新（379 unit / 138 e2e） | ✅ | 2026-12-18 |
+| M6.56 | DOM API 命名空间拆分（MountOptions 分组 / LayoutHandle layout-dom-controls-overlays、根导出收窄）；mount/pointer 物理模块拆分 + 共享手势原语（gestures/drag-preview/single-bar-target/settings-fields/single-tabs）；正式 pane 类型工厂 registry 并接入 demo；demo root Preferences tab + flush/overflow 宿主偏好（不进 LayoutDoc）；demo 设置 tabs 5 分区、更新 e2e/文档（381 unit / 139 e2e） | ✅ | 2026-12-18 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 

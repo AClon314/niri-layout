@@ -53,15 +53,16 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
     "fields",
     "keys",
     "import json",
+    "preferences",
   ]);
-  // The three settings tabs are protected runtime panes (fit-content height)
+  // The settings tabs are protected runtime panes (fit-content height)
   // stacked/scrollable in a normal vertical pipe: all visible at once.
   const settingsPanes = settings.locator(".nl-settings-pane");
-  await expect(settingsPanes).toHaveCount(4);
-  for (const id of ["tabs", "fields", "keys", "import"]) {
+  await expect(settingsPanes).toHaveCount(5);
+  for (const id of ["tabs", "fields", "keys", "import", "preferences"]) {
     await expect(settings.locator(`.nl-settings-pane[data-settings-panel="${id}"]`)).toBeVisible();
   }
-  await expect(settings.locator(".nl-settings-splitter")).toHaveCount(4);
+  await expect(settings.locator(".nl-settings-splitter")).toHaveCount(5);
   await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(0);
   const hiddenPaneCount = await settingsPanes.evaluateAll((panes) =>
     panes.map((pane) => ({
@@ -69,12 +70,10 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
       nodeId: pane.getAttribute("data-node-id"),
     })),
   );
-  expect(hiddenPaneCount).toEqual([
-    { protected: "true", nodeId: null },
-    { protected: "true", nodeId: null },
-    { protected: "true", nodeId: null },
-    { protected: "true", nodeId: null },
-  ]);
+  expect(hiddenPaneCount).toHaveLength(5);
+  for (const pane of hiddenPaneCount) {
+    expect(pane).toEqual({ protected: "true", nodeId: null });
+  }
   await expect(settings.locator('[data-settings-action="close-all"]')).toHaveCount(1);
 
   // Runtime settings tabs cannot be dragged out / into another pipe, and the
@@ -345,8 +344,8 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       ),
     };
   });
-  expect(order.panes).toEqual(["keys", "tabs", "fields", "import"]);
-  expect(order.chips).toEqual(["keys", "tabs", "fields", "import"]);
+  expect(order.panes).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
+  expect(order.chips).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
 
   // Dragging a settings chip outside the embedded body cancels (no detach, no
@@ -368,7 +367,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       doc: window.__niriDemo.serialize(),
     };
   });
-  expect(afterOutside.panes).toEqual(["keys", "tabs", "fields", "import"]);
+  expect(afterOutside.panes).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
   expect(afterOutside.pipes).toBe(9);
   expect(afterOutside.doc).toBe(beforeDoc);
 
@@ -396,7 +395,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
       doc: window.__niriDemo.serialize(),
     };
   });
-  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "fields", "import"]);
+  expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "fields", "import", "preferences"]);
   expect(afterHeaderOutside.ghosts).toBe(0);
   expect(afterHeaderOutside.doc).toBe(beforeDoc);
 });
@@ -419,7 +418,7 @@ test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line
         (pane) => pane.dataset.settingsPanel,
       ),
     );
-  expect(await chipOrder()).toEqual(["tabs", "fields", "keys", "import"]);
+  expect(await chipOrder()).toEqual(["tabs", "fields", "keys", "import", "preferences"]);
 
   const importChip = settings.locator('[data-settings-embed-tab="import"]');
   const tabsChip = settings.locator('[data-settings-embed-tab="tabs"]');
@@ -464,8 +463,8 @@ test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line
   await page.waitForTimeout(180);
   await expect(settings.locator(".nl-drop-line")).toHaveCount(0);
   await expect(settings.locator(".nl-pipe-settings-embed .nl-pipe-strip")).not.toHaveClass(/is-drop-target/);
-  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys"]);
-  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys"]);
+  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
+  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
 
   // Drag outside the embedded settings pipe cancels: no insertion line, no
@@ -483,8 +482,8 @@ test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line
   await expect(page.locator(".nl-drag-ghost")).toBeVisible();
   await page.mouse.up();
   await page.waitForTimeout(160);
-  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys"]);
-  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys"]);
+  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
+  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys", "preferences"]);
   expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
   await expect(page.locator(".nl-pipe-settings")).toHaveCount(1);
 });
@@ -551,7 +550,7 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "500px" }] });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
   const capped = await geometry();
@@ -563,7 +562,7 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.undo();
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await page.setViewportSize({ width: 390, height: 800 });
   await page.waitForTimeout(180);
@@ -772,7 +771,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     const root = doc.nodes.root as { children: string[] };
     const newId = root.children.find((id) => !known.includes(id));
     if (!newId) return null;
-    const box = handle.geometry.byId.get(newId)!;
+    const box = handle.layout.geometry.byId.get(newId)!;
     return {
       id: newId,
       flow: box.flowMode,
@@ -852,7 +851,7 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "blank" }] });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
   const layoutBox = (await page.locator("#layout").boundingBox())!;
@@ -1048,7 +1047,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: "30%" }] });
     demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", value: "120px" }] });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(120);
   await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
@@ -1071,6 +1070,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
     "fields",
     "keys",
     "import json",
+    "preferences",
   ]);
 });
 
@@ -1494,7 +1494,7 @@ test("single tabs bar drags pipe headers, long-presses pipe settings, and animat
   expect(animOn.animate).toBe("collapse");
   expect(animOn.proxyAnimation).toContain("nl-single-tab-collapse");
   expect(await page.evaluate(() => document.querySelector<HTMLElement>(".nl-root")!.dataset.cameraMotion)).toBe("on");
-  await page.evaluate(() => window.__niriDemo.handle.setCameraAnimation(false));
+  await page.evaluate(() => window.__niriDemo.handle.controls.setCameraAnimation(false));
   const animOff = await page.evaluate(() => {
     const proxy = document.querySelector<HTMLElement>(
       '[data-single-tab-group-wrap="pipe-graph"] .nl-single-tab-proxy',
@@ -1709,7 +1709,7 @@ test("settings pipe preserves scroll on updates, syncs active tab while scrollin
     el.scrollTop = el.scrollHeight;
   });
   await page.waitForTimeout(80);
-  await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveClass(/is-active/);
+  await expect(settings.locator('[data-settings-embed-tab="preferences"]')).toHaveClass(/is-active/);
 
   // flow:tabs on the configured pipe switches the embedded settings pipe to
   // the same tabs presentation: only the active settings pane is visible and
@@ -1721,7 +1721,7 @@ test("settings pipe preserves scroll on updates, syncs active tab while scrollin
   await expect(inner).toHaveAttribute("data-flow-mode", "tabs");
   await expect(settings.locator('[data-settings-panel="fields"]')).toBeVisible();
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeHidden();
-  await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(3);
+  await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(4);
   await settings.locator('[data-settings-embed-tab="keys"]').click();
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
   await expect(settings.locator('[data-settings-panel="fields"]')).toBeHidden();
@@ -1777,4 +1777,40 @@ test("root settings strip reset-all button restores the scenario seed; pane type
   await page.locator(".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all").click();
   await expect(page.locator("#status-command")).toContainText("reset ·");
   await expect.poll(() => page.locator(".nl-pane:not(.nl-settings-pane)").count()).toBe(seedCount);
+});
+
+
+test("root preferences tab edits host appearance and flush/overflow layout surface prefs outside the doc", async ({
+  page,
+}) => {
+  await open(page);
+  const beforeDoc = await page.evaluate(() => window.__niriDemo.serialize());
+  const settings = await openRootSettings(page);
+  await settings.locator('[data-settings-embed-tab="preferences"]').click();
+  const prefs = settings.locator(".preferences-panel");
+  await expect(prefs).toBeVisible();
+  await expect(prefs.locator('[data-preference="theme"]')).toBeVisible();
+  await expect(prefs.locator('[data-preference="flush"]')).not.toBeChecked();
+  await prefs.locator('[data-preference="theme"]').selectOption("warm");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "warm");
+  await prefs.locator('[data-preference="density"]').selectOption("compact");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
+  await prefs.locator('[data-preference="dragPreview"]').selectOption("element");
+  await prefs.locator('[data-preference="flush"]').check();
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.handle.layout.options.padding)).toBe(0);
+  await expect.poll(() =>
+    page.evaluate(() => window.__niriDemo.handle.layout.options.scrollPadding),
+  ).toBe(0);
+  await expect(page.locator("#layout")).toHaveAttribute("data-flush", "true");
+  await prefs.locator('[data-preference="overflow"]').check();
+  await expect(page.locator("#layout")).toHaveAttribute("data-overflow", "visible");
+  const overflow = await page.locator("#layout").evaluate((node) => getComputedStyle(node).overflow);
+  expect(overflow).toBe("visible");
+  // Host preferences never leak into LayoutDoc.
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
+  // Turning flush off restores default spacing.
+  await prefs.locator('[data-preference="flush"]').uncheck();
+  await expect.poll(() =>
+    page.evaluate(() => window.__niriDemo.handle.layout.options.padding),
+  ).toBeGreaterThan(0);
 });

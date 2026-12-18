@@ -263,7 +263,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   expect(pipeRect.y).toBeCloseTo(rootRect.y, 0);
   expect(pipeRect.width).toBeCloseTo(rootRect.width, 0);
   expect(pipeRect.height).toBeCloseTo(rootRect.height, 0);
-  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.options.scrollPadding);
+  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.layout.options.scrollPadding);
   const childRect = (await page.locator('.nl-pane[data-pane-id="source"]').boundingBox())!;
   expect(childRect.width).toBeCloseTo(rootRect.width - scrollPad * 2, 0);
   // Double-clicking the title again toggles back.
@@ -292,7 +292,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-title-double-click", mode: "web" });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await sourceHeader.dblclick();
   await page.waitForTimeout(180);
@@ -306,7 +306,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-title-double-click", mode: "screen" });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await sourceHeader.dblclick();
   await page.waitForTimeout(180);
@@ -321,7 +321,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-title-double-click", mode: "niri" });
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   await sourceHeader.dblclick();
   await page.waitForTimeout(180);

@@ -414,7 +414,7 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
     await page.evaluate(({ id, w }) => {
       const demo = window.__niriDemo;
       demo.history.apply({ type: "set-node-size", nodeId: id, size: w });
-      demo.handle.update(demo.history.doc);
+      demo.handle.layout.update(demo.history.doc);
     }, { id: shellId, w: width });
     await page.waitForTimeout(120);
   };
@@ -571,8 +571,8 @@ test("handle exposes stable pane/pipe parts and header action slot", async ({ pa
   await open(page);
   const parts = await page.evaluate(() => {
     const handle = window.__niriDemo.handle;
-    const pane = handle.getPaneParts("source");
-    const pipe = handle.getPipeParts("pipe-source");
+    const pane = handle.dom.getPaneParts("source");
+    const pipe = handle.dom.getPipeParts("pipe-source");
     return {
       paneKeys: pane ? Object.keys(pane).sort() : [],
       headerClass: pane?.header.className,
@@ -581,7 +581,7 @@ test("handle exposes stable pane/pipe parts and header action slot", async ({ pa
       pipeKeys: pipe ? Object.keys(pipe).sort() : [],
       trackClass: pipe?.track.className,
       hasStrip: Boolean(pipe?.strip),
-      emptyParts: handle.getPipeParts("source"),
+      emptyParts: handle.dom.getPipeParts("source"),
     };
   });
   expect(parts.paneKeys).toEqual([
@@ -1243,7 +1243,7 @@ test("same-direction inner diamond preserves original pane widths", async ({ pag
       aWidth: rect(a).width,
       bWidth: rect(b).width,
       pipeWidth: pipeRect.width,
-      scrollPadding: window.__niriDemo.handle.geometry.options.scrollPadding,
+      scrollPadding: window.__niriDemo.handle.layout.geometry.options.scrollPadding,
       sizes: [(doc.nodes[a] as { size?: unknown }).size, (doc.nodes[b] as { size?: unknown }).size],
     };
   }, { a: pane1, b: pane2 });
@@ -1431,8 +1431,8 @@ test("new empty-layout shell is a direct root pane with 100cqmin height and corn
     const root = doc.nodes.root as { children: string[] };
     const paneId = root.children[0]!;
     const pane = doc.nodes[paneId];
-    const box = window.__niriDemo.handle.geometry.byId.get(paneId)!;
-    const rootBox = window.__niriDemo.handle.geometry.byId.get("root")!;
+    const box = window.__niriDemo.handle.layout.geometry.byId.get(paneId)!;
+    const rootBox = window.__niriDemo.handle.layout.geometry.byId.get("root")!;
     const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
     const activeIds: string[] = [];
     const walk = (id: string): void => {
@@ -1479,7 +1479,7 @@ test("new empty-layout shell is a direct root pane with 100cqmin height and corn
   const resized = await page.evaluate((paneId) => {
     const doc = window.__niriDemo.doc();
     const pane = doc.nodes[paneId] as { crossSize?: unknown };
-    const box = window.__niriDemo.handle.geometry.byId.get(paneId)!;
+    const box = window.__niriDemo.handle.layout.geometry.byId.get(paneId)!;
     return { crossSize: pane.crossSize, height: box.height };
   }, before.paneId);
   expect(typeof resized.crossSize).toBe("number");

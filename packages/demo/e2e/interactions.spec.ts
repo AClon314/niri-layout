@@ -175,7 +175,7 @@ test("native wheel scrolling is left untouched", async ({ page }) => {
     .poll(() => rootScroller.evaluate((node) => node.scrollLeft))
     .toBeGreaterThan(before + 100);
   // The renderer reports the same offset through the handle (root pipe key).
-  const reported = await page.evaluate(() => window.__niriDemo.handle.scrollOffsets()["root"]?.left ?? 0);
+  const reported = await page.evaluate(() => window.__niriDemo.handle.controls.scrollOffsets()["root"]?.left ?? 0);
   expect(reported).toBeGreaterThan(before + 100);
 });
 
@@ -353,7 +353,7 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
       { type: "set-title-double-click", mode: "web" },
       { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "shell" }] },
     ]);
-    demo.handle.update(demo.history.doc);
+    demo.handle.layout.update(demo.history.doc);
   });
   const beforeRoot = await snapshot(page);
   const [popup] = await Promise.all([

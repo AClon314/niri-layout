@@ -917,6 +917,9 @@
       },
       "import": {
         "label": "import json"
+      },
+      "preferences": {
+        "label": "preferences"
       }
     },
     "shellEditor": {
@@ -924,6 +927,20 @@
       "plain": "plain textarea",
       "button": "Editor: {label}",
       "buttonTitle": "Toggle shell editor for new JS shell panes: CodeMirror 6 when available ↔ native plain textarea fallback"
+    },
+    "preferences": {
+      "note": "Appearance and demo layout-surface preferences. These are host settings, stored outside LayoutDoc and not inherited by pipes.",
+      "theme": "Theme",
+      "density": "Density",
+      "dragPreview": "Drag preview",
+      "shellEditor": "Shell editor",
+      "language": "Language",
+      "dragLabel": "title chip",
+      "dragElement": "whole DOM",
+      "flush": "Flush layout edges",
+      "flushHint": "Remove layout padding and scroll inset around the niri instance.",
+      "overflow": "Allow layout overflow",
+      "overflowHint": "Let the layout root overflow its stage instead of clipping (debug/clip escape hatch)."
     }
   }
 }

@@ -4,7 +4,7 @@
  *
  * The renderer owns layout; this file owns *decisions*. Every mutation is a
  * `LayoutCommand` applied to an immutable doc by `createHistory`, then pushed
- * into the DOM adapter with `handle.update()`.
+ * into the DOM adapter with `handle.layout.update()`.
  */
 import {
   LAYOUT_VERSION,
@@ -70,8 +70,6 @@ import {
   makePane,
   saveShellEditorMode,
   resolveNewPaneKind,
-  paneTypeChoices as makePaneTypeChoices,
-  isExclusivePane,
   escapeHtml,
   type PaneKind,
   type ShellEditorMode,
@@ -115,18 +113,31 @@ const tx = (key: string, fallback: string, params?: MessageParams): string =>
   hasKey(key) ? i18n.t(key, params) : fallback;
 syncDocumentLocale(i18n);
 
-/** Pane kinds offered by the settings `newPaneType` select (labels follow locale). */
-function paneTypeChoices(): Array<{ id: string; label: string }> {
-  return makePaneTypeChoices(tx);
-}
-
 const SAVE_DEBOUNCE_MS = 200;
 const THEME_STORAGE_KEY = "niri-layout-demo/theme";
 const THEME_ORDER: readonly ThemeMode[] = ["auto", "day", "night", "warm"];
 const DENSITY_STORAGE_KEY = "niri-layout-demo/density";
 const DENSITY_ORDER: readonly DensityMode[] = ["auto", "compact", "default", "touch"];
 const DRAG_PREVIEW_STORAGE_KEY = "niri-layout-demo/dragPreview";
+const FLUSH_STORAGE_KEY = "niri-layout-demo/flush";
+const OVERFLOW_STORAGE_KEY = "niri-layout-demo/overflow";
 const SCENARIO_STORAGE_KEY = "niri-layout-demo/scenario";
+
+function loadBooleanPreference(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveBooleanPreference(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? "true" : "false");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadScenario(): ScenarioId {
   try {
@@ -191,6 +202,8 @@ let dragPreviewMode: DragPreviewMode = loadDragPreviewMode();
 let dragPreviewButton: HTMLButtonElement | null = null;
 let shellEditorMode: ShellEditorMode = loadShellEditorMode();
 let shellEditorButton: HTMLButtonElement | null = null;
+let flushLayout = loadBooleanPreference(FLUSH_STORAGE_KEY);
+let allowLayoutOverflow = loadBooleanPreference(OVERFLOW_STORAGE_KEY);
 
 function themeLabel(theme: ThemeName, mode: ThemeMode): string {
   if (mode === "day") return t("demo.themes.day");
@@ -280,6 +293,15 @@ function need<T extends HTMLElement = HTMLElement>(selector: string): T {
 }
 
 const layoutEl = need("#layout");
+
+/** Demo-only surface preferences: strip outer padding / optionally unclip the layout root. */
+function applyLayoutSurfacePrefs(): void {
+  layoutEl.classList.toggle("nl-demo-flush", flushLayout);
+  layoutEl.dataset.flush = flushLayout ? "true" : "false";
+  layoutEl.classList.toggle("nl-demo-overflow", allowLayoutOverflow);
+  layoutEl.dataset.overflow = allowLayoutOverflow ? "visible" : "clip";
+}
+applyLayoutSurfacePrefs();
 const actionsEl = need("#actions");
 const chipEl = need("#chip");
 const chipTextEl = need("#chip-text");
@@ -444,7 +466,7 @@ function setAppLocale(next: AppLocale): void {
   i18n.setLocale(next);
   syncDocumentLocale(i18n);
   refreshI18nChrome();
-  handle?.invalidate();
+  handle?.layout.invalidate();
   renderStatus();
   renderLayers();
   window.dispatchEvent(new Event(DEMO_HISTORY_EVENT));
@@ -623,7 +645,7 @@ const describe = describeCommand;
 
 /** Push the committed doc through history → renderer → chrome → storage. */
 function afterChange(label: string): void {
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   lastCommand = label;
   renderStatus();
   renderLayers();
@@ -654,7 +676,7 @@ function restoreFocusIfLost(): void {
   const active = document.activeElement;
   if (active && active !== document.body) return;
   const paneId = activePaneIdOf(history.doc);
-  if (paneId) handle.focusPane(paneId);
+  if (paneId) handle.controls.focusPane(paneId);
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest("#layout")) layoutEl.focus();
 }
@@ -663,7 +685,7 @@ function restoreFocusIfLost(): void {
 function onLayoutCommand(command: LayoutCommand): void {
   if (!history.apply(command, describe(command))) return;
   lastCommand = describe(command);
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   renderStatus();
   renderLayers();
   scheduleSave();
@@ -676,7 +698,7 @@ function focusActivePane(): void {
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest("#layout")) return;
   const paneId = activePaneIdOf(history.doc);
-  if (paneId) handle.focusPane(paneId);
+  if (paneId) handle.controls.focusPane(paneId);
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest("#layout")) layoutEl.focus();
 }
@@ -786,13 +808,13 @@ function jumpHistoryTo(target: number): void {
 }
 
 function closePane(): void {
-  const plan = planLayoutAction(history.doc, handle.geometry, { type: "close-pane" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "close-pane" });
   if (plan.commands.length === 0) return;
   commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function closePipe(): void {
-  const plan = planLayoutAction(history.doc, handle.geometry, { type: "close-pipe" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "close-pipe" });
   if (plan.commands.length === 0) {
     notify(t("demo.notifications.closePipeRoot"), "warn");
     return;
@@ -801,7 +823,7 @@ function closePipe(): void {
 }
 
 function togglePipeFlow(): void {
-  const plan = planLayoutAction(history.doc, handle.geometry, { type: "toggle-pipe-flow" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "toggle-pipe-flow" });
   if (plan.commands.length === 0) {
     notify(t("demo.notifications.selectPaneInPipe"), "warn");
     return;
@@ -809,8 +831,9 @@ function togglePipeFlow(): void {
   commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
-function cycleShellEditor(): void {
-  shellEditorMode = shellEditorMode === "auto" ? "plain" : "auto";
+function setShellEditorMode(next: ShellEditorMode): void {
+  if (shellEditorMode === next) return;
+  shellEditorMode = next;
   saveShellEditorMode(shellEditorMode);
   applyShellEditorButton();
   lastCommand = `shell-editor · ${shellEditorMode}`;
@@ -818,45 +841,87 @@ function cycleShellEditor(): void {
   notify(t("demo.notifications.shellEditor", { mode: shellEditorMode }), "info");
 }
 
-function cycleTheme(): void {
-  const index = THEME_ORDER.indexOf(themeMode);
-  themeMode = THEME_ORDER[(index + 1) % THEME_ORDER.length]!;
+function cycleShellEditor(): void {
+  setShellEditorMode(shellEditorMode === "auto" ? "plain" : "auto");
+}
+
+function setThemeMode(next: ThemeMode): void {
+  themeMode = next;
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
   } catch {
     // ignore storage errors
   }
-  if (handle) handle.setTheme(themeMode);
-  else applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
+  if (handle) handle.controls.setTheme(themeMode);
+  else {
+    const resolved = resolveDocumentTheme(themeMode);
+    applyDocumentTheme(resolved, themeMode);
+    refreshPreferencesControls();
+  }
 }
 
-function cycleDensity(): void {
-  const index = DENSITY_ORDER.indexOf(densityMode);
-  densityMode = DENSITY_ORDER[(index + 1) % DENSITY_ORDER.length]!;
+function cycleTheme(): void {
+  const index = THEME_ORDER.indexOf(themeMode);
+  setThemeMode(THEME_ORDER[(index + 1) % THEME_ORDER.length]!);
+}
+
+function setDensityMode(next: DensityMode): void {
+  densityMode = next;
   try {
     window.localStorage.setItem(DENSITY_STORAGE_KEY, densityMode);
   } catch {
     // ignore storage errors
   }
-  if (handle) handle.setDensity(densityMode);
-  else applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
+  if (handle) handle.controls.setDensity(densityMode);
+  else {
+    applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
+    refreshPreferencesControls();
+  }
 }
 
-function cycleDragPreview(): void {
-  dragPreviewMode = dragPreviewMode === "label" ? "element" : "label";
+function cycleDensity(): void {
+  const index = DENSITY_ORDER.indexOf(densityMode);
+  setDensityMode(DENSITY_ORDER[(index + 1) % DENSITY_ORDER.length]!);
+}
+
+function setDragPreviewMode(next: DragPreviewMode): void {
+  dragPreviewMode = next;
   try {
     window.localStorage.setItem(DRAG_PREVIEW_STORAGE_KEY, dragPreviewMode);
   } catch {
     // ignore storage errors
   }
-  handle?.setDragPreview(dragPreviewMode);
+  handle?.controls.setDragPreview(dragPreviewMode);
   applyDragPreviewButton();
   lastCommand = `drag-preview · ${dragPreviewMode}`;
   renderStatus();
 }
 
+function cycleDragPreview(): void {
+  setDragPreviewMode(dragPreviewMode === "label" ? "element" : "label");
+}
+
+function setFlushLayout(next: boolean): void {
+  if (flushLayout === next) return;
+  flushLayout = next;
+  saveBooleanPreference(FLUSH_STORAGE_KEY, flushLayout);
+  applyLayoutSurfacePrefs();
+  handle?.layout.invalidate();
+  lastCommand = `layout-flush · ${flushLayout ? "on" : "off"}`;
+  renderStatus();
+}
+
+function setAllowLayoutOverflow(next: boolean): void {
+  if (allowLayoutOverflow === next) return;
+  allowLayoutOverflow = next;
+  saveBooleanPreference(OVERFLOW_STORAGE_KEY, allowLayoutOverflow);
+  applyLayoutSurfacePrefs();
+  lastCommand = `layout-overflow · ${allowLayoutOverflow ? "visible" : "clip"}`;
+  renderStatus();
+}
+
 function cycleGroupMeta(): void {
-  const plan = planLayoutAction(history.doc, handle.geometry, {
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, {
     type: "cycle-pipe-meta",
     presets: GROUP_PRESETS,
   });
@@ -868,13 +933,13 @@ function cycleGroupMeta(): void {
 }
 
 function cycleStripPosition(): void {
-  const plan = planLayoutAction(history.doc, handle.geometry, { type: "cycle-strip-position" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "cycle-strip-position" });
   if (plan.commands.length === 0) return;
   commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function focusRelativeLayer(step: -1 | 1): void {
-  const plan = planLayoutAction(history.doc, handle.geometry, {
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, {
     type: "focus-relative-layer",
     step,
   });
@@ -911,13 +976,13 @@ function redo(): void {
 function resetDemo(): void {
   closeAllSurfaces();
   history.reset(scenarioSeed(scenarioId));
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   lastCommand = scenarioId === "code-graph" ? `reset · ${t("demo.status.boot.seed")}` : `reset · ${scenarioId} seed`;
   renderStatus();
   renderLayers();
   scheduleSave();
   const paneId = activePaneIdOf(history.doc);
-  if (paneId) handle.scrollToPane(paneId, "center");
+  if (paneId) handle.controls.scrollToPane(paneId, "center");
   focusActivePane();
   notify(t("demo.notifications.scenarioRestored", { scenario: scenarioId }), "info");
 }
@@ -956,13 +1021,13 @@ function switchScenario(next: ScenarioId): void {
   }
   closeAllSurfaces();
   history.reset(scenarioSeed(scenarioId));
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   lastCommand = `scenario · ${scenarioId}`;
   renderStatus();
   renderLayers();
   scheduleSave();
   const paneId = activePaneIdOf(history.doc);
-  if (paneId) handle.scrollToPane(paneId, "center");
+  if (paneId) handle.controls.scrollToPane(paneId, "center");
   focusActivePane();
   notify(t("demo.notifications.scenarioLoaded", { scenario: scenarioId }), "info");
 }
@@ -989,13 +1054,13 @@ function applyImport(rawInput: string): void {
   closeAllSurfaces();
   const { doc, errors } = deserialize(raw);
   history.reset(doc);
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   lastCommand = errors.length > 0 ? `import · repaired ${errors.length} issue(s)` : "import";
   renderStatus();
   renderLayers();
   scheduleSave();
   importDraft = "";
-  handle.openPipeSettings(null);
+  handle.overlays.openPipeSettings(null);
   focusActivePane();
   if (errors.length > 0) {
     notify(t("demo.notifications.importedWithIssues", { count: errors.length, first: errors[0] ?? "" }), "warn");
@@ -1042,12 +1107,12 @@ function focusLayer(layerId: LayerId): void {
   const focused = history.apply({ type: "focus-layer", layerId });
   if (!focused) return;
   lastCommand = `focus-layer ${layerId}`;
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   renderStatus();
   renderLayers();
   scheduleSave();
   const pane = getLayer(history.doc, layerId)?.activePaneId;
-  if (pane) handle.focusPane(pane);
+  if (pane) handle.controls.focusPane(pane);
 }
 
 function toggleLayersPanel(): void {
@@ -1084,7 +1149,7 @@ function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
       if (command.detached) record.opened = true;
     }
   }
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   lastCommand = label;
   refreshChrome();
 }
@@ -1251,11 +1316,11 @@ function restorePopoutRecord(layerId: LayerId, record: SurfaceRecord): void {
     return;
   }
   lastCommand = "pop-out · closed";
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   refreshChrome();
   emitHistoryEvent();
   const restoredPane = activePaneIdOf(history.doc);
-  if (restoredPane) handle.focusPane(restoredPane);
+  if (restoredPane) handle.controls.focusPane(restoredPane);
 }
 
 function handleSurfaceClosed(layerId: LayerId): void {
@@ -1296,18 +1361,16 @@ function closeAllSurfaces(): void {
 
 function popoutMountOptions() {
   return {
-    renderPane: demoHooks.renderPane,
-    renderPaneTitle: demoHooks.renderPaneTitle,
-    renderPaneActions: demoHooks.renderPaneActions,
-    paneTypes: paneTypeChoices,
-    bounds: DEMO_BOUNDS,
-    interactive: INTERACTION,
-    i18n,
-    theme: themeMode,
-    density: densityMode,
-    onAddPane: ({ pipeId }: { pipeId: NodeId }) => addPaneToPipe(pipeId),
-    onPipeRenameRequest: (pipeId: NodeId) => renamePipe(pipeId),
-    paneExclusive: isExclusivePane,
+    geometry: { bounds: DEMO_BOUNDS },
+    appearance: { i18n, theme: themeMode, density: densityMode },
+    interaction: INTERACTION,
+    callbacks: {
+      onAddPane: ({ pipeId }: { pipeId: NodeId }) => addPaneToPipe(pipeId),
+      onPipeRenameRequest: (pipeId: NodeId) => renamePipe(pipeId),
+    },
+    hooks: {
+      paneTypeRegistry: demoHooks.registry,
+    },
   };
 }
 
@@ -1361,12 +1424,12 @@ function openPopout(kind: SurfaceKind): void {
     popout: origin,
   };
   surfaces.set(origin.layerId, record);
-  handle.update(history.doc);
+  handle.layout.update(history.doc);
   lastCommand = `open-surface ${kind}`;
 
   if (kind === "layer") {
     refreshChrome();
-    handle.focusPane(origin.activePaneId);
+    handle.controls.focusPane(origin.activePaneId);
     return;
   }
 
@@ -1950,10 +2013,10 @@ function renderLayers(): void {
 function pipeExtentSummary(doc: LayoutDoc): string {
   const layer = activeLayerOf(doc);
   if (!layer) return "—";
-  const layerGeometry = handle.geometry.layerById.get(layer.id);
+  const layerGeometry = handle.layout.geometry.layerById.get(layer.id);
   if (!layerGeometry) return "—";
   const widths = layerGeometry.root.childIds.map((childId) =>
-    Math.round(nodeExtent(handle.geometry, childId) ?? 0),
+    Math.round(nodeExtent(handle.layout.geometry, childId) ?? 0),
   );
   return widths.length > 0 ? widths.join("·") : t("demo.status.empty");
 }
@@ -2012,10 +2075,10 @@ function renderGeometry(): void {
     statusGeometryEl.textContent = "—";
     return;
   }
-  const layerGeometry = handle.geometry.layerById.get(layer.id);
+  const layerGeometry = handle.layout.geometry.layerById.get(layer.id);
   const root = getPipe(doc, layer.rootId);
-  const options = handle.options;
-  const offsets = handle.scrollOffsets();
+  const options = handle.layout.options;
+  const offsets = handle.controls.scrollOffsets();
   const rootOffset = root ? offsets[root.id] : undefined;
   const scroll = Math.round(rootOffset?.left ?? rootOffset?.top ?? 0);
   const maxScroll = layerGeometry
@@ -2156,12 +2219,180 @@ function toggleHelp(): void {
 function openRootSettingsTab(tabId: string): void {
   const root = rootPipeOf(history.doc);
   if (!root) return;
-  handle.openPipeSettings(root.id, tabId);
+  handle.overlays.openPipeSettings(root.id, tabId);
 }
 
 function openImportTab(draft?: string): void {
   if (draft !== undefined) importDraft = draft;
   openRootSettingsTab("import");
+}
+
+/** Live controls for demo root Preferences tab (kept out of LayoutDoc). */
+const preferenceControls: Array<() => void> = [];
+
+function refreshPreferencesControls(): void {
+  for (const refresh of preferenceControls) refresh();
+}
+
+function renderPreferencesPanel(slot: HTMLElement): () => void {
+  const registered: Array<() => void> = [];
+  const wrap = div("settings-tab-panel preferences-panel");
+  const note = document.createElement("p");
+  note.className = "muted preferences-note";
+  note.textContent = t("demo.preferences.note");
+  wrap.appendChild(note);
+
+  const selectRow = (
+    key: string,
+    labelKey: string,
+    options: Array<{ value: string; label: () => string }>,
+    current: () => string,
+    onChange: (value: string) => void,
+    hintKey?: string,
+  ): void => {
+    const label = document.createElement("label");
+    label.className = "preference-row";
+    const caption = document.createElement("span");
+    caption.className = "preference-label";
+    caption.textContent = t(labelKey);
+    const select = document.createElement("select");
+    select.className = "preference-select";
+    select.dataset.preference = key;
+    select.setAttribute("aria-label", t(labelKey));
+    for (const option of options) {
+      const node = document.createElement("option");
+      node.value = option.value;
+      select.appendChild(node);
+    }
+    const refresh = (): void => {
+      caption.textContent = t(labelKey);
+      for (const node of Array.from(select.options)) {
+        const option = options.find((item) => item.value === node.value);
+        if (option) node.textContent = option.label();
+      }
+      select.value = current();
+      if (hintKey) label.title = t(hintKey);
+    };
+    select.addEventListener("change", () => onChange(select.value));
+    label.append(caption, select);
+    wrap.appendChild(label);
+    preferenceControls.push(refresh);
+    registered.push(refresh);
+    refresh();
+  };
+
+  selectRow(
+    "theme",
+    "demo.preferences.theme",
+    THEME_ORDER.map((value) => ({
+      value,
+      label: () => t(`demo.themes.${value}`),
+    })),
+    () => themeMode,
+    (value) => {
+      if (THEME_ORDER.includes(value as ThemeMode)) setThemeMode(value as ThemeMode);
+    },
+  );
+  selectRow(
+    "density",
+    "demo.preferences.density",
+    DENSITY_ORDER.map((value) => ({
+      value,
+      label: () => t(`demo.density.${value}`),
+    })),
+    () => densityMode,
+    (value) => {
+      if (DENSITY_ORDER.includes(value as DensityMode)) setDensityMode(value as DensityMode);
+    },
+  );
+  selectRow(
+    "dragPreview",
+    "demo.preferences.dragPreview",
+    [
+      { value: "label", label: () => t("demo.preferences.dragLabel") },
+      { value: "element", label: () => t("demo.preferences.dragElement") },
+    ],
+    () => dragPreviewMode,
+    (value) => setDragPreviewMode(value === "element" ? "element" : "label"),
+  );
+  selectRow(
+    "shellEditor",
+    "demo.preferences.shellEditor",
+    [
+      { value: "auto", label: () => t("demo.shellEditor.codeMirror") },
+      { value: "plain", label: () => t("demo.shellEditor.plain") },
+    ],
+    () => shellEditorMode,
+    (value) => setShellEditorMode(value === "plain" ? "plain" : "auto"),
+  );
+  selectRow(
+    "language",
+    "demo.preferences.language",
+    APP_LOCALES.map((value) => ({
+      value,
+      label: () => t(`demo.locales.${value}`),
+    })),
+    () => appLocale,
+    (value) => {
+      if (isAppLocale(value)) setAppLocale(value);
+    },
+  );
+
+  const toggleRow = (
+    key: string,
+    labelKey: string,
+    hintKey: string,
+    current: () => boolean,
+    onChange: (value: boolean) => void,
+  ): void => {
+    const label = document.createElement("label");
+    label.className = "preference-row preference-toggle";
+    const caption = document.createElement("span");
+    caption.className = "preference-label";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.dataset.preference = key;
+    input.setAttribute("role", "switch");
+    const refresh = (): void => {
+      caption.textContent = t(labelKey);
+      input.checked = current();
+      input.setAttribute("aria-label", t(labelKey));
+      input.setAttribute("aria-checked", input.checked ? "true" : "false");
+      label.title = t(hintKey);
+    };
+    input.addEventListener("change", () => {
+      input.setAttribute("aria-checked", input.checked ? "true" : "false");
+      onChange(input.checked);
+    });
+    label.append(caption, input);
+    wrap.appendChild(label);
+    preferenceControls.push(refresh);
+    registered.push(refresh);
+    refresh();
+  };
+
+  toggleRow(
+    "flush",
+    "demo.preferences.flush",
+    "demo.preferences.flushHint",
+    () => flushLayout,
+    (value) => setFlushLayout(value),
+  );
+  toggleRow(
+    "overflow",
+    "demo.preferences.overflow",
+    "demo.preferences.overflowHint",
+    () => allowLayoutOverflow,
+    (value) => setAllowLayoutOverflow(value),
+  );
+
+  slot.appendChild(wrap);
+  return () => {
+    for (const refresh of registered) {
+      const index = preferenceControls.indexOf(refresh);
+      if (index >= 0) preferenceControls.splice(index, 1);
+    }
+  };
 }
 
 function renderImportPanel(slot: HTMLElement): () => void {
@@ -2276,98 +2507,107 @@ const demoHooks = createDemoPaneHooks({
   closePane: (paneId) => {
     commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
   },
+  paneTypeLabel: (kind) => tx(`demo.panes.kinds.${kind}.label`, kind),
 });
 
 // --- mount ----------------------------------------------------------------
 
 buildToolbar();
 refreshI18nChrome();
+applyLayoutSurfacePrefs();
 layersEl.hidden = true;
 
 handle = mountLayout(layoutEl, {
   doc: history.doc,
-  bounds: DEMO_BOUNDS,
-  i18n,
-  interactive: INTERACTION,
-  theme: themeMode,
-  onThemeChange(theme, mode) {
-    applyDocumentTheme(theme, mode);
+  geometry: { bounds: DEMO_BOUNDS },
+  appearance: {
+    i18n,
+    theme: themeMode,
+    density: densityMode,
   },
-  density: densityMode,
-  onDensityChange(density, mode) {
-    applyDocumentDensity(density, mode);
+  interaction: INTERACTION,
+  callbacks: {
+    onThemeChange(theme, mode) {
+      applyDocumentTheme(theme, mode);
+    },
+    onDensityChange(density, mode) {
+      applyDocumentDensity(density, mode);
+    },
+    onCommand: onLayoutCommand,
+    onFocus() {
+      renderStatus();
+      renderLayers();
+      scheduleSave();
+    },
+    onAddPane({ pipeId }) {
+      addPaneToPipe(pipeId);
+    },
+    onPipeRenameRequest(pipeId) {
+      renamePipe(pipeId);
+    },
+    onResetAll: resetDemo,
   },
-  onCommand: onLayoutCommand,
-  onFocus() {
-    renderStatus();
-    renderLayers();
-    scheduleSave();
+  hooks: {
+    pipeSettingsTabs(_pipe, context) {
+      if (!context.root) return [];
+      return [
+        {
+          id: "keys",
+          label: t("demo.settingsTabs.keys.label"),
+          render: (slot) => renderShortcutsPanel(slot),
+        },
+        {
+          id: "import",
+          label: t("demo.settingsTabs.import.label"),
+          render: (slot) => renderImportPanel(slot),
+        },
+        {
+          id: "preferences",
+          label: t("demo.settingsTabs.preferences.label"),
+          render: (slot) => renderPreferencesPanel(slot),
+        },
+      ];
+    },
+    renderPipeSettingsActions(pipe, slot, context) {
+      if (!context.root) return;
+      const addHostButton = (
+        action: string,
+        label: string,
+        title: string,
+        onClick: () => void,
+      ): HTMLButtonElement => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "nl-pipe-settings-btn nl-pipe-settings-host-btn";
+        button.dataset.hostSettingsAction = action;
+        button.textContent = label;
+        button.title = title;
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          onClick();
+        });
+        slot.appendChild(button);
+        return button;
+      };
+      const layersBtn = addHostButton(
+        "layers",
+        t("demo.hostSettingsActions.layers.label"),
+        t("demo.hostSettingsActions.layers.title"),
+        toggleLayersPanel,
+      );
+      layersButton = layersBtn;
+      layersBtn.classList.toggle("is-on", !layersEl.hidden);
+      layersBtn.setAttribute("aria-pressed", String(!layersEl.hidden));
+      void pipe;
+      return () => {
+        if (layersButton === layersBtn) layersButton = null;
+      };
+    },
+    paneTypeRegistry: demoHooks.registry,
   },
-  onAddPane({ pipeId }) {
-    addPaneToPipe(pipeId);
-  },
-  onPipeRenameRequest(pipeId) {
-    renamePipe(pipeId);
-  },
-  onResetAll: resetDemo,
-  pipeSettingsTabs(_pipe, context) {
-    if (!context.root) return [];
-    return [
-      {
-        id: "keys",
-        label: t("demo.settingsTabs.keys.label"),
-        render: (slot) => renderShortcutsPanel(slot),
-      },
-      {
-        id: "import",
-        label: t("demo.settingsTabs.import.label"),
-        render: (slot) => renderImportPanel(slot),
-      },
-    ];
-  },
-  renderPipeSettingsActions(pipe, slot, context) {
-    if (!context.root) return;
-    const addHostButton = (
-      action: string,
-      label: string,
-      title: string,
-      onClick: () => void,
-    ): HTMLButtonElement => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "nl-pipe-settings-btn nl-pipe-settings-host-btn";
-      button.dataset.hostSettingsAction = action;
-      button.textContent = label;
-      button.title = title;
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        onClick();
-      });
-      slot.appendChild(button);
-      return button;
-    };
-    const layersBtn = addHostButton(
-      "layers",
-      t("demo.hostSettingsActions.layers.label"),
-      t("demo.hostSettingsActions.layers.title"),
-      toggleLayersPanel,
-    );
-    layersButton = layersBtn;
-    layersBtn.classList.toggle("is-on", !layersEl.hidden);
-    layersBtn.setAttribute("aria-pressed", String(!layersEl.hidden));
-    void pipe;
-    return () => {
-      if (layersButton === layersBtn) layersButton = null;
-    };
-  },
-  renderPane: demoHooks.renderPane,
-  renderPaneTitle: demoHooks.renderPaneTitle,
-  renderPaneActions: demoHooks.renderPaneActions,
-  paneTypes: paneTypeChoices,
-  paneExclusive: isExclusivePane,
 });
 
-handle.onUpdate(() => emitHistoryEvent());
+handle.layout.onUpdate(() => emitHistoryEvent());
 applyDragPreviewButton();
 applyShellEditorButton();
 
@@ -2392,7 +2632,7 @@ layoutEl.addEventListener("click", (event) => {
     return;
   }
   event.preventDefault();
-  handle.openPipeSettings(null);
+  handle.overlays.openPipeSettings(null);
   addPane();
 });
 
@@ -2474,12 +2714,12 @@ function renderShortcutsPanel(slot: HTMLElement): () => void {
 function toggleShortcuts(): void {
   const root = rootPipeOf(history.doc);
   if (!root) return;
-  if (handle.pipeSettings === root.id) {
-    handle.openPipeSettings(null);
+  if (handle.overlays.pipeSettings === root.id) {
+    handle.overlays.openPipeSettings(null);
     focusActivePane();
     return;
   }
-  handle.openPipeSettings(root.id, "keys");
+  handle.overlays.openPipeSettings(root.id, "keys");
 }
 
 function localizedShortcut(record: { id: string; title: string; category: string; hint?: string }): {
@@ -2635,8 +2875,8 @@ window.addEventListener("keydown", (event) => {
       closeSheet(openOverlay);
       focusActivePane();
       event.preventDefault();
-    } else if (handle && handle.pipeSettings !== null) {
-      handle.openPipeSettings(null);
+    } else if (handle && handle.overlays.pipeSettings !== null) {
+      handle.overlays.openPipeSettings(null);
       focusActivePane();
       event.preventDefault();
     }
@@ -2651,7 +2891,7 @@ window.addEventListener("keydown", (event) => {
   // Exclusive panes own raw input (e.g. iframe games); let their own handlers
   // see the keyboard event instead of firing layout/demo shortcuts.
   const activePane = activePaneOf(history.doc);
-  if (activePane && handle?.isPaneExclusive(activePane.id)) return;
+  if (activePane && handle?.controls.isPaneExclusive(activePane.id)) return;
   const actionId = shortcuts.match(event);
   if (!actionId) return;
   const action = actionById.get(actionId);
@@ -2696,7 +2936,7 @@ if (bootState.errors.length > 0) {
 }
 const bootPane = activePaneIdOf(history.doc);
 if (bootState.restored && bootPane) {
-  handle.scrollToPane(bootPane, "nearest");
+  handle.controls.scrollToPane(bootPane, "nearest");
 }
 window.requestAnimationFrame(frameLoop);
 scheduleSave();

@@ -35,12 +35,14 @@ import {
 export type SurfaceKind = "layer" | "pip" | "window" | "tab";
 
 /** Everything the pop-out's second mount needs, minus the doc/plumbing. */
-export type PopoutMountOptions = Omit<MountOptions, "doc" | "onCommand" | "onFocus">;
+export type PopoutMountOptions = Omit<MountOptions, "doc" | "callbacks"> & {
+  callbacks?: Omit<NonNullable<MountOptions["callbacks"]>, "onCommand" | "onFocus">;
+};
 
 export interface SurfaceOptions {
   layerId: LayerId;
   kind: Exclude<SurfaceKind, "layer">;
-  /** Apply a command to the host (usually `history.apply` + `handle.update`). */
+  /** Apply a command to the host (usually `history.apply` + `handle.layout.update`). */
   dispatch: (command: LayoutCommand) => void;
   /**
    * Apply a batch atomically as one undo step (when supported by the host).
@@ -119,7 +121,7 @@ export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
  * Returns a handle whose `close()` brings the layer back.
  */
 export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surface {
-  const layer = handle.doc.layers.find((item) => item.id === options.layerId);
+  const layer = handle.layout.doc.layers.find((item) => item.id === options.layerId);
   if (!layer) throw new Error(`niri-layout: unknown layer ${options.layerId}`);
   const container = handle.element;
   const doc = container.ownerDocument;
@@ -158,7 +160,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     pipHandle?.destroy();
     pipHandle = null;
     if (bringBack) {
-      const current = handle.doc.layers.find((item) => item.id === options.layerId);
+      const current = handle.layout.doc.layers.find((item) => item.id === options.layerId);
       if (current?.detached) {
         options.dispatch({ type: "set-layer-detached", layerId: options.layerId, detached: false });
       }
@@ -170,7 +172,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     if (closed) return;
     channelPort?.postMessage({
       t: "doc",
-      doc: filterDocForLayer(handle.doc, options.layerId),
+      doc: filterDocForLayer(handle.layout.doc, options.layerId),
     });
   };
 
@@ -204,19 +206,30 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
         mountEl.style.cssText = "position:fixed;inset:0;";
         pipDoc.body.appendChild(mountEl);
         const sync = (next: LayoutDoc): void => {
-          pipHandle?.update(filterDocForLayer(next, options.layerId));
+          pipHandle?.layout.update(filterDocForLayer(next, options.layerId));
         };
         const sourceTheme = container.dataset.themeMode as ThemeMode | undefined;
         const sourceDensity = container.dataset.densityMode as DensityMode | undefined;
+        const baseMount = options.mount ?? {};
+        const baseAppearance = baseMount.appearance ?? {};
+        const baseCallbacks = baseMount.callbacks ?? {};
+        const theme = baseAppearance.theme ?? sourceTheme;
+        const density = baseAppearance.density ?? sourceDensity;
         const mountInput: MountOptions = {
-          ...(options.mount ?? {}),
-          ...(options.mount?.theme === undefined && sourceTheme ? { theme: sourceTheme } : {}),
-          ...(options.mount?.density === undefined && sourceDensity ? { density: sourceDensity } : {}),
-          doc: filterDocForLayer(handle.doc, options.layerId),
-          onCommand: (command) => options.dispatch(command),
+          ...baseMount,
+          doc: filterDocForLayer(handle.layout.doc, options.layerId),
+          appearance: {
+            ...baseAppearance,
+            ...(theme ? { theme } : {}),
+            ...(density ? { density } : {}),
+          },
+          callbacks: {
+            ...baseCallbacks,
+            onCommand: (command) => options.dispatch(command),
+          },
         };
         pipHandle = mountLayout(mountEl, mountInput);
-        unsubscribe = handle.onUpdate(sync);
+        unsubscribe = handle.layout.onUpdate(sync);
         pipWin.addEventListener("pagehide", () => cleanup(true), { once: true });
       },
       () => {
@@ -277,7 +290,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     if (msg.t === "commands" && Array.isArray(msg.cmds)) {
       // Main is the single source of truth: validate the whole transaction
       // against the live doc before dispatching it as one batch.
-      let simulated = handle.doc;
+      let simulated = handle.layout.doc;
       const valid: LayoutCommand[] = [];
       for (const item of msg.cmds) {
         if (!item || typeof item !== "object") {
@@ -301,7 +314,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     }
     if (msg.t === "bye") cleanup(true);
   };
-  unsubscribe = handle.onUpdate(sendDoc);
+  unsubscribe = handle.layout.onUpdate(sendDoc);
   closePoll = win.setInterval(() => {
     if (popup.closed) cleanup(true);
   }, 400);
@@ -351,7 +364,13 @@ export function mountPopoutPage(
   if (!channel || !layerId) {
     throw new Error("mountPopoutPage: ?channel= and ?layer= are required (open via openSurface)");
   }
-  const { channel: _channel, layerId: _layerId, onHandle, ...mountOptions } = options;
+  const {
+    channel: _channel,
+    layerId: _layerId,
+    onHandle,
+    callbacks,
+    ...mountOptions
+  } = options;
   const bc = new BroadcastChannel(`niri-layout:${channel}`);
   let handle: LayoutHandle | null = null;
   let closed = false;
@@ -371,11 +390,14 @@ export function mountPopoutPage(
       handle = mountLayout(container, {
         ...mountOptions,
         doc: msg.doc,
-        onCommand: (command) => bc.postMessage({ t: "commands", cmds: [command] }),
+        callbacks: {
+          ...(callbacks ?? {}),
+          onCommand: (command) => bc.postMessage({ t: "commands", cmds: [command] }),
+        },
       });
       onHandle?.(handle);
     } else {
-      handle.update(msg.doc);
+      handle.layout.update(msg.doc);
     }
   };
 

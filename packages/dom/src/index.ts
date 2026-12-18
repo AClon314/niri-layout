@@ -11,23 +11,40 @@ export type {
   ActivationCamera,
   ActivationEvent,
 } from "./activation.ts";
+export { mountLayout } from "./mount.ts";
+export type {
+  AfterRenderContext,
+  CameraCenterMode,
+  MountAppearanceOptions,
+  MountCallbacks,
+  MountCameraOptions,
+  MountGeometryOptions,
+  MountHooks,
+  MountOptions,
+  PaneParts,
+  PaneRenderContext,
+  PipeParts,
+  PipeSettingsHostContext,
+  PipeSettingsTab,
+  StripChipContext,
+} from "./mount-options.ts";
+export type {
+  CameraAnimationOptions,
+  FillMode,
+  FillState,
+  LayoutControlsHandle,
+  LayoutCoreHandle,
+  LayoutDomHandle,
+  LayoutHandle,
+  LayoutOverlaysHandle,
+} from "./layout-handle.ts";
 export {
-  mountLayout,
-  type AfterRenderContext,
-  type FillState,
-  type CameraAnimationOptions,
-  type CameraCenterMode,
-  type FillMode,
-  type LayoutHandle,
-  type MountOptions,
-  type PaneRenderContext,
+  createPaneTypeRegistry,
+  type PaneTypeDefinition,
   type PaneTypeOption,
-  type PaneParts,
-  type PipeSettingsHostContext,
-  type PipeSettingsTab,
-  type PipeParts,
-  type StripChipContext,
-} from "./mount.ts";
+  type PaneTypeRegistry,
+  type PaneTypeRegistryOptions,
+} from "./pane-types.ts";
 export {
   LAYOUT_STYLES,
   THEME_NAMES,
@@ -52,11 +69,4 @@ export {
   type SurfaceOptions,
 } from "./surface.ts";
 export { defaultLayoutI18n, type LayoutI18n } from "./i18n.ts";
-export {
-  createInteractions,
-  type InteractionConfig,
-  type InteractionHost,
-  type Interactions,
-} from "./pointer.ts";
-export { createAutoScroller, type AutoScroller, type AutoScrollConfig } from "./scroll.ts";
-export { createFrameScheduler, createSizeWatcher, type FrameScheduler, type SizeWatcher } from "./resize.ts";
+export type { InteractionConfig } from "./pointer.ts";

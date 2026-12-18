@@ -79,3 +79,14 @@ export function isInteractiveTarget(target: EventTarget | null): boolean {
     ),
   );
 }
+
+/** Accept any valid CSS color (named/hex/oklch/var()/…); invalid tokens fall back to accent. */
+export function validCssColor(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const css = typeof CSS !== "undefined" ? CSS : undefined;
+  if (css && typeof css.supports === "function") {
+    return css.supports("color", trimmed) ? trimmed : null;
+  }
+  return trimmed;
+}
