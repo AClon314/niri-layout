@@ -125,7 +125,7 @@ export function planLayoutAction(
       if (!pipe) return { commands: [], reason: "no pipe for the active pane" };
       const flow = resolvePipeTraits(doc, pipe.id).flow === "tabs" ? "scroll" : "tabs";
       return {
-        commands: [{ type: "set-pipe-flow", pipeId: pipe.id, flow }],
+        commands: [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "flow", value: flow }] }],
         label: `set-pipe-flow ${pipe.id} ${flow}`,
       };
     }
@@ -141,7 +141,7 @@ export function planLayoutAction(
         action.presets[0]!;
       return {
         commands: [
-          { type: "set-pipe-meta", pipeId: pipe.id, label: next.label, color: next.color },
+          { type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "label", value: next.label }, { trait: "color", value: next.color }] },
         ],
         label: `set-pipe-meta ${pipe.id} ${next.label}`,
       };
@@ -154,7 +154,7 @@ export function planLayoutAction(
       const current = resolvePipeTraits(doc, pipe.id).stripPosition;
       const next = order[(order.indexOf(current) + 1) % order.length] ?? order[0]!;
       return {
-        commands: [{ type: "set-pipe-strip-position", pipeId: pipe.id, position: next }],
+        commands: [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "stripPosition", value: next }] }],
         label: `set-pipe-strip-position ${pipe.id} ${next}`,
       };
     }

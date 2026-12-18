@@ -123,6 +123,8 @@
         "list": "标签页",
         "fields": "字段"
       },
+      "resetAll": "恢复出厂设置",
+      "resetAllAria": "恢复默认布局",
       "tabsAriaLabel": "设置分区",
       "widthHandle": {
         "title": "拖动调整居中设置管道的宽度 · 双击恢复 720px",
@@ -150,7 +152,7 @@
         "unlimited": "无限制",
         "gapInvalid": "请输入非负数，或留空使用默认值",
         "maxLengthInvalid": "请输入合法 CSS 长度（100%、100cqmin、400px…），或留空表示无限制",
-        "note": "这些可继承 traits 通过 resolvePipeTraits 沿管道树下传；子管道可以覆盖或重置。defaultLength 是代码未指定长宽时的 flow 轴默认长度（显式指定的长宽仍受 minLength/maxLength 硬性限制），minLength 是最小长度，newPaneType 默认 JS Shell，统一驱动空白处点击、顶栏/Alt+T 添加、条带/设置 +、shell 省略 kind 的 niri.addPane()/addPipe()、弹出窗口与 TUI。调整模式与标题双击是全局属性（见上方），不继承。原生 HTML 表单控件修改立即生效且可撤销。",
+        "note": "这些可继承 traits 通过 resolvePipeTraits 沿管道树下传；子管道可以覆盖或重置。defaultLength 是代码未指定长宽时的 flow 轴默认长度（显式指定的长宽仍受 minLength/maxLength 硬性限制），minLength 是最小长度，newPaneType 默认 JS Shell，统一驱动空白处点击、顶栏/Alt+T 添加、条带/设置 +、shell 省略 kind 的 niri.pane.add()/pipe.add()、弹出窗口与 TUI。调整模式与标题双击是全局属性（见上方），不继承。原生 HTML 表单控件修改立即生效且可撤销。",
         "sections": {
           "identity": "仅根管道（无传递链）",
           "identityNote": "管道名称与颜色仅标识当前分组；子管道保留自己的 label/color，不继承。",
@@ -164,6 +166,14 @@
           "niri": "Full niri",
           "web": "Web 铺满",
           "screen": "屏幕全屏（原生 Fullscreen）"
+        },
+        "dragOutPopout": "拖出布局",
+        "dragOutPopoutOptions": {
+          "none": "布局内脱离",
+          "layer": "图层",
+          "pip": "画中画",
+          "window": "新窗口",
+          "tab": "新标签页"
         },
         "newPaneType": "新标签页类型",
         "noteNonRoot": "留空的字段继承父管道当前计算值（见 placeholder）。填写显式值覆盖父级；再次清空即恢复继承。修改立即生效且可撤销。",
@@ -345,7 +355,7 @@
     "globals": {
       "niri": {
         "detail": "宿主 API",
-        "info": "注入的布局宿主 API（niri.addPane / addPipe / runAction / close_all）。"
+        "info": "注入的布局宿主 API（niri.pane.add / pipe.add / action.run / pipe.closeChildren）。"
       },
       "console": {
         "detail": "捕获的 console",
@@ -771,7 +781,7 @@
           "clickChip": "点击分组条带标签可聚焦组内子节点。中键关闭子标签页（设置标签固定且不可关闭）。开启全局唯一 tabs 栏时，root 条带像 Chrome/Firefox 标签页组一样把嵌套 pipe 渲染为彩色分组头（色点/下划线、数量 badge、展开箭头）；分组色默认以稳定 pipe.id 做 FNV-1a 种子生成确定性 OKLCH hue，显式 Pipe.color 仍优先覆盖；点击分组头只切换展开/收起（折叠仍保留 active tab 代理）；拖拽分组头可重排/移动该 pipe，拖拽嵌套叶子会解析真实父分组与锚点，微小拖动不会把它 ungroup 到 root；拖到其他分组成员上则加入该分组；长按（按住不移动后松手）pipe chip、分组头或 pipeName 标签可打开对应 pipe 的 settings 面板，不修改文档也不改变折叠状态；展开/折叠的淡入缩放动画遵循现有 data-camera-motion（cameraAnimation=false 关闭）与 prefers-reduced-motion；点击叶子才激活对应 pane；展开状态仅运行时，不写入文档。",
           "settingsTab": "点击 pipeName 标签打开设置面板：外层受保护舞台 pipe 包住居中的内层竖向多 pane pipe（默认固定 720px 阅读宽度，受 root maxLength 上限约束，窄屏自动铺满；拖动左右边缘手柄调整并保持居中，双击恢复 720px）。只有根 niri pipe 有 tabs、fields、keys、import json 四个分区；其他 pipe 只有 tabs 与 fields，并在尾部显示真实的 `<button type=button>`“根设置”控件，样式与 shell Clear 按钮一致（无 UA 蓝色下划线）。fields 是原生 HTML fieldset 表单：身份（label、color）、仅根管道的全局（resizeMode、titleDoubleClick 标题双击动作、全局唯一 tabs 栏，以及 doubleClickInterval/longPressDuration 全局时长字段：数字输入框 + 节拍检测器）与可继承 traits（flow、gap、stripPosition、maxLength、defaultLength、minLength、newPaneType）。stripPosition（标题栏边缘）属于可继承字段放在 fields，不再出现在 tabs 管理动作中。非根管道的留空字段继承父管道当前计算值（placeholder 显示“继承:<值>”），显式值覆盖父级；maxLength 留空 = 无限制/null，defaultLength 留空 = schema 默认，minLength 留空 = 不限制最小；newPaneType 默认 JS Shell，新的子 pipe 会继承这些 traits。全局唯一 tabs 栏会隐藏嵌套分组的条带、只保留根 tabs 栏，适合减少视觉干扰并通过 tabs 树管理嵌套标签。tabs 区是包含所有后代分组/窗格的层级树：可折叠/展开分组、勾选后批量关闭、聚焦任意窗格、点齿轮直接打开分组设置或关闭单个嵌套节点。可在设置管道内拖动 pane 头栏或条带 chip 重排：tabs 栏显示与普通 pipe 一致的 accent 插入线、条带高亮和边缘自动滚动，并镜像 pane-body 落点，拖出只取消不会 ungroup/detach；拖动 splitter 调整 pane 高度（双击恢复 fit）。Esc 关闭。 fields 中所有枚举字段均为一键 radio 单选组（不再需要点两次的 select）。内嵌 settings pipe 跟随被设置 pipe 的 flow：scroll 时全部区块堆叠原生滚动且滚动时底部 tab 高亮同步更新；tabs 时只显示 active 区块、点 chip 切换，不滚动；字段/节拍器更新重建时保留滚动位置与当前焦点控件（字段 radio/input、树折叠按钮、复选框或 tab），不会把焦点丢给 body；打开时聚焦当前设置 tab，关闭/Esc 则把焦点还给分组头或 pipe 标签。tabs 树的折叠箭头使用完整 control-size 点击区和更大字号。",
           "wheel": "在 pipeName 上滚轮可循环切换该管道的标签页；拖动 pipeName 可移动整个管道。在不可交互的背景区域（间隙、padding、空窗格）滚轮会沿最近管道的 flowAxis 滚动；固定“+”的分隔阴影只在标签溢出时显示。",
-          "empty": "点击任意空布局区域立即插入窗格，或按 Alt+T。新建窗格默认使用目标管道继承的 newPaneType trait（默认 JS Shell）；在 root fields 修改后，空白处点击、顶栏添加、Alt+T、条带/设置“+”、JS shell 省略 kind 的 niri.addPane()/addPipe()、弹出窗口与 TUI 都统一遵循。顶栏类型 + 数量 + 按钮会一次把 N 个显式所选类型 pane 加入当前管道（单步撤销），例如 blank ×5。blank 窗格主体为空，适合无干扰截图。",
+          "empty": "点击任意空布局区域立即插入窗格，或按 Alt+T。新建窗格默认使用目标管道继承的 newPaneType trait（默认 JS Shell）；在 root fields 修改后，空白处点击、顶栏添加、Alt+T、条带/设置“+”、JS shell 省略 kind 的 niri.pane.add()/pipe.add()、弹出窗口与 TUI 都统一遵循。顶栏类型 + 数量 + 按钮会一次把 N 个显式所选类型 pane 加入当前管道（单步撤销），例如 blank ×5。blank 窗格主体为空，适合无干扰截图。",
           "add": "点击条带的“+”按该管道继承的 newPaneType trait（默认 JS Shell）插入新窗格。拖动条带标签可重排、加入其他管道，或拖出布局把窗格分离到新管道。",
           "edges": "当前激活 pane 始终显示粗强调边框，调整大小时也不例外。悬停或拖动边缘：高亮直接用 CSS 画在真实节点上，对侧是圆角虚线框，含 active/被调整的一侧是指向被拖边缘方向的虚线渐变；resize 配对的相邻两节点连接成一个外框圆角虚线 bbox（纯 CSS 伪元素）。命中带由 --layout-edge-hit-size: calc(var(--layout-control-size) * .65) 随 density 缩放。悬停角点显示对角 resize cursor（nwse ↖↘ / nesw ↗↙）。拖动 pane/pipe 四个对角点（↖↗↙↘）可同时调整该节点自身轴向与最近控制交叉轴的祖先 pipe，一次 resize-nodes 可撤销；标题拖拽手柄会跳过角点命中。右下 width×height 只在正在调整大小时显示，窄头栏自动隐藏。每个管道末尾子节点都有仅 extend 的尾边；所有圆角统一用 --layout-radius。",
           "clickEdge": "单击边缘无动作（不再预激活）；拖动按当前模式（extend 或 resize）调整大小。",
@@ -793,7 +803,7 @@
         },
         "demo": {
           "title": "演示",
-          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand；顶栏类型 <select> + 数量 <input> + + 按钮可一次把 N 个所选类型 pane 加入当前管道（单步撤销）。内置两个演示场景：code-graph 与模拟 Blender 工作区。iframe 窗格可嵌入本地沙箱 srcdoc 或 http(s) URL；地址栏与刷新按钮位于 pane 标题槽，frame 填满主体；iframe 通过 paneExclusive hook 独占原始输入并允许 pointer lock，但标题槽仍可拖拽移动（例如拖 local mock 徽标）。JS shell 的运行时/运行/清空位于 pane 标题槽，窄 pane 下始终可见：标题宽度 ≤220px 隐藏 runtime 下拉，≤150px 时 Run/Clear 收起为纯图标按钮（▶ / ⌫），不会被裁掉；Editor 动作可切换新 shell 使用懒加载 CodeMirror 6 或原生 textarea。JS shell 输出是类似 devtools 的惰性检查器：对象先显示摘要，只有用户明确点击展开时才通过属性描述符读取（绝不触发 accessor getter 或 Proxy get trap），大对象分块读取并提供取消按钮，再次展开会刷新普通数据值。Shell 原语面向 launcher 场景：niri.pane.search/get/activate/close/add、niri.pipe.search/get/activate/close/ungroup/add/set、niri.layer.search/get/activate、niri.action.list/run、niri.help()，并保留旧 niri.addPane/addPipe/runAction/close_all。全局时长字段为每个数字输入框配一个节拍检测器：反复双击会把平均双击间隔同步进 doubleClickInterval，按住后松手会把平均长按时长同步进 longPressDuration（长按检测器只在松手后改变形态）。Import JSON 只保留 Load layout / Fill with current（去掉 Cancel 按钮）；Copy/Import JSON 仅输出纯 LayoutDoc 状态树（全局 resizeMode/titleDoubleClick/singleTabsBar 与 Pipe.maxLength 可往返；Pane.paneType 保留显式类型；快捷键覆盖保存在独立 localStorage）。 JS shell 的 pane body 现在是单块全出血编辑器/输入组件（CodeMirror 6 或原生 textarea fallback），没有单独 output 卡片：CodeMirror 把宿主输出作为行内文档末尾 block widget 渲染在 `.cm-content` 内（textarea fallback 把同一个输出停靠在共享 surface 内），代码与输出在同一组件里一起滚动。浏览器求值改为表达式优先（`1 + 1`、顶层 `await` 无需 `return` 即显示结果；带显式 `return` 的程序仍可用）。Smart Enter 在单行片段完整时运行；Shift+Enter 换行，Mod+Enter 总是运行，Mod+K 清空行内 transcript 并保留草稿；错误直接以行内错误样式输出。Runtime/Run/Clear/status 仍在 pane 标题槽，窄宽度下保持可点。 主题与 shell CSS 颜色 token 只用 OKLCH 并以 color-mix(in oklab) 派生；全局唯一 tabs 栏的默认分组色改由稳定 pipe.id 种子生成 hue 而非固定调色板，非 root 的“根设置”控件是真实按钮并与 shell Clear 按钮同样式。"
+          "body": "每个工具栏操作都是通过 createHistory 应用到不可变 LayoutDoc 的 LayoutCommand；顶栏类型 <select> + 数量 <input> + + 按钮可一次把 N 个所选类型 pane 加入当前管道（单步撤销）。内置两个演示场景：code-graph 与模拟 Blender 工作区。iframe 窗格可嵌入本地沙箱 srcdoc 或 http(s) URL；地址栏与刷新按钮位于 pane 标题槽，frame 填满主体；iframe 通过 paneExclusive hook 独占原始输入并允许 pointer lock，但标题槽仍可拖拽移动（例如拖 local mock 徽标）。JS shell 的运行时/运行/清空位于 pane 标题槽，窄 pane 下始终可见：标题宽度 ≤220px 隐藏 runtime 下拉，≤150px 时 Run/Clear 收起为纯图标按钮（▶ / ⌫），不会被裁掉；Editor 动作可切换新 shell 使用懒加载 CodeMirror 6 或原生 textarea。JS shell 输出是类似 devtools 的惰性检查器：对象先显示摘要，只有用户明确点击展开时才通过属性描述符读取（绝不触发 accessor getter 或 Proxy get trap），大对象分块读取并提供取消按钮，再次展开会刷新普通数据值。Shell 原语面向 launcher 场景：niri.pane.search/get/activate/close/add、niri.pipe.search/get/activate/close/ungroup/add/set、niri.layer.search/get/activate、niri.action.list/run、niri.help()，并保留旧 niri.pane.add/pipe.add/action.run/pipe.closeChildren。全局时长字段为每个数字输入框配一个节拍检测器：反复双击会把平均双击间隔同步进 doubleClickInterval，按住后松手会把平均长按时长同步进 longPressDuration（长按检测器只在松手后改变形态）。Import JSON 只保留 Load layout / Fill with current（去掉 Cancel 按钮）；Copy/Import JSON 仅输出纯 LayoutDoc 状态树（全局 resizeMode/titleDoubleClick/singleTabsBar 与 Pipe.maxLength 可往返；Pane.paneType 保留显式类型；快捷键覆盖保存在独立 localStorage）。 JS shell 的 pane body 现在是单块全出血编辑器/输入组件（CodeMirror 6 或原生 textarea fallback），没有单独 output 卡片：CodeMirror 把宿主输出作为行内文档末尾 block widget 渲染在 `.cm-content` 内（textarea fallback 把同一个输出停靠在共享 surface 内），代码与输出在同一组件里一起滚动。浏览器求值改为表达式优先（`1 + 1`、顶层 `await` 无需 `return` 即显示结果；带显式 `return` 的程序仍可用）。Smart Enter 在单行片段完整时运行；Shift+Enter 换行，Mod+Enter 总是运行，Mod+K 清空行内 transcript 并保留草稿；错误直接以行内错误样式输出。Runtime/Run/Clear/status 仍在 pane 标题槽，窄宽度下保持可点。 主题与 shell CSS 颜色 token 只用 OKLCH 并以 color-mix(in oklab) 派生；全局唯一 tabs 栏的默认分组色改由稳定 pipe.id 种子生成 hue 而非固定调色板，非 root 的“根设置”控件是真实按钮并与 shell Clear 按钮同样式。"
         }
       }
     },

@@ -174,9 +174,9 @@ describe("TUI session parity with Web flows", () => {
     const base = seedDoc();
     const root = base.layers.find((layer) => layer.id === base.activeLayerId)!.rootId;
     const doc = applyCommand(base, {
-      type: "set-pipe-new-pane-type",
+      type: "set-pipe-traits",
       pipeId: root,
-      newPaneType: "graph",
+      patches: [{ trait: "newPaneType", value: "graph" }],
     });
     const session = createTermSession(doc, 110, 32);
     const countPanes = () =>

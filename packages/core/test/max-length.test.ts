@@ -182,37 +182,29 @@ describe("max-length inherited trait", () => {
 
   test("set-pipe-max-length validates, applies, resets and serializes", () => {
     const doc = docWith(undefined);
-    expect(applyCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "100%" })).toBe(doc);
-    expect(validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "" })).toContain(
+    expect(applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "100%" }] })).toBe(doc);
+    expect(validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "" }] })).toContain(
       "CSS length",
     );
     expect(
-      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "12em" }),
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "12em" }] }),
     ).toContain("CSS length");
     expect(
-      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "none" as never }),
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "none" as never }] }),
     ).toContain("CSS length");
     expect(
-      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "100cqmin" }),
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "100cqmin" }] }),
     ).toBeNull();
     expect(
-      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "100cqmax" }),
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "100cqmax" }] }),
     ).toBeNull();
-    const unlimited = applyCommand(doc, {
-      type: "set-pipe-max-length",
-      pipeId: "root",
-      maxLength: null,
-    });
+    const unlimited = applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: null }] });
     expect((unlimited.nodes.root as Pipe).maxLength).toBeNull();
     expect(resolvePipeTraits(unlimited, "root").maxLength).toBeNull();
     expect(
-      applyCommand(unlimited, { type: "set-pipe-max-length", pipeId: "root", maxLength: null }),
+      applyCommand(unlimited, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: null }] }),
     ).toBe(unlimited);
-    const reset = applyCommand(unlimited, {
-      type: "set-pipe-max-length",
-      pipeId: "root",
-      maxLength: "100%",
-    });
+    const reset = applyCommand(unlimited, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "100%" }] });
     expect((reset.nodes.root as Pipe).maxLength).toBe("100%");
     expect(resolvePipeTraits(reset, "root").maxLength).toBe("100%");
     const { doc: roundtrip, errors } = deserialize(serialize(unlimited));

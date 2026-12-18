@@ -410,7 +410,7 @@ test("copy/import JSON is the pure layout tree: Pipe.maxLength round-trips, host
   await open(page);
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: "50%" });
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] });
     demo.history.apply({
       type: "set-node-size",
       nodeId: "source",

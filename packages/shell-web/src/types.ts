@@ -1,4 +1,14 @@
-import type { LayoutCommand, LayoutDoc, Pane, Pipe, Size } from "@niri-layout/core";
+import type {
+  DefaultLength,
+  LayoutCommand,
+  LayoutDoc,
+  MaxLength,
+  MinLength,
+  Pane,
+  Pipe,
+  Size,
+  StripPosition,
+} from "@niri-layout/core";
 import type { MessageParams } from "@niri-layout/i18n";
 
 export type ShellRuntimeId = "browser" | "nodejs" | "bun";
@@ -42,6 +52,7 @@ export type ShellTargetPattern =
   | ((value: unknown) => boolean);
 
 export interface PaneSearchQuery {
+  kind?: string;
   id?: ShellTargetPattern;
   title?: ShellTargetPattern;
   paneType?: ShellTargetPattern;
@@ -61,6 +72,7 @@ export interface PipeSearchQuery extends PaneSearchQuery {
 }
 
 export interface LayerSearchQuery {
+  kind?: string;
   id?: ShellTargetPattern;
   rootId?: ShellTargetPattern;
   active?: boolean;
@@ -72,8 +84,6 @@ export interface PaneInfo {
   id: string;
   title: string;
   paneType?: string;
-  /** Alias of paneType for query/readability convenience. */
-  type?: string;
   pipeId: string | null;
   layerId: string | null;
   active: boolean;
@@ -118,10 +128,10 @@ export interface ShellPipePatch {
   color?: string | null;
   gap?: number | null;
   flow?: "scroll" | "tabs" | null;
-  stripPosition?: "bottom" | "top" | "left" | "right" | null;
-  maxLength?: string | null;
-  defaultLength?: string | null;
-  minLength?: string | null;
+  stripPosition?: StripPosition | null;
+  maxLength?: MaxLength | null;
+  defaultLength?: DefaultLength | null;
+  minLength?: MinLength | null;
   newPaneType?: string | null;
   size?: Pane["size"] | null;
 }
@@ -136,7 +146,7 @@ export interface ShellConsoleEntry {
 /** Host actions exposed to evaluated code as `niri.*` and to completion. */
 export interface ShellHost {
   kinds: readonly string[];
-  /** Optional action ids for `niri.runAction(...)` completion. */
+  /** Optional action ids for `niri.action.run(...)` completion. */
   actions?: readonly string[];
   addPane(kind?: string, options?: ShellPaneOptions): string | null;
   addPipe(kind?: string, options?: Omit<ShellPaneOptions, "pipeId">): string | null;

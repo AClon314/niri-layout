@@ -345,6 +345,14 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
           raw.titleDoubleClick === "screen"
             ? raw.titleDoubleClick
             : undefined,
+        dragOutPopout:
+          raw.dragOutPopout === "none" ||
+          raw.dragOutPopout === "layer" ||
+          raw.dragOutPopout === "pip" ||
+          raw.dragOutPopout === "window" ||
+          raw.dragOutPopout === "tab"
+            ? raw.dragOutPopout
+            : undefined,
         singleTabsBar: typeof raw.singleTabsBar === "boolean" ? raw.singleTabsBar : undefined,
         doubleClickInterval:
           typeof raw.doubleClickInterval === "number" &&

@@ -351,7 +351,7 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
     demo.history.applyBatch([
       { type: "set-resize-mode", mode: "resize" },
       { type: "set-title-double-click", mode: "web" },
-      { type: "set-pipe-new-pane-type", pipeId: "root", newPaneType: "shell" },
+      { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "shell" }] },
     ]);
     demo.handle.update(demo.history.doc);
   });

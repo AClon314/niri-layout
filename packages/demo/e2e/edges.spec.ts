@@ -233,7 +233,7 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   // uses the 100% fallback rather than leaving the node unbounded.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: null });
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: null }] });
     demo.handle.update(demo.history.doc);
   });
   await page.waitForTimeout(180);
@@ -250,7 +250,7 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.applyBatch([
-      { type: "set-pipe-max-length", pipeId: "pipe-source", maxLength: "50%" },
+      { type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] },
       { type: "set-node-size", nodeId: "source", size: "fit" },
     ]);
     demo.handle.update(demo.history.doc);

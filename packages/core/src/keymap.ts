@@ -8,7 +8,8 @@
  */
 import type { Direction } from "./navigate.ts";
 
-export const NIRI_MODIFIER = "Alt" as const;
+export type LayoutModifier = "Alt" | "Control" | "Meta";
+export const NIRI_MODIFIER: LayoutModifier = "Alt";
 
 /** Built-in layout keyboard bindings (handled by the layout adapters). */
 export const LAYOUT_KEYBINDINGS = {
@@ -26,42 +27,9 @@ export const LAYOUT_KEYBINDINGS = {
   "resize-grow": ["Alt+Equal", "Alt+Plus"],
 } as const;
 
-/** Demo/action defaults (stable action ids are also used by i18n/shell). */
-export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = {
-  "add-pane": ["Alt+T"],
-  "add-pipe": ["Alt+Shift+T"],
-  "close-pane": ["Alt+Q"],
-  "close-pipe": ["Alt+Shift+Q"],
-  undo: ["Alt+Z"],
-  redo: ["Alt+Shift+Z"],
-  "history-pane": ["Alt+E"],
-  "shell-pane": ["Alt+Shift+E"],
-  reset: [],
-  "pipe-flow": ["Alt+Shift+W"],
-  "group-meta": ["Alt+R"],
-  "strip-cycle": ["Alt+S"],
-  "layer-prev": ["Alt+I"],
-  "layer-next": ["Alt+U"],
-  copy: [],
-  import: [],
-  overlay: ["Alt+O"],
-  layers: ["Alt+Shift+O"],
-  "popout-layer": [],
-  "popout-pip": [],
-  "popout-window": [],
-  "popout-tab": [],
-  theme: ["Alt+Y"],
-  density: ["Alt+D"],
-  "drag-preview": ["Alt+G"],
-  "shell-editor": [],
-  shortcuts: ["Alt+/"],
-  help: ["Alt+?", "?"],
-};
-
-/** Combined default keymap for terminal/host adapters (layout + actions). */
+/** Layout-only defaults; host action ids live in the host/demo keymap. */
 export const DEFAULT_KEYBINDINGS: Readonly<Record<string, readonly string[]>> = {
   ...LAYOUT_KEYBINDINGS,
-  ...DEFAULT_ACTION_KEYS,
 };
 
 /** Map an event.key value to a layout direction (HJKL + arrows). */
@@ -111,11 +79,30 @@ export type LayoutKeyResolution =
  * The "inert" result still claims Alt+Arrow/direction combos so browsers do
  * not navigate back/forward; callers should preventDefault for it.
  */
-export function resolveLayoutKey(input: LayoutKeyInput): LayoutKeyResolution {
-  if (!input.altKey || input.metaKey) return null;
+export function resolveLayoutKey(
+  input: LayoutKeyInput,
+  options: { modifier?: LayoutModifier } = {},
+): LayoutKeyResolution {
+  const modifier = options.modifier ?? NIRI_MODIFIER;
+  const alt = input.altKey === true;
+  const ctrl = input.ctrlKey === true;
+  const meta = input.metaKey === true;
+  const hasPrimary =
+    modifier === "Alt" ? alt : modifier === "Control" ? ctrl : meta;
+  if (!hasPrimary) return null;
+  if (modifier === "Alt" && meta) return null;
+  if (modifier === "Control" && meta) return null;
+  // Pipe movement is the non-primary chord: Ctrl with Alt, Alt with Control,
+  // or either Ctrl/Alt with Meta.
+  const pipeModifier =
+    modifier === "Alt"
+      ? ctrl
+      : modifier === "Control"
+        ? alt
+        : ctrl || alt;
   const direction = directionFromKeyboardKey(input.key);
   if (direction) {
-    if (input.ctrlKey) {
+    if (pipeModifier) {
       if (direction === "left" || direction === "right") {
         return { kind: "move-pipe", direction };
       }
@@ -124,7 +111,7 @@ export function resolveLayoutKey(input: LayoutKeyInput): LayoutKeyResolution {
     if (input.shiftKey) return { kind: "move-pane", direction };
     return { kind: "focus", direction };
   }
-  if (input.ctrlKey) return null;
+  if (pipeModifier) return null;
   const key = input.key;
   if (key === "-" || key === "_" || key === "=" || key === "+") {
     return { kind: "resize", grow: key === "=" || key === "+", factor: input.shiftKey ? 3 : 1 };

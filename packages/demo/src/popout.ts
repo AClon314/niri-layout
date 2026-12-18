@@ -259,7 +259,7 @@ function renamePipe(pipeId: NodeId): void {
   if (next === null) return;
   const label = next.trim();
   if (!label || label === pipe.label) return;
-  postCommand({ type: "set-pipe-meta", pipeId, label });
+  postCommand({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: label }] });
 }
 
 mountPopoutPage(root, {

@@ -50,7 +50,7 @@ function initialCode(title: string | undefined, paneId: string, host: ShellHost)
     "//   niri.pane.search({ title: /graph/ })",
     "//   niri.pane.activate({ title: /js shell/ })",
     '//   niri.pipe.set("root", { maxLength: "100%" })',
-    "// Legacy helpers: niri.addPane() / addPipe() / runAction() / close_all()",
+    "// Pipe helpers: niri.pipe.closeChildren() closes a pipe's children.",
     `// kinds: ${kinds}`,
     'const added = niri.pane.add("blank", { title: "blank · from shell" });',
     'console.log("added blank pane:", added?.id ?? added);',

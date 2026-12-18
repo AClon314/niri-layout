@@ -26,6 +26,7 @@ import {
   isRootPipe,
   nodeSizeLimits,
   parentPipeOf,
+  NIRI_MODIFIER,
   planLayoutAction,
   resolveLayoutKey,
   type LayoutAction,
@@ -39,6 +40,7 @@ import {
   type Pipe,
   type Size,
   resolveDoubleClickInterval,
+  resolveDragOutPopout,
   resolveLongPressDuration,
   resolveMaxLengthPx,
   resolvePipeTraits,
@@ -103,6 +105,8 @@ export interface InteractionConfig {
   autoScroll?: { edge?: number; maxSpeed?: number } | false;
   /** Keyboard resize step in px. Default 40. */
   resizeStep?: number;
+  /** Primary keyboard modifier for layout shortcuts. Default "Alt". */
+  keymapModifier?: "Alt" | "Control" | "Meta";
   /** Touch/pen long-press delay (ms) before a strip chip starts dragging. Default 320. */
   chipLongPressMs?: number;
   /** Hold delay (ms) on a splitter to toggle extend/resize on release. Default 500. */
@@ -116,6 +120,19 @@ export interface InteractionConfig {
   keyboard?: boolean;
   /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
   i18n?: LayoutI18n;
+  /**
+   * Host callback when a pane/pipe/tab is dropped outside the layout root and
+   * the document's global `dragOutPopout` is not `"none"`. Return `true` when
+   * the host opened the requested pop-out surface (the pointer adapter then
+   * skips the default in-layout detach/wrap); return false/undefined to fall
+   * back to the default behavior.
+   */
+  onDragOut?: (info: {
+    nodeId: NodeId;
+    isPipe: boolean;
+    sourcePipeId: NodeId | null;
+    popout: "layer" | "pip" | "window" | "tab";
+  }) => boolean | void;
 }
 
 export interface Interactions {
@@ -656,9 +673,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- corner diagonal resize ---------------------------------------------
 
   function cornerHitSize(): number {
-    // Smaller than the edge hit band so normal header/content clicks near a
-    // corner still activate/drag the pane instead of starting a diagonal resize.
-    return Math.max(8, readVar(host.root, "--layout-control-size", 32) * 0.35);
+    // Larger diagonal corner zone (still skips explicit drag handles/interactive
+    // controls) so grabbing a corner is forgiving next to the wider edge band.
+    return Math.max(12, readVar(host.root, "--layout-control-size", 32) * 0.55);
   }
 
   function findCornerNode(clientX: number, clientY: number): { nodeId: NodeId; corner: string } | null {
@@ -2180,6 +2197,16 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!commit || !state.target) return;
     const target = state.target;
     if (target.kind === "detach") {
+      const popout = resolveDragOutPopout(host.getDoc());
+      if (popout !== "none") {
+        const handled = config.onDragOut?.({
+          nodeId: state.nodeId,
+          isPipe: state.isPipe,
+          sourcePipeId: state.sourcePipeId,
+          popout,
+        });
+        if (handled === true) return;
+      }
       if (state.isPipe) {
         const docNow = host.getDoc();
         const geometry = host.getGeometry();
@@ -2765,12 +2792,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (handleSplitterKeyboard(event)) return;
     }
     if (isInteractiveTarget(event.target)) return;
-    if (!event.altKey || event.metaKey) return;
+    const layoutModifier = config.keymapModifier ?? NIRI_MODIFIER;
+    const hasLayoutModifier =
+      layoutModifier === "Alt"
+        ? event.altKey
+        : layoutModifier === "Control"
+          ? event.ctrlKey
+          : event.metaKey;
+    if (!hasLayoutModifier) return;
+    if ((layoutModifier === "Alt" || layoutModifier === "Control") && event.metaKey) return;
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const active = activeLayer(docNow)?.activePaneId ?? null;
     if (active && host.isPaneExclusive(active)) return;
-    const resolved = resolveLayoutKey(event);
+    const resolved = resolveLayoutKey(event, { modifier: layoutModifier });
     if (!resolved) return;
 
     if (resolved.kind === "resize") {

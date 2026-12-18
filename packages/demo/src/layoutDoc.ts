@@ -298,8 +298,12 @@ export const KINDS: readonly PaneKind[] = [
   "blank",
 ];
 
-/** Single source of truth for launchable demo pane kinds (shell/UI included). */
+/** Library-provided generic pane kinds; shown in the first settings row and toolbar select. */
+export const BUILTIN_PANE_KINDS: readonly PaneKind[] = ["shell", "blank"];
+
+/** Single source of truth for launchable demo pane kinds (builtins first, then host-injected). */
 export const ALL_PANE_KINDS: readonly PaneKind[] = [
+  ...BUILTIN_PANE_KINDS,
   "graph",
   "code",
   "list",
@@ -313,8 +317,6 @@ export const ALL_PANE_KINDS: readonly PaneKind[] = [
   "iframe",
   "palette",
   "history",
-  "shell",
-  "blank",
 ];
 
 const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
@@ -322,7 +324,7 @@ const KIND_SET: ReadonlySet<string> = new Set<string>(ALL_PANE_KINDS);
 /**
  * Resolve the inherited `newPaneType` trait of a pipe to a concrete demo
  * pane kind. Single source of truth for empty-space click, toolbar add,
- * strip/settings "+", JS shell `niri.addPane()`/`addPipe()`, pop-out windows
+ * strip/settings "+", JS shell `niri.pane.add()`/`pipe.add()`, pop-out windows
  * and TUI pane creation. Defaults to JS shell (`"shell"`); an unknown host
  * type falls back to the default kind.
  */
@@ -340,10 +342,12 @@ export function isExclusivePane(pane: Pane): boolean {
 /** Settings `newPaneType` choices with labels following the host locale. */
 export function paneTypeChoices(
   translate: (key: string, fallback: string) => string,
-): Array<{ id: string; label: string }> {
+): Array<{ id: string; label: string; builtin: boolean }> {
+  const builtin = new Set<string>(BUILTIN_PANE_KINDS);
   return ALL_PANE_KINDS.map((kind) => ({
     id: kind,
     label: translate(`demo.panes.kinds.${kind}.label`, kind),
+    builtin: builtin.has(kind),
   }));
 }
 

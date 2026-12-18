@@ -73,6 +73,26 @@ describe("shared keyboard resolution", () => {
     expect(resolveLayoutKey({ key: "h" })).toBeNull();
     expect(resolveLayoutKey({ key: "h", altKey: true, metaKey: true })).toBeNull();
   });
+
+  test("modifier is configurable for host keymaps", () => {
+    expect(resolveLayoutKey({ key: "h", ctrlKey: true }, { modifier: "Control" })).toEqual({
+      kind: "focus",
+      direction: "left",
+    });
+    expect(resolveLayoutKey({ key: "ArrowRight", ctrlKey: true, shiftKey: true }, { modifier: "Control" })).toEqual({
+      kind: "move-pane",
+      direction: "right",
+    });
+    expect(resolveLayoutKey({ key: "l", ctrlKey: true, altKey: true }, { modifier: "Control" })).toEqual({
+      kind: "move-pipe",
+      direction: "right",
+    });
+    expect(resolveLayoutKey({ key: "h", altKey: true }, { modifier: "Control" })).toBeNull();
+    expect(resolveLayoutKey({ key: "h", metaKey: true }, { modifier: "Meta" })).toEqual({
+      kind: "focus",
+      direction: "left",
+    });
+  });
 });
 
 describe("purer layout action planner", () => {
@@ -98,7 +118,7 @@ describe("purer layout action planner", () => {
     expect(closePipe.commands).toEqual([{ type: "remove-pipe", pipeId: "col" }]);
 
     const flow = planLayoutAction(base, geometry, { type: "toggle-pipe-flow" });
-    expect(flow.commands).toEqual([{ type: "set-pipe-flow", pipeId: "col", flow: "tabs" }]);
+    expect(flow.commands).toEqual([{ type: "set-pipe-traits", pipeId: "col", patches: [{ trait: "flow", value: "tabs" }] }]);
 
     const meta = planLayoutAction(base, geometry, {
       type: "cycle-pipe-meta",
@@ -108,15 +128,11 @@ describe("purer layout action planner", () => {
       ],
     });
     expect(meta.commands).toEqual([
-      { type: "set-pipe-meta", pipeId: "col", label: "One", color: "red" },
+      { type: "set-pipe-traits", pipeId: "col", patches: [{ trait: "label", value: "One" }, { trait: "color", value: "red" }] },
     ]);
 
     const strip = planLayoutAction(base, geometry, { type: "cycle-strip-position" });
-    expect(strip.commands[0]).toEqual({
-      type: "set-pipe-strip-position",
-      pipeId: "col",
-      position: "top",
-    });
+    expect(strip.commands[0]).toEqual({ type: "set-pipe-traits", pipeId: "col", patches: [{ trait: "stripPosition", value: "top" }] });
   });
 
   test("no-op actions explain themselves instead of emitting commands", () => {

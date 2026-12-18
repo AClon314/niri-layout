@@ -508,21 +508,16 @@ test("CodeMirror shell highlights JS, completes niri API and loads lazily", asyn
   await expect(tooltip).toBeVisible();
   expect((await tooltip.locator(".cm-completionLabel").allTextContents()).sort()).toEqual([
     "action",
-    "addPane",
-    "addPipe",
-    "closeAll",
-    "close_all",
     "help",
     "kinds",
     "layer",
     "pane",
     "pipe",
-    "runAction",
   ]);
   await page.keyboard.press("Escape");
 
   await page.keyboard.press("Control+a");
-  await page.keyboard.type('niri.addPane("');
+  await page.keyboard.type('niri.pane.add("');
   await expect(tooltip).toBeVisible();
   await expect(tooltip.locator(".cm-completionLabel").first()).toBeVisible();
   await expect(tooltip).toContainText("blank");
@@ -553,7 +548,7 @@ test("CodeMirror default shortcuts: Shift+Backspace deletes line, Alt+Space comp
   await expect(tooltip).toHaveCount(0);
   await page.keyboard.press("Alt+Space");
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toContainText("addPane");
+  await expect(tooltip).toContainText("pane");
 
   // The Keys settings panel has a dedicated CodeMirror section/rows bound to
   // the editor commands (and editable through the same shortcut registry).
@@ -708,7 +703,7 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
   const shells = page.locator(".nl-pane .nl-shell-editor .cm-editor");
   await expect(shells).toHaveCount(2);
   const shellPane = page.locator(".nl-pane").filter({ has: page.locator(".nl-shell") }).last();
-  await replaceShellCode(page, shellPane, 'return niri.addPane("graph", { title: "graph · from shell" });');
+  await replaceShellCode(page, shellPane, 'return niri.pane.add("graph", { title: "graph · from shell" }).id;');
   await shellPane.locator(".nl-shell-run").click();
   await expect(shellPane.locator(".nl-shell-output")).toContainText("graph-");
   const launched = await page.evaluate(() => {
@@ -725,7 +720,7 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
   await replaceShellCode(
     page,
     shellPane,
-    'const id = niri.addPane("iframe", { title: "blank · from shell" }); console.log("added blank pane:", id);',
+    'const info = niri.pane.add("iframe", { title: "blank · from shell" }); console.log("added blank pane:", info.id);',
   );
   await shellPane.locator(".nl-shell-run").click();
   await expect(shellPane.locator(".nl-shell-output")).toContainText("added blank pane: iframe-");

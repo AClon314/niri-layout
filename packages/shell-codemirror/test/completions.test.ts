@@ -23,30 +23,25 @@ describe("shell niri completion source", () => {
       "action",
       "help",
       "kinds",
-      "addPane",
-      "addPipe",
-      "runAction",
-      "close_all",
-      "closeAll",
     ]);
   });
 
-  test("completes pane kinds inside addPane/addPipe first string argument", () => {
-    for (const doc of ['niri.addPane("', "niri.addPipe('sh"]) {
+  test("completes pane kinds inside pane.add / pipe.add first string argument", () => {
+    for (const doc of ['niri.pane.add("', "niri.pipe.add('sh"]) {
       const result = complete(doc, host);
       expect(result?.options.map((option) => option.label)).toEqual(host.kinds);
     }
-    const result = complete('niri.addPane("', host);
-    expect(result?.from).toBe('niri.addPane("'.length);
+    const result = complete('niri.pane.add("', host);
+    expect(result?.from).toBe('niri.pane.add("'.length);
   });
 
-  test("completes host action ids inside runAction string", () => {
-    const result = complete('niri.runAction("', host);
+  test("completes host action ids inside action.run string", () => {
+    const result = complete('niri.action.run("', host);
     expect(result?.options.map((option) => option.label)).toEqual(host.actions);
   });
 
   test("completes option keys, console methods and injected globals", () => {
-    const keys = complete("niri.addPane({ ", host);
+    const keys = complete("niri.pane.add({ ", host);
     expect(keys?.options.map((option) => option.label)).toEqual(["id", "title", "size", "pipeId"]);
     const consoleMembers = complete("console.", host);
     expect(consoleMembers?.options.map((option) => option.label)).toEqual([
@@ -74,11 +69,11 @@ describe("shell completion i18n", () => {
     const doc = "niri.";
     const state = EditorState.create({ doc });
     const result = createNiriCompletionSource(host, i18n)(new CompletionContext(state, doc.length, false));
-    const addPane = result?.options.find((option) => option.label === "addPane");
-    expect(addPane?.label).toBe("addPane");
-    expect(addPane?.detail).toBe("(kind?, options?) ⇒ paneId");
-    expect(addPane?.info).toContain("插入");
-    const kindsDoc = 'niri.addPane("';
+    const pane = result?.options.find((option) => option.label === "pane");
+    expect(pane?.label).toBe("pane");
+    expect(pane?.detail).toBe("命名空间");
+    expect(pane?.info).toContain("窗格");
+    const kindsDoc = 'niri.pane.add("';
     const kindsState = EditorState.create({ doc: kindsDoc });
     const kinds = createNiriCompletionSource(host, i18n)(
       new CompletionContext(kindsState, kindsDoc.length, false),

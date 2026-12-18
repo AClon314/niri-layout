@@ -6,13 +6,21 @@ import {
   createLayout,
   emptyLayout,
   pathOf,
-  planPipeExpand,
+  planPipeExpandOverrides,
   validateCommand,
   type LayoutDoc,
   type LayoutOptions,
   type NodeBox,
   type Pipe,
 } from "../src/index.ts";
+
+function planExpandSizes(
+  doc: Parameters<typeof planPipeExpandOverrides>[0],
+  targetId: Parameters<typeof planPipeExpandOverrides>[1],
+  options?: Parameters<typeof planPipeExpandOverrides>[2],
+): Record<string, number> {
+  return planPipeExpandOverrides(doc, targetId, options).sizes ?? {};
+}
 import { computeGeometry } from "../src/geometry.ts";
 import { nextRootPipeLabel } from "../src/doc.ts";
 
@@ -93,9 +101,9 @@ describe("default root pipeName", () => {
     const doc = createLayout({
       layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }],
     });
-    const renamed = applyCommand(doc, { type: "set-pipe-meta", pipeId: "root", label: "Work" });
+    const renamed = applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "label", value: "Work" }] });
     expect((renamed.nodes.root as Pipe).label).toBe("Work");
-    const reset = applyCommand(renamed, { type: "set-pipe-meta", pipeId: "root", label: null });
+    const reset = applyCommand(renamed, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "label", value: null }] });
     expect((reset.nodes.root as Pipe).label).toBe("niri");
   });
 });
@@ -223,7 +231,7 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
       ],
     });
     const snapshot = JSON.stringify(initial);
-    const sizes = planPipeExpand(initial, "col", OPTIONS);
+    const sizes = planExpandSizes(initial, "col", OPTIONS);
     // Root box: 1000-20 = 980 wide, 700-20 = 680 tall. Root strip = 20 -> inner 660.
     // col is a path child of root x -> width 980, height 660.
     // col has 2 children -> strip 20 -> panes height = 640 each.
@@ -233,7 +241,7 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
     expect(sizes.left).toBeUndefined();
     expect(sizes.right).toBeUndefined();
     expect(JSON.stringify(initial)).toBe(snapshot);
-    expect(planPipeExpand(initial, "col", OPTIONS)).toEqual(sizes);
+    expect(planExpandSizes(initial, "col", OPTIONS)).toEqual(sizes);
 
     const geometry = computeGeometry(initial, OPTIONS, {}, { sizes });
     expect(geometry.byId.get("root")!.width).toBeCloseTo(980, 6);
@@ -287,7 +295,7 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
         },
       ],
     });
-    const sizes = planPipeExpand(initial, "row", OPTIONS);
+    const sizes = planExpandSizes(initial, "row", OPTIONS);
     // root 980×680, strip 20 => inner 980×660.
     // outer (path child of root x): 980×660, strip 20 => innerFlow y 640.
     // row (path child of outer y): 980×640, strip 20 => inner 980×620.
@@ -337,9 +345,9 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
         },
       ],
     });
-    expect(planPipeExpand(initial, "root", OPTIONS)).toEqual({});
-    expect(planPipeExpand(initial, "missing", OPTIONS)).toEqual({});
-    expect(planPipeExpand(initial, "col", OPTIONS)).toEqual({ col: 980 });
+    expect(planExpandSizes(initial, "root", OPTIONS)).toEqual({});
+    expect(planExpandSizes(initial, "missing", OPTIONS)).toEqual({});
+    expect(planExpandSizes(initial, "col", OPTIONS)).toEqual({ col: 980 });
   });
 
   test("property: plan sizes equal parent inner flow for every path/subtree edge and keep geometry valid", () => {
@@ -390,9 +398,9 @@ describe("planPipeExpand (in-layout expand, keeps scroll)", () => {
         if (targets.length === 0) return;
         const target = targets[targetPick % targets.length]!;
         const before = JSON.stringify(doc);
-        const sizes = planPipeExpand(doc, target.id, OPTIONS);
+        const sizes = planExpandSizes(doc, target.id, OPTIONS);
         expect(JSON.stringify(doc)).toBe(before);
-        expect(planPipeExpand(doc, target.id, OPTIONS)).toEqual(sizes);
+        expect(planExpandSizes(doc, target.id, OPTIONS)).toEqual(sizes);
 
         const geometry = computeGeometry(doc, OPTIONS, {}, { sizes });
         for (const box of geometry.byId.values()) {

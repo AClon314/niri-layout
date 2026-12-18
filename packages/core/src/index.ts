@@ -8,6 +8,7 @@
 export {
   DEFAULT_CROSS_SIZE,
   DEFAULT_DEFAULT_LENGTH,
+  DEFAULT_DRAG_OUT_POPOUT,
   DEFAULT_DOUBLE_CLICK_INTERVAL,
   DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_MAX_LENGTH,
@@ -59,6 +60,7 @@ export {
   resolveParentPipeTraits,
   resolvePipeTraits,
   resolveDoubleClickInterval,
+  resolveDragOutPopout,
   resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
@@ -74,6 +76,7 @@ export {
   type LayoutNode,
   type CrossSize,
   type DefaultLength,
+  type DragOutPopoutAction,
   type MaxLength,
   type MinLength,
   type NodeId,
@@ -88,6 +91,7 @@ export {
   type PipeTraits,
   type ResizeMode,
   type Size,
+  type StripPosition,
   type TitleDoubleClickAction,
 } from "./doc.ts";
 
@@ -123,6 +127,8 @@ export {
   validateCommand,
   type ApplyCommandsResult,
   type CommandBounds,
+  type LayoutRuntimeCommand,
+  type PipeTraitPatch,
   type LayoutCommand,
 } from "./commands.ts";
 
@@ -140,7 +146,6 @@ export {
   pipeHasStrip,
   pipeSizeOf,
   resolveMaxLengthPx,
-  planPipeExpand,
   planPipeExpandOverrides,
   scrollPlanForNode,
   slotOffsetInPipe,
@@ -202,7 +207,6 @@ export {
 } from "./history.ts";
 
 export {
-  DEFAULT_ACTION_KEYS,
   DEFAULT_KEYBINDINGS,
   LAYOUT_KEYBINDINGS,
   NIRI_MODIFIER,
@@ -210,6 +214,7 @@ export {
   resolveLayoutKey,
   type LayoutKeyInput,
   type LayoutKeyResolution,
+  type LayoutModifier,
 } from "./keymap.ts";
 
 export {

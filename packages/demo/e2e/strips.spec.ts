@@ -302,7 +302,7 @@ test("singleton pipe shows its member title but keeps pipeName for when it grows
   await page.keyboard.press("Alt+Shift+E");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane.locator(".nl-shell-editor .cm-editor")).toBeVisible();
-  await replaceShellCode(page, shellPane, 'return niri.addPane("blank", { pipeId: "pipe-rail" });');
+  await replaceShellCode(page, shellPane, 'return niri.pane.add("blank", { pipeId: "pipe-rail" }).id;');
   await shellPane.locator(".nl-shell-run").click();
   await expect
     .poll(() =>

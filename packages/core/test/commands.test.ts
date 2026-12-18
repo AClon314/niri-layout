@@ -158,7 +158,7 @@ describe("bounds and predicates", () => {
     expect(isFocusCommand({ type: "remove-pane", paneId: "a" })).toBe(false);
 
     expect(isRuntimeCommand({ type: "scroll", pipeId: "root", left: 1, top: 2 })).toBe(true);
-    expect(isRuntimeCommand({ type: "set-pipe-flow", pipeId: "root", flow: "tabs" })).toBe(false);
+    expect(isRuntimeCommand({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "flow", value: "tabs" }] })).toBe(false);
 
     const doc = baseDoc();
     expect(sameDoc(doc, doc)).toBe(true);
@@ -428,12 +428,12 @@ describe("resize-node / set-node-size", () => {
 describe("set-pipe-flow", () => {
   test("sets and clears the fill flag", () => {
     const doc = baseDoc();
-    const filled = applyCommand(doc, { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" });
+    const filled = applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] });
     expect((filled.nodes.p1 as Pipe).flow).toBe("tabs");
-    const scrolled = applyCommand(filled, { type: "set-pipe-flow", pipeId: "p1", flow: "scroll" });
+    const scrolled = applyCommand(filled, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "scroll" }] });
     expect((scrolled.nodes.p1 as Pipe).flow).toBe("scroll");
-    expect(applyCommand(doc, { type: "set-pipe-flow", pipeId: "p1", flow: "scroll" })).toBe(doc);
-    const reset = applyCommand(filled, { type: "set-pipe-flow", pipeId: "p1", flow: null });
+    expect(applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "scroll" }] })).toBe(doc);
+    const reset = applyCommand(filled, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: null }] });
     expect((reset.nodes.p1 as Pipe).flow).toBeNull();
   });
 });
@@ -441,31 +441,31 @@ describe("set-pipe-flow", () => {
 describe("set-pipe-meta", () => {
   test("sets, updates and clears label and colour", () => {
     const doc = baseDoc();
-    const labelled = applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: "Files", color: "blue" });
+    const labelled = applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "Files" }, { trait: "color", value: "blue" }] });
     const p1 = labelled.nodes.p1 as Pipe;
     expect(p1.label).toBe("Files");
     expect(p1.color).toBe("blue");
     expect(p1.children).toEqual(["a", "b"]);
     expect(p1.flowAxis).toBe("y");
 
-    const relabelled = applyCommand(labelled, { type: "set-pipe-meta", pipeId: "p1", label: "Sources" });
+    const relabelled = applyCommand(labelled, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "Sources" }] });
     expect((relabelled.nodes.p1 as Pipe).label).toBe("Sources");
     expect((relabelled.nodes.p1 as Pipe).color).toBe("blue");
 
-    const cleared = applyCommand(relabelled, { type: "set-pipe-meta", pipeId: "p1", label: null, color: null });
+    const cleared = applyCommand(relabelled, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: null }, { trait: "color", value: null }] });
     // label: null resets to a fresh default pipeName; a pipe is never nameless.
     expect((cleared.nodes.p1 as Pipe).label).toBe("Group 3");
     expect((cleared.nodes.p1 as Pipe).color).toBeUndefined();
     expect("color" in (cleared.nodes.p1 as Pipe)).toBe(false);
-    expect(applyCommand(cleared, { type: "set-pipe-meta", pipeId: "p1", label: null, color: null })).toBe(cleared);
+    expect(applyCommand(cleared, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: null }, { trait: "color", value: null }] })).toBe(cleared);
   });
 
   test("is a no-op when values do not change", () => {
     const doc = baseDoc();
-    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "g1", label: "Editors", color: "teal" })).toBe(doc);
-    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: "Group 1" })).toBe(doc);
-    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: null })).not.toBe(doc);
-    expect(applyCommand(doc, { type: "set-pipe-meta", pipeId: "p1" })).toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-traits", pipeId: "g1", patches: [{ trait: "label", value: "Editors" }, { trait: "color", value: "teal" }] })).toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "Group 1" }] })).toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: null }] })).not.toBe(doc);
+    expect(applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [] })).toBe(doc);
   });
 });
 
@@ -502,55 +502,6 @@ describe("insert-pipe", () => {
     });
     expect((appended.nodes.root as Pipe).children).toEqual(["np"]);
     expect(appended.layers[0]!.activePaneId).toBe("x");
-  });
-});
-
-describe("insert-nodes", () => {
-  test("inserts a pane root atomically", () => {
-    const doc = baseDoc();
-    const next = applyCommand(doc, {
-      type: "insert-nodes",
-      nodes: { nx: pane("nx", { title: "NX" }) },
-      rootId: "nx",
-      parentId: "p1",
-      index: 1,
-    });
-    expect((next.nodes.p1 as Pipe).children).toEqual(["a", "nx", "b"]);
-    expect(next.nodes.nx).toEqual({ kind: "pane", id: "nx", title: "NX" });
-    expect(next.layers[0]!.activePaneId).toBe("a");
-  });
-
-  test("inserts a nested subtree into a pipe and targets nested pipes", () => {
-    const doc = baseDoc();
-    const subtree: Record<string, LayoutNode> = {
-      root2: { kind: "pipe", id: "root2", flowAxis: "y", flow: "tabs", children: ["n1", "n2"] },
-      n1: pane("n1"),
-      n2: pane("n2"),
-    };
-    const inPipe = applyCommand(doc, { type: "insert-nodes", nodes: subtree, rootId: "root2", parentId: "root", index: 0 });
-    expect((inPipe.nodes.root as Pipe).children).toEqual(["root2", "p1", "p2", "g1"]);
-    expect((inPipe.nodes.root2 as Pipe).children).toEqual(["n1", "n2"]);
-
-    const inGroup = applyCommand(doc, {
-      type: "insert-nodes",
-      nodes: { tx: pane("tx") },
-      rootId: "tx",
-      parentId: "g1",
-      index: 0,
-    });
-    expect((inGroup.nodes.g1 as Pipe).children).toEqual(["tx", "e", "f"]);
-    expect(inGroup.nodes.tx).toEqual({ kind: "pane", id: "tx" });
-    expect((inGroup.nodes.g1 as Pipe).label).toBe("Editors");
-  });
-
-  test("takes layer focus when the layer has none", () => {
-    const next = applyCommand(emptyRootDoc, {
-      type: "insert-nodes",
-      nodes: { root2: { kind: "pipe", id: "root2", flowAxis: "x", children: ["n1"] }, n1: pane("n1") },
-      rootId: "root2",
-      parentId: "root",
-    });
-    expect(next.layers[0]!.activePaneId).toBe("n1");
   });
 });
 
@@ -746,15 +697,6 @@ describe("layers", () => {
   });
 });
 
-describe("runtime scroll", () => {
-  test("leaves the document untouched but validates the pipe", () => {
-    const doc = baseDoc();
-    const command: LayoutCommand = { type: "scroll", pipeId: "p1", left: 40, top: -10 };
-    expect(validateCommand(doc, command)).toBeNull();
-    expect(applyCommand(doc, command)).toBe(doc);
-  });
-});
-
 describe("invalid commands return the same document", () => {
   const doc = baseDoc();
   const nested = nestedDoc();
@@ -774,10 +716,10 @@ describe("invalid commands return the same document", () => {
     { type: "set-node-size", nodeId: "root", size: 300 },
     { type: "set-node-size", nodeId: "zzz", size: 300 },
     { type: "set-node-size", nodeId: "a", size: Number.NaN },
-    { type: "set-pipe-flow", pipeId: "zzz", flow: "tabs" },
-    { type: "set-pipe-meta", pipeId: "zzz", label: "x" },
-    { type: "set-pipe-meta", pipeId: "p1", label: 7 as unknown as string },
-    { type: "set-pipe-meta", pipeId: "p1", color: {} as unknown as string },
+    { type: "set-pipe-traits", pipeId: "zzz", patches: [{ trait: "flow", value: "tabs" }] },
+    { type: "set-pipe-traits", pipeId: "zzz", patches: [{ trait: "label", value: "x" }] },
+    { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: 7 as unknown as string }] },
+    { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "color", value: {} as unknown as string }] },
     { type: "insert-pipe", pipe: { kind: "pipe", id: "p1", flowAxis: "x", children: [] }, parentId: "root" },
     { type: "insert-pipe", pipe: { kind: "pipe", id: "", flowAxis: "x", children: [] }, parentId: "root" },
     { type: "insert-pipe", pipe: { kind: "pipe", id: "np", flowAxis: "x", children: [] }, parentId: "a" },
@@ -793,47 +735,6 @@ describe("invalid commands return the same document", () => {
       pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x"] },
       parentId: "root",
       panes: [pane("x"), pane("x")],
-    },
-    { type: "insert-nodes", nodes: { nx: pane("nx") }, rootId: "nx", parentId: "nope" },
-    { type: "insert-nodes", nodes: { nx: pane("nx") }, rootId: "nx", parentId: "a" },
-    { type: "insert-nodes", nodes: { nx: pane("nx") }, rootId: "ghost", parentId: "root" },
-    { type: "insert-nodes", nodes: { nx: { ...pane("nx"), id: "other" } as Pane }, rootId: "nx", parentId: "root" },
-    { type: "insert-nodes", nodes: { a: pane("a") }, rootId: "a", parentId: "root" },
-    {
-      type: "insert-nodes",
-      nodes: { np: { kind: "pipe", id: "np", flowAxis: "x", children: [] } },
-      rootId: "np",
-      parentId: "a",
-    },
-    {
-      type: "insert-nodes",
-      nodes: { np: { kind: "pipe", id: "np", flowAxis: "x", children: ["ghost"] } },
-      rootId: "np",
-      parentId: "root",
-    },
-    {
-      type: "insert-nodes",
-      nodes: {
-        c1: { kind: "pipe", id: "c1", flowAxis: "x", children: ["c2"] },
-        c2: { kind: "pipe", id: "c2", flowAxis: "y", children: ["c1"] },
-      },
-      rootId: "c1",
-      parentId: "root",
-    },
-    {
-      type: "insert-nodes",
-      nodes: {
-        twice: { kind: "pipe", id: "twice", flowAxis: "x", children: ["only", "only"] },
-        only: pane("only"),
-      },
-      rootId: "twice",
-      parentId: "root",
-    },
-    {
-      type: "insert-nodes",
-      nodes: { weird: { kind: "widget", id: "weird" } as unknown as LayoutNode },
-      rootId: "weird",
-      parentId: "root",
     },
     { type: "remove-pipe", pipeId: "root" },
     { type: "remove-pipe", pipeId: "zzz" },
@@ -853,7 +754,6 @@ describe("invalid commands return the same document", () => {
     { type: "set-layer-style", layerId: "L", style: null as unknown as LayerStyle },
     { type: "set-layer-detached", layerId: "zzz", detached: true },
     { type: "set-layer-detached", layerId: "L", detached: "yes" as unknown as boolean },
-    { type: "scroll", pipeId: "zzz", left: 0, top: 0 },
   ];
 
   test.each(invalid.map((command) => [command.type, command] as const))("%s", (_type, command) => {
@@ -869,7 +769,7 @@ describe("invalid commands return the same document", () => {
   test("validating a good command returns null", () => {
     expect(validateCommand(doc, { type: "insert-pane", pane: pane("x"), parentId: "p1" })).toBeNull();
     expect(validateCommand(doc, { type: "focus-pane", paneId: "b" })).toBeNull();
-    expect(validateCommand(doc, { type: "set-pipe-meta", pipeId: "p1", label: "A", color: null })).toBeNull();
+    expect(validateCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "A" }, { trait: "color", value: null }] })).toBeNull();
     expect(validateCommand(doc, { type: "set-layer-detached", layerId: "L", detached: true })).toBeNull();
   });
 });
@@ -881,7 +781,7 @@ describe("applyCommands", () => {
       { type: "focus-pane", paneId: "b" },
       { type: "remove-pane", paneId: "zzz" },
       { type: "insert-pane", pane: pane("x"), parentId: "p1", index: 0 },
-      { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" },
+      { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] },
     ];
     const result = applyCommands(doc, commands);
 
@@ -895,8 +795,8 @@ describe("applyCommands", () => {
   });
 
   test("valid no-op commands are neither applied nor rejected", () => {
-    const doc = applyCommand(baseDoc(), { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" });
-    const result = applyCommands(doc, [{ type: "set-pipe-flow", pipeId: "p1", flow: "tabs" }]);
+    const doc = applyCommand(baseDoc(), { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] });
+    const result = applyCommands(doc, [{ type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] }]);
     expect(result.applied).toEqual([]);
     expect(result.rejected).toEqual([]);
     expect(result.doc).toBe(doc);
@@ -1304,31 +1204,23 @@ describe("title double-click and new pane type commands", () => {
   test("set-pipe-new-pane-type is inherited with null reset and validates values", () => {
     const doc = baseDoc();
     expect(
-      applyCommand(doc, { type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "shell" }),
+      applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: "shell" }] }),
     ).toBe(doc);
-    const graph = applyCommand(doc, {
-      type: "set-pipe-new-pane-type",
-      pipeId: "p1",
-      newPaneType: "graph",
-    });
+    const graph = applyCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: "graph" }] });
     expect((graph.nodes.p1 as Pipe).newPaneType).toBe("graph");
     expect(resolvePipeTraits(graph, "p1").newPaneType).toBe("graph");
     expect(
-      applyCommand(graph, { type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "graph" }),
+      applyCommand(graph, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: "graph" }] }),
     ).toBe(graph);
-    const reset = applyCommand(graph, {
-      type: "set-pipe-new-pane-type",
-      pipeId: "p1",
-      newPaneType: null,
-    });
+    const reset = applyCommand(graph, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: null }] });
     expect((reset.nodes.p1 as Pipe).newPaneType).toBeNull();
     expect(resolvePipeTraits(reset, "p1").newPaneType).toBe("shell");
     expect(
-      validateCommand(doc, { type: "set-pipe-new-pane-type", pipeId: "zzz", newPaneType: "graph" }),
-    ).toBe("set-pipe-new-pane-type: unknown pipe zzz");
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "zzz", patches: [{ trait: "newPaneType", value: "graph" }] }),
+    ).toBe("set-pipe-traits: unknown pipe zzz");
     expect(
-      validateCommand(doc, { type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "" }),
-    ).toBe("set-pipe-new-pane-type: newPaneType must be a non-empty string or null");
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: "" }] }),
+    ).toBe("set-pipe-traits: newPaneType must be a non-empty string or null");
   });
 });
 

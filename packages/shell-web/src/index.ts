@@ -1,4 +1,5 @@
 export { createTextareaEditor, shouldSmartRunCode } from "./editor.ts";
+export { ShellApiError } from "./api.ts";
 export {
   createNiriShellApi,
   formatShellValue,

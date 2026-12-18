@@ -5,7 +5,7 @@ import {
   createHistory,
   createLayout,
   dropIndexInPipe,
-  planPipeExpand,
+  planPipeExpandOverrides,
   resolvePipeTraits,
   scrollPlanForNode,
   validateCommand,
@@ -14,6 +14,14 @@ import {
   type Pane,
   type Pipe,
 } from "../src/index.ts";
+
+function planExpandSizes(
+  doc: Parameters<typeof planPipeExpandOverrides>[0],
+  targetId: Parameters<typeof planPipeExpandOverrides>[1],
+  options?: Parameters<typeof planPipeExpandOverrides>[2],
+): Record<string, number> {
+  return planPipeExpandOverrides(doc, targetId, options).sizes ?? {};
+}
 
 const opts = {
   gap: 8,
@@ -133,29 +141,17 @@ describe("stripPosition geometry", () => {
     expect(resolvePipeTraits(doc, "inherit").stripPosition).toBe("top");
     expect(resolvePipeTraits(doc, "reset").stripPosition).toBe("bottom");
     expect(
-      validateCommand(doc, {
-        type: "set-pipe-strip-position",
-        pipeId: "inherit",
-        position: "nope" as "left",
-      }),
-    ).toContain("strip-position");
+      validateCommand(doc, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "nope" as "left" }] }),
+    ).toContain("stripPosition");
     expect(
-      applyCommand(doc, { type: "set-pipe-strip-position", pipeId: "inherit", position: "top" }),
+      applyCommand(doc, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "top" }] }),
     ).toBe(doc);
-    const updated = applyCommand(doc, {
-      type: "set-pipe-strip-position",
-      pipeId: "inherit",
-      position: "right",
-    });
+    const updated = applyCommand(doc, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "right" }] });
     expect(resolvePipeTraits(updated, "inherit").stripPosition).toBe("right");
-    const reset = applyCommand(updated, {
-      type: "set-pipe-strip-position",
-      pipeId: "inherit",
-      position: null,
-    });
+    const reset = applyCommand(updated, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: null }] });
     expect(resolvePipeTraits(reset, "inherit").stripPosition).toBe("bottom");
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-pipe-strip-position", pipeId: "inherit", position: "left" })).toBe(true);
+    expect(history.apply({ type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "left" }] })).toBe(true);
     expect(resolvePipeTraits(history.doc, "inherit").stripPosition).toBe("left");
     expect(history.undo()).toBe(true);
     expect(resolvePipeTraits(history.doc, "inherit").stripPosition).toBe("top");
@@ -188,7 +184,7 @@ describe("stripPosition geometry", () => {
     // offset relative to inner origin (root.inner.x=30), minus padding 10.
     expect(step.left).toBeGreaterThan(0);
 
-    const planExpand = planPipeExpand(doc, "c1", opts);
+    const planExpand = planExpandSizes(doc, "c1", opts);
     expect(planExpand.c1).toBe(root.inner.width);
 
     // dropIndex uses the inner-origin-relative offset; at 0 it inserts first.
@@ -526,7 +522,7 @@ test("scrollPadding reserves inner inset on every pipe while preserving fit and 
   expect(geo.byId.get(col.childIds[0]!)!.width).toBe(col.inner.width);
   expect(col.contentHeight).toBeGreaterThanOrEqual(col.inner.height);
   // Expand plan forces the target to the parent's inset inner extent.
-  const plan = planPipeExpand(doc, col.id, {
+  const plan = planExpandSizes(doc, col.id, {
     viewportWidth: 1000,
     viewportHeight: 600,
     padding: 10,

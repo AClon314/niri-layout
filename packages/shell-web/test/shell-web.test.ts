@@ -8,6 +8,7 @@ import {
 import {
   createMemoryShellStateStore,
   createNiriShellApi,
+  ShellApiError,
   formatShellValue,
   inspectOwnProperties,
   runBrowserCode,
@@ -151,9 +152,9 @@ describe("@niri-layout/shell-web runtime", () => {
     const output = await runBrowserCode(
       `console.log("kind", niri.kinds.length);
        await Promise.resolve();
-       const id = niri.addPane("blank", { title: "x" });
-       niri.runAction("help");
-       print(id);`,
+       const added = niri.pane.add("blank", { title: "x" });
+       niri.action.run("help");
+       print(added.id);`,
       api,
     );
     expect(output).toBe("kind 2\nblank-1");
@@ -178,8 +179,8 @@ describe("@niri-layout/shell-web runtime", () => {
       closeAll() {},
     };
     const api = createNiriShellApi(host);
-    expect(api.addPane()).toBe("resolved");
-    expect(api.addPipe()).toBe("pipe");
+    expect(api.pane.add()?.id).toBe("resolved");
+    expect(api.pipe.add()?.id).toBe("pipe");
     expect(seen).toEqual([undefined, undefined]);
   });
 
@@ -214,7 +215,7 @@ describe("@niri-layout/shell-web runtime", () => {
     const api = createNiriShellApi(host);
     const shells = api.pane.search({ title: /js shell/ });
     expect(shells).toHaveLength(1);
-    expect(shells[0]).toMatchObject({ id: "p1", title: "js shell", paneType: "shell", type: "shell" });
+    expect(shells[0]).toMatchObject({ id: "p1", title: "js shell", paneType: "shell" });
     expect(api.pane.search({ type: "graph" }).map((pane) => pane.id)).toEqual(["p2"]);
     expect(api.pipe.search({ label: /Group/i }).map((pipe) => pipe.id)).toEqual(["group"]);
     expect(api.pane.search({ active: true }).map((pane) => pane.id)).toEqual(["p1"]);
@@ -283,5 +284,85 @@ describe("@niri-layout/shell-web i18n", () => {
     const i18n = createI18n({ locale: "zh_CN", catalogs: { zh_CN } });
     const missing = await runShellCode("bun", "return 1", host, i18n);
     expect(missing).toContain("没有 bun 桥接");
+  });
+});
+
+
+describe("shell API structured errors, target grammar and de-aliasing", () => {
+  test("throws coded ShellApiError for missing host/doc/dispatch/root and failed add", () => {
+    const none = createNiriShellApi();
+    expect(() => none.pane.add()).toThrow(ShellApiError);
+    try {
+      none.pane.add();
+    } catch (error) {
+      expect((error as ShellApiError).code).toBe("no_host");
+    }
+    const noDoc = createNiriShellApi({
+      kinds: ["shell"],
+      addPane: () => null,
+      addPipe: () => null,
+      runAction: () => false,
+      closeAll: () => {},
+    });
+    try {
+      noDoc.pane.add();
+    } catch (error) {
+      const apiError = error as ShellApiError;
+      expect(apiError).toBeInstanceOf(ShellApiError);
+      expect(apiError.code).toBe("add_pane_failed");
+      expect(apiError.details).toEqual({ kind: "default" });
+    }
+  });
+
+  test("stateful global/sticky regexes and repeated searches are deterministic; legacy aliases are gone", () => {
+    const doc: LayoutDoc = createLayout({
+      layers: [{
+        id: "layer1",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            { kind: "pane", id: "p1", title: "Graph" },
+            { kind: "pane", id: "p2", title: "Graph view" },
+          ],
+        },
+      }],
+    });
+    const commands: unknown[] = [];
+    const api = createNiriShellApi({
+      kinds: ["shell"],
+      addPane: () => "p",
+      addPipe: () => "q",
+      runAction: () => true,
+      closeAll: () => {},
+      getDoc: () => doc,
+      dispatch: (batch) => {
+        commands.push(...batch);
+        return true;
+      },
+    });
+    const re = /graph/gi;
+    expect(api.pane.search(re).map((pane) => pane.id)).toEqual(["p1", "p2"]);
+    expect(api.pane.search(re).map((pane) => pane.id)).toEqual(["p1", "p2"]);
+    expect(api.pane.search({ kind: "pane", pipeId: "root" }).map((pane) => pane.id)).toEqual(["p1", "p2"]);
+    expect(api.pane.search({ unknownField: "x" } as never)).toEqual([]);
+    expect(api.pane.get()?.paneType).toBeUndefined();
+    expect("type" in (api.pane.get() ?? {})).toBe(false);
+    // Explicit undefined in patch is a no-op; present null clears.
+    api.pipe.set("root", { color: undefined } as unknown as Parameters<typeof api.pipe.set>[1]);
+    expect(commands).toEqual([]);
+    api.pipe.set("root", { color: null });
+    expect(commands).toContainEqual({
+      type: "set-pipe-traits",
+      pipeId: "root",
+      patches: [{ trait: "color", value: null }],
+    });
+    const maybeApi = api as unknown as Record<string, unknown>;
+    for (const legacy of ["addPane", "addPipe", "runAction", "close_all", "closeAll"]) {
+      expect(maybeApi[legacy]).toBeUndefined();
+    }
+    expect(api.pipe.closeChildren()).toMatchObject({ id: "root" });
+    expect(commands).toContainEqual({ type: "remove-pane", paneId: "p1" });
   });
 });

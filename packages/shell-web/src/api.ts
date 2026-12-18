@@ -9,6 +9,7 @@ import {
   nodeDisplayTitle,
   parentOf,
   resolvePipeTraits,
+  type PipeTraitPatch,
   type LayoutCommand,
   type LayoutDoc,
   type Layer,
@@ -31,6 +32,18 @@ import type {
 
 const defaultApiI18n = createI18n();
 
+/** Structured error thrown by shell API host/dispatch/patch failures. */
+export class ShellApiError extends Error {
+  readonly code: string;
+  readonly details: Record<string, unknown> | undefined;
+  constructor(code: string, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = "ShellApiError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
 export interface NiriShellApi {
   kinds: string[];
   help(): string;
@@ -51,6 +64,7 @@ export interface NiriShellApi {
     ungroup(target: PipeSearchQuery | string | RegExp): PipeInfo | null;
     add(kind?: string, options?: Omit<ShellPaneOptions, "pipeId">): PipeInfo | null;
     set(target: PipeSearchQuery | string | RegExp, patch: ShellPipePatch): PipeInfo | null;
+    closeChildren(target?: PipeSearchQuery | string | RegExp): PipeInfo | null;
   };
   layer: {
     search(query?: LayerSearchQuery | string | RegExp): LayerInfo[];
@@ -62,11 +76,6 @@ export interface NiriShellApi {
     list(): string[];
     run(actionId: string): boolean;
   };
-  addPane(kind?: string, options?: ShellPaneOptions): string;
-  addPipe(kind?: string, options?: Omit<ShellPaneOptions, "pipeId">): string;
-  runAction(actionId: string): boolean;
-  close_all(): void;
-  closeAll(): void;
 }
 
 type AnyRecord = Record<string, unknown>;
@@ -86,7 +95,8 @@ function matchesPattern(value: unknown, pattern: ShellTargetPattern | undefined,
   }
   if (pattern instanceof RegExp) {
     try {
-      return pattern.test(String(value ?? ""));
+      const flags = pattern.flags.replace(/[gy]/g, "");
+      return new RegExp(pattern.source, flags).test(String(value ?? ""));
     } catch {
       return false;
     }
@@ -114,9 +124,7 @@ function paneInfo(doc: LayoutDoc, pane: Pane): PaneInfo {
     kind: "pane",
     id: pane.id,
     title: pane.title ?? pane.id,
-    ...(pane.paneType !== undefined
-      ? { paneType: pane.paneType, type: pane.paneType }
-      : {}),
+    ...(pane.paneType !== undefined ? { paneType: pane.paneType } : {}),
     pipeId: parentOf(doc, pane.id),
     layerId: layer?.id ?? null,
     active: layer?.activePaneId === pane.id,
@@ -227,10 +235,7 @@ function allLayers(doc: LayoutDoc): LayerInfo[] {
 }
 
 function targetQuery(target: unknown): AnyRecord | null {
-  if (isRecord(target)) {
-    if (typeof target.id === "string" && target.kind !== undefined) return { id: target.id };
-    return target;
-  }
+  if (isRecord(target)) return target;
   if (typeof target === "string" || target instanceof RegExp || typeof target === "function") {
     return { __target: target };
   }
@@ -248,18 +253,24 @@ function matchesTargetFields(
       return matchesPattern(info.title ?? info.label, target, "include");
     }
     if (target instanceof RegExp) {
-      return target.test(String(info.title ?? info.label ?? "")) || target.test(String(info.id ?? ""));
+      const flags = target.flags.replace(/[gy]/g, "");
+      const re = new RegExp(target.source, flags);
+      return re.test(String(info.title ?? info.label ?? "")) || re.test(String(info.id ?? ""));
     }
     return matchesPattern(info, target);
   }
   for (const [key, pattern] of Object.entries(query)) {
     if (pattern === undefined) continue;
+    if (key === "kind") {
+      if (!matchesPattern(info.kind, pattern as ShellTargetPattern, "exact")) return false;
+      continue;
+    }
     if (key === "active" || key === "root" || key === "detached") {
       if (Boolean(info[key]) !== Boolean(pattern)) return false;
       continue;
     }
     if (key === "type") {
-      if (!matchesPattern(info.paneType ?? info.type, pattern as ShellTargetPattern)) return false;
+      if (!matchesPattern(info.paneType, pattern as ShellTargetPattern)) return false;
       continue;
     }
     if (key === "text") {
@@ -309,21 +320,69 @@ function filterLayers(doc: LayoutDoc, rawQuery?: LayerSearchQuery | string | Reg
 
 export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShellApi {
   const t = i18n ?? defaultApiI18n;
+  const fail = (
+    code: string,
+    key: string,
+    params?: Record<string, string | number | boolean | null | undefined>,
+    details?: Record<string, unknown>,
+  ): never => {
+    throw new ShellApiError(code, t.t(key, params), details);
+  };
   const requireHost = (): ShellHost => {
-    if (!host) throw new Error(t.t("shell.errors.noHost"));
-    return host;
+    if (!host) fail("no_host", "shell.errors.noHost");
+    return host!;
   };
   const getDoc = (): LayoutDoc | null => host?.getDoc?.() ?? null;
   const requireDoc = (): LayoutDoc => {
     const doc = getDoc();
-    if (!doc) throw new Error(t.t("shell.errors.noDoc"));
-    return doc;
+    if (!doc) fail("no_doc", "shell.errors.noDoc");
+    return doc!;
   };
-  const dispatch = (commands: LayoutCommand[]): void => {
+  const dispatch = (commands: readonly LayoutCommand[]): void => {
     const activeHost = requireHost();
-    if (!activeHost.dispatch) throw new Error(t.t("shell.errors.noDispatch"));
-    activeHost.dispatch(commands);
+    if (!activeHost.dispatch) fail("no_dispatch", "shell.errors.noDispatch");
+    activeHost.dispatch!(commands);
   };
+  const activePane = (doc: LayoutDoc): PaneInfo | null => {
+    const id = layerFirst(doc)?.activePaneId ?? null;
+    const node = id ? doc.nodes[id] : undefined;
+    return node?.kind === "pane" ? paneInfo(doc, node) : null;
+  };
+  const activePipe = (doc: LayoutDoc): PipeInfo | null => {
+    const activePaneId = layerFirst(doc)?.activePaneId ?? null;
+    if (activePaneId) {
+      let cursor = parentOf(doc, activePaneId);
+      while (cursor) {
+        const node = doc.nodes[cursor];
+        if (node?.kind === "pipe") return pipeInfo(doc, node);
+        cursor = parentOf(doc, cursor);
+      }
+    }
+    const root = layerFirst(doc)?.rootId;
+    const node = root ? doc.nodes[root] : undefined;
+    return node?.kind === "pipe" ? pipeInfo(doc, node) : null;
+  };
+  const activeLayerInfo = (doc: LayoutDoc): LayerInfo | null => {
+    const active = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
+    const index = active >= 0 ? active : 0;
+    const layer = doc.layers[index];
+    return layer ? layerInfo(doc, layer, index) : null;
+  };
+  const findPane = (
+    doc: LayoutDoc,
+    target?: PaneSearchQuery | string | RegExp,
+  ): PaneInfo | null =>
+    target === undefined ? activePane(doc) : (filterPanes(doc, target)[0] ?? null);
+  const findPipe = (
+    doc: LayoutDoc,
+    target?: PipeSearchQuery | string | RegExp,
+  ): PipeInfo | null =>
+    target === undefined ? activePipe(doc) : (filterPipes(doc, target)[0] ?? null);
+  const findLayer = (
+    doc: LayoutDoc,
+    target?: LayerSearchQuery | string | RegExp,
+  ): LayerInfo | null =>
+    target === undefined ? activeLayerInfo(doc) : (filterLayers(doc, target)[0] ?? null);
   const refreshPane = (id: string, fallback: PaneInfo | null): PaneInfo | null => {
     const doc = getDoc();
     const node = doc?.nodes[id];
@@ -352,11 +411,10 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         "  niri.pane.close(target) / niri.pane.add(kind?, options?) -> PaneInfo | null",
         "  niri.pipe.search(query?) / niri.pipe.list() -> PipeInfo[]",
         "  niri.pipe.get(target) / niri.pipe.activate(target) / niri.pipe.close(target) / niri.pipe.ungroup(target)",
-        "  niri.pipe.add(kind?, options?) / niri.pipe.set(target, { label?, color?, gap?, flow?, stripPosition?, maxLength?, defaultLength?, minLength?, newPaneType?, size? })",
+        "  niri.pipe.add(kind?, options?) / niri.pipe.set(target, { label?, color?, gap?, flow?, stripPosition?, maxLength?, defaultLength?, minLength?, newPaneType?, size? }) / niri.pipe.closeChildren(target?)",
         "  niri.layer.search(query?) / niri.layer.list() / niri.layer.get(target) / niri.layer.activate(target)",
         "  niri.action.list() / niri.action.run(actionId)",
         "  target = id | RegExp | { id?, title?, paneType?/type?, pipeId?, layerId?, text?, active? }",
-        "  legacy: niri.kinds, niri.addPane(), niri.addPipe(), niri.runAction(), niri.close_all()/niri.closeAll()",
         "  kinds: " + (host?.kinds?.join(", ") || "(none)"),
         "  actions: " + (host?.actions?.join(", ") || "(none)"),
       ].join("\n");
@@ -367,21 +425,16 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         return doc ? filterPanes(doc, query) : [];
       },
       list() {
-        return this.search();
+        const doc = getDoc();
+        return doc ? allPanes(doc) : [];
       },
       get(target) {
         const doc = getDoc();
-        if (!doc) return null;
-        if (target === undefined) {
-          const active = layerFirst(doc)?.activePaneId ?? null;
-          const node = active ? doc.nodes[active] : undefined;
-          return node?.kind === "pane" ? paneInfo(doc, node) : null;
-        }
-        return filterPanes(doc, target)[0] ?? null;
+        return doc ? findPane(doc, target) : null;
       },
       activate(target) {
         const doc = requireDoc();
-        const info = target === undefined ? this.get() : filterPanes(doc, target)[0] ?? null;
+        const info = findPane(doc, target);
         if (!info) return null;
         dispatch([{ type: "focus-pane", paneId: info.id }]);
         return { ...(refreshPane(info.id, info) ?? info), active: true };
@@ -395,12 +448,14 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
       },
       add(kind, options = {}) {
         const id = requireHost().addPane(kind, options);
-        if (!id) return null;
-        return refreshPane(id, {
+        if (!id) {
+          fail("add_pane_failed", "shell.errors.addPaneFailed", { kind: kind ?? "default" }, { kind: kind ?? "default" });
+        }
+        return refreshPane(id!, {
           kind: "pane",
-          id,
-          title: options.title ?? id,
-          ...(kind !== undefined ? { paneType: kind, type: kind } : {}),
+          id: id!,
+          title: options.title ?? id!,
+          ...(kind !== undefined ? { paneType: kind } : {}),
           pipeId: options.pipeId ?? null,
           layerId: getDoc()?.activeLayerId ?? null,
           active: true,
@@ -415,37 +470,18 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         return doc ? filterPipes(doc, query) : [];
       },
       list() {
-        return this.search();
+        const doc = getDoc();
+        return doc ? allPipes(doc) : [];
       },
       get(target) {
         const doc = getDoc();
-        if (!doc) return null;
-        if (target === undefined) {
-          const activePane = layerFirst(doc)?.activePaneId ?? null;
-          if (activePane) {
-            let cursor = parentOf(doc, activePane);
-            while (cursor) {
-              const node = doc.nodes[cursor];
-              if (node?.kind === "pipe") return pipeInfo(doc, node);
-              cursor = parentOf(doc, cursor);
-            }
-          }
-          const root = layerFirst(doc)?.rootId;
-          const node = root ? doc.nodes[root] : undefined;
-          return node?.kind === "pipe" ? pipeInfo(doc, node) : null;
-        }
-        return filterPipes(doc, target)[0] ?? null;
+        return doc ? findPipe(doc, target) : null;
       },
       activate(target) {
         const doc = requireDoc();
-        const info = target === undefined ? this.get() : filterPipes(doc, target)[0] ?? null;
+        const info = findPipe(doc, target);
         if (!info) return null;
-        const layer = layerOfNode(doc, info.id);
-        const paneId =
-          (layer ? firstPaneInSubtree(doc, info.id) : null) ??
-          (info.id && doc.nodes[info.id]?.kind === "pipe"
-            ? firstPaneInSubtree(doc, info.id)
-            : null);
+        const paneId = firstPaneInSubtree(doc, info.id);
         if (!paneId) return null;
         dispatch([{ type: "focus-pane", paneId }]);
         return { ...(refreshPipe(info.id, info) ?? info), active: true };
@@ -454,7 +490,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const doc = requireDoc();
         const info = filterPipes(doc, target)[0];
         if (!info) return null;
-        if (info.root) throw new Error(t.t("shell.errors.rootPipe", { action: "close" }));
+        if (info.root) fail("root_pipe", "shell.errors.rootPipe", { action: "close" }, { action: "close", pipeId: info.id });
         dispatch([{ type: "remove-pipe", pipeId: info.id }]);
         return info;
       },
@@ -462,81 +498,87 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const doc = requireDoc();
         const info = filterPipes(doc, target)[0];
         if (!info) return null;
-        if (info.root) throw new Error(t.t("shell.errors.rootPipe", { action: "ungroup" }));
+        if (info.root) fail("root_pipe", "shell.errors.rootPipe", { action: "ungroup" }, { action: "ungroup", pipeId: info.id });
         dispatch([{ type: "dissolve-pipe", pipeId: info.id }]);
         return info;
       },
       add(kind, options = {}) {
         const id = requireHost().addPipe(kind, options);
-        if (!id) return null;
-        return refreshPipe(id, null);
+        if (!id) {
+          fail("add_pipe_failed", "shell.errors.addPipeFailed", { kind: kind ?? "default" }, { kind: kind ?? "default" });
+        }
+        return refreshPipe(id!, {
+          kind: "pipe",
+          id: id!,
+          label: options.title ?? id!,
+          title: options.title ?? id!,
+          flowAxis: "x",
+          flow: "scroll",
+          root: false,
+          active: true,
+          parentId: null,
+          layerId: getDoc()?.activeLayerId ?? null,
+          children: [],
+          gap: null,
+          stripPosition: "bottom",
+          maxLength: "100%",
+          defaultLength: "fit",
+          minLength: null,
+          newPaneType: "shell",
+          ...(options.size !== undefined ? { size: options.size } : {}),
+        });
       },
       set(target, patch) {
         const doc = requireDoc();
         const info = filterPipes(doc, target)[0];
         if (!info) return null;
+        const traitPatches: PipeTraitPatch[] = [];
+        if (patch.label !== undefined) traitPatches.push({ trait: "label", value: patch.label });
+        if (patch.color !== undefined) traitPatches.push({ trait: "color", value: patch.color });
+        if (patch.gap !== undefined) traitPatches.push({ trait: "gap", value: patch.gap });
+        if (patch.flow !== undefined) traitPatches.push({ trait: "flow", value: patch.flow });
+        if (patch.stripPosition !== undefined) {
+          traitPatches.push({ trait: "stripPosition", value: patch.stripPosition });
+        }
+        if (patch.maxLength !== undefined) {
+          traitPatches.push({ trait: "maxLength", value: patch.maxLength });
+        }
+        if (patch.defaultLength !== undefined) {
+          traitPatches.push({ trait: "defaultLength", value: patch.defaultLength });
+        }
+        if (patch.minLength !== undefined) {
+          traitPatches.push({ trait: "minLength", value: patch.minLength });
+        }
+        if (patch.newPaneType !== undefined) {
+          traitPatches.push({ trait: "newPaneType", value: patch.newPaneType });
+        }
         const commands: LayoutCommand[] = [];
-        const meta: {
-          label?: string | null;
-          color?: string | null;
-          gap?: number | null;
-        } = {};
-        let hasMeta = false;
-        if ("label" in patch) {
-          meta.label = patch.label ?? null;
-          hasMeta = true;
+        if (traitPatches.length > 0) {
+          commands.push({ type: "set-pipe-traits", pipeId: info.id, patches: traitPatches });
         }
-        if ("color" in patch) {
-          meta.color = patch.color ?? null;
-          hasMeta = true;
+        if (patch.size !== undefined) {
+          commands.push({ type: "set-node-size", nodeId: info.id, size: patch.size });
         }
-        if ("gap" in patch) {
-          meta.gap = patch.gap ?? null;
-          hasMeta = true;
-        }
-        if (hasMeta) {
-          commands.push({ type: "set-pipe-meta", pipeId: info.id, ...meta });
-        }
-        if ("flow" in patch) {
-          commands.push({ type: "set-pipe-flow", pipeId: info.id, flow: patch.flow ?? null });
-        }
-        if ("stripPosition" in patch) {
-          commands.push({
-            type: "set-pipe-strip-position",
-            pipeId: info.id,
-            position: patch.stripPosition ?? null,
-          });
-        }
-        if ("maxLength" in patch) {
-          commands.push({
-            type: "set-pipe-max-length",
-            pipeId: info.id,
-            maxLength: patch.maxLength ?? null,
-          });
-        }
-        if ("defaultLength" in patch) {
-          commands.push({
-            type: "set-pipe-default-length",
-            pipeId: info.id,
-            defaultLength: (patch.defaultLength ?? null) as never,
-          });
-        }
-        if ("minLength" in patch) {
-          commands.push({
-            type: "set-pipe-min-length",
-            pipeId: info.id,
-            minLength: patch.minLength ?? null,
-          });
-        }
-        if ("newPaneType" in patch) {
-          commands.push({
-            type: "set-pipe-new-pane-type",
-            pipeId: info.id,
-            newPaneType: patch.newPaneType ?? null,
-          });
-        }
-        if ("size" in patch) {
-          commands.push({ type: "set-node-size", nodeId: info.id, size: patch.size ?? null });
+        if (commands.length > 0) dispatch(commands);
+        return refreshPipe(info.id, info);
+      },
+      closeChildren(target) {
+        const doc = requireDoc();
+        const info =
+          target === undefined
+            ? (() => {
+                const rootId = layerFirst(doc)?.rootId;
+                const node = rootId ? doc.nodes[rootId] : undefined;
+                return node?.kind === "pipe" ? pipeInfo(doc, node) : null;
+              })()
+            : findPipe(doc, target);
+        if (!info) return null;
+        const commands: LayoutCommand[] = [];
+        for (const childId of info.children) {
+          const child = doc.nodes[childId];
+          if (!child) continue;
+          if (child.kind === "pane") commands.push({ type: "remove-pane", paneId: child.id });
+          else commands.push({ type: "remove-pipe", pipeId: child.id });
         }
         if (commands.length > 0) dispatch(commands);
         return refreshPipe(info.id, info);
@@ -548,22 +590,16 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         return doc ? filterLayers(doc, query) : [];
       },
       list() {
-        return this.search();
+        const doc = getDoc();
+        return doc ? allLayers(doc) : [];
       },
       get(target) {
         const doc = getDoc();
-        if (!doc) return null;
-        if (target === undefined) {
-          const active = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
-          const index = active >= 0 ? active : 0;
-          const layer = doc.layers[index];
-          return layer ? layerInfo(doc, layer, index) : null;
-        }
-        return filterLayers(doc, target)[0] ?? null;
+        return doc ? findLayer(doc, target) : null;
       },
       activate(target) {
         const doc = requireDoc();
-        const info = target === undefined ? this.get() : filterLayers(doc, target)[0] ?? null;
+        const info = findLayer(doc, target);
         if (!info) return null;
         dispatch([{ type: "focus-layer", layerId: info.id }]);
         return refreshLayer(info.id, { ...info, active: true });
@@ -576,31 +612,6 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
       run(actionId) {
         return requireHost().runAction(actionId);
       },
-    },
-    addPane(kind, options = {}) {
-      // Omitted kind is resolved by the host from the target pipe's inherited
-      // newPaneType trait (default JS shell); never hardcode a host kind here.
-      const id = requireHost().addPane(kind, options);
-      if (!id) {
-        throw new Error(t.t("shell.errors.addPaneFailed", { kind: kind ?? "default" }));
-      }
-      return id;
-    },
-    addPipe(kind, options = {}) {
-      const id = requireHost().addPipe(kind, options);
-      if (!id) {
-        throw new Error(t.t("shell.errors.addPipeFailed", { kind: kind ?? "default" }));
-      }
-      return id;
-    },
-    runAction(actionId) {
-      return requireHost().runAction(actionId);
-    },
-    close_all() {
-      requireHost().closeAll();
-    },
-    closeAll() {
-      requireHost().closeAll();
     },
   };
 }

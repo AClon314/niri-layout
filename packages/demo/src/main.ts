@@ -253,6 +253,14 @@ const INTERACTION: InteractionConfig = {
   dragSource: "header",
   dragPreview: dragPreviewMode,
   resizeStep: 40,
+  onDragOut(info) {
+    const docNow = history.doc;
+    const paneId = info.isPipe ? firstPaneInSubtree(docNow, info.nodeId) : info.nodeId;
+    if (!paneId) return false;
+    commit(`focus-pane ${paneId}`, [{ type: "focus-pane", paneId }]);
+    openPopout(info.popout);
+    return true;
+  },
 };
 
 const GROUP_PRESETS: readonly { label: string; color: string }[] = [
@@ -653,7 +661,6 @@ function restoreFocusIfLost(): void {
 
 /** Commands coming from the renderer (pointer, keyboard, strip chip / "+"). */
 function onLayoutCommand(command: LayoutCommand): void {
-  if (command.type === "scroll") return; // runtime-only, never enters the doc
   if (!history.apply(command, describe(command))) return;
   lastCommand = describe(command);
   handle.update(history.doc);
@@ -686,7 +693,7 @@ interface InsertPaneRequest {
 /**
  * Single creation primitive for every "new tab/pane" entry point in the demo:
  * empty-space click, Alt+T/toolbar add, strip/settings "+", JS shell
- * niri.addPane()/addPipe() and pop-out windows. Explicit kinds win; otherwise
+ * niri.pane.add()/pipe.add() and pop-out windows. Explicit kinds win; otherwise
  * the target pipe's inherited `newPaneType` trait is used (default JS shell).
  */
 function insertNewPane(request: InsertPaneRequest = {}): string | null {
@@ -726,7 +733,7 @@ function renamePipe(pipeId: NodeId): void {
   if (next === null) return;
   const label = next.trim();
   if (!label || label === pipe.label) return;
-  commit(`set-pipe-meta ${pipeId} ${label}`, [{ type: "set-pipe-meta", pipeId, label }]);
+  commit(`set-pipe-meta ${pipeId} ${label}`, [{ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: label }] }]);
 }
 
 function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneLaunchOptions, "pipeId"> = {}): string | null {
@@ -2302,6 +2309,7 @@ handle = mountLayout(layoutEl, {
   onPipeRenameRequest(pipeId) {
     renamePipe(pipeId);
   },
+  onResetAll: resetDemo,
   pipeSettingsTabs(_pipe, context) {
     if (!context.root) return [];
     return [

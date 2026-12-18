@@ -1146,15 +1146,6 @@ export function planPipeExpandOverrides(
   return { sizes, crossSizes };
 }
 
-/** Flow-axis-only expand plan (kept for callers that only need `sizes`). */
-export function planPipeExpand(
-  doc: LayoutDoc,
-  targetId: NodeId,
-  optionsInput: Partial<LayoutOptions> = {},
-): Record<NodeId, number> {
-  return planPipeExpandOverrides(doc, targetId, optionsInput).sizes ?? {};
-}
-
 /** Extent a node currently occupies along its parent's flow axis. */
 export function nodeExtent(geometry: LayoutGeometry, nodeId: NodeId): number | null {
   const box = geometry.byId.get(nodeId);

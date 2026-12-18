@@ -112,9 +112,12 @@ export const LAYOUT_STYLES = `
   --layout-scroll-padding: 4px;
   --layout-header-size: var(--_nl-density-header);
   --layout-control-size: var(--_nl-density-control);
+  /* Upper bound for resizable settings-pane heights; double-click restores
+     the natural max-content/fit-content height. */
+  --layout-settings-pane-max-height: max-content;
   /* Splitter/edge drag hit-box thickness, derived from density by calc so
      compact/default/touch scale automatically. */
-  --layout-edge-hit-size: calc(var(--layout-control-size) * 0.65);
+  --layout-edge-hit-size: calc(var(--layout-control-size) * 0.8);
   --layout-radius: 10px;
   --layout-transition: 150ms;
   --layout-camera-duration: 180ms;
@@ -1215,6 +1218,7 @@ export const LAYOUT_STYLES = `
   width: 100%;
   height: auto;
   min-height: 0;
+  max-height: var(--layout-settings-pane-max-height, max-content);
   display: flex;
   flex-direction: column;
   transform: none;
@@ -1285,6 +1289,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-embed-tab { cursor: pointer; }
 /* Non-root settings jump-to-root button: compact outline button matching the
    JS shell Clear button (no UA link blue/underline even before CSS loads). */
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all,
 .nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-root-link {
   appearance: none;
   flex: 0 0 auto;
@@ -1305,9 +1310,11 @@ export const LAYOUT_STYLES = `
   cursor: pointer;
   transition: border-color 120ms ease;
 }
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all:hover,
 .nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-root-link:hover {
   border-color: var(--layout-accent);
 }
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all:focus-visible,
 .nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-root-link:focus-visible {
   outline: 2px solid var(--layout-accent);
   outline-offset: 1px;
@@ -1355,6 +1362,16 @@ export const LAYOUT_STYLES = `
   line-height: 1.35;
 }
 .nl-root .nl-pipe-settings-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--layout-ui-gap) * .65);
+  min-width: 0;
+}
+.nl-root .nl-pipe-settings-pane-types {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.nl-root .nl-pipe-settings-radio-row {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--layout-ui-gap) * .65);

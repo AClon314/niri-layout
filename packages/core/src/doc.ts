@@ -76,6 +76,15 @@ export type TitleDoubleClickAction = "niri" | "web" | "screen";
 export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 
 /**
+ * Global drag-out behavior: when a pane/pipe/tab is dragged outside the
+ * layout root, `"none"` (default, omitted) keeps the in-layout detach/wrap
+ * behavior; `"layer" | "pip" | "window" | "tab"` asks the host to pop the
+ * dragged branch out with that surface method. Global, not inherited.
+ */
+export type DragOutPopoutAction = "none" | "layer" | "pip" | "window" | "tab";
+export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "none";
+
+/**
  * Global visual layout mode for tab strips. `false` (default, omitted): every
  * multi-child pipe (and horizontal root) shows its own strip. `true`: only the
  * layer root renders a strip; nested group pipes hide their strips to avoid
@@ -254,6 +263,8 @@ export interface LayoutDoc {
   doubleClickInterval?: number;
   /** Global long-press duration in ms for mouse/touch/pen (default 500 / omitted). */
   longPressDuration?: number;
+  /** Global drag-out surface choice (default `"none"` / omitted = keep in-layout detach). */
+  dragOutPopout?: DragOutPopoutAction;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -315,6 +326,8 @@ export interface CreateLayoutInput {
   doubleClickInterval?: number;
   /** Global long-press duration in ms (default 500). */
   longPressDuration?: number;
+  /** Global drag-out surface choice (default `"none"`). */
+  dragOutPopout?: DragOutPopoutAction;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -634,6 +647,14 @@ export function resolveDoubleClickInterval(doc: LayoutDoc): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
     : DEFAULT_DOUBLE_CLICK_INTERVAL;
+}
+
+/** Global drag-out surface choice (default `"none"` = keep in-layout detach). */
+export function resolveDragOutPopout(doc: LayoutDoc): DragOutPopoutAction {
+  const value = doc.dragOutPopout;
+  return value === "layer" || value === "pip" || value === "window" || value === "tab"
+    ? value
+    : DEFAULT_DRAG_OUT_POPOUT;
 }
 
 /** Global long-press hold duration (ms), default 500. */

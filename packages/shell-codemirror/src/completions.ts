@@ -18,19 +18,7 @@ const FALLBACK_KINDS = [
   "blank",
 ] as const;
 
-const NIRI_MEMBER_NAMES = [
-  "pane",
-  "pipe",
-  "layer",
-  "action",
-  "help",
-  "kinds",
-  "addPane",
-  "addPipe",
-  "runAction",
-  "close_all",
-  "closeAll",
-] as const;
+const NIRI_MEMBER_NAMES = ["pane", "pipe", "layer", "action", "help", "kinds"] as const;
 const CONSOLE_MEMBER_NAMES = ["log", "info", "warn", "error", "debug", "table"] as const;
 const GLOBAL_MEMBER_NAMES = ["niri", "console", "print"] as const;
 const OPTION_KEYS_NAMES = ["id", "title", "size", "pipeId"] as const;
@@ -129,10 +117,10 @@ export function createNiriCompletionSource(
   );
 
   return (context: CompletionContext): CompletionResult | null => {
-    // First string argument of niri.addPane(...) / niri.addPipe(...): kinds.
+    // First string argument of niri.pane.add(...) / niri.pipe.add(...): kinds.
     const kindArg = quoteContentMatch(
       context,
-      /\bniri\.(?:addPane|addPipe)\(\s*["'][^"']*$/,
+      /\bniri\.(?:pane|pipe)\.add\(\s*["'][^"']*$/,
     );
     if (kindArg) {
       return {
@@ -142,8 +130,8 @@ export function createNiriCompletionSource(
       };
     }
 
-    // First string argument of niri.runAction(...): host action ids.
-    const actionArg = quoteContentMatch(context, /\bniri\.runAction\(\s*["'][^"']*$/);
+    // First string argument of niri.action.run(...): host action ids.
+    const actionArg = quoteContentMatch(context, /\bniri\.action\.run\(\s*["'][^"']*$/);
     if (actionArg && actionsCompletion.length > 0) {
       return {
         from: actionArg.from,
@@ -170,9 +158,9 @@ export function createNiriCompletionSource(
       };
     }
 
-    // Option object keys inside niri.addPane({ ... }) / niri.addPipe({ ... }).
+    // Option object keys inside niri.pane.add({ ... }) / niri.pipe.add({ ... }).
     const optionsObject = context.matchBefore(
-      /\bniri\.add(?:Pane|Pipe)\([^)\n]*\{\s*(?:[\w$]+\s*:\s*[^,}\n]+,\s*)*[\w$]*$/,
+      /\bniri\.(?:pane|pipe)\.add\([^)\n]*\{\s*(?:[\w$]+\s*:\s*[^,}\n]+,\s*)*[\w$]*$/,
     );
     if (optionsObject) {
       const typed = /[\w$]*$/.exec(optionsObject.text)?.[0] ?? "";

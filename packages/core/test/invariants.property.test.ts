@@ -14,6 +14,7 @@ import {
   type LayoutCommand,
   type LayoutDoc,
   type LayoutNode,
+  type PipeTraitPatch,
   type Layer,
   type Pane,
   type Pipe,
@@ -161,7 +162,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       return { type: "set-node-size", nodeId: anyNodeId, size };
     }
     case 8:
-      return { type: "set-pipe-flow", pipeId, flow: item.flag ? "tabs" : "scroll" };
+      return { type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "flow", value: item.flag ? "tabs" : "scroll" }] };
     case 9: {
       const id = fresh("NP");
       const children: string[] = [];
@@ -194,46 +195,32 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       return { type: "remove-pipe", pipeId };
     case 11:
       return { type: "move-pipe", pipeId, parentId: pick(pipes, item.b) ?? "missing", index };
-    case 12:
-      return {
-        type: "set-pipe-meta",
-        pipeId,
-        ...(item.flag ? { label: `L${item.b}` } : { label: null }),
-        ...(item.c % 2 === 0 ? { color: `c${item.c}` } : {}),
-      };
+    case 12: {
+      const patches: PipeTraitPatch[] = [
+        { trait: "label", value: item.flag ? `L${item.b}` : null },
+      ];
+      if (item.c % 2 === 0) patches.push({ trait: "color", value: `c${item.c}` });
+      return { type: "set-pipe-traits", pipeId, patches };
+    }
     case 13:
       return item.flag
-        ? { type: "set-pipe-meta", pipeId, label: null }
-        : { type: "set-pipe-meta", pipeId, color: item.c % 3 === 0 ? null : `C${item.c}` };
-    case 14: {
-      const rootId = fresh("NR");
-      const nodes: Record<string, LayoutNode> = {};
-      if (item.c % 3 === 0) {
-        nodes[rootId] = makePane(rootId);
-      } else {
-        const childId = fresh("NP");
-        nodes[childId] = makePane(childId);
-        const node: Pipe = {
-          kind: "pipe",
-          id: rootId,
-          flowAxis: item.c % 2 === 0 ? "x" : "y",
-          children: [childId],
-        };
-        if (item.flag) node.label = "Subtree";
-        nodes[rootId] = node;
-      }
-      return { type: "insert-nodes", nodes, rootId, parentId: pipeId, index };
-    }
-    case 15: {
-      const rootId = fresh("NP");
+        ? { type: "set-pipe-traits", pipeId, patches: [{ trait: "label", value: null }] }
+        : { type: "set-pipe-traits", pipeId, patches: [{ trait: "color", value: item.c % 3 === 0 ? null : `C${item.c}` }] };
+    case 14:
       return {
-        type: "insert-nodes",
-        nodes: { [rootId]: makePane(rootId) },
-        rootId,
-        parentId: anyNodeId,
-        index,
+        type: "set-pipe-traits",
+        pipeId,
+        patches: [
+          { trait: "gap", value: item.flag ? item.b * 4 : null },
+          { trait: "stripPosition", value: item.c % 2 === 0 ? "top" : null },
+        ],
       };
-    }
+    case 15:
+      return {
+        type: "set-pipe-traits",
+        pipeId: item.flag ? "missing" : pipeId,
+        patches: [{ trait: "maxLength", value: item.c % 3 === 0 ? null : `${(item.b + 1) * 10}%` }],
+      };
     case 16: {
       const rootId = fresh("LR");
       const firstId = fresh("LP");
@@ -279,8 +266,8 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       };
     case 21:
       return item.flag
-        ? { type: "scroll", pipeId, left: item.b * 10, top: item.c * 7 }
-        : { type: "set-pipe-flow", pipeId: "no-such-pipe", flow: "tabs" };
+        ? { type: "set-pipe-traits", pipeId, patches: [{ trait: "flow", value: "tabs" }] }
+        : { type: "set-pipe-traits", pipeId: "no-such-pipe", patches: [{ trait: "flow", value: "tabs" }] };
     case 23:
       return {
         type: "wrap-pane",
@@ -337,11 +324,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
         mode: item.flag ? "bogus" : item.c % 3 === 0 ? "web" : item.c % 3 === 1 ? "screen" : "niri",
       } as LayoutCommand;
     case 29:
-      return {
-        type: "set-pipe-new-pane-type",
-        pipeId: item.flag ? "missing" : pipeId,
-        newPaneType: item.b % 3 === 0 ? null : item.c % 2 === 0 ? "graph" : "",
-      };
+      return { type: "set-pipe-traits", pipeId: item.flag ? "missing" : pipeId, patches: [{ trait: "newPaneType", value: item.b % 3 === 0 ? null : item.c % 2 === 0 ? "graph" : "" }] };
     default:
       return {
         type: "focus-pane",
@@ -444,8 +427,8 @@ function assertGeometry(doc: LayoutDoc): void {
         expect(box.stripHeight).toBe(pipeHasStrip(node, isRoot) ? options.headerSize : 0);
         expect(box.label).toBe(node.label);
         expect(box.color).toBe(node.color);
-        const innerWidth = box.width;
-        const innerHeight = box.height - box.stripHeight;
+        const innerWidth = box.inner.width;
+        const innerHeight = box.inner.height;
         const axis = box.flowAxis!;
         if (axis === "x") {
           expect(box.contentHeight).toBeCloseTo(innerHeight, 6);
@@ -490,8 +473,8 @@ function assertGeometry(doc: LayoutDoc): void {
         .map((childId) => geometry.byId.get(childId))
         .filter((child): child is NonNullable<typeof child> => child !== undefined);
       const axis = box.flowAxis!;
-      const innerWidth = box.width;
-      const innerHeight = box.height - box.stripHeight;
+      const innerWidth = box.inner.width;
+      const innerHeight = box.inner.height;
       const content = axis === "x" ? box.contentWidth : box.contentHeight;
       const expectedPipe = doc.nodes[box.id];
       if (expectedPipe?.kind === "pipe") {
@@ -522,8 +505,8 @@ function assertGeometry(doc: LayoutDoc): void {
             expect(child.width).toBeGreaterThan(0);
             expect(child.width).toBeLessThanOrEqual(innerWidth + 1e-6);
           }
-          expect(child.x).toBeCloseTo(box.x, 6);
-          expect(child.y).toBeCloseTo(box.y, 6);
+          expect(child.x).toBeCloseTo(box.inner.x, 6);
+          expect(child.y).toBeCloseTo(box.inner.y, 6);
         }
         continue;
       }
@@ -531,7 +514,7 @@ function assertGeometry(doc: LayoutDoc): void {
 
       let previousEnd = 0;
       for (const child of children) {
-        const start = axis === "x" ? child.x - box.x : child.y - box.y;
+        const start = axis === "x" ? child.x - box.inner.x : child.y - box.inner.y;
         const extent = axis === "x" ? child.width : child.height;
         // Inside the content track and not overlapping the previous sibling.
         expect(start).toBeGreaterThanOrEqual(-1e-6);
@@ -544,13 +527,13 @@ function assertGeometry(doc: LayoutDoc): void {
         if (axis === "x") {
           expect(child.height).toBeGreaterThan(0);
           expect(child.height).toBeLessThanOrEqual(innerHeight + 1e-6);
-          expect(child.y).toBeGreaterThanOrEqual(box.y - 1e-6);
-          expect(child.y + child.height).toBeLessThanOrEqual(box.y + innerHeight + 1e-6);
+          expect(child.y).toBeGreaterThanOrEqual(box.inner.y - 1e-6);
+          expect(child.y + child.height).toBeLessThanOrEqual(box.inner.y + innerHeight + 1e-6);
         } else {
           expect(child.width).toBeGreaterThan(0);
           expect(child.width).toBeLessThanOrEqual(innerWidth + 1e-6);
-          expect(child.x).toBeGreaterThanOrEqual(box.x - 1e-6);
-          expect(child.x + child.width).toBeLessThanOrEqual(box.x + innerWidth + 1e-6);
+          expect(child.x).toBeGreaterThanOrEqual(box.inner.x - 1e-6);
+          expect(child.x + child.width).toBeLessThanOrEqual(box.inner.x + innerWidth + 1e-6);
         }
 
         if (child.kind === "pane") {

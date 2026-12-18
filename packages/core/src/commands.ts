@@ -31,6 +31,7 @@ import {
   resolvePipeTraits,
   resolveResizeMode,
   resolveSingleTabsBar,
+  DEFAULT_DRAG_OUT_POPOUT,
   DEFAULT_DOUBLE_CLICK_INTERVAL,
   DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_NEW_PANE_TYPE,
@@ -38,6 +39,7 @@ import {
   type DefaultLength,
   type MinLength,
   type TitleDoubleClickAction,
+  type DragOutPopoutAction,
   type Layer,
   type LayerId,
   type LayerStyle,
@@ -55,6 +57,29 @@ import {
   type StripPosition,
 } from "./doc.ts";
 import { sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
+
+/** Tagged trait patch for the single `set-pipe-trait` command. */
+export type PipeTraitPatch =
+  | { trait: "label"; value: string | null }
+  | { trait: "color"; value: string | null }
+  | { trait: "flow"; value: "scroll" | "tabs" | null }
+  | { trait: "gap"; value: number | null }
+  | { trait: "stripPosition"; value: StripPosition | null }
+  | { trait: "maxLength"; value: MaxLength | null }
+  | { trait: "defaultLength"; value: DefaultLength | null }
+  | { trait: "minLength"; value: MinLength | null }
+  | { trait: "newPaneType"; value: string | null }
+  | {
+      trait:
+        | "flow"
+        | "gap"
+        | "stripPosition"
+        | "maxLength"
+        | "defaultLength"
+        | "minLength"
+        | "newPaneType";
+      inherit: true;
+    };
 
 export type LayoutCommand =
   | { type: "insert-pane"; pane: Pane; parentId: NodeId; index?: number }
@@ -97,59 +122,14 @@ export type LayoutCommand =
       secondSize: number;
     }
   | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
-  | { type: "set-pipe-flow"; pipeId: PipeId; flow: "scroll" | "tabs" | null; inherit?: boolean }
+  | { type: "set-pipe-traits"; pipeId: PipeId; patches: readonly PipeTraitPatch[] }
   | { type: "set-resize-mode"; mode: ResizeMode }
   | { type: "set-title-double-click"; mode: TitleDoubleClickAction }
+  | { type: "set-drag-out-popout"; popout: DragOutPopoutAction }
   | { type: "set-single-tabs-bar"; enabled: boolean }
   | { type: "set-double-click-interval"; interval: number }
   | { type: "set-long-press-duration"; duration: number }
-  | {
-      type: "set-pipe-new-pane-type";
-      pipeId: PipeId;
-      newPaneType: string | null;
-      inherit?: boolean;
-    }
-  | {
-      type: "set-pipe-strip-position";
-      pipeId: PipeId;
-      position: StripPosition | null;
-      inherit?: boolean;
-    }
-  | {
-      type: "set-pipe-max-length";
-      pipeId: PipeId;
-      maxLength: MaxLength | null;
-      inherit?: boolean;
-    }
-  | {
-      type: "set-pipe-default-length";
-      pipeId: PipeId;
-      defaultLength: DefaultLength | null;
-      inherit?: boolean;
-    }
-  | {
-      type: "set-pipe-min-length";
-      pipeId: PipeId;
-      minLength: MinLength | null;
-      inherit?: boolean;
-    }
-  | {
-      type: "set-pipe-meta";
-      pipeId: PipeId;
-      label?: string | null;
-      color?: string | null;
-      gap?: number | null;
-      /** Delete the explicit gap so the pipe inherits its parent gap again. */
-      inherit?: boolean;
-    }
   | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
-  | {
-      type: "insert-nodes";
-      nodes: Record<NodeId, LayoutNode>;
-      rootId: NodeId;
-      parentId: NodeId;
-      index?: number;
-    }
   | { type: "remove-pipe"; pipeId: PipeId }
   | { type: "dissolve-pipe"; pipeId: PipeId }
   | { type: "move-pipe"; pipeId: PipeId; parentId: NodeId; index?: number }
@@ -158,8 +138,15 @@ export type LayoutCommand =
   | { type: "move-layer"; layerId: LayerId; index: number }
   | { type: "focus-layer"; layerId: LayerId }
   | { type: "set-layer-style"; layerId: LayerId; style: LayerStyle }
-  | { type: "set-layer-detached"; layerId: LayerId; detached: boolean }
-  | { type: "scroll"; pipeId: PipeId; left: number; top: number };
+  | { type: "set-layer-detached"; layerId: LayerId; detached: boolean };
+
+/** Runtime-only scroll command, separate from the undoable document union. */
+export interface LayoutRuntimeCommand {
+  type: "scroll";
+  pipeId: PipeId;
+  left: number;
+  top: number;
+}
 
 /** Command-visible constraints. */
 export interface CommandBounds {
@@ -251,9 +238,13 @@ export function clampPipeSize(value: number, bounds: CommandBounds): number {
   return Math.min(bounds.maxPipeSize, Math.max(bounds.minPipeSize, value));
 }
 
-/** Runtime-only commands the adapter applies; the reducer leaves the doc alone. */
-export function isRuntimeCommand(command: LayoutCommand): boolean {
-  return command.type === "scroll";
+/** Type guard for runtime-only commands kept outside undo history. */
+export function isRuntimeCommand(command: unknown): command is LayoutRuntimeCommand {
+  return (
+    typeof command === "object" &&
+    command !== null &&
+    (command as { type?: unknown }).type === "scroll"
+  );
 }
 
 /** Focus-only commands: they can be excluded from undo history. */
@@ -472,20 +463,121 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       }
       return null;
     }
-    case "set-pipe-flow":
-      if (!getPipe(doc, command.pipeId)) return `set-pipe-flow: unknown pipe ${command.pipeId}`;
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-flow: inherit must be boolean";
+    case "set-pipe-traits": {
+      if (!getPipe(doc, command.pipeId)) {
+        return `set-pipe-traits: unknown pipe ${command.pipeId}`;
       }
-      if (
-        !command.inherit &&
-        command.flow !== "scroll" &&
-        command.flow !== "tabs" &&
-        command.flow !== null
-      ) {
-        return 'set-pipe-flow: flow must be "scroll" | "tabs" | null';
+      if (!Array.isArray(command.patches)) {
+        return "set-pipe-traits: patches must be an array";
+      }
+      const allowed = new Set([
+        "label",
+        "color",
+        "flow",
+        "gap",
+        "stripPosition",
+        "maxLength",
+        "defaultLength",
+        "minLength",
+        "newPaneType",
+      ]);
+      const inheritable = new Set([
+        "flow",
+        "gap",
+        "stripPosition",
+        "maxLength",
+        "defaultLength",
+        "minLength",
+        "newPaneType",
+      ]);
+      const seen = new Set<string>();
+      for (const rawPatch of command.patches) {
+        const patch = rawPatch as Record<string, unknown> | null | undefined;
+        if (!patch || typeof patch !== "object" || typeof patch.trait !== "string") {
+          return "set-pipe-traits: patch must contain a trait";
+        }
+        const trait = patch.trait as string;
+        if (!allowed.has(trait)) return `set-pipe-traits: unknown trait ${trait}`;
+        if (seen.has(trait)) return `set-pipe-traits: duplicate trait ${trait}`;
+        seen.add(trait);
+        if ("inherit" in patch) {
+          if (patch.inherit !== true) return "set-pipe-traits: inherit must be true";
+          if (!inheritable.has(trait)) return `set-pipe-traits: ${trait} cannot inherit`;
+          if ("value" in patch) {
+            return "set-pipe-traits: inherit cannot be combined with value";
+          }
+          continue;
+        }
+        if (!("value" in patch)) {
+          return "set-pipe-traits: patch must contain value or inherit";
+        }
+        const value = patch.value;
+        let error: string | null = null;
+        switch (trait) {
+          case "label":
+            error =
+              value === null || typeof value === "string"
+                ? null
+                : "set-pipe-traits: label must be a string or null";
+            break;
+          case "color":
+            error =
+              value === null || typeof value === "string"
+                ? null
+                : "set-pipe-traits: color must be a string or null";
+            break;
+          case "flow":
+            error =
+              value === null || value === "scroll" || value === "tabs"
+                ? null
+                : 'set-pipe-traits: flow must be "scroll" | "tabs" | null';
+            break;
+          case "gap":
+            error =
+              value === null ||
+              (typeof value === "number" && Number.isFinite(value) && value >= 0)
+                ? null
+                : "set-pipe-traits: gap must be a non-negative finite number or null";
+            break;
+          case "stripPosition":
+            error =
+              value === null ||
+              value === "bottom" ||
+              value === "top" ||
+              value === "left" ||
+              value === "right"
+                ? null
+                : 'set-pipe-traits: stripPosition must be "bottom" | "top" | "left" | "right" | null';
+            break;
+          case "maxLength":
+            error =
+              value === null || isMaxLengthValue(value)
+                ? null
+                : 'set-pipe-traits: maxLength must be a CSS length (e.g. "100%" | "100cqmin") or null (unlimited)';
+            break;
+          case "defaultLength":
+            error =
+              value === null || isDefaultLengthValue(value)
+                ? null
+                : 'set-pipe-traits: defaultLength must be a CSS length | "fit" | "fill" | null';
+            break;
+          case "minLength":
+            error =
+              value === null || isMaxLengthValue(value)
+                ? null
+                : "set-pipe-traits: minLength must be a CSS length or null (no minimum)";
+            break;
+          case "newPaneType":
+            error =
+              value === null || (typeof value === "string" && value.length > 0)
+                ? null
+                : "set-pipe-traits: newPaneType must be a non-empty string or null";
+            break;
+        }
+        if (error) return error;
       }
       return null;
+    }
     case "set-resize-mode":
       if (command.mode !== "extend" && command.mode !== "resize") {
         return 'set-resize-mode: mode must be "extend" | "resize"';
@@ -494,6 +586,17 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
     case "set-title-double-click":
       if (command.mode !== "niri" && command.mode !== "web" && command.mode !== "screen") {
         return 'set-title-double-click: mode must be "niri" | "web" | "screen"';
+      }
+      return null;
+    case "set-drag-out-popout":
+      if (
+        command.popout !== "none" &&
+        command.popout !== "layer" &&
+        command.popout !== "pip" &&
+        command.popout !== "window" &&
+        command.popout !== "tab"
+      ) {
+        return 'set-drag-out-popout: popout must be "none" | "layer" | "pip" | "window" | "tab"';
       }
       return null;
     case "set-single-tabs-bar":
@@ -512,102 +615,6 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         command.duration > 0
         ? null
         : "set-long-press-duration: duration must be a positive finite number";
-    case "set-pipe-new-pane-type": {
-      if (!getPipe(doc, command.pipeId)) {
-        return `set-pipe-new-pane-type: unknown pipe ${command.pipeId}`;
-      }
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-new-pane-type: inherit must be boolean";
-      }
-      if (
-        !command.inherit &&
-        command.newPaneType !== null &&
-        (typeof command.newPaneType !== "string" || command.newPaneType.length === 0)
-      ) {
-        return "set-pipe-new-pane-type: newPaneType must be a non-empty string or null";
-      }
-      return null;
-    }
-    case "set-pipe-strip-position": {
-      if (!getPipe(doc, command.pipeId)) {
-        return `set-pipe-strip-position: unknown pipe ${command.pipeId}`;
-      }
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-strip-position: inherit must be boolean";
-      }
-      if (
-        !command.inherit &&
-        command.position !== "bottom" &&
-        command.position !== "top" &&
-        command.position !== "left" &&
-        command.position !== "right" &&
-        command.position !== null
-      ) {
-        return 'set-pipe-strip-position: position must be "bottom" | "top" | "left" | "right" | null';
-      }
-      return null;
-    }
-    case "set-pipe-max-length": {
-      if (!getPipe(doc, command.pipeId)) {
-        return `set-pipe-max-length: unknown pipe ${command.pipeId}`;
-      }
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-max-length: inherit must be boolean";
-      }
-      if (!command.inherit && command.maxLength !== null && !isMaxLengthValue(command.maxLength)) {
-        return 'set-pipe-max-length: maxLength must be a CSS length (e.g. "100%" | "100cqmin") or null (unlimited)';
-      }
-      return null;
-    }
-    case "set-pipe-default-length": {
-      if (!getPipe(doc, command.pipeId)) {
-        return `set-pipe-default-length: unknown pipe ${command.pipeId}`;
-      }
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-default-length: inherit must be boolean";
-      }
-      if (
-        !command.inherit &&
-        command.defaultLength !== null &&
-        !isDefaultLengthValue(command.defaultLength)
-      ) {
-        return 'set-pipe-default-length: defaultLength must be a CSS length | "fit" | "fill" | null';
-      }
-      return null;
-    }
-    case "set-pipe-min-length": {
-      if (!getPipe(doc, command.pipeId)) {
-        return `set-pipe-min-length: unknown pipe ${command.pipeId}`;
-      }
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-min-length: inherit must be boolean";
-      }
-      if (!command.inherit && command.minLength !== null && !isMaxLengthValue(command.minLength)) {
-        return 'set-pipe-min-length: minLength must be a CSS length or null (no minimum)';
-      }
-      return null;
-    }
-    case "set-pipe-meta": {
-      const pipe = getPipe(doc, command.pipeId);
-      if (!pipe) return `set-pipe-meta: unknown pipe ${command.pipeId}`;
-      if (command.inherit !== undefined && typeof command.inherit !== "boolean") {
-        return "set-pipe-meta: inherit must be boolean";
-      }
-      if (command.label !== undefined && command.label !== null && typeof command.label !== "string") {
-        return "set-pipe-meta: label must be a string or null";
-      }
-      if (command.color !== undefined && command.color !== null && typeof command.color !== "string") {
-        return "set-pipe-meta: color must be a string or null";
-      }
-      if (
-        command.gap !== undefined &&
-        command.gap !== null &&
-        (typeof command.gap !== "number" || !Number.isFinite(command.gap) || command.gap < 0)
-      ) {
-        return "set-pipe-meta: gap must be a non-negative finite number or null";
-      }
-      return null;
-    }
     case "insert-pipe": {
       if (!command.pipe?.id) return "insert-pipe: pipe.id is required";
       if (doc.nodes[command.pipe.id]) return `insert-pipe: node ${command.pipe.id} already exists`;
@@ -624,39 +631,6 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         if (!incoming.has(childId)) return `insert-pipe: child ${childId} is not provided in panes`;
       }
       return null;
-    }
-    case "insert-nodes": {
-      const parent = getNode(doc, command.parentId);
-      if (!parent) return `insert-nodes: unknown parent ${command.parentId}`;
-      if (parent.kind !== "pipe") return "insert-nodes: parent must be a pipe";
-      const incoming = command.nodes ?? {};
-      if (!incoming[command.rootId]) return `insert-nodes: root ${command.rootId} is not in nodes`;
-      for (const [id, node] of Object.entries(incoming)) {
-        if (!node || node.id !== id) return `insert-nodes: node ${id} has a mismatched id`;
-        if (doc.nodes[id]) return `insert-nodes: node ${id} already exists`;
-        if (node.kind !== "pipe" && node.kind !== "pane") {
-          return `insert-nodes: node ${id} has an unknown kind`;
-        }
-      }
-      const placedPanes = new Set<NodeId>();
-      const walk = (id: NodeId, visiting: Set<NodeId>): string | null => {
-        const node = incoming[id];
-        if (!node) return `insert-nodes: node ${id} is referenced but missing`;
-        if (visiting.has(id)) return `insert-nodes: cycle at ${id}`;
-        if (node.kind === "pane") {
-          if (placedPanes.has(id)) return `insert-nodes: pane ${id} appears twice`;
-          placedPanes.add(id);
-          return null;
-        }
-        visiting.add(id);
-        for (const childId of node.children) {
-          const reason = walk(childId, visiting);
-          if (reason) return reason;
-        }
-        visiting.delete(id);
-        return null;
-      };
-      return walk(command.rootId, new Set());
     }
     case "remove-pipe": {
       if (!getPipe(doc, command.pipeId)) return `remove-pipe: unknown pipe ${command.pipeId}`;
@@ -717,8 +691,6 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (!getLayer(doc, command.layerId)) return `set-layer-detached: unknown layer ${command.layerId}`;
       if (typeof command.detached !== "boolean") return "set-layer-detached: detached must be boolean";
       return null;
-    case "scroll":
-      return getPipe(doc, command.pipeId) ? null : `scroll: unknown pipe ${command.pipeId}`;
     default: {
       const never: never = command;
       return `unknown command ${JSON.stringify(never)}`;
@@ -756,34 +728,26 @@ export function describeCommand(command: LayoutCommand): string {
       return `resize-pair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
     case "set-node-size":
       return `set-node-size ${command.nodeId} ${command.size === null ? "default" : String(command.size)}`;
-    case "set-pipe-flow":
-      return `set-pipe-flow ${command.pipeId} ${command.inherit ? "inherit" : command.flow}`;
+    case "set-pipe-traits": {
+      const parts = command.patches.map((patch) =>
+        "inherit" in patch ? `${patch.trait}=inherit` : `${patch.trait}=${String(patch.value)}`,
+      );
+      return `set-pipe-traits ${command.pipeId} ${parts.join(" ")}`;
+    }
     case "set-resize-mode":
       return `set-resize-mode ${command.mode}`;
     case "set-title-double-click":
       return `set-title-double-click ${command.mode}`;
+    case "set-drag-out-popout":
+      return `set-drag-out-popout ${command.popout}`;
     case "set-single-tabs-bar":
       return `set-single-tabs-bar ${command.enabled ? "on" : "off"}`;
     case "set-double-click-interval":
       return `set-double-click-interval ${Math.round(command.interval)}ms`;
     case "set-long-press-duration":
       return `set-long-press-duration ${Math.round(command.duration)}ms`;
-    case "set-pipe-new-pane-type":
-      return `set-pipe-new-pane-type ${command.pipeId} ${command.inherit ? "inherit" : (command.newPaneType ?? "default")}`;
-    case "set-pipe-strip-position":
-      return `set-pipe-strip-position ${command.pipeId} ${command.inherit ? "inherit" : command.position}`;
-    case "set-pipe-max-length":
-      return `set-pipe-max-length ${command.pipeId} ${command.inherit ? "inherit" : (command.maxLength ?? "unlimited")}`;
-    case "set-pipe-default-length":
-      return `set-pipe-default-length ${command.pipeId} ${command.inherit ? "inherit" : (command.defaultLength ?? "default")}`;
-    case "set-pipe-min-length":
-      return `set-pipe-min-length ${command.pipeId} ${command.inherit ? "inherit" : (command.minLength ?? "none")}`;
-    case "set-pipe-meta":
-      return `set-pipe-meta ${command.pipeId}`;
     case "insert-pipe":
       return `insert-pipe ${command.pipe.id}@${command.index ?? "end"}`;
-    case "insert-nodes":
-      return `insert-nodes ${command.rootId} → ${command.parentId}`;
     case "remove-pipe":
       return `remove-pipe ${command.pipeId}`;
     case "dissolve-pipe":
@@ -802,8 +766,6 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-layer-style ${command.layerId}`;
     case "set-layer-detached":
       return `set-layer-detached ${command.layerId} ${command.detached}`;
-    case "scroll":
-      return `scroll ${command.pipeId}`;
   }
 }
 
@@ -910,12 +872,17 @@ function applyCommandInternal(
     }
     case "set-node-size":
       return setNodeSize(doc, command.nodeId, command.size);
-    case "set-pipe-flow":
-      return setPipeFlow(doc, command.pipeId, command.flow, command.inherit);
+    case "set-pipe-traits": {
+      let next = doc;
+      for (const patch of command.patches) next = setPipeTrait(next, command.pipeId, patch);
+      return next;
+    }
     case "set-resize-mode":
       return setResizeMode(doc, command.mode);
     case "set-title-double-click":
       return setTitleDoubleClick(doc, command.mode);
+    case "set-drag-out-popout":
+      return setDragOutPopout(doc, command.popout);
     case "set-single-tabs-bar":
       return setSingleTabsBar(doc, command.enabled);
     case "set-double-click-interval":
@@ -932,29 +899,8 @@ function applyCommandInternal(
         command.duration,
         DEFAULT_LONG_PRESS_DURATION,
       );
-    case "set-pipe-new-pane-type":
-      return setPipeNewPaneType(doc, command.pipeId, command.newPaneType, command.inherit);
-    case "set-pipe-strip-position":
-      return setPipeStripPosition(doc, command.pipeId, command.position, command.inherit);
-    case "set-pipe-max-length":
-      return setPipeMaxLength(doc, command.pipeId, command.maxLength, command.inherit);
-    case "set-pipe-default-length":
-      return setPipeDefaultLength(doc, command.pipeId, command.defaultLength, command.inherit);
-    case "set-pipe-min-length":
-      return setPipeMinLength(doc, command.pipeId, command.minLength, command.inherit);
-    case "set-pipe-meta":
-      return setPipeMeta(
-        doc,
-        command.pipeId,
-        command.label,
-        command.color,
-        command.gap,
-        command.inherit,
-      );
     case "insert-pipe":
       return insertPipe(doc, command.pipe, command.parentId, command.index, command.panes ?? []);
-    case "insert-nodes":
-      return insertNodes(doc, command.nodes, command.rootId, command.parentId, command.index);
     case "remove-pipe":
       return removePipe(doc, command.pipeId, bounds);
     case "dissolve-pipe":
@@ -974,7 +920,6 @@ function applyCommandInternal(
     case "set-layer-detached":
       return setLayerDetached(doc, command.layerId, command.detached);
     default:
-      // scroll (runtime) and unknown commands do not mutate the document.
       return doc;
   }
 }
@@ -1411,26 +1356,110 @@ function setNodeCrossSize(doc: LayoutDoc, nodeId: NodeId, crossSize: number): La
   return { ...doc, nodes: { ...doc.nodes, [nodeId]: next } };
 }
 
-function setPipeFlow(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  flow: "scroll" | "tabs" | null,
-  inherit = false,
-): LayoutDoc {
+function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): LayoutDoc {
   const pipe = getPipe(doc, pipeId);
   if (!pipe) return doc;
-  if (inherit) {
-    if (pipe.flow === undefined) return doc;
+  if ("inherit" in patch) {
+    const trait = patch.trait;
+    if (pipe[trait] === undefined) return doc;
     const next: Pipe = { ...pipe };
-    delete next.flow;
+    delete next[trait];
     return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
   }
-  if (flow === null) {
-    if (pipe.flow === null) return doc;
-  } else if (resolvePipeTraits(doc, pipeId).flow === flow) {
+  const trait = patch.trait;
+  const value = patch.value;
+  const next: Pipe = { ...pipe };
+  switch (trait) {
+    case "label": {
+      if (value === null || value === "") {
+        const others: Record<NodeId, LayoutNode> = { ...doc.nodes };
+        delete others[pipeId];
+        const isRoot = doc.layers.some((layer) => layer.rootId === pipeId);
+        next.label = isRoot ? nextRootPipeLabel(others) : nextPipeLabel(others);
+      } else if (typeof value === "string") {
+        next.label = value;
+      }
+      break;
+    }
+    case "color":
+      if (value === null) delete next.color;
+      else if (typeof value === "string") next.color = value;
+      break;
+    case "flow": {
+      const flow = value as "scroll" | "tabs" | null;
+      if (flow === null) {
+        if (pipe.flow === null) return doc;
+      } else if (resolvePipeTraits(doc, pipeId).flow === flow) {
+        return doc;
+      }
+      next.flow = flow;
+      break;
+    }
+    case "gap": {
+      const gap = value as number | null;
+      if (gap !== null && (typeof gap !== "number" || !Number.isFinite(gap) || gap < 0)) {
+        return doc;
+      }
+      next.gap = gap;
+      break;
+    }
+    case "stripPosition": {
+      const position = value as StripPosition | null;
+      if (position === null) {
+        if (pipe.stripPosition === null) return doc;
+      } else if (resolvePipeTraits(doc, pipeId).stripPosition === position) {
+        return doc;
+      }
+      next.stripPosition = position;
+      break;
+    }
+    case "maxLength": {
+      const maxLength = value as MaxLength | null;
+      if (resolvePipeTraits(doc, pipeId).maxLength === maxLength) return doc;
+      next.maxLength = maxLength;
+      break;
+    }
+    case "defaultLength": {
+      const defaultLength = value as DefaultLength | null;
+      const target = defaultLength ?? DEFAULT_DEFAULT_LENGTH;
+      if (resolvePipeTraits(doc, pipeId).defaultLength === target && pipe.defaultLength !== null) {
+        return doc;
+      }
+      if (pipe.defaultLength === defaultLength) return doc;
+      next.defaultLength = defaultLength;
+      break;
+    }
+    case "minLength": {
+      const minLength = value as MinLength | null;
+      if (pipe.minLength === minLength) return doc;
+      next.minLength = minLength;
+      break;
+    }
+    case "newPaneType": {
+      const newPaneType = value as string | null;
+      if (newPaneType === null) {
+        if (pipe.newPaneType === null) return doc;
+      } else {
+        const target = newPaneType ?? DEFAULT_NEW_PANE_TYPE;
+        if (resolvePipeTraits(doc, pipeId).newPaneType === target) return doc;
+      }
+      next.newPaneType = newPaneType;
+      break;
+    }
+  }
+  if (
+    (pipe.label ?? null) === (next.label ?? null) &&
+    (pipe.color ?? null) === (next.color ?? null) &&
+    pipe.flow === next.flow &&
+    pipe.gap === next.gap &&
+    pipe.stripPosition === next.stripPosition &&
+    pipe.maxLength === next.maxLength &&
+    pipe.defaultLength === next.defaultLength &&
+    pipe.minLength === next.minLength &&
+    pipe.newPaneType === next.newPaneType
+  ) {
     return doc;
   }
-  const next: Pipe = { ...pipe, flow };
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
 
@@ -1452,6 +1481,18 @@ function setTitleDoubleClick(doc: LayoutDoc, mode: TitleDoubleClickAction): Layo
     return next;
   }
   return { ...doc, titleDoubleClick: mode };
+}
+
+function setDragOutPopout(doc: LayoutDoc, popout: DragOutPopoutAction): LayoutDoc {
+  const current = doc.dragOutPopout ?? DEFAULT_DRAG_OUT_POPOUT;
+  if (current === popout) return doc;
+  if (popout === "none") {
+    if (doc.dragOutPopout === undefined) return doc;
+    const next = { ...doc };
+    delete next.dragOutPopout;
+    return next;
+  }
+  return { ...doc, dragOutPopout: popout };
 }
 
 function setSingleTabsBar(doc: LayoutDoc, enabled: boolean): LayoutDoc {
@@ -1478,149 +1519,6 @@ function setDurationGlobal(
   return { ...doc, [key]: value };
 }
 
-function setPipeNewPaneType(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  newPaneType: string | null,
-  inherit = false,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  if (inherit) {
-    if (pipe.newPaneType === undefined) return doc;
-    const next: Pipe = { ...pipe };
-    delete next.newPaneType;
-    return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-  }
-  if (newPaneType === null) {
-    if (pipe.newPaneType === null) return doc;
-  } else {
-    const target = newPaneType ?? DEFAULT_NEW_PANE_TYPE;
-    if (resolvePipeTraits(doc, pipeId).newPaneType === target) return doc;
-  }
-  const next: Pipe = { ...pipe, newPaneType };
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-}
-
-function setPipeStripPosition(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  position: StripPosition | null,
-  inherit = false,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  if (inherit) {
-    if (pipe.stripPosition === undefined) return doc;
-    const next: Pipe = { ...pipe };
-    delete next.stripPosition;
-    return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-  }
-  if (position === null) {
-    if (pipe.stripPosition === null) return doc;
-  } else if (resolvePipeTraits(doc, pipeId).stripPosition === position) {
-    return doc;
-  }
-  const next: Pipe = { ...pipe, stripPosition: position };
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-}
-
-function setPipeMaxLength(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  maxLength: MaxLength | null,
-  inherit = false,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  if (inherit) {
-    if (pipe.maxLength === undefined) return doc;
-    const next: Pipe = { ...pipe };
-    delete next.maxLength;
-    return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-  }
-  if (resolvePipeTraits(doc, pipeId).maxLength === maxLength) return doc;
-  const next: Pipe = { ...pipe, maxLength };
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-}
-
-function setPipeDefaultLength(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  defaultLength: DefaultLength | null,
-  inherit = false,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  if (inherit) {
-    if (pipe.defaultLength === undefined) return doc;
-    const next: Pipe = { ...pipe };
-    delete next.defaultLength;
-    return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-  }
-  const target = defaultLength ?? DEFAULT_DEFAULT_LENGTH;
-  if (resolvePipeTraits(doc, pipeId).defaultLength === target && pipe.defaultLength !== null) {
-    return doc;
-  }
-  if (pipe.defaultLength === defaultLength) return doc;
-  const next: Pipe = { ...pipe, defaultLength };
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-}
-
-function setPipeMinLength(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  minLength: MinLength | null,
-  inherit = false,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  if (inherit) {
-    if (pipe.minLength === undefined) return doc;
-    const next: Pipe = { ...pipe };
-    delete next.minLength;
-    return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-  }
-  if (pipe.minLength === minLength) return doc;
-  const next: Pipe = { ...pipe, minLength };
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-}
-
-function setPipeMeta(
-  doc: LayoutDoc,
-  pipeId: PipeId,
-  label: string | null | undefined,
-  color: string | null | undefined,
-  gap: number | null | undefined,
-  inherit = false,
-): LayoutDoc {
-  const pipe = getPipe(doc, pipeId);
-  if (!pipe) return doc;
-  const next: Pipe = { ...pipe };
-  if (label !== undefined) {
-    if (label === null || label.length === 0) {
-      // Reset to a fresh default name; a pipe always has a pipeName. Layer
-      // roots reset to "niri", nested groups to "Group N".
-      const others: Record<NodeId, LayoutNode> = { ...doc.nodes };
-      delete others[pipeId];
-      const isRoot = doc.layers.some((layer) => layer.rootId === pipeId);
-      next.label = isRoot ? nextRootPipeLabel(others) : nextPipeLabel(others);
-    } else next.label = label;
-  }
-  if (color !== undefined) {
-    if (color === null) delete next.color;
-    else next.color = color;
-  }
-  if (inherit) delete next.gap;
-  else if (gap !== undefined) next.gap = gap;
-  const same =
-    (pipe.label ?? null) === (next.label ?? null) &&
-    (pipe.color ?? null) === (next.color ?? null) &&
-    pipe.gap === next.gap;
-  if (same) return doc;
-  return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
-}
-
 function insertPipe(
   doc: LayoutDoc,
   pipe: Pipe,
@@ -1642,32 +1540,6 @@ function insertPipe(
     ? doc.layers.map((item) =>
         item.id === layer.id && !item.activePaneId
           ? { ...item, activePaneId: firstPaneInNodes(nodes, next.id) }
-          : item,
-      )
-    : doc.layers;
-  return { ...doc, nodes, layers };
-}
-
-function insertNodes(
-  doc: LayoutDoc,
-  incoming: Record<NodeId, LayoutNode>,
-  rootId: NodeId,
-  parentId: NodeId,
-  index: number | undefined,
-): LayoutDoc {
-  const parent = getPipe(doc, parentId);
-  if (!parent) return doc;
-  const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
-  for (const [, node] of Object.entries(incoming)) {
-    nodes[node.id] = sanitizeNode(node, node.kind === "pipe" ? nextPipeLabel(nodes) : undefined);
-  }
-  const at = clampIndex(index, parent.children.length);
-  replacePipeChildren(nodes, parent.id, withInserted(parent.children, at, rootId));
-  const layer = layerOfNode(doc, parentId);
-  const layers = layer
-    ? doc.layers.map((item) =>
-        item.id === layer.id && !item.activePaneId
-          ? { ...item, activePaneId: firstPaneInNodes(nodes, rootId) }
           : item,
       )
     : doc.layers;

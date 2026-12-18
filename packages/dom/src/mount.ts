@@ -32,6 +32,7 @@ import {
   resolveParentPipeTraits,
   resolvePipeTraits,
   resolveDoubleClickInterval,
+  resolveDragOutPopout,
   resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
@@ -154,6 +155,11 @@ export interface PipeParts {
 export interface PaneTypeOption {
   id: string;
   label?: string;
+  /**
+   * Built-in/library-provided pane type (rendered in the first settings row).
+   * Host-injected types (default) render in the second row.
+   */
+  builtin?: boolean;
 }
 
 export interface MountOptions {
@@ -209,6 +215,11 @@ export interface MountOptions {
   onPipeLabelClick?: (pipeId: NodeId) => void;
   /** Rename action inside the built-in pipe settings tab. */
   onPipeRenameRequest?: (pipeId: NodeId) => void;
+  /**
+   * Root settings strip button "Reset all": restore the host's default
+   * layout/document. Only rendered when provided.
+   */
+  onResetAll?: () => void;
   /**
    * Add host buttons to the built-in pipe settings actions row. The cleanup is
    * invoked when the panel closes or re-renders.
@@ -1853,6 +1864,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       setPipeSettings(targetPipeId);
       return;
     }
+    const resetAll = target.closest<HTMLElement>("[data-settings-reset-all]");
+    if (resetAll) {
+      event.preventDefault();
+      mountOptions.onResetAll?.();
+      return;
+    }
     const rootLink = target.closest<HTMLElement>("[data-settings-root-link]");
     if (rootLink?.dataset.settingsRootLink) {
       event.preventDefault();
@@ -1957,7 +1974,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const order = ["bottom", "top", "left", "right"] as const;
       const current = resolvePipeTraits(currentDoc, pipeId).stripPosition;
       const next = order[(order.indexOf(current) + 1) % order.length]!;
-      mountOptions.onCommand?.({ type: "set-pipe-strip-position", pipeId, position: next });
+      mountOptions.onCommand?.({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "stripPosition", value: next }] });
       render();
       return;
     }
@@ -2007,21 +2024,21 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     };
     if (field === "label") {
       const value = control.value.trim();
-      emit({ type: "set-pipe-meta", pipeId, label: value.length > 0 ? value : null });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: value.length > 0 ? value : null }] });
       return;
     }
     if (field === "color") {
       const value = control.value.trim();
-      emit({ type: "set-pipe-meta", pipeId, color: value.length > 0 ? value : null });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "color", value: value.length > 0 ? value : null }] });
       return;
     }
     if (field === "flow") {
       if (control.value === "") {
-        if (!isRoot) emit({ type: "set-pipe-flow", pipeId, flow: null, inherit: true });
+        if (!isRoot) emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "flow", inherit: true }] });
         return;
       }
       if (control.value === "scroll" || control.value === "tabs") {
-        emit({ type: "set-pipe-flow", pipeId, flow: control.value });
+        emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "flow", value: control.value }] });
       }
       return;
     }
@@ -2034,6 +2051,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       (control.value === "niri" || control.value === "web" || control.value === "screen")
     ) {
       emit({ type: "set-title-double-click", mode: control.value });
+      return;
+    }
+    if (
+      field === "dragOutPopout" &&
+      (control.value === "none" ||
+        control.value === "layer" ||
+        control.value === "pip" ||
+        control.value === "window" ||
+        control.value === "tab")
+    ) {
+      emit({ type: "set-drag-out-popout", popout: control.value });
       return;
     }
     if (field === "singleTabsBar") {
@@ -2064,22 +2092,22 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     if (field === "newPaneType") {
       if (control.value.length === 0) {
-        if (!isRoot) emit({ type: "set-pipe-new-pane-type", pipeId, newPaneType: null, inherit: true });
+        if (!isRoot) emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "newPaneType", inherit: true }] });
         return;
       }
-      emit({ type: "set-pipe-new-pane-type", pipeId, newPaneType: control.value });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "newPaneType", value: control.value }] });
       return;
     }
     if (field === "stripPosition") {
       const value = control.value;
       if (value === "") {
         if (!isRoot) {
-          emit({ type: "set-pipe-strip-position", pipeId, position: null, inherit: true });
+          emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "stripPosition", inherit: true }] });
         }
         return;
       }
       if (value === "bottom" || value === "top" || value === "left" || value === "right") {
-        emit({ type: "set-pipe-strip-position", pipeId, position: value });
+        emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "stripPosition", value: value }] });
       }
       return;
     }
@@ -2087,8 +2115,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const raw = control.value.trim();
       if (raw.length === 0) {
         control.setCustomValidity("");
-        if (isRoot) emit({ type: "set-pipe-meta", pipeId, gap: null });
-        else emit({ type: "set-pipe-meta", pipeId, gap: null, inherit: true });
+        if (isRoot) emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "gap", value: null }] });
+        else emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "gap", inherit: true }] });
         return;
       }
       const gap = Number(raw);
@@ -2098,20 +2126,20 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         return;
       }
       control.setCustomValidity("");
-      emit({ type: "set-pipe-meta", pipeId, gap });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "gap", value: gap }] });
       return;
     }
     if (field === "maxLength") {
       const value = control.value.trim();
       if (value.length === 0) {
         control.setCustomValidity("");
-        if (isRoot) emit({ type: "set-pipe-max-length", pipeId, maxLength: null });
-        else emit({ type: "set-pipe-max-length", pipeId, maxLength: null, inherit: true });
+        if (isRoot) emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "maxLength", value: null }] });
+        else emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "maxLength", inherit: true }] });
         return;
       }
       if (!isRoot && (value === "∞" || value === t("dom.settings.fields.unlimited"))) {
         control.setCustomValidity("");
-        emit({ type: "set-pipe-max-length", pipeId, maxLength: null });
+        emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "maxLength", value: null }] });
         return;
       }
       if (!isMaxLengthValue(value)) {
@@ -2120,15 +2148,15 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         return;
       }
       control.setCustomValidity("");
-      emit({ type: "set-pipe-max-length", pipeId, maxLength: value });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "maxLength", value: value }] });
       return;
     }
     if (field === "defaultLength") {
       const value = control.value.trim();
       if (value.length === 0) {
         control.setCustomValidity("");
-        if (isRoot) emit({ type: "set-pipe-default-length", pipeId, defaultLength: null });
-        else emit({ type: "set-pipe-default-length", pipeId, defaultLength: null, inherit: true });
+        if (isRoot) emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "defaultLength", value: null }] });
+        else emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "defaultLength", inherit: true }] });
         return;
       }
       if (!isDefaultLengthValue(value)) {
@@ -2137,20 +2165,20 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         return;
       }
       control.setCustomValidity("");
-      emit({ type: "set-pipe-default-length", pipeId, defaultLength: value });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "defaultLength", value: value }] });
       return;
     }
     if (field === "minLength") {
       const value = control.value.trim();
       if (value.length === 0) {
         control.setCustomValidity("");
-        if (isRoot) emit({ type: "set-pipe-min-length", pipeId, minLength: null });
-        else emit({ type: "set-pipe-min-length", pipeId, minLength: null, inherit: true });
+        if (isRoot) emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "minLength", value: null }] });
+        else emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "minLength", inherit: true }] });
         return;
       }
       if (!isRoot && (value === "∞" || value === t("dom.settings.fields.unlimited"))) {
         control.setCustomValidity("");
-        emit({ type: "set-pipe-min-length", pipeId, minLength: null });
+        emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "minLength", value: null }] });
         return;
       }
       if (!isMaxLengthValue(value)) {
@@ -2159,8 +2187,49 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         return;
       }
       control.setCustomValidity("");
-      emit({ type: "set-pipe-min-length", pipeId, minLength: value });
+      emit({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "minLength", value: value }] });
     }
+  }
+
+  function descendantIdsOf(pipeId: NodeId): NodeId[] {
+    const out: NodeId[] = [];
+    const collect = (id: NodeId): void => {
+      const node = currentDoc.nodes[id];
+      if (!node || node.kind !== "pipe") return;
+      for (const childId of node.children) {
+        if (!currentDoc.nodes[childId]) continue;
+        out.push(childId);
+        collect(childId);
+      }
+    };
+    collect(pipeId);
+    return out;
+  }
+
+  /** Update selection checkboxes/footer in place without rebuilding the panel. */
+  function syncSettingsSelectionUi(pipeId: NodeId): void {
+    const record = nodes.get(pipeId);
+    const panel = record?.kind === "pipe" ? record.settings : null;
+    if (!panel) return;
+    const all = descendantIdsOf(pipeId);
+    const allSet = new Set(all);
+    for (const id of [...settingsSelection]) {
+      if (!allSet.has(id)) settingsSelection.delete(id);
+    }
+    for (const check of panel.querySelectorAll<HTMLInputElement>("[data-settings-check]")) {
+      const childId = check.dataset.settingsCheck;
+      if (childId) check.checked = settingsSelection.has(childId);
+    }
+    const selected = all.filter((id) => settingsSelection.has(id)).length;
+    const selectAll = panel.querySelector<HTMLInputElement>("[data-settings-select-all]");
+    if (selectAll) {
+      selectAll.checked = all.length > 0 && selected === all.length;
+      selectAll.indeterminate = selected > 0 && selected < all.length;
+    }
+    const closeSelected = panel.querySelector<HTMLButtonElement>(
+      '[data-settings-action="close-selected"]',
+    );
+    if (closeSelected) closeSelected.disabled = selected === 0;
   }
 
   function onSettingsChange(event: Event, pipeId: NodeId): void {
@@ -2178,24 +2247,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (target.dataset.settingsSelectAll !== undefined) {
       settingsSelection.clear();
       if (target.checked) {
-        const collect = (id: NodeId): void => {
-          const node = currentDoc.nodes[id];
-          if (!node || node.kind !== "pipe") return;
-          for (const childId of node.children) {
-            settingsSelection.add(childId);
-            collect(childId);
-          }
-        };
-        collect(pipeId);
+        for (const childId of descendantIdsOf(pipeId)) settingsSelection.add(childId);
       }
-      render();
+      syncSettingsSelectionUi(pipeId);
       return;
     }
     const childId = target.dataset.settingsCheck;
     if (!childId) return;
     if (target.checked) settingsSelection.add(childId);
     else settingsSelection.delete(childId);
-    render();
+    syncSettingsSelectionUi(pipeId);
   }
 
   function ensureSettingsPanel(record: PipeRecord): void {
@@ -2362,10 +2423,22 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         }
       });
     };
+    const settingsPaneMaxHeight = (pane: HTMLElement): number => {
+      const raw = win.getComputedStyle(pane).maxHeight.trim();
+      if (raw.endsWith("px")) {
+        const pxValue = Number.parseFloat(raw);
+        return Number.isFinite(pxValue) ? Math.max(48, Math.round(pxValue)) : 2000;
+      }
+      // `max-content`/`fit-content` (default CSS config --layout-settings-pane-max-height)
+      // is enforced natively by the browser; JS only caps the explicit px style.
+      return 2000;
+    };
+    const clampSettingsPaneHeight = (pane: HTMLElement, value: number): number =>
+      Math.max(48, Math.min(settingsPaneMaxHeight(pane), Math.round(value)));
     const updateSettingsSplitterAria = (splitter: HTMLElement, pane: HTMLElement): void => {
       const h = Math.round(pane.getBoundingClientRect().height || 48);
       splitter.setAttribute("aria-valuemin", "48");
-      splitter.setAttribute("aria-valuemax", "2000");
+      splitter.setAttribute("aria-valuemax", String(Math.max(48, settingsPaneMaxHeight(pane))));
       splitter.setAttribute("aria-valuenow", String(h));
       splitter.setAttribute("aria-valuetext", `${h}px`);
     };
@@ -2407,13 +2480,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           delete entry.pane.dataset.settingsResized;
           settingsPaneSizes.delete(key);
         } else if (event.key === "End") {
-          entry.pane.style.height = px(2000);
+          const max = clampSettingsPaneHeight(entry.pane, 2000);
+          entry.pane.style.height = px(max);
           entry.pane.dataset.settingsResized = "true";
-          settingsPaneSizes.set(key, 2000);
+          settingsPaneSizes.set(key, max);
         } else {
           const delta = event.key === "ArrowDown" ? 16 : -16;
           const current = Math.max(48, Math.round(entry.pane.getBoundingClientRect().height || 48));
-          const next = Math.max(48, Math.min(2000, current + delta));
+          const next = clampSettingsPaneHeight(entry.pane, current + delta);
           entry.pane.style.height = px(next);
           entry.pane.dataset.settingsResized = "true";
           settingsPaneSizes.set(key, next);
@@ -2601,7 +2675,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             if (Math.abs(ev.clientY - startY) < 2) return;
             moved = true;
           }
-          const next = Math.max(48, Math.round(startHeight + ev.clientY - startY));
+          const next = clampSettingsPaneHeight(entry.pane, startHeight + ev.clientY - startY);
           entry.pane.style.height = px(next);
           entry.pane.dataset.settingsResized = "true";
           settingsPaneSizes.set(key, next);
@@ -2926,6 +3000,27 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       input.value = value;
       return input;
     };
+    const appendRadioOptions = (
+      group: HTMLElement,
+      key: string,
+      groupName: string,
+      options: Array<[string, string]>,
+      value: string,
+      idOffset: number,
+    ): void => {
+      for (const [index, [optionValue, optionLabel]] of options.entries()) {
+        const optionId = `${groupName}-${idOffset + index}`;
+        const label = el("label", { className: "nl-pipe-settings-radio" });
+        const input = el("input", {
+          className: "nl-pipe-settings-radio-input",
+          attrs: { type: "radio", name: groupName, value: optionValue, id: optionId },
+        }) as HTMLInputElement;
+        input.dataset.settingsField = key;
+        input.checked = value === optionValue;
+        label.append(input, el("span", { className: "nl-pipe-settings-radio-text", text: optionLabel }));
+        group.appendChild(label);
+      }
+    };
     const radioRow = (
       key: string,
       labelText: string,
@@ -2942,17 +3037,36 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         className: "nl-pipe-settings-radio-group",
         attrs: { role: "radiogroup", "aria-label": labelText },
       });
-      for (const [index, [optionValue, optionLabel]] of options.entries()) {
-        const optionId = `${groupName}-${index}`;
-        const label = el("label", { className: "nl-pipe-settings-radio" });
-        const input = el("input", {
-          className: "nl-pipe-settings-radio-input",
-          attrs: { type: "radio", name: groupName, value: optionValue, id: optionId },
-        }) as HTMLInputElement;
-        input.dataset.settingsField = key;
-        input.checked = value === optionValue;
-        label.append(input, el("span", { className: "nl-pipe-settings-radio-text", text: optionLabel }));
-        group.appendChild(label);
+      appendRadioOptions(group, key, groupName, options, value, 0);
+      wrap.appendChild(group);
+      return wrap;
+    };
+    const radioRowsField = (
+      key: string,
+      labelText: string,
+      rows: Array<{ row: string; options: Array<[string, string]> }>,
+      value: string,
+    ): HTMLElement => {
+      seq += 1;
+      const groupName = `${idBase}-${key}-${seq}`;
+      const wrap = el("div", { className: "nl-pipe-settings-field" });
+      wrap.appendChild(
+        el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
+      );
+      const group = el("div", {
+        className: "nl-pipe-settings-radio-group nl-pipe-settings-pane-types",
+        attrs: { role: "radiogroup", "aria-label": labelText },
+      });
+      let offset = 0;
+      for (const { row, options } of rows) {
+        if (options.length === 0) continue;
+        const rowEl = el("div", {
+          className: "nl-pipe-settings-radio-row",
+          attrs: { "data-pane-type-row": row },
+        });
+        appendRadioOptions(rowEl, key, groupName, options, value, offset);
+        offset += options.length;
+        group.appendChild(rowEl);
       }
       wrap.appendChild(group);
       return wrap;
@@ -3141,6 +3255,20 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             ["screen", t("dom.settings.fields.titleDoubleClickOptions.screen")],
           ],
           resolveTitleDoubleClick(currentDoc),
+        ),
+      );
+      globalSection.appendChild(
+        radioRow(
+          "dragOutPopout",
+          t("dom.settings.fields.dragOutPopout"),
+          [
+            ["none", t("dom.settings.fields.dragOutPopoutOptions.none")],
+            ["layer", t("dom.settings.fields.dragOutPopoutOptions.layer")],
+            ["pip", t("dom.settings.fields.dragOutPopoutOptions.pip")],
+            ["window", t("dom.settings.fields.dragOutPopoutOptions.window")],
+            ["tab", t("dom.settings.fields.dragOutPopoutOptions.tab")],
+          ],
+          resolveDragOutPopout(currentDoc),
         ),
       );
       globalSection.appendChild(
@@ -3354,31 +3482,48 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       typeof mountOptions.paneTypes === "function"
         ? mountOptions.paneTypes()
         : (mountOptions.paneTypes ?? []);
-    const paneTypeChoices: Array<[string, string]> = [];
+    const builtinPaneChoices: Array<[string, string]> = [];
+    const hostPaneChoices: Array<[string, string]> = [];
     const seenPaneTypes = new Set<string>();
-    for (const choice of rawPaneTypes) {
-      if (!choice || typeof choice.id !== "string" || choice.id.length === 0) continue;
-      if (seenPaneTypes.has(choice.id)) continue;
+    const addPaneChoice = (choice: PaneTypeOption): void => {
+      if (!choice || typeof choice.id !== "string" || choice.id.length === 0) return;
+      if (seenPaneTypes.has(choice.id)) return;
       seenPaneTypes.add(choice.id);
-      paneTypeChoices.push([choice.id, choice.label ?? choice.id]);
+      const pair: [string, string] = [choice.id, choice.label ?? choice.id];
+      const builtin =
+        choice.builtin === true ||
+        (!("builtin" in choice) && choice.id === DEFAULT_NEW_PANE_TYPE);
+      (builtin ? builtinPaneChoices : hostPaneChoices).push(pair);
+    };
+    for (const choice of rawPaneTypes) addPaneChoice(choice);
+    if (!seenPaneTypes.has(DEFAULT_NEW_PANE_TYPE)) {
+      addPaneChoice({ id: DEFAULT_NEW_PANE_TYPE, label: DEFAULT_NEW_PANE_TYPE, builtin: true });
     }
-    for (const required of [traits.newPaneType, DEFAULT_NEW_PANE_TYPE]) {
-      if (seenPaneTypes.has(required)) continue;
-      seenPaneTypes.add(required);
-      paneTypeChoices.push([required, required]);
+    if (!seenPaneTypes.has(traits.newPaneType)) {
+      addPaneChoice({ id: traits.newPaneType, label: traits.newPaneType });
     }
-    const paneType = inheritedOptions(
-      paneTypeChoices,
-      pipe.newPaneType,
-      parentTraits.newPaneType,
-      traits.newPaneType,
-    );
+    const paneRows: Array<{ row: string; options: Array<[string, string]> }> = [];
+    if (!rootPipe) {
+      paneRows.push({ row: "inherit", options: [["", inheritLabel(parentTraits.newPaneType)]] });
+    }
+    paneRows.push({ row: "builtin", options: builtinPaneChoices });
+    paneRows.push({ row: "host", options: hostPaneChoices });
+    const paneTypeValue = rootPipe
+      ? builtinPaneChoices.some(([value]) => value === traits.newPaneType) ||
+        hostPaneChoices.some(([value]) => value === traits.newPaneType)
+        ? traits.newPaneType
+        : (builtinPaneChoices[0]?.[0] ?? hostPaneChoices[0]?.[0] ?? "")
+      : pipe.newPaneType === undefined
+        ? ""
+        : pipe.newPaneType === null
+          ? (builtinPaneChoices[0]?.[0] ?? hostPaneChoices[0]?.[0] ?? "")
+          : pipe.newPaneType;
     inheritedSection.appendChild(
-      radioRow(
+      radioRowsField(
         "newPaneType",
         t("dom.settings.fields.newPaneType"),
-        paneType.options,
-        paneType.value,
+        paneRows,
+        paneTypeValue,
       ),
     );
     inheritedSection.appendChild(
@@ -3552,6 +3697,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           resolveSingleTabsBar(currentDoc),
           resolveResizeMode(currentDoc),
           resolveTitleDoubleClick(currentDoc),
+          resolveDragOutPopout(currentDoc),
           currentDoc.doubleClickInterval,
           currentDoc.longPressDuration,
           resolveDoubleClickInterval(currentDoc),
@@ -3749,6 +3895,21 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       embedTabs.appendChild(button);
     }
     embedStrip.appendChild(embedTabs);
+    if (rootPipe && mountOptions.onResetAll) {
+      embedStrip.appendChild(
+        el("button", {
+          className: "nl-settings-reset-all",
+          text: t("dom.settings.resetAll"),
+          attrs: {
+            type: "button",
+            "data-settings-reset-all": "true",
+            "data-no-drag": "true",
+            "aria-label": t("dom.settings.resetAllAria"),
+            title: t("dom.settings.resetAllAria"),
+          },
+        }),
+      );
+    }
     if (!rootPipe) {
       const layer = layerOfNode(currentDoc, record.id);
       const rootId = layer?.rootId ?? null;

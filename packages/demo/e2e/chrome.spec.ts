@@ -229,7 +229,7 @@ test("NO PANES: clicking empty layout space adds a pane and active border is not
   expect(clearance.bottom).toBeGreaterThanOrEqual(clearance.activeWidth);
 });
 
-test("pipe names and pane titles preserve their case and JS shell close_all clears the root", async ({ page }) => {
+test("pipe names and pane titles preserve their case and JS shell closeChildren clears the root", async ({ page }) => {
   await open(page);
   const paneTitle = page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-title');
   await expect(paneTitle).toHaveText("graph · call graph");
@@ -252,7 +252,7 @@ test("pipe names and pane titles preserve their case and JS shell close_all clea
   await page.keyboard.press("Alt+Shift+E");
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell).toBeVisible();
-  await replaceShellCode(page, shell, "niri.close_all();");
+  await replaceShellCode(page, shell, "niri.pipe.closeChildren();");
   await shell.locator(".nl-shell-run").click();
   await expect
     .poll(() =>
@@ -307,12 +307,14 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   const splitterBox = (await settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]').boundingBox())!;
   await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2 + 42, { steps: 5 });
+  await page.mouse.move(splitterBox.x + 60, splitterBox.y + splitterBox.height / 2 - 42, { steps: 5 });
   await page.mouse.up();
   await page.waitForTimeout(100);
   const tabsHeight1 = (await tabsPane.boundingBox())!.height;
-  expect(tabsHeight1).toBeGreaterThan(tabsHeight0 + 25);
+  expect(tabsHeight1).toBeLessThan(tabsHeight0 - 25);
   await expect(tabsPane).toHaveAttribute("data-settings-resized", "true");
+  // Pane height is capped by max-content via the settings max-height config.
+  expect(await tabsPane.evaluate((node) => getComputedStyle(node).maxHeight)).toBe("max-content");
   // Double-click the splitter resets that pane to fit-content.
   await settings.locator('.nl-settings-splitter[data-settings-splitter="tabs"]').dblclick();
   await page.waitForTimeout(100);
@@ -548,7 +550,7 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
   // Root maxLength caps the settings pipe width (also centered).
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-max-length", pipeId: "root", maxLength: "500px" });
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "500px" }] });
     demo.handle.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
@@ -599,11 +601,11 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   await expect(
     settings.locator('[data-settings-section="identity"] [data-settings-field]'),
   ).toHaveCount(2);
-  // Radio groups expose one input per option: global = 2+3+2 = 7 radios
-  // + 2 numeric inputs = 9; inherited = flow(2)+gap(1)+strip(4)+max/default/min(3)+newPaneType(15).
+  // Radio groups expose one input per option: global = 2+3+5+2 = 12 radios
+  // + 2 numeric inputs = 14; inherited = flow(2)+gap(1)+strip(4)+max/default/min(3)+newPaneType(15).
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(9);
+  ).toHaveCount(14);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
   ).toHaveCount(25);
@@ -845,11 +847,11 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
 
   // Configure the inherited trait programmatically (equivalent to fields) and
   // exercise all callers: empty-space click, settings + Pane, Alt+T,
-  // Alt+Shift+T, strip "+", and JS shell niri.addPane()/addPipe() omitted kind.
+  // Alt+Shift+T, strip "+", and JS shell pane.add()/pipe.add() omitted kind.
   await clearLayout(page);
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-new-pane-type", pipeId: "root", newPaneType: "blank" });
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "blank" }] });
     demo.handle.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
@@ -885,21 +887,21 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell.locator(".nl-shell-editor .cm-editor")).toHaveCount(1);
   const blankBeforeShellAdd = await activeBlankCount();
-  await replaceShellCode(page, shell, "return niri.addPane();");
+  await replaceShellCode(page, shell, "return niri.pane.add().id;");
   await shell.locator(".nl-shell-run").click();
   await expect.poll(activeBlankCount).toBe(blankBeforeShellAdd + 1);
 
   const pipesBeforeShellAdd = await page.evaluate(
     () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pipe").length,
   );
-  await replaceShellCode(page, shell, "return niri.addPipe();");
+  await replaceShellCode(page, shell, "return niri.pipe.add().id;");
   await shell.locator(".nl-shell-run").click();
   await expect
     .poll(() => page.evaluate(() => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pipe").length))
     .toBe(pipesBeforeShellAdd + 1);
   expect(await activeBlankCount()).toBe(blankBeforeShellAdd + 2);
 
-  await replaceShellCode(page, shell, 'return niri.addPane("graph");');
+  await replaceShellCode(page, shell, 'return niri.pane.add("graph").id;');
   await shell.locator(".nl-shell-run").click();
   await expect
     .poll(() =>
@@ -1044,8 +1046,8 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   // Parent changes flow into non-root computed placeholders.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-default-length", pipeId: "root", defaultLength: "30%" });
-    demo.history.apply({ type: "set-pipe-min-length", pipeId: "root", minLength: "120px" });
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: "30%" }] });
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", value: "120px" }] });
     demo.handle.update(demo.history.doc);
   });
   await page.waitForTimeout(120);
@@ -1078,7 +1080,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const globalFields = settings.locator('[data-settings-section="global"] [data-settings-field]');
-  await expect(globalFields).toHaveCount(9);
+  await expect(globalFields).toHaveCount(14);
   const singleSelect = settings.locator('input[type="radio"][data-settings-field="singleTabsBar"]');
   await expect(singleSelect).toHaveCount(2);
   await expect(singleSelect.first()).toBeChecked();
@@ -1734,4 +1736,45 @@ test("settings pipe preserves scroll on updates, syncs active tab while scrollin
   await expect(inner).toHaveAttribute("data-flow-mode", "scroll");
   await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(0);
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
+});
+
+
+test("root settings strip reset-all button restores the scenario seed; pane types render builtin then host rows", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  const rows = settings.locator('[data-pane-type-row]');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toHaveAttribute("data-pane-type-row", "builtin");
+  await expect(rows.nth(1)).toHaveAttribute("data-pane-type-row", "host");
+  const builtinValues = await rows
+    .nth(0)
+    .locator('input[type="radio"][data-settings-field="newPaneType"]')
+    .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  expect(builtinValues).toEqual(["shell", "blank"]);
+  const hostValues = await rows
+    .nth(1)
+    .locator('input[type="radio"][data-settings-field="newPaneType"]')
+    .evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  expect(hostValues.slice(0, 3)).toEqual(["graph", "code", "list"]);
+  // Toolbar add select mirrors the same ordering (builtin first, then host).
+  const toolbarValues = await page
+    .locator("#add-kind-select option")
+    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+  expect(toolbarValues.slice(0, 2)).toEqual(["shell", "blank"]);
+  expect(toolbarValues.slice(2, 5)).toEqual(["graph", "code", "list"]);
+
+  const reset = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all");
+  await expect(reset).toHaveText("Reset all");
+  // Mutate the doc, then reset restores the scenario seed and keeps the panel usable.
+  await page.keyboard.press("Escape");
+  const seedCount = await page.locator(".nl-pane:not(.nl-settings-pane)").count();
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(120);
+  await expect.poll(() => page.locator(".nl-pane:not(.nl-settings-pane)").count()).toBe(seedCount + 1);
+  await openRootSettings(page);
+  await page.locator(".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all").click();
+  await expect(page.locator("#status-command")).toContainText("reset ·");
+  await expect.poll(() => page.locator(".nl-pane:not(.nl-settings-pane)").count()).toBe(seedCount);
 });

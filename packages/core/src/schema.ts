@@ -8,6 +8,7 @@
 import type {
   CrossSize,
   DefaultLength,
+  DragOutPopoutAction,
   Layer,
   LayerStyle,
   LayoutNode,
@@ -42,6 +43,7 @@ export type SchemaFieldKind =
   | "detached"
   | "resizeMode"
   | "titleDoubleClick"
+  | "dragOutPopout"
   | "singleTabsBar"
   | "duration";
 
@@ -88,6 +90,7 @@ const isNewPaneType = (value: unknown): value is string | null =>
 export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
   { key: "resizeMode", kind: "resizeMode" },
   { key: "titleDoubleClick", kind: "titleDoubleClick" },
+  { key: "dragOutPopout", kind: "dragOutPopout" },
   { key: "singleTabsBar", kind: "singleTabsBar" },
   { key: "doubleClickInterval", kind: "duration" },
   { key: "longPressDuration", kind: "duration" },
@@ -136,6 +139,7 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
 export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = [
   "resizeMode",
   "titleDoubleClick",
+  "dragOutPopout",
   "singleTabsBar",
   "doubleClickInterval",
   "longPressDuration",
@@ -217,6 +221,15 @@ export function fieldValidationError(
       return value === undefined || value === "niri" || value === "web" || value === "screen"
         ? null
         : 'expected "niri" | "web" | "screen"';
+    case "dragOutPopout":
+      return value === undefined ||
+        value === "none" ||
+        value === "layer" ||
+        value === "pip" ||
+        value === "window" ||
+        value === "tab"
+        ? null
+        : 'expected "none" | "layer" | "pip" | "window" | "tab"';
     case "singleTabsBar":
       return value === undefined || typeof value === "boolean" ? null : "expected boolean";
     case "duration":
@@ -327,6 +340,14 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return value === "resize" || value === "extend" ? value : undefined;
     case "titleDoubleClick":
       return value === "niri" || value === "web" || value === "screen" ? value : undefined;
+    case "dragOutPopout":
+      return value === "none" ||
+        value === "layer" ||
+        value === "pip" ||
+        value === "window" ||
+        value === "tab"
+        ? value
+        : undefined;
     case "singleTabsBar":
       return typeof value === "boolean" ? value : undefined;
     case "duration":
@@ -439,6 +460,7 @@ export function pickDocGlobalFields(
   raw: {
     resizeMode?: ResizeMode | undefined;
     titleDoubleClick?: TitleDoubleClickAction | undefined;
+    dragOutPopout?: DragOutPopoutAction | undefined;
     singleTabsBar?: boolean | undefined;
     doubleClickInterval?: number | undefined;
     longPressDuration?: number | undefined;
@@ -447,6 +469,7 @@ export function pickDocGlobalFields(
 ): {
   resizeMode?: ResizeMode;
   titleDoubleClick?: TitleDoubleClickAction;
+  dragOutPopout?: DragOutPopoutAction;
   singleTabsBar?: boolean;
   doubleClickInterval?: number;
   longPressDuration?: number;
@@ -454,6 +477,7 @@ export function pickDocGlobalFields(
   const out: {
     resizeMode?: ResizeMode;
     titleDoubleClick?: TitleDoubleClickAction;
+    dragOutPopout?: DragOutPopoutAction;
     singleTabsBar?: boolean;
     doubleClickInterval?: number;
     longPressDuration?: number;
@@ -467,6 +491,15 @@ export function pickDocGlobalFields(
     (mode === "storage" && raw.titleDoubleClick === "niri")
   ) {
     out.titleDoubleClick = raw.titleDoubleClick;
+  }
+  if (
+    raw.dragOutPopout === "layer" ||
+    raw.dragOutPopout === "pip" ||
+    raw.dragOutPopout === "window" ||
+    raw.dragOutPopout === "tab" ||
+    (mode === "storage" && raw.dragOutPopout === "none")
+  ) {
+    out.dragOutPopout = raw.dragOutPopout;
   }
   if (raw.singleTabsBar === true || (mode === "storage" && raw.singleTabsBar === false)) {
     out.singleTabsBar = raw.singleTabsBar;

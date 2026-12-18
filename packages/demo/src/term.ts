@@ -30,7 +30,7 @@
  */
 import {
   createLayoutView,
-  DEFAULT_KEYBINDINGS,
+  LAYOUT_KEYBINDINGS,
   activeLayer,
   applyCommand,
   computeGeometry,
@@ -1028,10 +1028,10 @@ function scripted(): void {
   if (resize) history.apply(resize);
   paint("3. resize-node: p-tools narrows by 8 cells, bounds clamped in cells");
 
-  history.apply({ type: "set-pipe-flow", pipeId: "p-tools", flow: "tabs" });
+  history.apply({ type: "set-pipe-traits", pipeId: "p-tools", patches: [{ trait: "flow", value: "tabs" }] });
   paint("4. set-pipe-flow scroll→tabs on p-tools: only the active tab is visible, others are in the strip");
 
-  history.apply({ type: "set-pipe-meta", pipeId: "p-tools", label: "Output", color: "purple" });
+  history.apply({ type: "set-pipe-traits", pipeId: "p-tools", patches: [{ trait: "label", value: "Output" }, { trait: "color", value: "purple" }] });
   paint("5. set-pipe-meta: p-tools renamed to [Output] and recoloured purple — its strip updates");
 
   const layerCommand = overlayCommand();
@@ -1060,8 +1060,37 @@ const GROUP_PRESETS = [
  * TUI key table: single source of truth from @niri-layout/core (terms stays
  * core-only; Web demo re-exports the same maps).
  */
-export const TERM_ACTION_KEYS: Readonly<Record<string, readonly string[]>> =
-  DEFAULT_KEYBINDINGS;
+export const TERM_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = {
+  ...LAYOUT_KEYBINDINGS,
+  "add-pane": ["Alt+T"],
+  "add-pipe": ["Alt+Shift+T"],
+  "close-pane": ["Alt+Q"],
+  "close-pipe": ["Alt+Shift+Q"],
+  undo: ["Alt+Z"],
+  redo: ["Alt+Shift+Z"],
+  "history-pane": ["Alt+E"],
+  "shell-pane": ["Alt+Shift+E"],
+  reset: [],
+  "pipe-flow": ["Alt+Shift+W"],
+  "group-meta": ["Alt+R"],
+  "strip-cycle": ["Alt+S"],
+  "layer-prev": ["Alt+I"],
+  "layer-next": ["Alt+U"],
+  copy: [],
+  import: [],
+  overlay: ["Alt+O"],
+  layers: ["Alt+Shift+O"],
+  "popout-layer": [],
+  "popout-pip": [],
+  "popout-window": [],
+  "popout-tab": [],
+  theme: ["Alt+Y"],
+  density: ["Alt+D"],
+  "drag-preview": ["Alt+G"],
+  "shell-editor": [],
+  shortcuts: ["Alt+/"],
+  help: ["Alt+?", "?"],
+};
 
 const TERM_KEY_ACTIONS: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(TERM_ACTION_KEYS).flatMap(([action, keys]) =>

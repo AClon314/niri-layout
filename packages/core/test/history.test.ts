@@ -76,7 +76,7 @@ describe("apply / undo / redo", () => {
     const initial = baseDoc();
     const history = createHistory(initial);
     history.apply(insertX);
-    history.apply({ type: "set-pipe-flow", pipeId: "p1", flow: "tabs" });
+    history.apply({ type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] });
     const afterTwo = history.doc;
 
     history.undo();
@@ -124,7 +124,6 @@ describe("apply / undo / redo", () => {
     const history = createHistory(initial);
     expect(history.apply({ type: "focus-pane", paneId: "a" })).toBe(false);
     expect(history.entries).toEqual([]);
-    expect(history.apply({ type: "scroll", pipeId: "p1", left: 10, top: 0 })).toBe(false);
     expect(history.entries).toEqual([]);
   });
 
@@ -142,7 +141,7 @@ describe("apply / undo / redo", () => {
     const initialLabel = (initial.nodes.p1 as Pipe).label;
     expect(initialLabel).toBe("Group 1");
     const history = createHistory(initial);
-    expect(history.apply({ type: "set-pipe-meta", pipeId: "p1", label: "Files", color: "blue" })).toBe(true);
+    expect(history.apply({ type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "Files" }, { trait: "color", value: "blue" }] })).toBe(true);
     expect((history.doc.nodes.p1 as Pipe).label).toBe("Files");
     expect((history.doc.nodes.p1 as Pipe).color).toBe("blue");
     expect(history.apply({ type: "set-layer-detached", layerId: "L", detached: true })).toBe(true);
@@ -328,8 +327,8 @@ describe("history and manual applyCommand agree", () => {
     const initial = baseDoc();
     const commands: LayoutCommand[] = [
       insertX,
-      { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" },
-      { type: "set-pipe-meta", pipeId: "p1", label: "Main", color: "red" },
+      { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] },
+      { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "Main" }, { trait: "color", value: "red" }] },
       { type: "resize-node", nodeId: "p2", size: 260 },
       focusB,
       { type: "remove-pane", paneId: "c" },
@@ -382,7 +381,7 @@ describe("global title double-click and newPaneType history", () => {
     expect(history.apply({ type: "set-title-double-click", mode: "screen" })).toBe(true);
     expect(history.doc.titleDoubleClick).toBe("screen");
     expect(
-      history.apply({ type: "set-pipe-new-pane-type", pipeId: "p1", newPaneType: "graph" }),
+      history.apply({ type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: "graph" }] }),
     ).toBe(true);
     expect((history.doc.nodes.p1 as Pipe).newPaneType).toBe("graph");
     expect(history.undo()).toBe(true);
@@ -405,8 +404,8 @@ describe("history labels and futureEntries", () => {
     expect(history.apply(insertX, "insert x")).toBe(true);
     expect(history.applyBatch(
       [
-        { type: "set-pipe-flow", pipeId: "p1", flow: "tabs" },
-        { type: "set-pipe-meta", pipeId: "p1", label: "Main" },
+        { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "flow", value: "tabs" }] },
+        { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "Main" }] },
       ],
       "flow + label",
     )).toBe(true);
