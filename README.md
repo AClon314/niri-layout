@@ -177,10 +177,10 @@ const handle = mountLayout(document.querySelector("#layout")!, {
 }
 ```
 
-`NodeBox`（扁平面板：每层 `LayerGeometry.boxes` 是 preorder 数组，子节点只存 id，统一经 `LayoutGeometry.byId` 查询）：`{ id, kind, parentId, layerId, depth, x, y, width, height, flowAxis, childIds,
+`NodeBox`（扁平面板：每层 `LayerGeometry.boxes` 是 preorder 数组，直接子节点只存 id 于 `childIds`，统一经 `LayoutGeometry.byId` 查询）：`{ id, kind, parentId, layerId, depth, x, y, width, height, flowAxis, childIds,
 contentWidth, contentHeight, overflowX, overflowY, sizeMode, extent, autoSize,
-children, activePaneId?, body?, stripHeight, stripWidth, stripPosition, stripRect, inner,
-label?, color?, hidden? }`；pipe box 还带解析后的 `flowMode`、`resizeMode`、`gap`、`maxLength`（有效值）。
+body?, stripHeight, stripWidth, stripPosition, stripRect, inner,
+flowMode?, resizeMode?, gap?, maxLength?, defaultLength?, minLength?, newPaneType?, label?, color?, hidden? }`。
 坐标是「层内容坐标」（不含滚动偏移，滚动由 DOM 承担）；`inner` 是去掉条带后的内容矩形（track 坐标原点）。
 
 ### 尺寸与边界
