@@ -102,14 +102,14 @@ export interface PaneParts {
   tail: HTMLElement;
 }
 
-/** Context passed to pane progressive hooks (renderPane/title/actions). */
-export interface PaneRenderContext extends PaneParts {
+/** Narrow context passed to pane progressive hooks (renderPane/title/actions). */
+export interface PaneRenderContext {
   paneId: PaneId;
   pane: Pane;
+  root: HTMLElement;
+  titleText: HTMLElement;
+  titleSlot: HTMLElement;
 }
-
-/** Backwards-compatible name for the pane header hook context. */
-export type PaneHeaderContext = PaneRenderContext;
 
 export interface StripChipContext {
   pipeId: NodeId;
@@ -118,6 +118,10 @@ export interface StripChipContext {
   active: boolean;
   kind: "pipe" | "pane";
   node: LayoutNode;
+  /** Library-owned outer chip button. */
+  chip: HTMLElement;
+  /** Host-owned inner content slot appended inside the outer chip. */
+  content: HTMLElement;
 }
 
 export interface AfterRenderContext {
@@ -175,7 +179,7 @@ export interface MountOptions {
   renderPaneActions?: (
     pane: Pane,
     slot: HTMLElement,
-    context: PaneHeaderContext,
+    context: PaneRenderContext,
   ) => void | (() => void);
   /**
    * Customize a strip chip's inner content (the library still owns the button,
@@ -183,12 +187,11 @@ export interface MountOptions {
    */
   renderStripChip?: (
     node: LayoutNode,
-    chip: HTMLElement,
+    content: HTMLElement,
     context: StripChipContext,
   ) => void | (() => void);
   /** Post-render pipeline hook: inspect/adjust the rendered DOM after each render. */
   onAfterRender?: (context: AfterRenderContext) => void;
-  paneClass?: (pane: Pane) => string | undefined;
   /**
    * Host hook: return true when this pane owns raw input (game iframe, editor,
    * canvas…). Exclusive panes keep layout drag/drag/background-wheel and
@@ -514,7 +517,6 @@ interface PaneRecord {
   actionsCleanup?: (() => void) | undefined;
   customTitle: boolean;
   exclusive: boolean;
-  classes: string[];
   x: number;
   y: number;
   width: number;
@@ -1132,6 +1134,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           className: "nl-pipe-strip",
           attrs: {
             role: "navigation",
+            "data-nl-part": "pipe-strip",
             "data-pipe-id": box.id,
             "aria-label": t("dom.strip.ariaLabel", { label: node.label ?? box.id }),
           },
@@ -1161,9 +1164,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   function createPipeRecord(id: NodeId): PipeRecord {
-    const pipeEl = el("div", { className: "nl-pipe", attrs: { "data-node-id": id, role: "group" } });
-    const body = el("div", { className: "nl-pipe-body" });
-    const track = el("div", { className: "nl-pipe-track" });
+    const pipeEl = el("div", {
+      className: "nl-pipe",
+      attrs: { "data-node-id": id, "data-nl-part": "pipe-root", role: "group" },
+    });
+    const body = el("div", { className: "nl-pipe-body", attrs: { "data-nl-part": "pipe-body" } });
+    const track = el("div", { className: "nl-pipe-track", attrs: { "data-nl-part": "pipe-track" } });
     body.appendChild(track);
     pipeEl.appendChild(body);
     return {
@@ -1352,18 +1358,25 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           "aria-label": title,
         },
       });
+      const leafContent = el("span", {
+        className: "nl-pipe-strip-tab-content",
+        attrs: { "data-nl-part": "chip-content" },
+      });
+      leaf.appendChild(leafContent);
       if (!proxy && mountOptions.renderStripChip) {
-        const cleanup = mountOptions.renderStripChip(childNode, leaf, {
+        const cleanup = mountOptions.renderStripChip(childNode, leafContent, {
           pipeId: parentPipeId,
           childId,
           title,
           active,
           kind: childNode.kind,
           node: childNode,
+          chip: leaf,
+          content: leafContent,
         });
         if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
       } else {
-        leaf.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: title }));
+        leafContent.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: title }));
       }
       leafCache.set(cacheKey, leaf);
       return leaf;
@@ -1625,18 +1638,25 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         },
       });
       const childNode = currentDoc.nodes[entry.childId];
+      const tabContent = el("span", {
+        className: "nl-pipe-strip-tab-content",
+        attrs: { "data-nl-part": "chip-content" },
+      });
+      tab.appendChild(tabContent);
       if (mountOptions.renderStripChip && childNode) {
-        const cleanup = mountOptions.renderStripChip(childNode, tab, {
+        const cleanup = mountOptions.renderStripChip(childNode, tabContent, {
           pipeId: record.id,
           childId: entry.childId,
           title: entry.title,
           active: entry.active,
           kind: entry.kind,
           node: childNode,
+          chip: tab,
+          content: tabContent,
         });
         if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
       } else {
-        tab.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: entry.title }));
+        tabContent.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: entry.title }));
       }
       tabs.appendChild(tab);
     }
@@ -2201,6 +2221,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       className: "nl-pipe-settings",
       attrs: {
         id: settingsDomId(record.id),
+        "data-nl-part": "settings-panel",
         role: "region",
         tabindex: "-1",
         "data-pipe-id": record.id,
@@ -3600,6 +3621,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       className: "nl-pipe nl-pipe-settings-embed",
       attrs: {
         role: "group",
+        "data-nl-part": "settings-embed",
         "data-flow": "y",
         "data-flow-mode": "scroll",
         "data-strip-position": "bottom",
@@ -3617,6 +3639,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       className: "nl-pipe nl-pipe-settings-pipe",
       attrs: {
         role: "group",
+        "data-nl-part": "settings-pipe",
         "data-flow": "y",
         "data-flow-mode": settingsFlow,
         "data-strip-position": "bottom",
@@ -4259,12 +4282,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (record.pane !== pane) {
       record.pane = pane;
       syncPaneChrome(record, pane);
-      const next = normalizeClassList(mountOptions.paneClass?.(pane));
-      if (next.join(" ") !== record.classes.join(" ")) {
-        if (record.classes.length > 0) record.el.classList.remove(...record.classes);
-        if (next.length > 0) record.el.classList.add(...next);
-        record.classes = next;
-      }
+    }
+    if (pane.paneType !== undefined) {
+      if (record.el.dataset.paneType !== pane.paneType) record.el.dataset.paneType = pane.paneType;
+    } else if (record.el.dataset.paneType !== undefined) {
+      delete record.el.dataset.paneType;
     }
     const exclusive = mountOptions.paneExclusive?.(pane) === true;
     if (record.exclusive !== exclusive) {
@@ -4281,14 +4303,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       paneId: record.id,
       pane,
       root: record.el,
-      body: record.body,
-      content: record.content,
-      header: record.header,
-      title: record.title,
       titleText: record.titleText,
       titleSlot: record.titleSlot,
-      actions: record.actions,
-      tail: record.tail,
     };
   }
 
@@ -4298,32 +4314,58 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       attrs: {
         "data-node-id": id,
         "data-pane-id": id,
+        "data-nl-part": "pane-root",
+        ...(pane.paneType !== undefined ? { "data-pane-type": pane.paneType } : {}),
         role: "group",
         "aria-roledescription": t("dom.pane.roleDescription"),
         "aria-labelledby": domId("pane-title-text", id),
         tabindex: "-1",
       },
     });
-    const body = el("div", { className: "nl-pane-body" });
-    const content = el("div", { className: "nl-pane-content" });
+    const body = el("div", {
+      className: "nl-pane-body",
+      attrs: { "data-nl-part": "pane-body" },
+    });
+    const content = el("div", {
+      className: "nl-pane-content",
+      attrs: { "data-nl-part": "pane-content" },
+    });
     body.appendChild(content);
-    const header = el("div", { className: "nl-pane-header" });
-    const title = el("span", { className: "nl-pane-title" });
+    const header = el("div", {
+      className: "nl-pane-header",
+      attrs: { "data-nl-part": "pane-header" },
+    });
+    const title = el("span", {
+      className: "nl-pane-title",
+      attrs: { "data-nl-part": "pane-title" },
+    });
     const titleText = el("span", {
       className: "nl-pane-title-text",
-      attrs: { id: domId("pane-title-text", id), "data-drag-handle": "true" },
+      attrs: {
+        id: domId("pane-title-text", id),
+        "data-drag-handle": "true",
+        "data-nl-part": "pane-title-text",
+      },
     });
     const titleSlot = el("span", {
       className: "nl-pane-title-slot",
-      attrs: { id: domId("pane-title-slot", id), "data-drag-handle": "true" },
+      attrs: {
+        id: domId("pane-title-slot", id),
+        "data-drag-handle": "true",
+        "data-nl-part": "pane-title-slot",
+      },
     });
     title.append(titleText, titleSlot);
-    const actions = el("span", { className: "nl-pane-header-actions" });
-    const tail = el("span", { className: "nl-pane-header-tail" });
+    const actions = el("span", {
+      className: "nl-pane-header-actions",
+      attrs: { "data-nl-part": "pane-actions" },
+    });
+    const tail = el("span", {
+      className: "nl-pane-header-tail",
+      attrs: { "data-nl-part": "pane-tail" },
+    });
     header.append(title, actions, tail);
     paneEl.append(body, header);
-    const classes = normalizeClassList(mountOptions.paneClass?.(pane));
-    if (classes.length > 0) paneEl.classList.add(...classes);
     const record: PaneRecord = {
       kind: "pane",
       id,
@@ -4338,7 +4380,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       tail,
       pane,
       cleanup: undefined,
-      classes,
       x: Number.NaN,
       y: Number.NaN,
       width: -1,
@@ -5244,9 +5285,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
 // --- helpers --------------------------------------------------------------
 
-function normalizeClassList(value: string | undefined): string[] {
-  return value ? value.split(/\s+/).filter(Boolean) : [];
-}
 
 function stripUndefined<T extends object>(value: T): Partial<T> {
   const out: Partial<T> = {};

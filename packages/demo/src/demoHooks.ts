@@ -16,7 +16,6 @@ import {
   type ShellStateStore,
 } from "@niri-layout/shell-web";
 import {
-  paneClassOf,
   paneKindOf,
   renderIframeTitle,
   renderPaneContent,
@@ -36,7 +35,6 @@ export interface DemoPaneHookEnv {
 }
 
 export interface DemoPaneHooks {
-  paneClass: (pane: Pane) => string;
   renderPane: (
     pane: Pane,
     slot: HTMLElement,
@@ -56,7 +54,6 @@ export interface DemoPaneHooks {
 
 export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
   return {
-    paneClass: paneClassOf,
     renderPane(pane, slot, context) {
       const kind = paneKindOf(pane);
       if (kind === "history" && env.renderHistory) return env.renderHistory(pane, slot);

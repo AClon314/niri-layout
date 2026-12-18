@@ -92,6 +92,20 @@ export {
 } from "./doc.ts";
 
 export {
+  createLayoutView,
+  createViewState,
+  updateViewState,
+  viewSingleTabsBar,
+  type CameraCenterMode,
+  type CreateLayoutViewOptions,
+  type FillMode,
+  type LayoutView,
+  type ViewLayer,
+  type ViewNode,
+  type ViewState,
+} from "./view.ts";
+
+export {
   DEFAULT_BOUNDS,
   applyCommand,
   applyCommands,

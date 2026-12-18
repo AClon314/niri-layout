@@ -20,7 +20,6 @@ export {
   type FillMode,
   type LayoutHandle,
   type MountOptions,
-  type PaneHeaderContext,
   type PaneRenderContext,
   type PaneTypeOption,
   type PaneParts,

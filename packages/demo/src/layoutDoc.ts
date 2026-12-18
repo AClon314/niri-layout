@@ -1007,8 +1007,3 @@ export function renderPaneContent(
     frame.remove();
   };
 }
-
-/** Shared `paneClass` option so pane colour accents match in every surface. */
-export function paneClassOf(pane: Pane): string {
-  return `pane-kind-${paneKindOf(pane)}`;
-}

@@ -170,7 +170,7 @@
               <code>filterDocForLayer(doc, layerId)</code>. Main stays the single source of truth: window/tab
               talk over <code>BroadcastChannel</code> (<code>?channel=…&amp;layer=…</code>), PiP mounts
               directly. Closing brings the layer back and restores its hidden style. The pop-out entry page
-              calls <code>mountPopoutPage(container, { renderPane, paneClass, options, bounds, interactive,
+              calls <code>mountPopoutPage(container, { renderPane, options, bounds, interactive,
               onAddPane })</code>, which mounts one layer, requests the doc, and forwards commands. Popup
               blocked or PiP unavailable shows the chip and leaves the layer in the main window.
             </p>

@@ -1,10 +1,10 @@
 import { createI18n } from "@niri-layout/i18n";
 import {
   activeLayer,
+  createLayoutView,
   findNodePosition,
   firstPaneInSubtree,
   isRootPipe,
-  layerNodeIds,
   layerOfNode,
   nodeDisplayTitle,
   parentOf,
@@ -170,44 +170,52 @@ function layerFirst(doc: LayoutDoc): Layer | null {
   return activeLayer(doc) ?? doc.layers[0] ?? null;
 }
 
-function allPanes(doc: LayoutDoc): PaneInfo[] {
-  const infos: PaneInfo[] = [];
-  const activeLayerId = doc.activeLayerId;
-  const orderedLayers = [...doc.layers].sort((a, b) =>
-    a.id === activeLayerId ? -1 : b.id === activeLayerId ? 1 : 0,
+function orderedViewNodes(doc: LayoutDoc) {
+  const view = createLayoutView(doc);
+  const orderedLayers = [...view.layers].sort((a, b) =>
+    Number(b.active) - Number(a.active) || doc.layers.indexOf(doc.layers.find((l) => l.id === a.id)!) - doc.layers.indexOf(doc.layers.find((l) => l.id === b.id)!),
   );
-  const seen = new Set<string>();
-  for (const layer of orderedLayers) {
-    for (const id of layerNodeIds(doc, layer.id)) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const node = doc.nodes[id];
-      if (node?.kind === "pane") infos.push(paneInfo(doc, node));
+  const ordered = orderedLayers.flatMap((layer) => view.nodesByLayer.get(layer.id) ?? []);
+  const seen = new Set(ordered.map((node) => node.id));
+  for (const node of Object.values(doc.nodes)) {
+    if (!seen.has(node.id)) {
+      ordered.push({
+        id: node.id,
+        kind: node.kind,
+        parentId: null,
+        layerId: "",
+        depth: 0,
+        index: 0,
+        title: nodeDisplayTitle(doc, node.id),
+        root: false,
+        active: false,
+        hidden: false,
+        collapsed: false,
+        settingsOpen: false,
+        fillTarget: false,
+        expanded: false,
+        scroll: { left: 0, top: 0 },
+        children: node.kind === "pipe" ? [...node.children] : [],
+      });
     }
   }
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind === "pane" && !seen.has(node.id)) infos.push(paneInfo(doc, node));
+  return ordered;
+}
+
+function allPanes(doc: LayoutDoc): PaneInfo[] {
+  const infos: PaneInfo[] = [];
+  for (const viewNode of orderedViewNodes(doc)) {
+    const node = doc.nodes[viewNode.id];
+    if (node?.kind === "pane") infos.push(paneInfo(doc, node));
   }
   return infos;
 }
 
 function allPipes(doc: LayoutDoc): PipeInfo[] {
   const infos: PipeInfo[] = [];
-  const activeLayerId = doc.activeLayerId;
-  const orderedLayers = [...doc.layers].sort((a, b) =>
-    a.id === activeLayerId ? -1 : b.id === activeLayerId ? 1 : 0,
-  );
-  const seen = new Set<string>();
-  for (const layer of orderedLayers) {
-    for (const id of layerNodeIds(doc, layer.id)) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const node = doc.nodes[id];
-      if (node?.kind === "pipe") infos.push(pipeInfo(doc, node));
-    }
-  }
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind === "pipe" && !seen.has(node.id)) infos.push(pipeInfo(doc, node));
+  for (const viewNode of orderedViewNodes(doc)) {
+    const node = doc.nodes[viewNode.id];
+    if (node?.kind === "pipe") infos.push(pipeInfo(doc, node));
   }
   return infos;
 }

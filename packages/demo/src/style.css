@@ -736,46 +736,46 @@ body.popout-body {
 
 /* --- pane personality --------------------------------------------------- */
 
-.nl-root .nl-pane.pane-kind-graph .nl-pane-header {
+.nl-root .nl-pane[data-pane-type="graph"] .nl-pane-header {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.nl-root .nl-pane.pane-kind-code .nl-pane-header {
+.nl-root .nl-pane[data-pane-type="code"] .nl-pane-header {
   box-shadow: inset 2px 0 0 var(--accent-2);
 }
 
-.nl-root .nl-pane.pane-kind-list .nl-pane-header {
+.nl-root .nl-pane[data-pane-type="list"] .nl-pane-header {
   box-shadow: inset 2px 0 0 var(--ok);
 }
 
-.nl-root .nl-pane.pane-kind-diag .nl-pane-header {
+.nl-root .nl-pane[data-pane-type="diag"] .nl-pane-header {
   box-shadow: inset 2px 0 0 var(--err);
 }
 
-.nl-root .nl-pane.pane-kind-log .nl-pane-header {
+.nl-root .nl-pane[data-pane-type="log"] .nl-pane-header {
   box-shadow: inset 2px 0 0 var(--warn);
 }
 
-.nl-root .nl-pane.pane-kind-palette {
+.nl-root .nl-pane[data-pane-type="palette"] {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 
-.nl-root .nl-pane.pane-kind-palette > .nl-pane-header {
+.nl-root .nl-pane[data-pane-type="palette"] > .nl-pane-header {
   display: none;
 }
 
-.nl-root .nl-pane.pane-kind-palette > .nl-pane-body {
+.nl-root .nl-pane[data-pane-type="palette"] > .nl-pane-body {
   overflow: visible;
 }
 
 /* JS shell: the pane body is one full-bleed editor/input surface. */
-.nl-root .nl-pane.pane-kind-shell > .nl-pane-body {
+.nl-root .nl-pane[data-pane-type="shell"] > .nl-pane-body {
   display: flex;
   flex-direction: column;
 }
-.nl-root .nl-pane.pane-kind-shell > .nl-pane-body > .nl-pane-content {
+.nl-root .nl-pane[data-pane-type="shell"] > .nl-pane-body > .nl-pane-content {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -1891,11 +1891,11 @@ kbd {
 
 /* The title bar carries the address field + reload; the body is the web frame
    filling all remaining height (min-height keeps fit panes measurable). */
-.nl-root .nl-pane.pane-kind-iframe > .nl-pane-body {
+.nl-root .nl-pane[data-pane-type="iframe"] > .nl-pane-body {
   display: flex;
   flex-direction: column;
 }
-.nl-root .nl-pane.pane-kind-iframe > .nl-pane-body > .nl-pane-content {
+.nl-root .nl-pane[data-pane-type="iframe"] > .nl-pane-body > .nl-pane-content {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -1980,11 +1980,11 @@ kbd {
   overflow: hidden;
 }
 
-.nl-root .nl-pane.pane-kind-viewport .nl-pane-content,
-.nl-root .nl-pane.pane-kind-properties .nl-pane-content,
-.nl-root .nl-pane.pane-kind-outliner .nl-pane-content,
-.nl-root .nl-pane.pane-kind-timeline .nl-pane-content,
-.nl-root .nl-pane.pane-kind-toolbar .nl-pane-content {
+.nl-root .nl-pane[data-pane-type="viewport"] .nl-pane-content,
+.nl-root .nl-pane[data-pane-type="properties"] .nl-pane-content,
+.nl-root .nl-pane[data-pane-type="outliner"] .nl-pane-content,
+.nl-root .nl-pane[data-pane-type="timeline"] .nl-pane-content,
+.nl-root .nl-pane[data-pane-type="toolbar"] .nl-pane-content {
   height: 100%;
 }
 
@@ -2296,6 +2296,6 @@ kbd {
 
 /* Inactive iframe panes do not swallow the first click; the pane header/body
    activates them first, then the embed receives input while active. */
-.nl-root .nl-pane.pane-kind-iframe:not(.is-active) .demo-iframe-frame {
+.nl-root .nl-pane[data-pane-type="iframe"]:not(.is-active) .demo-iframe-frame {
   pointer-events: none;
 }

@@ -198,7 +198,7 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
       ),
     )
     .toBe(beforeDefaultRun + 1);
-  const blank = page.locator(".nl-pane.pane-kind-blank").last();
+  const blank = page.locator(".nl-pane[data-pane-type=blank]").last();
   await expect(blank).toBeVisible();
   expect(
     await blank.locator(".nl-pane-content").evaluate((element) => element.innerHTML),
@@ -408,7 +408,7 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
   await page.waitForTimeout(100);
   await page.keyboard.press("Alt+Shift+E");
   await expect(page.locator(".nl-pane .nl-shell-editor .cm-editor")).toHaveCount(1);
-  const shellPane = page.locator(".nl-pane.pane-kind-shell").last();
+  const shellPane = page.locator(".nl-pane[data-pane-type=shell]").last();
   const shellId = (await shellPane.getAttribute("data-pane-id"))!;
   const setWidth = async (width: number) => {
     await page.evaluate(({ id, w }) => {
@@ -718,7 +718,7 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
     );
   });
   expect(launched).toBeTruthy();
-  await expect(page.locator('.nl-pane.pane-kind-graph')).toHaveCount(1);
+  await expect(page.locator('.nl-pane[data-pane-type=graph]')).toHaveCount(1);
 
   // Explicit launch kind wins over a custom title that names another kind
   // (previously the title prefix "blank · ..." reclassified the iframe pane).
@@ -729,7 +729,7 @@ test("default add pane is a JS shell and shell code can launch other pane kinds"
   );
   await shellPane.locator(".nl-shell-run").click();
   await expect(shellPane.locator(".nl-shell-output")).toContainText("added blank pane: iframe-");
-  const iframePane = page.locator('.nl-pane.pane-kind-iframe').filter({
+  const iframePane = page.locator('.nl-pane[data-pane-type=iframe]').filter({
     has: page.locator(".demo-iframe-frame"),
   });
   await expect(iframePane).toHaveCount(1);

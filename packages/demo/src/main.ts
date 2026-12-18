@@ -1292,7 +1292,6 @@ function popoutMountOptions() {
     renderPane: demoHooks.renderPane,
     renderPaneTitle: demoHooks.renderPaneTitle,
     renderPaneActions: demoHooks.renderPaneActions,
-    paneClass: demoHooks.paneClass,
     paneTypes: paneTypeChoices,
     bounds: DEMO_BOUNDS,
     interactive: INTERACTION,
@@ -2356,7 +2355,6 @@ handle = mountLayout(layoutEl, {
   renderPane: demoHooks.renderPane,
   renderPaneTitle: demoHooks.renderPaneTitle,
   renderPaneActions: demoHooks.renderPaneActions,
-  paneClass: demoHooks.paneClass,
   paneTypes: paneTypeChoices,
   paneExclusive: isExclusivePane,
 });

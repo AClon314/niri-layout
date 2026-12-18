@@ -63,7 +63,7 @@ test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", asyn
   const start8 = Date.now();
   await addButton.click();
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
-  await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(8);
+  await expect(page.locator(".nl-pane[data-pane-type=iframe]")).toHaveCount(8);
   expect(await paneCount(page)).toBe(before + 8);
   expect(Date.now() - start8).toBeLessThan(5000);
   const frame = page.locator(".demo-iframe-frame").first();
@@ -92,7 +92,7 @@ test("iframe pane: local srcdoc mock, gradual batch stress and clean undo", asyn
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
   await page.locator('#actions button[data-action="undo"]').click();
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(0);
-  await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(0);
+  await expect(page.locator(".nl-pane[data-pane-type=iframe]")).toHaveCount(0);
   expect(await paneCount(page)).toBe(before);
   await page.locator('#actions button[data-action="redo"]').click();
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(8);
@@ -134,9 +134,9 @@ test("toolbar add control: kind select + count adds blank ×5 to the current pip
     return node.children.length;
   }, pipeId);
   expect(after).toBe(before + 5);
-  await expect(page.locator(".nl-pane.pane-kind-blank")).toHaveCount(5);
+  await expect(page.locator(".nl-pane[data-pane-type=blank]")).toHaveCount(5);
   await page.locator('#actions button[data-action="undo"]').click();
-  await expect(page.locator(".nl-pane.pane-kind-blank")).toHaveCount(0);
+  await expect(page.locator(".nl-pane[data-pane-type=blank]")).toHaveCount(0);
   expect(
     await page.evaluate((id) => {
       const node = window.__niriDemo.doc().nodes[id!] as { kind: "pipe"; children: string[] };
@@ -240,7 +240,7 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   await page.locator("#add-kind-select").selectOption("iframe");
   await page.locator("#add-count-input").fill("1");
   await page.locator("#add-count-button").click();
-  const pane = page.locator(".nl-pane.pane-kind-iframe").last();
+  const pane = page.locator(".nl-pane[data-pane-type=iframe]").last();
   await expect(pane).toBeVisible();
   // The host marks iframe panes exclusive: active embed keeps pointer input and
   // layout/demo shortcuts do not fire while it is focused.
@@ -355,7 +355,7 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
 
   // Closing the pane removes its iframe DOM.
   await movedPane.locator(".pane-close-btn").click();
-  await expect(page.locator(".nl-pane.pane-kind-iframe")).toHaveCount(0);
+  await expect(page.locator(".nl-pane[data-pane-type=iframe]")).toHaveCount(0);
   await expect(page.locator(".demo-iframe-frame")).toHaveCount(0);
 });
 
@@ -367,7 +367,7 @@ test("iframe fills a tall pane body and address/reload live in the title bar", a
   await page.locator("#add-kind-select").selectOption("iframe");
   await page.locator("#add-count-input").fill("1");
   await page.locator("#add-count-button").click();
-  const pane = page.locator(".nl-pane.pane-kind-iframe").last();
+  const pane = page.locator(".nl-pane[data-pane-type=iframe]").last();
   await expect(pane).toBeVisible();
   await page.waitForTimeout(420);
   const metrics = await pane.evaluate((el) => {

@@ -496,6 +496,14 @@ export const LAYOUT_STYLES = `
   transition: background 120ms ease, opacity 120ms ease, color 120ms ease;
 }
 .nl-root .nl-pipe-strip-tab > :not(.nl-pipe-strip-tab-text) { min-width: 0; max-width: 100%; }
+.nl-root .nl-pipe-strip-tab-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.nl-root .nl-pipe-strip-tab-content > * { min-width: 0; max-width: 100%; }
 .nl-root .nl-pipe-strip-tab-text {
   line-height: 1.35;
   overflow: hidden;
