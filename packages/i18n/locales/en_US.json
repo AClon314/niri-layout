@@ -39,8 +39,8 @@
       "tooltip": {
         "extend": "Edge: extend (drag grows previous) · click: inert · hold & release: toggle extend/resize · double-click: fit ↔ maxLength",
         "resize": "Edge: resize (drag moves both) · click: inert · hold & release: toggle resize/extend · double-click: fit ↔ maxLength",
-        "trailing": "Edge: extend only (drag resizes the last child) · click: inert",
-        "crossSize": "Edge: drag to resize the cross-axis size (height/width) · click: inert"
+        "trailing": "Edge: extend only (drag resizes the last child along the flow axis) · click: inert",
+        "crossSize": "Bottom/right edge: drag to resize the cross-axis size (height/width) · click: inert"
       }
     },
     "settings": {

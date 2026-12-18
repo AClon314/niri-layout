@@ -271,7 +271,7 @@ flowchart LR
 - Settings pipe 内各分区与控制列表不再使用 `max-height`/内部滚动（`.nl-settings-pane`、`.nl-pipe-settings-list`、`.shortcuts-list`、`.history-list` 全量展开），由外层设置管道的原生纵向滚动承载，底部 tabs 仅做快速跳转；滚动记忆/scroll-spy 保持。
 - Settings pane 的 header/body 字号、padding、gap、控件高度、行高统一走 layout tokens；demo mock 内容、builtin shell（含输出/工具栏）与 settings 内 keys/history/import/preferences 字体全部改为 density token，随 compact/default/touch 同步变化。
 - Demo host preferences 移入 root fields 的 Global fieldset（`data-settings-preferences="host"`）；只有两个选项的偏好（拖拽预览、Shell 编辑器）使用 radio，3+ 选项（主题/密度/语言）保留 select。
-- 子节点交叉轴小于父可见盒或为根 pipe 唯一可见子节点时，显示底边（x 流）/右边（y 流）交叉轴 edge（`data-resize-field="crossSize"`），可拖拽/键盘调整 `crossSize`（单步 undo）；命中带半宽居中，覆盖 title bar 底边但不吞按钮。Active pane 的 1px 内圈 accent border 用 `::before` 画在 header 之上，外圈 3px 保留。
+- **交叉轴 edge 统一为「根直接子节点始终有，嵌套子节点收缩后才有」**：根 pipe 的每个可见直接子节点（含单子节点/多子节点/满高）始终显示底边（x 流）/右边（y 流）交叉轴 edge（`data-resize-field="crossSize"`），可向内拖拽收缩或拖回恢复，组/解散后提升回根的 pane 与新建根 pane 一致；嵌套子节点仅 `crossSize` 小于父可见交叉轴时显示，满跨用角点或外层 pipe edge。根 pane 的流轴尾边（右边/下边，改沿流轴 `size`）与交叉轴尾边（下边/右边，改 `crossSize`）正交并存；不再是「只有根唯一子节点才有底边」的特例。底边命中带半宽居中，覆盖 title bar 底边但不吞按钮；tooltip 标明流轴/交叉轴和底/右边。Active pane 的 1px 内圈 accent border 用 `::before` 画在 header 之上，外圈 3px 保留。
 - 根条带在左时 settings panel 紧跟左侧 strip（`justify-content:flex-start`），右侧保持贴右。
 
 ### 独占输入 shortcut/主题色、Keys 精简与拖出弹窗提示

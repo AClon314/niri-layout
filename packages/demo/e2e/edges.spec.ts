@@ -1056,3 +1056,166 @@ test("new pane bottom edge resizes cross-axis height; active frame paints above 
   expect(restored.hasCrossSize).toBe(false);
   expect(Math.abs(restored.height - start.height)).toBeLessThan(1.5);
 });
+
+test("every root child keeps a cross-axis edge across group/ungroup", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await open(page);
+  await clearLayout(page);
+  await page.waitForTimeout(120);
+  const rootAdd = page.locator(
+    '.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-add',
+  );
+
+  const edgeState = (paneId: string) =>
+    page.evaluate((id) => {
+      const pane = document.querySelector<HTMLElement>(
+        `.nl-layer.is-active .nl-pane[data-pane-id="${id}"]`,
+      )!;
+      const root = document.querySelector<HTMLElement>(
+        '.nl-layer.is-active .nl-pipe[data-node-id="root"]',
+      )!;
+      const flow = root.querySelector<HTMLElement>(
+        `:scope > .nl-pipe-body > .nl-pipe-track > .nl-splitter[data-node-id="${id}"]:not(.nl-splitter-cross)`,
+      );
+      const cross = root.querySelector<HTMLElement>(
+        `:scope > .nl-pipe-body > .nl-pipe-track > .nl-splitter-cross[data-node-id="${id}"]`,
+      );
+      const pr = pane.getBoundingClientRect();
+      return {
+        flow: flow
+          ? {
+              axis: flow.dataset.axis,
+              trailing: flow.dataset.trailing ?? null,
+            }
+          : null,
+        cross: cross
+          ? {
+              axis: cross.dataset.axis,
+              field: cross.dataset.resizeField,
+              title: cross.title,
+              centerX: (() => {
+                const r = cross.getBoundingClientRect();
+                return r.x + r.width / 2;
+              })(),
+              centerY: (() => {
+                const r = cross.getBoundingClientRect();
+                return r.y + r.height / 2;
+              })(),
+            }
+          : null,
+        paneCenterX: pr.x + pr.width / 2,
+        paneBottom: pr.bottom,
+      };
+    }, paneId);
+
+  // A single root pane exposes both perpendicular trailing edges: flow-axis
+  // (right) and cross-axis (bottom).
+  await rootAdd.click();
+  await page.waitForTimeout(220);
+  const firstId = await page.evaluate(
+    () => (window.__niriDemo.doc().nodes.root as { children: string[] }).children[0]!,
+  );
+  const single = await edgeState(firstId);
+  expect(single.flow).toEqual({ axis: "x", trailing: "true" });
+  expect(single.cross).toMatchObject({ axis: "y", field: "crossSize" });
+  expect(Math.abs(single.cross!.centerY - single.paneBottom)).toBeLessThan(2);
+
+  // Adding a sibling keeps a bottom cross edge on each root child, not only
+  // the special singleton case.
+  await rootAdd.click();
+  await page.waitForTimeout(220);
+  const ids = await page.evaluate(
+    () => [...(window.__niriDemo.doc().nodes.root as { children: string[] }).children],
+  );
+  expect(ids).toHaveLength(2);
+  const [pane1, pane2] = ids as [string, string];
+  for (const id of ids) {
+    const state = await edgeState(id);
+    expect(state.cross).toMatchObject({ axis: "y", field: "crossSize" });
+    expect(Math.abs(state.cross!.centerX - state.paneCenterX)).toBeLessThan(
+      (await page.locator(".nl-pane").first().boundingBox())!.width / 2,
+    );
+  }
+  expect((await edgeState(pane1)).flow).toEqual({ axis: "x", trailing: null });
+  expect((await edgeState(pane2)).flow).toEqual({ axis: "x", trailing: "true" });
+
+  // Group pane2 below pane1 into a nested vertical pipe, then ungroup through
+  // its settings. Promoted root children must regain the bottom cross edge.
+  const header2 = (await page
+    .locator(`.nl-pane[data-pane-id="${pane2}"] .nl-pane-header`)
+    .boundingBox())!;
+  const target = (await page.locator(`.nl-pane[data-pane-id="${pane1}"]`).boundingBox())!;
+  await page.mouse.move(header2.x + 30, header2.y + header2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header2.x + 46, header2.y + header2.height / 2 + 6, {
+    steps: 3,
+  });
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, {
+    steps: 12,
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(260);
+  const nestedId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    return root.children.find((id) => doc.nodes[id]?.kind === "pipe") ?? null;
+  });
+  expect(nestedId).not.toBeNull();
+  await page
+    .locator(`.nl-pipe[data-node-id="${nestedId}"] > .nl-pipe-strip .nl-pipe-strip-label`)
+    .click();
+  await page
+    .locator('.nl-pipe.is-settings-open .nl-pipe-settings [data-settings-action="dissolve"]')
+    .click();
+  await page.waitForTimeout(260);
+
+  const after = await page.evaluate((expectedIds) => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    return {
+      children: [...root.children],
+      expectedIds,
+      crossIds: Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.nl-layer.is-active .nl-pipe[data-node-id="root"] > .nl-pipe-body > .nl-pipe-track > .nl-splitter-cross[data-resize-field="crossSize"]',
+        ),
+      ).map((el) => el.dataset.nodeId),
+    };
+  }, ids);
+  expect(after.children).toEqual(ids);
+  expect(after.crossIds.sort()).toEqual([pane1, pane2].sort());
+  for (const id of ids) {
+    expect((await edgeState(id)).cross).toMatchObject({ axis: "y", field: "crossSize" });
+  }
+
+  // The restored bottom edge still shrinks crossSize in one undo step.
+  const beforeShrink = await page.evaluate((id) => {
+    const box = window.__niriDemo.handle.layout.geometry.byId.get(id)!;
+    return { height: box.height };
+  }, pane1);
+  const edge = (await edgeState(pane1)).cross!;
+  await page.mouse.move(edge.centerX, edge.centerY);
+  await page.mouse.down();
+  await page.mouse.move(edge.centerX, edge.centerY - 90, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(220);
+  const shrunk = await page.evaluate((id) => {
+    const doc = window.__niriDemo.doc();
+    const node = doc.nodes[id] as { crossSize?: unknown };
+    const box = window.__niriDemo.handle.layout.geometry.byId.get(id)!;
+    return { crossSize: node.crossSize, height: box.height };
+  }, pane1);
+  expect(typeof shrunk.crossSize).toBe("number");
+  expect(shrunk.height).toBeLessThan(beforeShrink.height - 60);
+  await page.keyboard.press("Alt+z");
+  await page.waitForTimeout(200);
+  expect(
+    await page.evaluate((id) => {
+      const doc = window.__niriDemo.doc();
+      const node = doc.nodes[id] as { crossSize?: unknown };
+      return Object.prototype.hasOwnProperty.call(node, "crossSize");
+    }, pane1),
+  ).toBe(false);
+});

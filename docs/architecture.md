@@ -130,11 +130,17 @@ audits and research notes live in [`UX.md`](./UX.md).
   slot plus the relative offset; same-flow rebuilds preserve scrollTop in both
   modes. Explicit tab-chip clicks in tabs mode reset the body scrollTop to 0.
 - Cross-axis trailing splitters (`crossSplitters`, `data-resize-field="crossSize"`)
-  appear when a child is smaller than its parent's visible cross extent, or
-  when it is the root pipe's sole visible child (bottom edge for x-flow children,
-  right edge for y-flow children). Pointer/keyboard
-  drags emit a single `resize-nodes` crossSize command; double-click does not
-  touch flow-axis sizes. The active pane paints its 1px inner accent frame on
+  follow one uniform rule: **every visible direct child of the root pipe**
+  always gets one (bottom edge for x-flow children, right edge for y-flow
+  children), even when full-span or there are several siblings, so a root pane
+  can always shrink its `crossSize` by dragging inward and keeps that edge
+  across group → ungroup promotion. Nested children get one only when their
+  cross extent is smaller than the parent's visible cross extent (already
+  shrunk; full-span nested children use corner drag or the wrapping pipe edge).
+  Root panes therefore consistently expose orthogonal flow trailing edge
+  (`size`) and cross trailing edge (`crossSize`). Pointer/keyboard drags emit a
+  single `resize-nodes` crossSize command; double-click does not touch
+  flow-axis sizes. The active pane paints its 1px inner accent frame on
   `::before` above children/header so the title bar cannot cover the active
   border.
 - With a left strip, an open settings panel is anchored immediately after the

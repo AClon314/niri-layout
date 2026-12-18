@@ -39,8 +39,8 @@
       "tooltip": {
         "extend": "边：extend（拖动增大前一个）· 单击：无动作 · 长按松手：切换 extend/resize · 双击：fit ↔ maxLength",
         "resize": "边：resize（拖动同时调整两侧）· 单击：无动作 · 长按松手：切换 resize/extend · 双击：fit ↔ maxLength",
-        "trailing": "边缘：仅 extend（拖拽调整末尾子节点）· 单击：无动作",
-        "crossSize": "边缘：拖拽调整交叉轴尺寸（高度/宽度）· 单击：无动作"
+        "trailing": "边缘：仅 extend（拖拽调整末尾子节点沿流轴的宽度/高度）· 单击：无动作",
+        "crossSize": "底边/右边：拖拽调整交叉轴尺寸（高度/宽度）· 单击：无动作"
       }
     },
     "settings": {

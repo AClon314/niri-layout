@@ -3490,28 +3490,24 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       }
     }
 
-    // Cross-axis trailing edges let individual children (e.g. a root-direct
-    // pane after Close all) grow/shrink their height/width from the bottom or
-    // right border. Only shown when the child is smaller than the parent along
-    // the cross axis; full-span children have no room to grow.
+    // Cross-axis trailing edges resize a child's own `crossSize` (bottom edge
+    // for x-flow, right edge for y-flow). Every direct child of the root gets
+    // one consistently — whether it is the only child or one of several, and
+    // even while full-span so dragging inward can shrink it. Nested children
+    // only get one once they are smaller than the parent cross extent (full
+    // span nested children are resized by corner drags; their pipe wrappers
+    // already own the outer edge). This also survives group → ungroup: panes
+    // promoted back to the root regain the same edge as a fresh root pane.
     const crossAxis = axis === "x" ? "y" : "x";
     const parentCross = axis === "x" ? inner.height : inner.width;
+    const rootChildren = isRootPipe(currentDoc, record.id);
     const wantedCross = new Map<
       NodeId,
       { boundary: number; crossStart: number; crossSize: number }
     >();
     for (const child of visibleChildren) {
       const childCross = axis === "x" ? child.height : child.width;
-      // Full-span children normally have no room to grow, but a lone child of
-      // the root pipe (e.g. after Close all + new pane) still exposes its
-      // trailing cross edge so the title bar cannot swallow the edge and
-      // dragging inward can shrink its crossSize.
-      if (
-        childCross >= parentCross - 0.5 &&
-        (visibleChildren.length > 1 || !isRootPipe(currentDoc, record.id))
-      ) {
-        continue;
-      }
+      if (!rootChildren && childCross >= parentCross - 0.5) continue;
       wantedCross.set(child.id, {
         boundary:
           axis === "x"

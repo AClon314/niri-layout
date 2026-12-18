@@ -116,7 +116,7 @@ test("dragging the root splitter resizes the pipe and commits one resize-node", 
   await page.goto("/");
   const pipe = page.locator('.nl-pipe[data-node-id="pipe-graph"]');
   const before = (await pipe.boundingBox())!.width;
-  const splitter = (await page.locator('.nl-splitter[data-node-id="pipe-graph"]').boundingBox())!;
+  const splitter = (await page.locator('.nl-splitter[data-node-id="pipe-graph"]:not(.nl-splitter-cross)').boundingBox())!;
 
   const x = splitter.x + splitter.width / 2;
   const y = splitter.y + splitter.height / 2;
