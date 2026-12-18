@@ -62,6 +62,7 @@ import {
   type StripPosition,
 } from "./doc.ts";
 import { sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
+import { validate } from "./validate.ts";
 
 /** Tagged trait patch for the single `set-pipe-trait` command. */
 export type PipeTraitPatch =
@@ -135,6 +136,7 @@ export type LayoutCommand =
   | { type: "set-double-click-interval"; interval: number }
   | { type: "set-long-press-duration"; duration: number }
   | { type: "set-input-priority"; inputPriority: InputPriority }
+  | { type: "reset-layout"; doc: LayoutDoc }
   | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
   | { type: "remove-pipe"; pipeId: PipeId }
   | { type: "dissolve-pipe"; pipeId: PipeId }
@@ -625,6 +627,13 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       return isInputPriority(command.inputPriority)
         ? null
         : 'set-input-priority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
+    case "reset-layout": {
+      if (!command.doc || typeof command.doc !== "object") {
+        return "reset-layout: doc must be a valid LayoutDoc";
+      }
+      const result = validate(command.doc);
+      return result.ok ? null : `reset-layout: invalid doc (${result.errors[0] ?? "unknown error"})`;
+    }
     case "insert-pipe": {
       if (!command.pipe?.id) return "insert-pipe: pipe.id is required";
       if (doc.nodes[command.pipe.id]) return `insert-pipe: node ${command.pipe.id} already exists`;
@@ -758,6 +767,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-long-press-duration ${Math.round(command.duration)}ms`;
     case "set-input-priority":
       return `set-input-priority shortcuts=${command.inputPriority.shortcuts.join(">")} gestures=${command.inputPriority.gestures.join(">")}`;
+    case "reset-layout":
+      return "reset-layout";
     case "insert-pipe":
       return `insert-pipe ${command.pipe.id}@${command.index ?? "end"}`;
     case "remove-pipe":
@@ -913,6 +924,8 @@ function applyCommandInternal(
       );
     case "set-input-priority":
       return setInputPriority(doc, command.inputPriority);
+    case "reset-layout":
+      return command.doc === doc ? doc : command.doc;
     case "insert-pipe":
       return insertPipe(doc, command.pipe, command.parentId, command.index, command.panes ?? []);
     case "remove-pipe":

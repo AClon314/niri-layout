@@ -355,7 +355,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   /** Temporary per-pipe scroll memory restored when reopening settings. */
   const settingsScrollMemory = new Map<
     NodeId,
-    { innerTop: number; embedTop: number; tabsLeft: number; treeTop: number }
+    {
+      innerTop: number;
+      embedTop: number;
+      tabsLeft: number;
+      tabsTop: number;
+      treeTop: number;
+    }
   >();
   const skipSettingsScrollMemory = new Set<NodeId>();
   const settingsSelection = new Set<NodeId>();
@@ -1765,6 +1771,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     innerTop: number;
     embedTop: number;
     tabsLeft: number;
+    tabsTop: number;
     treeTop: number;
   } {
     const innerBody = panel.querySelector<HTMLElement>(
@@ -1781,6 +1788,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       innerTop: innerBody?.scrollTop ?? 0,
       embedTop: embedBody?.scrollTop ?? 0,
       tabsLeft: tabs?.scrollLeft ?? 0,
+      tabsTop: tabs?.scrollTop ?? 0,
       treeTop: tree?.scrollTop ?? 0,
     };
   }
@@ -1942,10 +1950,26 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
           const activeChip = panel.querySelector<HTMLElement>(
             `[data-settings-embed-tab="${next}"]`,
           );
-          if (tabsTrack && activeChip && tabsTrack.scrollWidth > tabsTrack.clientWidth) {
-            const target =
-              activeChip.offsetLeft - Math.max(0, (tabsTrack.clientWidth - activeChip.offsetWidth) / 2);
-            tabsTrack.scrollLeft = Math.max(0, Math.min(tabsTrack.scrollWidth - tabsTrack.clientWidth, target));
+          if (tabsTrack && activeChip) {
+            const settingsPipe = panel.querySelector<HTMLElement>(".nl-pipe-settings-pipe");
+            const vertical = stripAxis(settingsPipe?.dataset.stripPosition) === "y";
+            if (vertical && tabsTrack.scrollHeight > tabsTrack.clientHeight) {
+              const target =
+                activeChip.offsetTop -
+                Math.max(0, (tabsTrack.clientHeight - activeChip.offsetHeight) / 2);
+              tabsTrack.scrollTop = Math.max(
+                0,
+                Math.min(tabsTrack.scrollHeight - tabsTrack.clientHeight, target),
+              );
+            } else if (!vertical && tabsTrack.scrollWidth > tabsTrack.clientWidth) {
+              const target =
+                activeChip.offsetLeft -
+                Math.max(0, (tabsTrack.clientWidth - activeChip.offsetWidth) / 2);
+              tabsTrack.scrollLeft = Math.max(
+                0,
+                Math.min(tabsTrack.scrollWidth - tabsTrack.clientWidth, target),
+              );
+            }
           }
         } else if (!panel.querySelector('[data-settings-embed-tab].is-active')) {
           syncSettingsActive(panel, next);
@@ -1979,18 +2003,21 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       if (!(target instanceof Element)) return;
       const tabChip = target.closest<HTMLElement>("[data-settings-embed-tab]");
       if (tabChip && settingsFlowMode(panel) === "tabs") {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
         const chips = Array.from(
           embedTabs.querySelectorAll<HTMLElement>("[data-settings-embed-tab]"),
         );
         if (chips.length === 0) return;
         event.preventDefault();
+        const settingsPipe = panel.querySelector<HTMLElement>(".nl-pipe-settings-pipe");
+        const vertical = stripAxis(settingsPipe?.dataset.stripPosition) === "y";
         const current = chips.indexOf(tabChip);
         let next = current;
         if (event.key === "Home") next = 0;
         else if (event.key === "End") next = chips.length - 1;
-        else if (event.key === "ArrowRight") next = (current + 1) % chips.length;
-        else next = (current - 1 + chips.length) % chips.length;
+        else if (event.key === (vertical ? "ArrowDown" : "ArrowRight")) {
+          next = (current + 1) % chips.length;
+        } else next = (current - 1 + chips.length) % chips.length;
         const chip = chips[next]!;
         chip.focus({ preventScroll: true });
         chip.click();
@@ -2253,6 +2280,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       let ghost: HTMLElement | null = null;
       let dropLine: HTMLElement | null = null;
       const embedStrip = embedTabs.parentElement;
+      const settingsPipeEl = panel.querySelector<HTMLElement>(".nl-pipe-settings-pipe");
+      const verticalStrip = stripAxis(settingsPipeEl?.dataset.stripPosition) === "y";
       const dropChips = (): HTMLElement[] =>
         Array.from(embedTabs.querySelectorAll<HTMLElement>("[data-settings-embed-tab]")).filter(
           (item) => item.dataset.settingsEmbedTab !== tabId,
@@ -2272,13 +2301,17 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         if (chips.length > 0) {
           if (index >= chips.length) {
             const last = chips.at(-1)!;
-            offset = last.offsetLeft + last.offsetWidth + 1;
+            offset = verticalStrip
+              ? last.offsetTop + last.offsetHeight + 1
+              : last.offsetLeft + last.offsetWidth + 1;
           } else {
             const next = chips[Math.max(0, index)]!;
-            offset = next.offsetLeft - 1;
+            offset = verticalStrip ? next.offsetTop - 1 : next.offsetLeft - 1;
           }
         }
-        dropLine.style.transform = `translateX(${offset}px)`;
+        dropLine.style.transform = verticalStrip
+          ? `translateY(${offset}px)`
+          : `translateX(${offset}px)`;
       };
 
       const move = (ev: PointerEvent): void => {
@@ -2327,13 +2360,20 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
           const chips = dropChips();
           for (const item of chips) {
             const chipRect = item.getBoundingClientRect();
-            if (ev.clientX < chipRect.left + chipRect.width / 2) break;
+            const pointer = verticalStrip ? ev.clientY : ev.clientX;
+            const midpoint = verticalStrip
+              ? chipRect.top + chipRect.height / 2
+              : chipRect.left + chipRect.width / 2;
+            if (pointer < midpoint) break;
             index += 1;
           }
           // Scroll the tab track when dragging near its edges (like strip
           // chips in a regular pipe), so off-screen settings tabs stay reachable.
           const tabsRect = embedTabs.getBoundingClientRect();
-          if (ev.clientX < tabsRect.left + 28) embedTabs.scrollLeft -= 16;
+          if (verticalStrip) {
+            if (ev.clientY < tabsRect.top + 28) embedTabs.scrollTop -= 16;
+            else if (ev.clientY > tabsRect.bottom - 28) embedTabs.scrollTop += 16;
+          } else if (ev.clientX < tabsRect.left + 28) embedTabs.scrollLeft -= 16;
           else if (ev.clientX > tabsRect.right - 28) embedTabs.scrollLeft += 16;
         } else {
           for (const pane of others) {
@@ -2733,7 +2773,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         "data-nl-part": "settings-pipe",
         "data-flow": "y",
         "data-flow-mode": settingsFlow,
-        "data-strip-position": "bottom",
+        "data-strip-position": stripPosition,
         "data-settings-embed": "pipe",
         "data-protected": "true",
       },
@@ -2797,8 +2837,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       className: "nl-pipe-strip",
       attrs: {
         role: settingsTabsMode ? "tablist" : "navigation",
-        ...(settingsTabsMode ? { "aria-orientation": "horizontal" } : {}),
-        "data-strip-position": "bottom",
+        ...(settingsTabsMode
+          ? {
+              "aria-orientation":
+                stripAxis(stripPosition) === "y" ? "vertical" : "horizontal",
+            }
+          : {}),
+        "data-strip-position": stripPosition,
         "aria-label": t("dom.settings.tabsAriaLabel"),
       },
     });
@@ -3175,6 +3220,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
           ? rememberedScroll.tabsLeft
           : 0;
     if (nextSettingsTabs && targetTabsLeft > 0) nextSettingsTabs.scrollLeft = targetTabsLeft;
+    const targetTabsTop = !skipScrollMemory && rememberedScroll ? rememberedScroll.tabsTop : 0;
+    if (nextSettingsTabs && targetTabsTop > 0) nextSettingsTabs.scrollTop = targetTabsTop;
     const nextSettingsTree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
     const targetTreeTop =
       savedTreeScroll > 0

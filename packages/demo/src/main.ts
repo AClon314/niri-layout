@@ -8,10 +8,12 @@
  */
 import {
   LAYOUT_VERSION,
+  PIPE_HUE_COLOR_KEYS,
   activeLayer,
   activePipeOf as coreActivePipeOf,
   activeRootPipe,
   applyCommand,
+  autoPipeIdentity,
   closePipeChildrenCommands,
   createHistory,
   createPipe,
@@ -35,6 +37,7 @@ import {
   resolvePipeTraits,
   rootBranchInsertIndex,
   serialize,
+  siblingPipeLabels,
   validateCommand,
   type Layer,
   type LayerId,
@@ -367,6 +370,22 @@ function refreshHelpLocalized(): void {
   body.innerHTML = parts.join("");
 }
 
+function currentShortcutText(actionId: string): string {
+  const keys = shortcuts.get(actionId)?.keys ?? [];
+  return keys.map((combo) => formatCombo(combo).join("+")).join(" / ");
+}
+
+function refreshEmptyHint(): void {
+  const emptyTitle = emptyHintEl.querySelector("h1");
+  const emptyBody = emptyHintEl.querySelector("p");
+  if (emptyTitle) emptyTitle.textContent = t("demo.app.emptyHint.title");
+  if (!emptyBody) return;
+  const shortcut = currentShortcutText("add-pane");
+  emptyBody.textContent = shortcut
+    ? t("demo.app.emptyHint.body", { shortcut })
+    : t("demo.app.emptyHint.bodyNoShortcut");
+}
+
 function refreshI18nChrome(): void {
   document.title = t("demo.app.title");
   actionsEl.setAttribute("aria-label", t("demo.app.toolbarAria"));
@@ -375,10 +394,7 @@ function refreshI18nChrome(): void {
   helpButton.title = t("demo.app.helpButton.title");
   helpButton.setAttribute("aria-label", t("demo.app.helpButton.ariaLabel"));
 
-  const emptyTitle = emptyHintEl.querySelector("h1");
-  const emptyBody = emptyHintEl.querySelector("p");
-  if (emptyTitle) emptyTitle.textContent = t("demo.app.emptyHint.title");
-  if (emptyBody) emptyBody.textContent = t("demo.app.emptyHint.body");
+  refreshEmptyHint();
 
   layersEl.setAttribute("aria-label", t("demo.layers.ariaLabel"));
   layerListEl.setAttribute("aria-label", t("demo.layers.listAria"));
@@ -786,11 +802,17 @@ function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneL
   if (!root) return null;
   const resolvedKind = kind ?? resolveNewPaneKind(doc, root.id);
   const pane = launchedPane(resolvedKind, options);
+  const pipeId = uniqueNodeId("pipe");
+  const identity = autoPipeIdentity({
+    id: pipeId,
+    takenLabels: siblingPipeLabels(doc, root.id),
+    colorNames: PIPE_HUE_COLOR_KEYS.map((key) => t(`dom.pipeHueColors.${key}`)),
+  });
   const pipe = createPipe({
-    id: uniqueNodeId("pipe"),
+    id: pipeId,
     flowAxis: "y",
-    label: t("demo.groups.newGroup"),
-    color: "#c39dff",
+    label: identity.label,
+    color: identity.color,
     children: [pane.id],
   });
   const commands = insertionCommands(
@@ -993,9 +1015,11 @@ function redo(): void {
 
 function resetDemo(): void {
   closeAllSurfaces();
-  history.reset(scenarioSeed(scenarioId));
+  const label = scenarioId === "code-graph" ? `reset · ${t("demo.status.boot.seed")}` : `reset · ${scenarioId} seed`;
+  // Factory reset is a regular undoable command (redo replays the seed doc).
+  history.apply({ type: "reset-layout", doc: scenarioSeed(scenarioId) }, label);
   handle.layout.update(history.doc);
-  lastCommand = scenarioId === "code-graph" ? `reset · ${t("demo.status.boot.seed")}` : `reset · ${scenarioId} seed`;
+  lastCommand = label;
   renderStatus();
   renderLayers();
   scheduleSave();
@@ -1635,8 +1659,8 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
   {
     id: "shell-pane",
-    label: "JS shell pane",
-    hint: "Insert a JS evaluation shell pane",
+    label: "New tab",
+    hint: "Insert a new tab (JS shell pane)",
     category: "Panes",
     defaultKeys: actionKeys("shell-pane"),
     run: addShellPane,
@@ -1841,6 +1865,7 @@ const shortcutDefinitions: ShortcutDefinition[] = [
 ];
 
 const shortcuts = createShortcutManager(shortcutDefinitions);
+shortcuts.onChange(() => refreshEmptyHint());
 
 function currentEditorKeybindings(): Record<string, string[]> {
   const out: Record<string, string[]> = {};

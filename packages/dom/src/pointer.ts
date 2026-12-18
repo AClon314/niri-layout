@@ -17,7 +17,9 @@
  *   into a new pipe beside its old group.
  */
 import {
+  PIPE_HUE_COLOR_KEYS,
   activeLayer,
+  autoPipeIdentity,
   clampNodeSize,
   dropIndexInPipe,
   findNodePosition,
@@ -46,6 +48,7 @@ import {
   resolveMaxLengthPx,
   resolvePipeTraits,
   resolveResizeMode,
+  siblingPipeLabels,
 } from "@niri-layout/core";
 import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
@@ -1821,12 +1824,28 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     ]);
   }
 
-  function makeFreshPipe(docNow: LayoutDoc, flowAxis: "x" | "y"): Pipe {
+  function makeFreshPipe(
+    docNow: LayoutDoc,
+    flowAxis: "x" | "y",
+    parentId: NodeId,
+  ): Pipe {
     let id = "";
     do {
       id = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     } while (docNow.nodes[id]);
-    return { kind: "pipe", id, flowAxis, children: [] };
+    const identity = autoPipeIdentity({
+      id,
+      takenLabels: siblingPipeLabels(docNow, parentId),
+      colorNames: PIPE_HUE_COLOR_KEYS.map((key) => t(`dom.pipeHueColors.${key}`)),
+    });
+    return {
+      kind: "pipe",
+      id,
+      flowAxis,
+      label: identity.label,
+      color: identity.color,
+      children: [],
+    };
   }
 
   function detachPaneIntoNewPipe(paneId: PaneId): boolean {
@@ -1847,8 +1866,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     } else {
       return false;
     }
-    const pipe = makeFreshPipe(docNow, sourcePipe.flowAxis);
-    if (sourcePipe.color) pipe.color = sourcePipe.color;
+    const pipe = makeFreshPipe(docNow, sourcePipe.flowAxis, parentId);
     const paneNode = docNow.nodes[paneId];
     const paneBox = host.getGeometry().byId.get(paneId);
     const paneSize =
@@ -1962,7 +1980,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       host.emit({
         type: "group-panes",
         paneIds,
-        pipe: makeFreshPipe(docNow, flowAxis),
+        pipe: makeFreshPipe(docNow, flowAxis, target.parentId),
         parentId: target.parentId,
         index: target.index,
         anchorPaneId: target.targetPaneId,

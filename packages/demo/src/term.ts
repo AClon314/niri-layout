@@ -31,8 +31,10 @@
 import {
   createLayoutView,
   LAYOUT_KEYBINDINGS,
+  PIPE_HUE_COLOR_KEYS,
   activeLayer,
   applyCommand,
+  autoPipeIdentity,
   computeGeometry,
   createHistory,
   createLayout,
@@ -47,13 +49,13 @@ import {
   isAncestor,
   moveCommandFor,
   nextId,
-  nextPipeLabel,
   nodeDisplayTitle,
   planLayoutAction,
   planPaneInsertion,
   resizeCommandFor,
   resolvePipeTraits,
   rootBranchInsertIndex,
+  siblingPipeLabels,
   scrollPlanForNode,
   type Direction,
   type LayerGeometry,
@@ -628,7 +630,7 @@ function paintFrame(
 }
 
 const HELP_LINE =
-  " Alt+HJKL focus · Alt+Shift+HJKL move pane · Alt+-/= resize · Alt+Shift+W flow · Alt+R meta · Alt+S strip · Alt+? help · Alt+Q close · q quit";
+  " Alt+Arrows/HJKL focus · Alt+Shift+HJKL move pane · Alt+-/= resize · Alt+W flow · Alt+Shift+R group · Alt+Shift+T strip · Alt+R new tab · Alt+Q close · F1 help · q quit";
 
 function hudLine(doc: LayoutDoc): string {
   const layerIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
@@ -1239,7 +1241,7 @@ function helpScreen(cols: number, rows: number): string {
     "Move pipe    Alt+Control+H/L  (fallback: [ and ])",
     "Resize       Alt+- / Alt+= (2 cells)",
     "Add pane     Alt+T            Close pane Alt+Q",
-    "Close pipe   Alt+Shift+Q      JS shell Alt+R",
+    "Close pipe   Alt+Shift+Q      New tab  Alt+R",
     "Undo / Redo  Alt+Z / Alt+Shift+Z",
     "Flow         Alt+W            Group Alt+Shift+R",
     "Strip edge   Alt+Shift+T      History Alt+H",
@@ -1325,7 +1327,7 @@ export function createTermSession(
 ): TermSession {
   const history = createHistory(initialDoc, { bounds: CELL_BOUNDS, recordFocus: false });
   let viewport = { cols: Math.max(40, cols), rows: Math.max(12, rows) };
-  let note = "ready — Alt+HJKL focus · Alt+Shift+HJKL move · Alt+-/= resize · Alt+? help";
+  let note = "ready — Alt+Arrows/HJKL focus · Alt+Shift+HJKL move · Alt+-/= resize · Alt+/ keys · F1 help";
   const scrollByLayer = new Map<LayerId, ScrollState>();
   let panel: TermPanel = null;
   let closed = false;
@@ -1400,11 +1402,19 @@ export function createTermSession(
       title: `${paneType} · term column`,
       paneType,
     });
+    const pipeId = uniqueId("pipe");
+    const identity = autoPipeIdentity({
+      id: pipeId,
+      takenLabels: siblingPipeLabels(doc, root.id),
+      colorNames: PIPE_HUE_COLOR_KEYS.map(
+        (key) => key.charAt(0).toUpperCase() + key.slice(1),
+      ),
+    });
     const pipe = createPipe({
-      id: uniqueId("pipe"),
+      id: pipeId,
       flowAxis: "y",
-      label: nextPipeLabel(doc.nodes),
-      color: "#c39dff",
+      label: identity.label,
+      color: identity.color,
       children: [pane.id],
     });
     const commands = insertionCommands(

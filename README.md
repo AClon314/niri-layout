@@ -137,6 +137,15 @@ const handle = mountLayout(document.querySelector("#layout")!, {
 - **pane 最优先**：布局跳过快捷键与 pane body 手势，等价于独占输入；iframe/游戏直接接收原始输入。
 - 运行时还可用 `handle.controls.setInputExclusive(bool)` / `toggleInputExclusive()` / `inputExclusive` 切换独占模式；DOM 默认快捷键为 **`Ctrl+Shift+Enter`**（可用 `interaction.exclusiveShortcut` 改绑或设为 `null` 禁用）。
 
+### 新管道自动身份（颜色 + pipeName）
+
+当宿主/适配器新建一个分组 pipe 且未指定 `pipeName`/`color`（拖拽 wrap/group、`Alt+Shift+T`/添加管道、popout shell `addPipe`、TUI 等）时：
+
+- 以 `pipe.id` 做 FNV-1a 得到 OKLCH 色相（0–360°），颜色写作 `oklch(var(--_nl-group-l, 0.57) var(--_nl-group-c, 0.15) <hue>)` —— **只有色相来自 id**，亮度/彩度由主题 CSS 变量控制（随主题切换）。
+- `pipeName` 取该色相对应的本地化颜色词（`dom.pipeHueColors`：红/橙/黄/绿/青/蓝/紫，英文 Red/Orange/…，中文不带“色”字）。
+- 若同一父 pipe 的直接子 pipe 已有同名 `pipeName`，按色环轮询其余颜色词；七个颜色词都被占用后，改为在初始颜色词后加数字：`红1`…`红9`、`红10`…
+- core 暴露无依赖辅助函数：`pipeHueFromId` / `pipeHueColor` / `pipeHueColorKey` / `siblingPipeLabels` / `autoPipeIdentity`。
+
 ## `@niri-layout/core` API
 
 主要导出：
@@ -165,7 +174,7 @@ scrollPlanForNode(geometry, nodeId, align, current) / dropIndexInPipe(...)
 - 节点/树：`insert-pane`、`remove-pane`、`move-pane`、`wrap-pane`、`group-panes`、`insert-pipe`、`remove-pipe`、`dissolve-pipe`、`move-pipe`
 - 焦点/尺寸：`focus-pane`、`resize-node`、`resize-nodes`、`resize-pair`、`set-node-size`（`size: null` 清除显式 size）
 - Pipe traits：`set-pipe-traits { pipeId, patches: PipeTraitPatch[] }`（多 trait 原子修改；支持 `{ trait, inherit: true }`）
-- 全局字段：`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`
+- 全局字段/整文档：`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`reset-layout`（用目标文档整份替换，可 undo/redo，恢复出厂设置走此原语）
 - 图层：`insert-layer`、`remove-layer`、`move-layer`、`focus-layer`、`set-layer-style`、`set-layer-detached`
 - 运行时（不进 undo）：`scroll`（用 `isRuntimeCommand` 判断）
 
@@ -218,7 +227,7 @@ mountLayout(el, {
 - **分割条**：默认不可见但始终可交互；悬停/拖动时真实节点本地 `::after` 显示虚线/渐变高亮与连体 resize bbox（无 JS overlay）。长按松手在 `extend ↔ resize` 切换全局模式；双击在 `fit ↔ maxLength` 切换；末尾 trailing edge 仅 extend。
 - **拖拽**：`label` 紧凑标题 chip 或 `element` 整棵 DOM 克隆预览；4px 阈值；拖出布局调用 `onDragOut`，默认 `"pip"` 时 demo 打开 Document PiP（不支持时回退）；`wrap-pane`/`group-panes`/`move-pane` 保持单次 undo 与尺寸记忆。
 - **Drop 视觉**：不整块涂色；edge 插入线（4px + 端点 caps/halo）、pipe body/空目标指针旁 `.nl-drop-hint`、内层菱形/外层 X 楔形；均带 `data-drop-*` 语义属性并支持 forced-colors/reduced-motion。
-- **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。
+- **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。**设置 pipe 的 tabs 栏跟随被设置 pipe 的解析 `stripPosition`（bottom / top / left / right）**：左右时变为竖排侧栏，内容区相应收窄；tabs 模式的方向键导航/重排/自动滚动也按轴适配。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。
 - **滚动记忆**：根设置面板会在关闭/切换 pipe 设置后临时记忆滚动位置，下次重新打开恢复；显式跳转某个 tab 则不恢复旧偏移而滚动到目标 tab。
 - **Pop-out**：`openSurface` / `mountPopoutPage` 支持 `layer`（文档内临时 carrier 层）、`pip`（Document PiP 同 realm 挂载）、`window`/`tab`（`BroadcastChannel` 批量命令桥接，主窗口校验并原子 undo）；关闭恢复分支到原槽位/尺寸，导出/存储会剔除 carrier 层。
 - **主题/密度/相机**：三套主题（`auto` 跟随 `prefers-color-scheme`、`day` 水墨、`night` OLED、`warm` 护眼）、密度（`auto`/`compact`/`default`/`touch`）；公开 CSS 变量覆盖仍生效。相机滚动动画可配置并由用户输入打断，遵守 `prefers-reduced-motion`。
@@ -235,7 +244,7 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 | 添加窗格 / 关闭窗格 / 关闭含当前窗格管道 | `Alt+T` / `Alt+Q` / `Alt+Shift+Q` |
 | 撤销 / 重做 | `Alt+Z` / `Alt+Shift+Z` |
 | 跳转到历史（根设置历史 tab） | `Alt+H` |
-| 插入 JS Shell 窗格 | `Alt+R` |
+| 新建标签页（JS Shell 窗格） | `Alt+R` |
 | 流模式 scroll ↔ tabs | `Alt+W` |
 | 随机切换分组标签/颜色（set-pipe-meta + OKLCH hue） | `Alt+Shift+R` |
 | 条带循环下→上→左→右 | `Alt+Shift+T` |
@@ -247,7 +256,7 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 | 快捷键设置 / 帮助 | `Alt+/` / `F1` |
 | CodeMirror：运行 / 删除当前行 / 补全 | `Ctrl+Enter`（`Mod+Enter`）/ `Shift+Backspace` / `Alt+Space` |
 
-> 说明：原按键需求中 `Alt+T`（添加窗格）与 `Alt+t`（流模式）在规范化组合键中冲突（大小写不敏感）；这里保留 `Alt+T` 给添加窗格，将流模式设为 `Alt+W`。
+> 说明：原按键需求中 `Alt+T`（添加窗格）与 `Alt+t`（流模式）在规范化组合键中冲突（大小写不敏感）；这里保留 `Alt+T` 给添加窗格，将流模式设为 `Alt+W`。空布局提示（NO PANES）里的“或按…”会实时读取当前 `add-pane`/新建标签页键位（重绑/清除后同步更新）。恢复出厂设置是 `reset-layout` 命令，可直接撤销/重做。
 
 核心布局导航仍保留 `Alt+Arrow`、`Alt+H/J/K/L` 等（见 `@niri-layout/core` 的 `LAYOUT_KEYBINDINGS`）；与 demo 动作同组合时 demo 动作优先。
 

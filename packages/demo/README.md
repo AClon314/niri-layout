@@ -18,11 +18,13 @@ bun run perf                                  # 100/500/2000 pane 基线
 
 - **场景**：`code-graph`（graph/symbols、source/diagnostics/imports、嵌套 editors/docs、timeline/notes、rail 等）与 `blender`（viewport/outliner/properties/timeline/toolbar mock），切换会重置历史、关闭弹出并持久化。
 - **布局**：每个管道都有默认 `pipeName`；横向 root strip 始终可见；支持四边 `stripPosition`、拖拽 X 菱形/楔形、edge 长按/双击/拖动、角点双轴调整、Expand、Fill（Full niri/Web/Screen）与单栏分组树。
-- **设置面板**：根设置是受保护的内嵌竖向多 pane pipe；root 分区顺序：标签页、偏好（原生 pipe 表单 + Demo 宿主偏好）、历史、快捷键、导入 JSON；非 root 只有标签页、偏好及尾部真实 `根设置` 按钮。根设置会记忆滚动位置，关闭/切换后重开恢复。
-- **历史**：操作历史视图在根设置 `历史` 中（不再是可插入 pane 类型），`Alt+H` 直达；支持撤销/重做/点击行跳转。
+- **设置面板**：根设置是受保护的内嵌竖向多 pane pipe；root 分区顺序：标签页、偏好（原生 pipe 表单 + Demo 宿主偏好）、历史、快捷键、导入 JSON；非 root 只有标签页、偏好及尾部真实 `根设置` 按钮。根设置会记忆滚动位置，关闭/切换后重开恢复；设置 pipe 的 tabs 栏跟随目标 pipe 的 `stripPosition`（bottom/top/left/right），左右时变竖排侧栏。
+- **历史**：操作历史视图在根设置 `历史` 中（不再是可插入 pane 类型），`Alt+H` 直达；支持撤销/重做/点击行跳转。**恢复出厂设置**是 `reset-layout` 命令，可撤销/重做。
 - **偏好**：主题、密度、拖拽预览、Shell 编辑器、语言（默认 Auto browser 检测，显式存储覆盖）、flush 边缘、允许溢出；不写入 LayoutDoc，持久化在独立 localStorage key。
 - **JSON**：`复制 JSON` / `导出并复制` 输出 LayoutDoc + 顶层 `preferences`；`加载` 同时恢复布局与合法偏好；快捷键覆盖仍独立保存，不随导出。
 - **新窗格类型**：第一行内置 `shell/blank/iframe`，第二行宿主类型（graph/code/list/diag/log/…）；`newPaneType` trait 驱动全部默认新建入口。
+- **新分组身份**：新建 pipe 未指定 pipeName/color 时由 id 生成 OKLCH 色相（L/C 由主题 CSS 变量控制）和对应颜色名（`dom.pipeHueColors`：红/橙/黄/绿/青/蓝/紫）；同父 pipe 重名时轮询其余颜色词，全部占用后加数字（红1…红9、红10…）。
+- **NO PANES 提示**：提示里的“或按 …”实时读取 `add-pane`（新建标签页）的当前绑定，重绑或清除后立即更新。
 - **Web JS Shell**：按需加载 CodeMirror 6（失败/plain 模式回退原 textarea），单全出血编辑面 + inline output，表达式优先求值，launcher API，console inspector；`niri.pane/pipe/layer/action/help`。
 - **弹出**：图层/PiP/新窗口/新标签页；拖动出布局默认 PiP（可在偏好或 LayoutDoc `dragOutPopout` 改为其他/禁用）。
 - **输入优先级**：根设置 Global 中可配置 shortcuts/gestures 的 `layout`/`host`/`pane` 排序；默认 layout 优先；`Ctrl+Shift+Enter` 切换运行时独占输入（也可 `handle.controls.setInputExclusive`）。
@@ -33,7 +35,7 @@ bun run perf                                  # 100/500/2000 pane 基线
 | --- | --- |
 | 添加窗格 / 关闭窗格 / 关闭管道 | `Alt+T` / `Alt+Q` / `Alt+Shift+Q` |
 | 撤销 / 重做 | `Alt+Z` / `Alt+Shift+Z` |
-| 历史（根设置） / JS Shell 窗格 | `Alt+H` / `Alt+R` |
+| 历史（根设置） / 新建标签页（JS Shell 窗格） | `Alt+H` / `Alt+R` |
 | 流模式 scroll ↔ tabs | `Alt+W` |
 | 随机分组标签/颜色（OKLCH hue） | `Alt+Shift+R` |
 | 条带循环下→上→左→右 | `Alt+Shift+T` |
@@ -41,7 +43,7 @@ bun run perf                                  # 100/500/2000 pane 基线
 | 叠层 / 图层 z 栈 / 浮出图层 | `Alt+L` / `Alt+Shift+L` / `Alt+P` |
 | 快捷键设置 / 帮助 | `Alt+/` / `F1` |
 | CodeMirror 运行 / 删行 / 补全 | `Mod+Enter` / `Shift+Backspace` / `Alt+Space` |
-| 复制 JSON、导入、主题、密度、拖拽预览、编辑器切换、添加管道、重置 | 默认未分配（工具栏/设置按钮仍可用） |
+| 复制 JSON、导入、主题、密度、拖拽预览、编辑器切换、添加管道、重置 | 默认未分配（工具栏/设置按钮仍可用；重置/恢复出厂设置可撤销） |
 
 > 说明：原始列表同时写了 `Alt+T`（添加窗格）与 `Alt+t`（流模式），规范化组合键不区分大小写；
 > 这里保留 `Alt+T` 给添加窗格，流模式使用 `Alt+W`。快捷键可在根设置 `快捷键` 中重绑并持久化。

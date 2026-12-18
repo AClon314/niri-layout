@@ -192,7 +192,7 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
   expect(after.activePane).toBe("symbols");
   const newPipe = Object.keys(after.children).find((id) => !(id in before.children))!;
   expect(after.children[newPipe]).toEqual(["symbols"]);
-  expect(after.labels[newPipe]).toMatch(/^Group \d+$/);
+  expect(after.labels[newPipe]).toMatch(/^(Red|Orange|Yellow|Green|Cyan|Blue|Purple)\d*$/);
   // The detached group sits right after its source pipe in the root.
   const rootChildren = after.children["root"]!;
   expect(rootChildren.indexOf(newPipe)).toBe(rootChildren.indexOf("pipe-graph") + 1);

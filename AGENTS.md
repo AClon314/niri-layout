@@ -33,7 +33,8 @@ Layer (z 栈, 每层独立 niri 实例; rootId/activePaneId/style/detached)
 - **7 个可继承 Pipe traits**：`flow`、`gap`、`stripPosition`、`maxLength`（默认 `"100%"`，显式 `null`=无限制）、`defaultLength`（root x `"50%"`，纵向 `"fit"`）、`minLength`（默认 `null`）、`newPaneType`（默认 `"shell"`）。省略=继承、显式覆盖、`null`=重置。统一走 `resolvePipeTraits`（按不可变 doc WeakMap 缓存）。
 - `size` 沿父 `flowAxis`（`number|"fit"|"fill"`）；省略用解析后的 `defaultLength`；显式/默认都按 `minLength`/`maxLength` 硬夹（min 优先）。`crossSize` 沿交叉轴（x 父默认 `100cqmin`，y 父默认 `"fill"`）。
 - **全局文档字段（不继承，禁止挂节点）**：`resizeMode`（`"extend"` 默认 | `"resize"`）、`titleDoubleClick`（`"niri"|"web"|"screen"`）、`singleTabsBar`、`doubleClickInterval`（默认 200ms）、`longPressDuration`（默认 500ms）、`dragOutPopout`（默认 `"pip"`；`"none"` 禁用拖出弹出）、`inputPriority`（默认 shortcuts/gestures 都是 `["layout","pane","host"]`）。
-- 命令：`insert/remove/move/wrap/group-*`、`insert/remove/move/dissolve-pipe`、`focus-pane`、`resize-node(s)/pair`、`set-node-size`、`set-pipe-traits`（tagged patch 数组，`inherit:true`）、`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`insert/remove/move/focus-layer`、`set-layer-style`、`set-layer-detached`；运行时 `scroll` 用 `isRuntimeCommand` 排除 undo。
+- 命令：`insert/remove/move/wrap/group-*`、`insert/remove/move/dissolve-pipe`、`focus-pane`、`resize-node(s)/pair`、`set-node-size`、`set-pipe-traits`（tagged patch 数组，`inherit:true`）、`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`reset-layout { doc }`（整文档替换，恢复出厂设置也必须走此可撤销原语）、`insert/remove/move/focus-layer`、`set-layer-style`、`set-layer-detached`；运行时 `scroll` 用 `isRuntimeCommand` 排除 undo。
+- 新 pipe 自动身份：宿主/DOM 新建 pipe 不指定 `pipeName`/`color` 时用 core `autoPipeIdentity({ id, takenLabels: siblingPipeLabels(doc,parentId), colorNames })`：id FNV-1a → OKLCH hue，颜色为 `oklch(var(--_nl-group-l, 0.57) var(--_nl-group-c, 0.15) hue)`（L/C 由主题 token 控制）；`pipeName` 取 `dom.pipeHueColors.<key>`（红/橙/黄/绿/青/蓝/紫，中文不带“色”）；同父直接子 pipe 重名时轮询其余颜色词，全占满后加数字 `红1`…`红10`。
 
 ## 2. 仓库结构
 
@@ -82,14 +83,14 @@ bun run term                # TUI 渲染器（--interactive）
 - 默认新增 pane = JS shell；统一解析/插入原语 `resolveNewPaneKind` + `insertNewPane`/`addPipeOfKind`（空布局点击、`Alt+T`、strip/settings `+`、shell 省略 kind、pop-out、TUI）。demo pane kind 集合 `ALL_PANE_KINDS`、`BUILTIN_PANE_KINDS`、`SLUGS` 保持同步：第一行内置 `shell/blank/iframe`，第二行宿主类型。
 - `paneType` 是宿主类型唯一依据；绝不从 title 前缀或 id 猜 kind。
 - 历史视图是根设置内的 runtime host tab（`history`），不是文档调色板里的 Pane kind。
-- 设置面板是 runtime-only protected 结构（`.nl-pipe-settings`），无 `data-node-id`、不可 dissolve、不参与文档拖拽/undo。内嵌竖向 pipe 的 `flow` 跟随目标 pipe 解析后的 `flow`（scroll 堆叠 + scroll-spy / tabs 只显示当前分区）。
+- 设置面板是 runtime-only protected 结构（`.nl-pipe-settings`），无 `data-node-id`、不可 dissolve、不参与文档拖拽/undo。内嵌竖向 pipe 的 `flow` 跟随目标 pipe 解析后的 `flow`（scroll 堆叠 + scroll-spy / tabs 只显示当前分区），其 `data-strip-position` / tabs 栏位置跟随目标 pipe 的解析 `stripPosition`（bottom/top/left/right；左右为竖排侧栏，重排/自动滚动/方向键按轴适配），所有设置面板共用同一逻辑。
 - **根设置合并偏好**：内置 `fields` tab 的显示标签为「偏好/preferences」，原生表单后通过 `hooks.renderPipePreferences` 追加宿主偏好；root 顺序 `tabs → preferences(fields) → history → keys → import`（demo host tabs），非 root 仅 `tabs + preferences + 根设置按钮`。
 - 根设置滚动位置按 pipe 临时记忆（runtime Map），关闭/切换/重开恢复；显式 `openPipeSettings(pipe, tabId)` 跳过旧滚动记忆并滚到目标 tab。
 - settings 中字段/radio/Checkbox 重建必须保留焦点与选区；`syncStrip` 对 active/settings 变化原地更新，不重建宿主 chip DOM；`SettingsRenderKey` 是结构化对象比较。
 - DOM 拖拽/高亮：edge 高亮为真实节点本地 `::after` CSS（peer 虚线 / active 方向渐变，fade 固定 .5），连体 resize pair `.is-edge-pair`；禁止恢复 JS overlay bbox。drop 不整块涂色；edge 插入线 4px + caps/halo，pipe body/空目标用指针旁 `.nl-drop-hint`。玻璃/气泡/提示都从 root token scope 继承，不复制 computed style。
 - 相机动画只改 transform/scroll、rAF 补间可被新 plan/wheel/pointer/touch 取消；`prefers-reduced-motion` / `data-camera-motion="off"` 禁用。`centerActive`/continuous 用 `scrollPlanForNode` 逐层居中。
 - **输入优先级**：`resolveInputPriority(doc)` 返回独立副本；DOM shortcuts 仅当 `shortcuts[0] === "layout"` 时处理，gestures 仅当 `gestures[0] === "layout"` 时处理；host 优先不 `preventDefault`；pane 优先跳过 pane-body 手势；运行时独占 `handle.controls.inputExclusive` 默认 `Ctrl+Shift+Enter` 切换并抑制全部布局输入。
-- demo 动作快捷键在 capture 阶段先于布局 keymap（仅 layout 优先且非独占时）；与核心导航冲突的组合以 demo 动作为准。`Alt+T` 是 add-pane；因不能区分 `Alt+T`/`Alt+t`，pipe-flow 使用 `Alt+W`。
+- demo 动作快捷键在 capture 阶段先于布局 keymap（仅 layout 优先且非独占时）；与核心导航冲突的组合以 demo 动作为准。`Alt+T` 是 add-pane；因不能区分 `Alt+T`/`Alt+t`，pipe-flow 使用 `Alt+W`。动作 `shell-pane` 的用户可见名称是「新建标签页 / New tab」（仍插入 JS shell pane）。空布局 NO PANES 提示文案从 `shortcuts.get("add-pane")` 实时格式化（重绑/清除同步更新，清除时用 `bodyNoShortcut`）。根设置恢复出厂设置走 `reset-layout` 命令（不是 `history.reset`），可 undo/redo。
 - **拖出默认 PiP**：`dragOutPopout` 省略= `"pip"`；pointer detach 调 `onDragOut`，返回 `true` 才跳过默认 detach/wrap。demo 的 `openPopout` 返回是否成功打开；失败返回 false 落回布局内默认行为。
 - pop-out：主窗口是唯一真源；window/tab 通过 `BroadcastChannel` 发送 `{t:"commands",cmds}` 批量协议，主窗口校验后原子 apply；PiP 同 realm 直接 mount 第二份。关闭枚举 carrier root survivors 回源槽位并删 carrier，导出/存储不含 runtime carrier 层/临时 size。
 - `docForStorage()` 永远输出纯 LayoutDoc（存储/导出布局部分）；demo 导出 JSON 额外附加顶层 `preferences`（theme/density/dragPreview/shellEditor/language/flush/overflow），导入恢复合法偏好；快捷键覆盖保持独立 localStorage key。
@@ -100,7 +101,7 @@ bun run term                # TUI 渲染器（--interactive）
 
 ## 5. 测试要点
 
-- 单元：`packages/core/test`（含 fast-check property 不变量、traits、commands、validate/repair、history、actions、view）、`packages/dom/test`（API/registry/options）、`packages/i18n/test`（词典 key/placeholder parity）、`shell-web`/`shell-codemirror`/`demo/test`（含 TUI keymap parity/解析）。最近基线：**386 unit pass / 143 e2e pass**。
+- 单元：`packages/core/test`（含 fast-check property 不变量、traits、commands、validate/repair、history、actions、view、pipe-colors）、`packages/dom/test`（API/registry/options）、`packages/i18n/test`（词典 key/placeholder parity）、`shell-web`/`shell-codemirror`/`demo/test`（含 TUI keymap parity/解析）。最近基线：**391 unit pass / 146 e2e pass**。
 - 新命令/字段必须同时覆盖：创建/校验/repair/序列化、命令校验/reducer、history undo/redo、DTO 类型与相关 DOM 表单/i18n；全局字段不可挂节点。
 - e2e（`packages/demo/e2e`）只使用 `data-node-id`/`data-pane-id`/`data-layer-id`/`.nl-*` 选择器。含 transition 用 `expect.poll`；精确点击需等待过 `doubleClickInterval`（≥280ms）避免误触双击；取消手势用 `PointerEvent("pointercancel")`；拖拽后等动画/存储防抖。
 - 现有 e2e 覆盖：布局/拖拽/X 区域/edge 长按双击/四边 strip/settings 嵌入 resize+reorder+scrollMemory+焦点/singleTabsBar 树与 ARIA/主题/密度/相机/fill/expand/pop-out/iframe/偏好合并/JSON 偏好导出导入/输入优先级与独占切换/默认 PiP 拖出/历史根设置/快捷键面板/JS shell+CodeMirror。

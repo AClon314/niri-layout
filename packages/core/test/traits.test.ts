@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   applyCommand,
   computeGeometry,
+  createHistory,
+  describeCommand,
   createLayout,
   deserialize,
   activePipeOf,
@@ -909,6 +911,28 @@ describe("global drag-out popout and tagged trait patches", () => {
         nodes: { ...doc.nodes, root: { ...doc.nodes.root!, inputPriority: DEFAULT_INPUT_PRIORITY } as never },
       }).errors,
     ).toContain("nodes.root.inputPriority: inputPriority is a global document property");
+  });
+
+  test("reset-layout replaces the whole document and is undoable/redoable", () => {
+    const base = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
+    const target = createLayout({
+      inputPriority: { shortcuts: ["host", "layout", "pane"], gestures: ["pane", "host", "layout"] },
+      layers: [{ id: "L2", root: { kind: "pipe", id: "root2", flowAxis: "y", label: "niri", children: [{ kind: "pane", id: "p1", title: "Reset pane" }] } }],
+    });
+    expect(validateCommand(base, { type: "reset-layout", doc: target })).toBeNull();
+    expect(validateCommand(base, { type: "reset-layout", doc: { version: "bad" } as never })).toContain("reset-layout");
+    expect(applyCommand(base, { type: "reset-layout", doc: base })).toBe(base);
+    const reset = applyCommand(base, { type: "reset-layout", doc: target });
+    expect(reset).toBe(target);
+    expect(describeCommand({ type: "reset-layout", doc: target })).toBe("reset-layout");
+    const history = createHistory(base);
+    expect(history.apply({ type: "reset-layout", doc: target }, "reset")).toBe(true);
+    expect(history.doc).toBe(target);
+    expect(history.entries).toHaveLength(1);
+    expect(history.undo()).toBe(true);
+    expect(history.doc).toBe(base);
+    expect(history.redo()).toBe(true);
+    expect(history.doc).toBe(target);
   });
 
   test("set-pipe-traits validates array/trait/inherit rules and applies multiple patches atomically", () => {

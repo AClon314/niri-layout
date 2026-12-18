@@ -118,6 +118,9 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveClass(/is-active/);
   const rows = sheet.locator(".shortcut-row");
   expect(await rows.count()).toBeGreaterThan(10);
+  await page.locator("#shortcuts-search").fill("New tab");
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"]')).toHaveCount(1);
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"] .shortcut-title')).toHaveText("New tab");
   await page.locator("#shortcuts-search").fill("Jump to history");
   await expect(sheet.locator('.shortcut-row[data-shortcut-id="history-pane"]')).toHaveCount(1);
   await page.locator("#shortcuts-search").fill("Pane +");
@@ -1546,4 +1549,35 @@ test("new empty-layout shell is a direct root pane with 100cqmin height and corn
   expect(after.kind).toBe("pane");
   expect(after.pipeCount).toBe(1);
   expect(after.crossSize).toBe(resized.crossSize);
+});
+
+
+test("NO PANES hint reflects the live add-tab shortcut binding and clearing", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  const hint = page.locator("#empty-hint");
+  const body = hint.locator("p");
+  await expect(hint).toBeVisible();
+  await expect(body).toContainText("Alt+T");
+
+  // Rebind "Pane +" (add-pane / new tab) through the Keys panel.
+  await page.keyboard.press("Alt+/");
+  const sheet = page.locator('.nl-pipe-settings [data-settings-panel="keys"]');
+  await expect(sheet).toBeVisible();
+  await page.locator("#shortcuts-search").fill("Pane +");
+  await sheet.locator('[data-shortcut-record="add-pane"]').click();
+  await page.keyboard.press("Control+Alt+n");
+  await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeVisible();
+  await expect(body).toContainText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+
+  // Clearing the binding falls back to the no-shortcut sentence.
+  await page.keyboard.press("Alt+/");
+  await expect(sheet).toBeVisible();
+  await page.locator("#shortcuts-search").fill("Pane +");
+  await sheet.locator('.shortcut-row[data-shortcut-id="add-pane"] .shortcut-clear').click();
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeVisible();
+  await expect(body).toHaveText("Click anywhere to create a new tab.");
 });

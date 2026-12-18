@@ -16,7 +16,14 @@ audits and research notes live in [`UX.md`](./UX.md).
   active tab is presented. Nested pipes are nested groups; there is no `Tabs`
   node.
 - Every pipe has a non-empty `label` (`pipeName`). Roots default to `niri`,
-  `niri 2`, …; nested pipes default to `Group N`. Singleton non-root pipes do
+  `niri 2`, …; core fallback for unlabelled nested pipes is `Group N`.
+  Host/DOM-created pipes without explicit `pipeName`/`color` receive a
+  deterministic identity from `autoPipeIdentity`: FNV-1a hue from `pipe.id`,
+  color `oklch(var(--_nl-group-l, 0.57) var(--_nl-group-c, 0.15) <hue>)` (only
+  hue is generated; lightness/chroma stay theme-token controlled), and a color
+  word from `dom.pipeHueColors` (红/橙/黄/绿/青/蓝/紫). On a direct sibling
+  pipeName collision it walks the remaining color words, then suffixes the
+  initial color word with 1, 2, … (`红1`…`红10`). Singleton non-root pipes do
   not show a strip; their parent chip shows the sole member's title while the
   stored `pipeName` remains for when a second child joins.
 - `Pane.paneType?: string` is host-owned metadata. The DOM renderer never
@@ -29,6 +36,10 @@ audits and research notes live in [`UX.md`](./UX.md).
     otherwise default cap `"100%"`; `defaultLength` → auto default (root x
     `"50%"`, vertical pipes `"fit"`); `minLength` → no floor (`null`);
   - `newPaneType` → default `"shell"`.
+- `reset-layout { doc }` is the undoable full-document replacement primitive
+  (validate target doc; history undo restores the prior doc reference, redo
+  reapplies the target). Root settings "Reset all" uses this command rather
+  than `history.reset`.
   Resolution is cached per immutable doc in `resolvePipeTraits`; all DOM/TUI/
   geometry consumers read the resolved values, not raw pipe fields.
 - Global document fields (not inherited, never on nodes): `resizeMode`
@@ -97,8 +108,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   not document nodes. It contains a centered `.nl-settings-inner-wrap` (default
   720px capped by root `maxLength`) with width handles and an embedded protected
   vertical tabs pipe. The embedded pipe mirrors the configured pipe's resolved
-  `flow`: in `scroll` all sections stack and scroll-spy updates the active bottom
-  tab; in `tabs` only the active section shows. Rebuilds preserve scroll
+  `flow`: in `scroll` all sections stack and scroll-spy updates the active tab;
+  in `tabs` only the active section shows. Its tabs strip also follows the
+  target pipe's resolved `stripPosition` (bottom/top/left/right); left/right
+  renders a vertical side rail with axis-aware chip reorder/auto-scroll/keyboard
+  navigation and narrower content body, while content panes still stack
+  vertically. Rebuilds preserve scroll
   positions, scroll-spy, and focused control/selection. Scroll positions are
   remembered per pipe in runtime memory across close/switch/reopen; an explicit
   tab jump skips memory and scrolls to that tab.
@@ -186,6 +201,10 @@ audits and research notes live in [`UX.md`](./UX.md).
   end of the editor block widget; expression-first browser evaluation; CodeMirror
   smart Enter, `Mod+Enter`, `Shift+Backspace` delete line, `Alt+Space`
   completion; `@niri-layout/i18n` holds pure JSON catalogs (`en_US`, `zh_CN`).
+- Demo action label `shell-pane` is "New tab" / "新建标签页" (still inserts a JS
+  shell pane via `Alt+R`). The NO PANES hint interpolates the live `add-pane`
+  binding (or the no-shortcut sentence after clearing it) and refreshes on
+  `shortcuts.onChange` and locale changes.
 - Demo root settings tabs: `tabs` → `preferences` (label 偏好; native pipe/form
   fields + host preferences injected via `renderPipePreferences`) → `history`
   (live operation history moved out of doc panes) → `keys` (shortcut manager) →

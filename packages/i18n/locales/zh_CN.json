@@ -233,6 +233,15 @@
       "detachPipe": "移出管道",
       "detachPane": "新分组",
       "intoPipe": "放入 {pipe}"
+    },
+    "pipeHueColors": {
+      "red": "红",
+      "orange": "橙",
+      "yellow": "黄",
+      "green": "绿",
+      "cyan": "青",
+      "blue": "蓝",
+      "purple": "紫"
     }
   },
   "shell": {
@@ -421,7 +430,8 @@
       },
       "emptyHint": {
         "title": "没有窗格",
-        "body": "点击任意位置添加窗格，或按 N。"
+        "body": "点击任意位置新建标签页，或按 {shortcut}。",
+        "bodyNoShortcut": "点击任意位置新建标签页。"
       }
     },
     "themes": {
@@ -520,8 +530,8 @@
           "category": "窗格"
         },
         "shell-pane": {
-          "label": "JS Shell 窗格",
-          "hint": "插入 JS 求值 Shell 窗格",
+          "label": "新建标签页",
+          "hint": "插入新建标签页（JS Shell 窗格）",
           "category": "窗格"
         },
         "reset": {
@@ -729,7 +739,7 @@
         "ariaLabel": "筛选快捷键"
       },
       "reset": "全部重置",
-      "note": "精简默认键位：Alt+T 添加窗格、Alt+Q 移除窗格、Alt+Shift+Q 移除管道、Alt+Z / Alt+Shift+Z 撤销/重做、Alt+H 历史、Alt+R JS Shell、Alt+W 流模式 scroll/tabs、Alt+Shift+R 随机分组标签/颜色、Alt+Shift+T 标签栏循环、Alt+L 叠层、Alt+Shift+L 图层、Alt+PageUp/PageDown 图层、Alt+P 浮出、Alt+/ 快捷键、F1 帮助。Ctrl+Shift+Enter 切换运行时独占输入。demo 动作在同组合上优先于布局导航；可在此重绑并持久化；输入框、textarea 与编辑器内自动让键。",
+      "note": "精简默认键位：Alt+T 添加窗格、Alt+Q 移除窗格、Alt+Shift+Q 移除管道、Alt+Z / Alt+Shift+Z 撤销/重做、Alt+H 历史、Alt+R 新建标签页、Alt+W 流模式 scroll/tabs、Alt+Shift+R 随机分组标签/颜色、Alt+Shift+T 标签栏循环、Alt+L 叠层、Alt+Shift+L 图层、Alt+PageUp/PageDown 图层、Alt+P 浮出、Alt+/ 快捷键、F1 帮助。Ctrl+Shift+Enter 切换运行时独占输入。demo 动作在同组合上优先于布局导航；可在此重绑并持久化；输入框、textarea 与编辑器内自动让键。",
       "empty": "没有匹配此筛选的快捷键。",
       "key": {
         "title": "点击后按下按键组合（Esc 取消）",
@@ -781,8 +791,8 @@
           "resize": "Alt+Minus / Alt+Equal：调整拥有活动窗格的槽位大小（TUI 2 格、Web resizeStep）",
           "escape": "取消拖拽/调整大小，关闭面板",
           "toggles": "Alt+L 叠层 · Alt+Shift+L 图层 · Alt+Shift+T 标签栏 · Alt+W 流模式 · Alt+Shift+R 随机分组 · F1 帮助 · Alt+/ 快捷键",
-          "addClose": "Alt+T 添加窗格 · Alt+Q 关闭窗格 · Alt+Shift+Q 关闭管道 · Alt+R JS Shell 窗格 · Alt+H 历史",
-          "panes": "历史与偏好位于根设置；Ctrl+Shift+Enter 切换活动窗格的运行时独占输入。",
+          "addClose": "Alt+T 添加窗格 · Alt+Q 关闭窗格 · Alt+Shift+Q 关闭管道 · Alt+R 新建标签页 · Alt+H 历史",
+          "panes": "历史与偏好位于根设置；Alt+R 新建标签页；Ctrl+Shift+Enter 切换活动窗格的运行时独占输入。",
           "undo": "Alt+Z / Alt+Shift+Z 撤销/重做（焦点变化不计入撤销步骤）· Alt+/ 打开快捷键设置面板",
           "editor": "CodeMirror shell 编辑器：Ctrl/Cmd+Enter 运行代码；Shift+Backspace 删除光标所在整行（含换行）；Alt+Space 打开补全列表（Ctrl/Cmd+Space 仍可用）。这些可实时改键的命令列在 Keys（Alt+/）的 CodeMirror 分区中。"
         },

@@ -3,6 +3,7 @@ import {
   findNodePosition,
   isAncestor,
   nodeDisplayTitle,
+  pipeHueFromId,
 } from "@niri-layout/core";
 import { el, stripAxis, validCssColor } from "./dom.ts";
 import type { MountHooks } from "./mount-options.ts";
@@ -43,12 +44,7 @@ export interface SingleTabsContext {
  * the group hue jumping around. Explicit Pipe.color still wins as an override.
  */
 function singleBarGroupHue(pipe: Pipe): number {
-  let hash = 2166136261;
-  for (let index = 0; index < pipe.id.length; index += 1) {
-    hash ^= pipe.id.charCodeAt(index);
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-  return Math.round((hash % 3600) / 10);
+  return pipeHueFromId(pipe.id);
 }
 
 function applySingleBarGroupColor(element: HTMLElement, pipe: Pipe): void {

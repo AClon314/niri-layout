@@ -1791,6 +1791,14 @@ test("root settings strip reset-all button restores the scenario seed; pane type
   await page.locator(".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-reset-all").click();
   await expect(page.locator("#status-command")).toContainText("reset ·");
   await expect.poll(() => page.locator(".nl-pane:not(.nl-settings-pane)").count()).toBe(seedCount);
+  // Restore factory is an undoable primitive: undo restores the mutated layout,
+  // redo applies the seed again, and the operation did not wipe history.
+  const entriesAfterReset = await page.evaluate(() => window.__niriDemo.history.entries.length);
+  expect(entriesAfterReset).toBeGreaterThan(1);
+  await page.evaluate(() => window.__niriDemo.runAction("undo"));
+  await expect.poll(() => page.locator(".nl-pane:not(.nl-settings-pane)").count()).toBe(seedCount + 1);
+  await page.evaluate(() => window.__niriDemo.runAction("redo"));
+  await expect.poll(() => page.locator(".nl-pane:not(.nl-settings-pane)").count()).toBe(seedCount);
 });
 
 
@@ -1989,4 +1997,152 @@ test("root settings remembers its scroll position across close/switch/reopen", a
   await expect(settings).toHaveCount(0);
   await page.evaluate(() => window.__niriDemo.runAction("import"));
   await expect(page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings')).toBeVisible();
+});
+
+
+test("settings pipe tabs bar follows target pipe stripPosition top/left/right", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.__niriDemo.handle.overlays.openPipeSettings("root"));
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  const inner = settings.locator(".nl-pipe-settings-pipe");
+  await expect(inner).toHaveAttribute("data-strip-position", "bottom");
+  for (const pos of ["top", "left", "right", "bottom"] as const) {
+    await page.evaluate((nextPos) => {
+      const demo = window.__niriDemo;
+      demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "stripPosition", value: nextPos }] });
+      demo.handle.layout.update(demo.history.doc);
+    }, pos);
+    await expect(inner).toHaveAttribute("data-strip-position", pos);
+    await page.waitForTimeout(80);
+    const metrics = await inner.evaluate((node) => {
+      const strip = node.querySelector(":scope > .nl-pipe-strip") as HTMLElement;
+      const body = node.querySelector(":scope > .nl-pipe-body") as HTMLElement;
+      const tabs = strip.querySelector(".nl-pipe-strip-tabs") as HTMLElement;
+      const chipRects = Array.from(strip.querySelectorAll<HTMLElement>("[data-settings-embed-tab]"))
+        .slice(0, 2)
+        .map((chip) => {
+          const rect = chip.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+        });
+      const reset = strip.querySelector<HTMLElement>(".nl-settings-reset-all")?.getBoundingClientRect().toJSON() ?? null;
+      const r = node.getBoundingClientRect();
+      const s = strip.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      return {
+        dir: getComputedStyle(node).flexDirection,
+        tabsDir: getComputedStyle(tabs).flexDirection,
+        inner: [r.left, r.top, r.right, r.bottom],
+        strip: [s.left, s.top, s.right, s.bottom, s.width, s.height],
+        body: [b.left, b.top, b.right, b.bottom],
+        chipRects,
+        reset,
+      };
+    });
+    if (pos === "left" || pos === "right") {
+      expect(metrics.dir).toBe("row");
+      expect(metrics.tabsDir).toBe("column");
+      expect(metrics.strip[4]!).toBeGreaterThan(28);
+      expect(metrics.strip[4]!).toBeLessThan(48);
+      expect(metrics.strip[5]!).toBeGreaterThan(200);
+      if (pos === "left") {
+        expect(Math.abs(metrics.strip[0]! - metrics.inner[0]!)).toBeLessThanOrEqual(3);
+        expect(metrics.body[0]!).toBeGreaterThanOrEqual(metrics.strip[2]! - 1);
+      } else {
+        expect(Math.abs(metrics.strip[2]! - metrics.inner[2]!)).toBeLessThanOrEqual(3);
+        expect(metrics.body[2]!).toBeLessThanOrEqual(metrics.strip[0]! + 1);
+      }
+      expect(metrics.chipRects[1]!.top).toBeGreaterThan(metrics.chipRects[0]!.top + 10);
+      expect(Math.abs(metrics.chipRects[1]!.left - metrics.chipRects[0]!.left)).toBeLessThan(2);
+      if (metrics.reset) {
+        expect(metrics.reset!.left).toBeGreaterThanOrEqual(metrics.strip[0]! - 1);
+        expect(metrics.reset!.right).toBeLessThanOrEqual(metrics.strip[2]! + 1);
+        expect(metrics.reset!.bottom).toBeLessThanOrEqual(metrics.strip[3]! + 1);
+      }
+    } else {
+      expect(metrics.dir).toBe("column");
+      expect(metrics.tabsDir).toBe("row");
+      expect(metrics.strip[5]!).toBeGreaterThan(28);
+      expect(metrics.strip[5]!).toBeLessThan(48);
+      expect(metrics.strip[4]!).toBeGreaterThan(200);
+      if (pos === "top") {
+        expect(Math.abs(metrics.strip[1]! - metrics.inner[1]!)).toBeLessThanOrEqual(3);
+        expect(metrics.body[1]!).toBeGreaterThanOrEqual(metrics.strip[3]! - 1);
+      } else {
+        expect(Math.abs(metrics.strip[3]! - metrics.inner[3]!)).toBeLessThanOrEqual(3);
+        expect(metrics.body[3]!).toBeLessThanOrEqual(metrics.strip[1]! + 1);
+      }
+      expect(metrics.chipRects[1]!.left).toBeGreaterThan(metrics.chipRects[0]!.left + 10);
+    }
+  }
+  // Side tabs remain interactive in tabs mode: keyboard navigation follows axis.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "stripPosition", value: "left" }, { trait: "flow", value: "tabs" }] });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect(inner).toHaveAttribute("data-strip-position", "left");
+  await expect(inner).toHaveAttribute("data-flow-mode", "tabs");
+  await settings.locator('[data-settings-embed-tab="tabs"]').focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(settings.locator('[data-settings-panel="fields"]')).toBeVisible();
+});
+
+test("new pipes get id-seeded theme-token hue colors and color-word pipeNames with collision suffixes", async ({ page }) => {
+  await open(page);
+  const existing = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return [...(doc.nodes.root as { children: string[] }).children];
+  });
+  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  const first = await page.evaluate((known) => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const newId = root.children.find((id) => !known.includes(id))!;
+    const pipe = doc.nodes[newId] as { label: string; color?: string };
+    return { id: newId, label: pipe.label, color: pipe.color };
+  }, existing);
+  expect(first.label).toMatch(/^(Red|Orange|Yellow|Green|Cyan|Blue|Purple)$/);
+  expect(first.color).toMatch(
+    /^oklch\(var\(--_nl-group-l, 0\.57\) var\(--_nl-group-c, 0\.15\) [0-9.]+(?:\.[0-9]+)?\)$/,
+  );
+  const hue = Number(first.color!.match(/ ([0-9.]+)\)$/)![1]);
+  const bands: Array<[string, (h: number) => boolean]> = [
+    ["Red", (h) => h >= 345 || h < 30],
+    ["Orange", (h) => h >= 30 && h < 60],
+    ["Yellow", (h) => h >= 60 && h < 105],
+    ["Green", (h) => h >= 105 && h < 165],
+    ["Cyan", (h) => h >= 165 && h < 210],
+    ["Blue", (h) => h >= 210 && h < 270],
+    ["Purple", (h) => h >= 270 && h < 345],
+  ];
+  expect(bands.find(([, test]) => test(hue))?.[0]).toBe(first.label);
+  // Rendered inline group color carries the generated theme-token expression.
+  await expect(page.locator(`.nl-pipe[data-node-id="${first.id}"]`)).toHaveAttribute("style", /--nl-group-color/);
+
+  // Occupy every base color word in root; the next new pipe gets `${base}1`.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const commands = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple"].map((label, index) => ({
+      type: "insert-pipe" as const,
+      pipe: { kind: "pipe" as const, id: `occupied-${index}`, flowAxis: "y" as const, label, children: [] },
+      parentId: "root",
+    }));
+    demo.history.applyBatch(commands, "occupy colors");
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const knownAfterOccupy = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return [...(doc.nodes.root as { children: string[] }).children];
+  });
+  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  const suffixed = await page.evaluate((known) => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const newId = root.children.find((id) => !known.includes(id))!;
+    const pipe = doc.nodes[newId] as { label: string; color?: string };
+    return { label: pipe.label, color: pipe.color };
+  }, knownAfterOccupy);
+  expect(suffixed.label).toMatch(/^(Red|Orange|Yellow|Green|Cyan|Blue|Purple)1$/);
+  expect(suffixed.color).toContain("oklch(var(--_nl-group-l");
 });

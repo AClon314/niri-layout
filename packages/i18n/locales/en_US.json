@@ -233,6 +233,15 @@
       "detachPipe": "out of pipe",
       "detachPane": "new group",
       "intoPipe": "Drop into {pipe}"
+    },
+    "pipeHueColors": {
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "cyan": "Cyan",
+      "blue": "Blue",
+      "purple": "Purple"
     }
   },
   "shell": {
@@ -421,7 +430,8 @@
       },
       "emptyHint": {
         "title": "No panes",
-        "body": "Click anywhere to add a pane, or press N."
+        "body": "Click anywhere to create a new tab, or press {shortcut}.",
+        "bodyNoShortcut": "Click anywhere to create a new tab."
       }
     },
     "themes": {
@@ -520,8 +530,8 @@
           "category": "Panes"
         },
         "shell-pane": {
-          "label": "JS shell pane",
-          "hint": "Insert a JS evaluation shell pane",
+          "label": "New tab",
+          "hint": "Insert a new tab (JS shell pane)",
           "category": "Panes"
         },
         "reset": {
@@ -729,7 +739,7 @@
         "ariaLabel": "Filter shortcuts"
       },
       "reset": "Reset all",
-      "note": "Simplified defaults: Alt+T add pane, Alt+Q remove pane, Alt+Shift+Q remove pipe, Alt+Z / Alt+Shift+Z undo / redo, Alt+H history, Alt+R JS shell, Alt+W flow scroll/tabs, Alt+Shift+R random group label/color, Alt+Shift+T strip cycle, Alt+L overlay, Alt+Shift+L layers, Alt+PageUp/PageDown layers, Alt+P pop out, Alt+/ keys, F1 help. Ctrl+Shift+Enter toggles runtime exclusive input. Demo actions win shared combos over layout navigation; rebind anything here, overrides persist; keys are ignored inside inputs, textareas and editors.",
+      "note": "Simplified defaults: Alt+T add pane, Alt+Q remove pane, Alt+Shift+Q remove pipe, Alt+Z / Alt+Shift+Z undo / redo, Alt+H history, Alt+R new tab, Alt+W flow scroll/tabs, Alt+Shift+R random group label/color, Alt+Shift+T strip cycle, Alt+L overlay, Alt+Shift+L layers, Alt+PageUp/PageDown layers, Alt+P pop out, Alt+/ keys, F1 help. Ctrl+Shift+Enter toggles runtime exclusive input. Demo actions win shared combos over layout navigation; rebind anything here, overrides persist; keys are ignored inside inputs, textareas and editors.",
       "empty": "No shortcuts match this filter.",
       "key": {
         "title": "Click, then press a key combination (Esc cancels)",
@@ -781,8 +791,8 @@
           "resize": "Alt+Minus / Alt+Equal: resize the slot that owns the active pane (2 cells in TUI, resizeStep in Web)",
           "escape": "Cancel a drag / resize, close a sheet",
           "toggles": "Alt+L overlay · Alt+Shift+L layers · Alt+Shift+T strip · Alt+W flow · Alt+Shift+R group random · F1 help · Alt+/ keys",
-          "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R JS shell pane · Alt+H history",
-          "panes": "History and preferences live in root settings; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane.",
+          "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R new tab (JS shell pane) · Alt+H history",
+          "panes": "History and preferences live in root settings; Alt+R opens a new tab; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane.",
           "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings panel",
           "editor": "CodeMirror shell editor: Ctrl/Cmd+Enter runs the code; Shift+Backspace deletes the cursor line including its newline; Alt+Space opens the completion list (Ctrl/Cmd+Space remains available). These live-editable commands are listed under the CodeMirror section in Keys (Alt+/)."
         },

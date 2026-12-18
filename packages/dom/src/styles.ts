@@ -1177,6 +1177,62 @@ export const LAYOUT_STYLES = `
   flex: 0 0 auto;
   border-radius: 0 0 var(--layout-radius) var(--layout-radius);
 }
+/* Settings tabs follow the configured pipe's stripPosition (top/left/right,
+   not just bottom). The embedded pipe always stacks its content vertically;
+   only the tab strip edge moves. */
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="top"] > .nl-pipe-strip {
+  order: 1;
+  border-top: 0;
+  border-bottom: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-radius) var(--layout-radius) 0 0;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="top"] > .nl-pipe-body {
+  order: 2;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"],
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] {
+  flex-direction: row;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"] > .nl-pipe-strip,
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] > .nl-pipe-strip {
+  width: var(--layout-header-size);
+  height: auto;
+  flex-direction: column;
+  border-top: 0;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"] > .nl-pipe-strip {
+  order: 1;
+  border-right: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-radius) 0 0 var(--layout-radius);
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] > .nl-pipe-strip {
+  order: 2;
+  border-left: 1px solid var(--layout-pane-border);
+  border-radius: 0 var(--layout-radius) var(--layout-radius) 0;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"] > .nl-pipe-body,
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] > .nl-pipe-body {
+  min-width: 0;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"] > .nl-pipe-body {
+  order: 2;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] > .nl-pipe-body {
+  order: 1;
+}
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"] > .nl-pipe-strip > .nl-settings-reset-all,
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="left"] > .nl-pipe-strip > .nl-settings-root-link,
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] > .nl-pipe-strip > .nl-settings-reset-all,
+.nl-root .nl-pipe.nl-pipe-settings-pipe[data-strip-position="right"] > .nl-pipe-strip > .nl-settings-root-link {
+  align-self: stretch;
+  width: auto;
+  height: auto;
+  min-height: calc(var(--layout-control-size) - 8px);
+  margin: 4px 2px 4px;
+  padding: 6px 2px;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
 .nl-root .nl-settings-width-handle {
   position: absolute;
   top: 0;

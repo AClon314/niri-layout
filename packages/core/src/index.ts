@@ -106,6 +106,18 @@ export {
 } from "./doc.ts";
 
 export {
+  PIPE_HUE_COLOR_KEYS,
+  autoPipeIdentity,
+  pipeHueColor,
+  pipeHueColorKey,
+  pipeHueFromId,
+  siblingPipeLabels,
+  type PipeHueColorKey,
+  type PipeIdentity,
+  type PipeIdentityOptions,
+} from "./pipe-colors.ts";
+
+export {
   createLayoutView,
   createViewState,
   updateViewState,

@@ -8,13 +8,16 @@
  * buttons, live shell) are shared with the main window via `createDemoPaneHooks`.
  */
 import {
+  PIPE_HUE_COLOR_KEYS,
   activeLayer,
   activeRootPipe,
+  autoPipeIdentity,
   closePipeChildrenCommands,
   createPipe,
   insertionCommands,
   planPaneInsertion,
   rootBranchInsertIndex,
+  siblingPipeLabels,
   type LayoutCommand,
   type NodeId,
   type Pane,
@@ -174,11 +177,17 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
   const resolvedKind = kind ?? resolveNewPaneKind(doc, info.root.id);
   const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
+  const pipeId = uniquePopPipeId(doc);
+  const identity = autoPipeIdentity({
+    id: pipeId,
+    takenLabels: siblingPipeLabels(doc, info.root.id),
+    colorNames: PIPE_HUE_COLOR_KEYS.map((key) => i18n.t(`dom.pipeHueColors.${key}`)),
+  });
   const pipe = createPipe({
-    id: uniquePopPipeId(doc),
+    id: pipeId,
     flowAxis: "y",
-    label: i18n.t("demo.groups.newGroup"),
-    color: "#c39dff",
+    label: identity.label,
+    color: identity.color,
     children: [pane.id],
   });
   const index = rootBranchInsertIndex(doc, info.root.id, info.layer.activePaneId);
