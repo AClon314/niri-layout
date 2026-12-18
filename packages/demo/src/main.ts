@@ -18,6 +18,7 @@ import {
   describeCommand,
   deserialize,
   findNodePosition,
+  firstPaneInSubtree,
   getLayer,
   getNode,
   getPane,
@@ -1135,37 +1136,76 @@ function restoreCommandsFor(doc: LayoutDoc, record: SurfaceRecord): LayoutComman
   if (!origin) return [];
   const commands: LayoutCommand[] = [];
   const layerStill = getLayer(doc, origin.layerId) !== null;
-  const branch = doc.nodes[origin.branchId];
-  const branchPos = branch ? findNodePosition(doc, origin.branchId) : null;
-  if (layerStill && branch && branchPos) {
-    if (branch.kind === "pipe") {
-      if (branchPos.parentId !== origin.sourceRootId || branchPos.index !== origin.sourceIndex) {
+  const sourceLayer = getLayer(doc, origin.sourceLayerId);
+  const carrierRoot = layerStill ? getPipe(doc, origin.layerRootId) : null;
+  const sourceRoot = getPipe(doc, origin.sourceRootId);
+  // The original popped-out branch may have been closed/ungrouped while the
+  // pop-up was open; core promotes its surviving children to the carrier root
+  // (the parent DOM shown in the pop-out). Restore every top-level survivor,
+  // not just the original branch id, so nothing is orphaned or lost.
+  const survivors = carrierRoot
+    ? carrierRoot.children.filter((id) => Boolean(doc.nodes[id]))
+    : [];
+  const branchStillExists = Boolean(doc.nodes[origin.branchId]);
+  if (layerStill && sourceLayer && sourceRoot) {
+    let offset = 0;
+    for (const childId of survivors) {
+      const child = doc.nodes[childId];
+      if (!child) continue;
+      const position = findNodePosition(doc, childId);
+      if (!position) continue;
+      const targetIndex = Math.max(0, origin.sourceIndex + offset);
+      if (position.parentId !== origin.sourceRootId || position.index !== targetIndex) {
+        commands.push(
+          child.kind === "pipe"
+            ? {
+                type: "move-pipe",
+                pipeId: childId,
+                parentId: origin.sourceRootId,
+                index: targetIndex,
+              }
+            : {
+                type: "move-pane",
+                paneId: childId,
+                parentId: origin.sourceRootId,
+                index: targetIndex,
+              },
+        );
+      }
+      // Original branch keeps its own slot size. If the branch wrapper was
+      // dissolved/closed, its surviving promoted children inherit the branch
+      // slot size when moving back to the source root.
+      if (childId === origin.branchId) {
         commands.push({
-          type: "move-pipe",
-          pipeId: branch.id,
-          parentId: origin.sourceRootId,
-          index: origin.sourceIndex,
+          type: "set-node-size",
+          nodeId: childId,
+          size: origin.branchSize ?? null,
+        });
+      } else if (!branchStillExists && origin.branchSize !== undefined) {
+        commands.push({
+          type: "set-node-size",
+          nodeId: childId,
+          size: origin.branchSize,
         });
       }
-    } else if (branchPos.parentId !== origin.sourceRootId || branchPos.index !== origin.sourceIndex) {
-      commands.push({
-        type: "move-pane",
-        paneId: branch.id,
-        parentId: origin.sourceRootId,
-        index: origin.sourceIndex,
-      });
+      offset += 1;
     }
-    commands.push({
-      type: "set-node-size",
-      nodeId: branch.id,
-      size: origin.branchSize ?? null,
-    });
   }
   if (layerStill) commands.push({ type: "remove-layer", layerId: origin.layerId });
-  if (getLayer(doc, origin.sourceLayerId)) {
-    if (branch && doc.nodes[origin.activePaneId]?.kind === "pane") {
-      commands.push({ type: "focus-pane", paneId: origin.activePaneId });
+  if (sourceLayer) {
+    let focusPane: PaneId | null = null;
+    if (doc.nodes[origin.activePaneId]?.kind === "pane") {
+      focusPane = origin.activePaneId;
+    } else {
+      for (const childId of survivors) {
+        const paneId = firstPaneInSubtree(doc, childId);
+        if (paneId) {
+          focusPane = paneId;
+          break;
+        }
+      }
     }
+    if (focusPane) commands.push({ type: "focus-pane", paneId: focusPane });
     commands.push({ type: "focus-layer", layerId: origin.sourceLayerId });
   }
   return commands;

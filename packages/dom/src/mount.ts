@@ -26,9 +26,12 @@ import {
   layerOfRootPipe,
   planPipeExpandOverrides,
   nodeDisplayTitle,
+  parentOf,
   resolveMaxLengthPx,
   resolveParentPipeTraits,
   resolvePipeTraits,
+  resolveDoubleClickInterval,
+  resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
@@ -553,13 +556,19 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const settingsPaneOrder = new Map<NodeId, string[]>();
   const settingsPaneSizes = new Map<string, number>();
   const settingsPaneWidths = new Map<NodeId, number>(); // px; default 720 capped by root maxLength
+  const settingsDetectorState = new Map<
+    string,
+    { samples: number[]; firstAt: number | null; pressedAt: number | null }
+  >();
   let suppressSettingsClick = false;
   let fillNodeId: NodeId | null = null;
   let fillMode: FillMode = "niri";
   let fillScreen = false;
   let fillEl: HTMLElement | null = null;
   const fillAncestors: HTMLElement[] = [];
+  let fillFallbackChain: NodeId[] = [];
   let expandedPipeId: NodeId | null = null;
+  let expandedFallbackChain: NodeId[] = [];
   let cameraCenterMode: CameraCenterMode = mountOptions.cameraCenter ?? "off";
   let suppressContinuousCenter = false;
   let themeMode: ThemeMode = mountOptions.theme ?? "auto";
@@ -819,16 +828,29 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (ownsContainerLabel) container.setAttribute("aria-label", t("dom.root.ariaLabel"));
     measure = measureOptions(container, userOptions);
     let expandedOverrides: { sizes?: Record<NodeId, number>; crossSizes?: Record<NodeId, number> } | null = null;
+    const expandable = (id: NodeId): boolean => {
+      const node = currentDoc.nodes[id];
+      if (!node || node.kind !== "pipe" || isRootPipe(currentDoc, id)) return false;
+      const plan = planPipeExpandOverrides(currentDoc, id, measure);
+      return Boolean(plan.sizes && Object.keys(plan.sizes).length > 0);
+    };
     if (expandedPipeId) {
-      const node = currentDoc.nodes[expandedPipeId];
-      if (!node || node.kind !== "pipe" || isRootPipe(currentDoc, expandedPipeId)) {
-        expandedPipeId = null;
-      } else {
+      if (!expandable(expandedPipeId)) {
+        let nextTarget: NodeId | null = null;
+        for (const ancestor of expandedFallbackChain) {
+          if (expandable(ancestor)) {
+            nextTarget = ancestor;
+            break;
+          }
+        }
+        expandedPipeId = nextTarget;
+      }
+      if (expandedPipeId) {
         const plan = planPipeExpandOverrides(currentDoc, expandedPipeId, measure);
-        if (!plan.sizes || Object.keys(plan.sizes).length === 0) expandedPipeId = null;
-        else expandedOverrides = plan;
+        expandedOverrides = plan;
       }
     }
+    expandedFallbackChain = [];
     geometry = computeGeometry(
       docForGeometry(),
       measure,
@@ -868,11 +890,33 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     // keeps its DOM position (no reparenting). Only ancestors are neutralized;
     // the target itself keeps normal clipping/scroll so its content cannot
     // bleed outside the layout root.
-    const fsLayer = fillNodeId ? layerOfNode(currentDoc, fillNodeId) : null;
-    if (fillNodeId && (!currentDoc.nodes[fillNodeId] || !fsLayer || fsLayer.detached)) {
-      fillNodeId = null;
-      fillScreen = false;
+    const fillTargetUsable = (id: NodeId): boolean => {
+      if (!currentDoc.nodes[id]) return false;
+      const layer = layerOfNode(currentDoc, id);
+      if (!layer || layer.detached) return false;
+      return Boolean(nodes.get(id));
+    };
+    if (fillNodeId && !fillTargetUsable(fillNodeId)) {
+      let nextTarget: NodeId | null = null;
+      for (const ancestor of fillFallbackChain) {
+        if (fillTargetUsable(ancestor)) {
+          nextTarget = ancestor;
+          break;
+        }
+      }
+      if (nextTarget !== null) {
+        // Seamlessly move the active full action to the nearest surviving
+        // parent DOM (closing a pane → its pipe; ungrouping a pipe → parent).
+        fillNodeId = nextTarget;
+      } else {
+        const wasScreen = fillScreen;
+        fillNodeId = null;
+        fillScreen = false;
+        if (wasScreen) exitNativeIfNeeded();
+      }
     }
+    fillFallbackChain = [];
+    const fsLayer = fillNodeId ? layerOfNode(currentDoc, fillNodeId) : null;
     let fsRendered = false;
     if (fillNodeId && fsLayer) {
       const fsBox = computeFillBox(fillNodeId, fillMode);
@@ -1574,6 +1618,28 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       emit({ type: "set-single-tabs-bar", enabled: control.value === "true" });
       return;
     }
+    if (field === "doubleClickInterval" || field === "longPressDuration") {
+      const value = Number(control.value);
+      if (!Number.isFinite(value) || value < 10 || value > 10000) {
+        control.setCustomValidity(
+          t(
+            field === "doubleClickInterval"
+              ? "dom.settings.fields.doubleClickIntervalInvalid"
+              : "dom.settings.fields.longPressDurationInvalid",
+          ),
+        );
+        control.reportValidity();
+        return;
+      }
+      control.setCustomValidity("");
+      settingsDetectorState.delete(`${pipeId}:${field}`);
+      if (field === "doubleClickInterval") {
+        emit({ type: "set-double-click-interval", interval: value });
+      } else {
+        emit({ type: "set-long-press-duration", duration: value });
+      }
+      return;
+    }
     if (field === "newPaneType") {
       if (control.value.length === 0) {
         if (!isRoot) emit({ type: "set-pipe-new-pane-type", pipeId, newPaneType: null, inherit: true });
@@ -1721,6 +1787,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     }
     if (!open) {
       settingsActiveTab.delete(record.id);
+      for (const key of [...settingsDetectorState.keys()]) {
+        if (key.startsWith(`${record.id}:`)) settingsDetectorState.delete(key);
+      }
       for (const cleanup of record.settingsCleanups) cleanup();
       record.settingsCleanups = [];
       if (record.settings) {
@@ -1820,7 +1889,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       detachActive?.();
       detachActive = null;
       panel.removeEventListener("pointerdown", onPointerDown);
-      panel.removeEventListener("dblclick", onDoubleClick);
     };
     record.settingsCleanups.push(cleanup);
 
@@ -1829,27 +1897,39 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         .map((tab) => settingsPanes.get(tab.id)?.pane)
         .filter((pane): pane is HTMLElement => Boolean(pane));
 
-    const onDoubleClick = (event: MouseEvent): void => {
-      const target = event.target as Element | null;
-      if (!(target instanceof Element)) return;
-      const widthHandle = target.closest<HTMLElement>("[data-settings-width-handle]");
-      if (widthHandle) {
-        event.preventDefault();
-        event.stopPropagation();
+    let lastSettingsDouble: { key: string; time: number; x: number; y: number } | null = null;
+    const performSettingsDoubleClick = (key: string): void => {
+      if (key === "width") {
         settingsPaneWidths.delete(record.id);
         syncSettingsWidth(panel, record.id);
         return;
       }
-      const splitter = target.closest<HTMLElement>(".nl-settings-splitter");
-      if (!splitter?.dataset.settingsSplitter) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const tabId = splitter.dataset.settingsSplitter;
+      if (!key.startsWith("splitter:")) return;
+      const tabId = key.slice("splitter:".length);
       const entry = settingsPanes.get(tabId);
       if (!entry) return;
       entry.pane.style.removeProperty("height");
       delete entry.pane.dataset.settingsResized;
       settingsPaneSizes.delete(`${record.id}:${tabId}`);
+    };
+    const noteSettingsPointerClick = (
+      key: string,
+      event: { clientX: number; clientY: number },
+    ): void => {
+      const now = performance.now();
+      const interval = resolveDoubleClickInterval(currentDoc);
+      const previous = lastSettingsDouble;
+      if (
+        previous &&
+        previous.key === key &&
+        now - previous.time <= interval &&
+        Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 12
+      ) {
+        lastSettingsDouble = null;
+        performSettingsDoubleClick(key);
+      } else {
+        lastSettingsDouble = { key, time: now, x: event.clientX, y: event.clientY };
+      }
     };
 
     const onPointerDown = (event: PointerEvent): void => {
@@ -1901,7 +1981,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           detachActive = null;
         };
         const up = (ev: PointerEvent): void => {
-          if (ev.pointerId === pointerId) detach();
+          if (ev.pointerId !== pointerId) return;
+          const wasMoved = moved;
+          detach();
+          if (!wasMoved) noteSettingsPointerClick("width", ev);
         };
         const cancel = (ev: PointerEvent): void => {
           if (ev.pointerId === pointerId) detach();
@@ -1933,6 +2016,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         const startY = event.clientY;
         const startHeight = Math.max(48, entry.pane.getBoundingClientRect().height);
         const key = `${record.id}:${tabId}`;
+        let moved = false;
         entry.splitter.classList.add("is-resizing");
         try {
           entry.splitter.setPointerCapture(pointerId);
@@ -1942,6 +2026,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         const move = (ev: PointerEvent): void => {
           if (ev.pointerId !== pointerId) return;
           ev.preventDefault();
+          if (!moved) {
+            if (Math.abs(ev.clientY - startY) < 2) return;
+            moved = true;
+          }
           const next = Math.max(48, Math.round(startHeight + ev.clientY - startY));
           entry.pane.style.height = px(next);
           entry.pane.dataset.settingsResized = "true";
@@ -1962,7 +2050,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           detachActive = null;
         };
         const up = (ev: PointerEvent): void => {
-          if (ev.pointerId === pointerId) detach();
+          if (ev.pointerId !== pointerId) return;
+          const wasMoved = moved;
+          detach();
+          if (!wasMoved) noteSettingsPointerClick(`splitter:${tabId}`, ev);
         };
         const cancel = (ev: PointerEvent): void => {
           if (ev.pointerId === pointerId) detach();
@@ -2203,7 +2294,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     };
 
     panel.addEventListener("pointerdown", onPointerDown);
-    panel.addEventListener("dblclick", onDoubleClick);
   }
 
   function renderPipeFieldsPane(slot: HTMLElement, pipe: Pipe, recordId: NodeId): void {
@@ -2225,21 +2315,36 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       key: string,
       labelText: string,
       control: HTMLInputElement | HTMLSelectElement,
+      extra?: HTMLElement,
     ): HTMLElement => {
       seq += 1;
       const id = `${idBase}-${key}-${seq}`;
       control.id = id;
       control.classList.add("nl-pipe-settings-field-control");
       control.dataset.settingsField = key;
-      const label = el("label", {
-        className: "nl-pipe-settings-field",
-        attrs: { for: id },
-      });
-      label.append(
-        el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
-        control,
+      if (!extra) {
+        const label = el("label", {
+          className: "nl-pipe-settings-field",
+          attrs: { for: id },
+        });
+        label.append(
+          el("span", { className: "nl-pipe-settings-field-label", text: labelText }),
+          control,
+        );
+        return label;
+      }
+      const wrap = el("div", { className: "nl-pipe-settings-field" });
+      wrap.appendChild(
+        el("label", {
+          className: "nl-pipe-settings-field-label",
+          text: labelText,
+          attrs: { for: id },
+        }),
       );
-      return label;
+      const row = el("div", { className: "nl-pipe-settings-field-row" });
+      row.append(control, extra);
+      wrap.appendChild(row);
+      return wrap;
     };
     const textInput = (value: string, placeholder: string): HTMLInputElement => {
       const input = el("input", {
@@ -2259,6 +2364,116 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       }
       node.value = value;
       return node;
+    };
+    const createDurationDetector = (
+      kind: "doubleClickInterval" | "longPressDuration",
+      input: HTMLInputElement,
+    ): HTMLButtonElement => {
+      const stateKey = `${recordId}:${kind}`;
+      const getState = (): { samples: number[]; firstAt: number | null; pressedAt: number | null } => {
+        let state = settingsDetectorState.get(stateKey);
+        if (!state) {
+          state = { samples: [], firstAt: null, pressedAt: null };
+          settingsDetectorState.set(stateKey, state);
+        }
+        return state;
+      };
+      const button = el("button", {
+        className: "nl-settings-detector",
+        attrs: {
+          type: "button",
+          "data-settings-detector": kind,
+          "aria-label": t(`dom.settings.fields.detectors.${kind}.ariaLabel`),
+          title: t(`dom.settings.fields.detectors.${kind}.title`),
+        },
+      }) as HTMLButtonElement;
+      const label = el("span", {
+        className: "nl-settings-detector-label",
+        text: t(`dom.settings.fields.detectors.${kind}.label`),
+      });
+      const meta = el("span", { className: "nl-settings-detector-meta" });
+      button.append(label, meta);
+      const refreshDetector = (): void => {
+        const state = getState();
+        const average =
+          state.samples.length > 0
+            ? Math.round(state.samples.reduce((sum, value) => sum + value, 0) / state.samples.length)
+            : null;
+        meta.textContent =
+          average !== null
+            ? t(`dom.settings.fields.detectors.${kind}.sample`, {
+                avg: average,
+                count: state.samples.length,
+              })
+            : t(`dom.settings.fields.detectors.${kind}.hint`);
+        button.classList.toggle("is-recorded", state.samples.length > 0);
+      };
+      const commitSample = (sample: number): void => {
+        const state = getState();
+        state.samples.push(sample);
+        const average = Math.round(
+          state.samples.reduce((sum, value) => sum + value, 0) / state.samples.length,
+        );
+        input.value = String(average);
+        input.setCustomValidity("");
+        refreshDetector();
+        const command: LayoutCommand =
+          kind === "doubleClickInterval"
+            ? { type: "set-double-click-interval", interval: average }
+            : { type: "set-long-press-duration", duration: average };
+        mountOptions.onCommand?.(command);
+        render();
+      };
+      refreshDetector();
+      if (kind === "doubleClickInterval") {
+        button.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const state = getState();
+          const now = performance.now();
+          if (state.firstAt === null || now - state.firstAt > 5000) {
+            state.firstAt = now;
+            return;
+          }
+          const gap = now - state.firstAt;
+          if (gap >= 10 && gap <= 5000) {
+            state.firstAt = null;
+            commitSample(gap);
+          } else {
+            state.firstAt = now;
+          }
+        });
+      } else {
+        button.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const state = getState();
+          state.pressedAt = performance.now();
+          try {
+            button.setPointerCapture(event.pointerId);
+          } catch {
+            // best effort
+          }
+        });
+        const release = (event: PointerEvent): void => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const state = getState();
+          if (state.pressedAt === null) return;
+          const duration = performance.now() - state.pressedAt;
+          state.pressedAt = null;
+          if (duration >= 10) commitSample(Math.round(duration));
+        };
+        button.addEventListener("pointerup", release);
+        button.addEventListener("pointercancel", () => {
+          getState().pressedAt = null;
+        });
+        button.addEventListener("contextmenu", (event) => event.preventDefault());
+      }
+      return button;
     };
     const inheritedOptions = (
       options: Array<[string, string]>,
@@ -2351,6 +2566,44 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             ],
             resolveSingleTabsBar(currentDoc) ? "true" : "false",
           ),
+        ),
+      );
+      const doubleClickInput = el("input", {
+        className: "nl-pipe-settings-field-control",
+        attrs: {
+          type: "number",
+          min: "10",
+          max: "10000",
+          step: "10",
+          inputmode: "numeric",
+        },
+      }) as HTMLInputElement;
+      doubleClickInput.value = String(resolveDoubleClickInterval(currentDoc));
+      globalSection.appendChild(
+        fieldRow(
+          "doubleClickInterval",
+          t("dom.settings.fields.doubleClickInterval"),
+          doubleClickInput,
+          createDurationDetector("doubleClickInterval", doubleClickInput),
+        ),
+      );
+      const longPressInput = el("input", {
+        className: "nl-pipe-settings-field-control",
+        attrs: {
+          type: "number",
+          min: "10",
+          max: "10000",
+          step: "10",
+          inputmode: "numeric",
+        },
+      }) as HTMLInputElement;
+      longPressInput.value = String(resolveLongPressDuration(currentDoc));
+      globalSection.appendChild(
+        fieldRow(
+          "longPressDuration",
+          t("dom.settings.fields.longPressDuration"),
+          longPressInput,
+          createDurationDetector("longPressDuration", longPressInput),
         ),
       );
       globalSection.appendChild(
@@ -2710,6 +2963,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           resolveSingleTabsBar(currentDoc),
           resolveResizeMode(currentDoc),
           resolveTitleDoubleClick(currentDoc),
+          currentDoc.doubleClickInterval,
+          currentDoc.longPressDuration,
+          resolveDoubleClickInterval(currentDoc),
+          resolveLongPressDuration(currentDoc),
         ].map((value) => (value === undefined ? "undefined" : String(value)));
       })(),
       selection: [...settingsSelection].sort(),
@@ -3678,8 +3935,26 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   // --- doc plumbing -------------------------------------------------------
 
+  function ancestorChain(doc: LayoutDoc, nodeId: NodeId | null): NodeId[] {
+    const chain: NodeId[] = [];
+    if (!nodeId) return chain;
+    let cursor = parentOf(doc, nodeId);
+    const seen = new Set<NodeId>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      chain.push(cursor);
+      cursor = parentOf(doc, cursor);
+    }
+    return chain;
+  }
+
   function applyDoc(next: LayoutDoc): void {
     const previous = currentDoc;
+    // Remember parent DOM candidates from the previous document so removing or
+    // ungrouping a fill/expand target can retarget its nearest surviving parent
+    // without dropping the active full/expand action.
+    if (fillNodeId !== null) fillFallbackChain = ancestorChain(previous, fillNodeId);
+    if (expandedPipeId !== null) expandedFallbackChain = ancestorChain(previous, expandedPipeId);
     currentDoc = next;
     const prevActive = activeLayer(previous)?.activePaneId ?? null;
     const nextActive = activeLayer(next)?.activePaneId ?? null;

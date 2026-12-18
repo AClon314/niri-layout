@@ -629,7 +629,7 @@ test("touch: tap, swipe, long-press drag, pane header drag and splitter resize",
   const hsx = s.x + s.width / 2;
   const hsy = s.y + s.height / 2;
   await touch2("touchStart", hsx, hsy);
-  await page2.waitForTimeout(420);
+  await page2.waitForTimeout(620);
   await expect(page2.locator(".nl-drag-ghost")).toHaveText("list · symbols");
   for (let i = 1; i <= 6; i += 1) {
     await touch2("touchMove", hsx + (g.x + 8 - hsx) * (i / 6), hsy);

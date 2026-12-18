@@ -31,6 +31,8 @@ import {
   resolvePipeTraits,
   resolveResizeMode,
   resolveSingleTabsBar,
+  DEFAULT_DOUBLE_CLICK_INTERVAL,
+  DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_NEW_PANE_TYPE,
   DEFAULT_DEFAULT_LENGTH,
   type DefaultLength,
@@ -99,6 +101,8 @@ export type LayoutCommand =
   | { type: "set-resize-mode"; mode: ResizeMode }
   | { type: "set-title-double-click"; mode: TitleDoubleClickAction }
   | { type: "set-single-tabs-bar"; enabled: boolean }
+  | { type: "set-double-click-interval"; interval: number }
+  | { type: "set-long-press-duration"; duration: number }
   | {
       type: "set-pipe-new-pane-type";
       pipeId: PipeId;
@@ -496,6 +500,18 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       return typeof command.enabled === "boolean"
         ? null
         : "set-single-tabs-bar: enabled must be boolean";
+    case "set-double-click-interval":
+      return typeof command.interval === "number" &&
+        Number.isFinite(command.interval) &&
+        command.interval > 0
+        ? null
+        : "set-double-click-interval: interval must be a positive finite number";
+    case "set-long-press-duration":
+      return typeof command.duration === "number" &&
+        Number.isFinite(command.duration) &&
+        command.duration > 0
+        ? null
+        : "set-long-press-duration: duration must be a positive finite number";
     case "set-pipe-new-pane-type": {
       if (!getPipe(doc, command.pipeId)) {
         return `set-pipe-new-pane-type: unknown pipe ${command.pipeId}`;
@@ -748,6 +764,10 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-title-double-click ${command.mode}`;
     case "set-single-tabs-bar":
       return `set-single-tabs-bar ${command.enabled ? "on" : "off"}`;
+    case "set-double-click-interval":
+      return `set-double-click-interval ${Math.round(command.interval)}ms`;
+    case "set-long-press-duration":
+      return `set-long-press-duration ${Math.round(command.duration)}ms`;
     case "set-pipe-new-pane-type":
       return `set-pipe-new-pane-type ${command.pipeId} ${command.inherit ? "inherit" : (command.newPaneType ?? "default")}`;
     case "set-pipe-strip-position":
@@ -898,6 +918,20 @@ function applyCommandInternal(
       return setTitleDoubleClick(doc, command.mode);
     case "set-single-tabs-bar":
       return setSingleTabsBar(doc, command.enabled);
+    case "set-double-click-interval":
+      return setDurationGlobal(
+        doc,
+        "doubleClickInterval",
+        command.interval,
+        DEFAULT_DOUBLE_CLICK_INTERVAL,
+      );
+    case "set-long-press-duration":
+      return setDurationGlobal(
+        doc,
+        "longPressDuration",
+        command.duration,
+        DEFAULT_LONG_PRESS_DURATION,
+      );
     case "set-pipe-new-pane-type":
       return setPipeNewPaneType(doc, command.pipeId, command.newPaneType, command.inherit);
     case "set-pipe-strip-position":
@@ -1426,6 +1460,22 @@ function setSingleTabsBar(doc: LayoutDoc, enabled: boolean): LayoutDoc {
   const next = { ...doc };
   delete next.singleTabsBar;
   return next;
+}
+
+function setDurationGlobal(
+  doc: LayoutDoc,
+  key: "doubleClickInterval" | "longPressDuration",
+  value: number,
+  fallback: number,
+): LayoutDoc {
+  if (value === fallback) {
+    if (doc[key] === undefined) return doc;
+    const next = { ...doc };
+    delete next[key];
+    return next;
+  }
+  if (doc[key] === value) return doc;
+  return { ...doc, [key]: value };
 }
 
 function setPipeNewPaneType(

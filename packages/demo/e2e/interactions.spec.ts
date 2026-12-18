@@ -520,3 +520,98 @@ test("pop-out follows a direct pane branch (empty layout -> shell) and Layer tog
     return node?.size ?? null;
   }, shellPipe)).toBeNull();
 });
+
+test("pop-out close/ungroup falls back to parent DOM and restores surviving nodes cleanly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+
+  // Pop out pipe-graph (graph + symbols), then close the active pane inside.
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout-window"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  await popup.locator('.nl-pane[data-pane-id="graph"] .pane-close-btn').click();
+  // Closing graph leaves symbols as a singleton promoted to the carrier parent
+  // root DOM (pipe-graph disappears), and the popup follows it seamlessly.
+  await expect(popup.locator('.nl-pane[data-pane-id="graph"]')).toHaveCount(0);
+  await expect(popup.locator('.nl-pane[data-pane-id="symbols"]')).toBeVisible();
+  await expect.poll(async () => (await snapshot(page)).activePane.popout).toBe("symbols");
+  expect(await page.evaluate(() => {
+    const doc = window.__niriDemo.doc() as {
+      nodes: Record<string, { kind: string; children?: string[] }>;
+    };
+    const carrier = doc.nodes["popout-root"];
+    return {
+      pipeGraph: Boolean(doc.nodes["pipe-graph"]),
+      carrierChildren: carrier?.kind === "pipe" ? carrier.children : null,
+    };
+  })).toEqual({ pipeGraph: false, carrierChildren: ["symbols"] });
+
+  await popup.close();
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  const restored = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc() as {
+      layers: Array<{ id: string }>;
+      nodes: Record<string, { kind: string; children?: string[] }>;
+    };
+    const root = doc.nodes.root as { children: string[] };
+    return {
+      layers: doc.layers.map((layer) => layer.id),
+      rootChildren: [...root.children],
+      pipeGraph: Boolean(doc.nodes["pipe-graph"]),
+      symbolsParent: Object.entries(doc.nodes).find(([_id, node]) =>
+        node.kind === "pipe" && node.children?.includes("symbols"),
+      )?.[0],
+    };
+  });
+  expect(restored.layers).toEqual(["workbench", "overlay"]);
+  expect(restored.pipeGraph).toBe(false);
+  expect(restored.rootChildren[0]).toBe("symbols");
+  expect(restored.symbolsParent).toBe("root");
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="symbols"]'),
+  ).toHaveCount(1);
+  await expect(page.locator("#status-geometry")).toContainText("surface none");
+
+  // Ungrouping the group inside a fresh popup promotes its panes to the
+  // popup parent root; closing restores both survivors to the source root.
+  await page.locator('#actions button[data-action="reset"]').click();
+  await page.waitForTimeout(280);
+  const [popup2] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout-window"]').click(),
+  ]);
+  await popup2.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  await popup2.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label').click();
+  const popupSettings = popup2.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings');
+  await expect(popupSettings).toBeVisible();
+  await popupSettings.locator('[data-settings-action="dissolve"]').click();
+  await popup2.waitForTimeout(220);
+  await expect(popup2.locator('.nl-pipe[data-node-id="pipe-graph"]')).toHaveCount(0);
+  await expect(popup2.locator('.nl-pane[data-pane-id="graph"]')).toBeVisible();
+  await expect(popup2.locator('.nl-pane[data-pane-id="symbols"]')).toBeVisible();
+  await popup2.close();
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  const restored2 = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc() as {
+      nodes: Record<string, { kind: string; children?: string[]; size?: unknown }>;
+    };
+    const root = doc.nodes.root as { children: string[] };
+    return {
+      rootChildren: [...root.children],
+      pipeGraph: Boolean(doc.nodes["pipe-graph"]),
+      graphSize: doc.nodes.graph?.size,
+      symbolsSize: doc.nodes.symbols?.size,
+    };
+  });
+  expect(restored2.pipeGraph).toBe(false);
+  expect(restored2.rootChildren.slice(0, 2)).toEqual(["graph", "symbols"]);
+  expect(restored2.graphSize).toBe(360);
+  expect(restored2.symbolsSize).toBe(360);
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+});

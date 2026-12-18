@@ -85,6 +85,13 @@ export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 export type SingleTabsBarMode = boolean;
 export const DEFAULT_SINGLE_TABS_BAR = false;
 
+/** Max gap between two clicks to count as a double-click (ms). */
+export const DEFAULT_DOUBLE_CLICK_INTERVAL = 200;
+export type DurationMs = number;
+
+/** Hold duration for long-press gestures (mouse / touch / pen), in ms. */
+export const DEFAULT_LONG_PRESS_DURATION = 500;
+
 /** Default host pane type inherited by pipes when `newPaneType` is unset/null. */
 export const DEFAULT_NEW_PANE_TYPE = "shell";
 
@@ -243,6 +250,10 @@ export interface LayoutDoc {
   titleDoubleClick?: TitleDoubleClickAction;
   /** Global single tabs bar toggle (default false / omitted). */
   singleTabsBar?: boolean;
+  /** Global double-click max interval in ms (default 500 / omitted). */
+  doubleClickInterval?: number;
+  /** Global long-press duration in ms for mouse/touch/pen (default 500 / omitted). */
+  longPressDuration?: number;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -300,6 +311,10 @@ export interface CreateLayoutInput {
   titleDoubleClick?: TitleDoubleClickAction;
   /** Global single tabs bar (default false). */
   singleTabsBar?: boolean;
+  /** Global double-click interval in ms (default 500). */
+  doubleClickInterval?: number;
+  /** Global long-press duration in ms (default 500). */
+  longPressDuration?: number;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -611,6 +626,22 @@ export function resolveTitleDoubleClick(doc: LayoutDoc): TitleDoubleClickAction 
 /** Global single tabs bar mode of a document (default `false`). */
 export function resolveSingleTabsBar(doc: LayoutDoc): boolean {
   return doc.singleTabsBar === true;
+}
+
+/** Global max double-click interval (ms), default 500. */
+export function resolveDoubleClickInterval(doc: LayoutDoc): number {
+  const value = doc.doubleClickInterval;
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : DEFAULT_DOUBLE_CLICK_INTERVAL;
+}
+
+/** Global long-press hold duration (ms), default 500. */
+export function resolveLongPressDuration(doc: LayoutDoc): number {
+  const value = doc.longPressDuration;
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : DEFAULT_LONG_PRESS_DURATION;
 }
 
 /** Resolved new-pane paneType for a target pipe (default `"shell"`). */

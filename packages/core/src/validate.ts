@@ -346,6 +346,18 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
             ? raw.titleDoubleClick
             : undefined,
         singleTabsBar: typeof raw.singleTabsBar === "boolean" ? raw.singleTabsBar : undefined,
+        doubleClickInterval:
+          typeof raw.doubleClickInterval === "number" &&
+          Number.isFinite(raw.doubleClickInterval) &&
+          raw.doubleClickInterval > 0
+            ? raw.doubleClickInterval
+            : undefined,
+        longPressDuration:
+          typeof raw.longPressDuration === "number" &&
+          Number.isFinite(raw.longPressDuration) &&
+          raw.longPressDuration > 0
+            ? raw.longPressDuration
+            : undefined,
       },
       "storage",
     ),

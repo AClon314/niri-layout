@@ -42,7 +42,8 @@ export type SchemaFieldKind =
   | "detached"
   | "resizeMode"
   | "titleDoubleClick"
-  | "singleTabsBar";
+  | "singleTabsBar"
+  | "duration";
 
 export interface SchemaField {
   readonly key: string;
@@ -88,6 +89,8 @@ export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
   { key: "resizeMode", kind: "resizeMode" },
   { key: "titleDoubleClick", kind: "titleDoubleClick" },
   { key: "singleTabsBar", kind: "singleTabsBar" },
+  { key: "doubleClickInterval", kind: "duration" },
+  { key: "longPressDuration", kind: "duration" },
 ];
 
 /** Layer fields other than the structural id/rootId traversal keys. */
@@ -134,6 +137,8 @@ export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = [
   "resizeMode",
   "titleDoubleClick",
   "singleTabsBar",
+  "doubleClickInterval",
+  "longPressDuration",
 ] as const;
 
 /** Error message suffix for a field value, or null when accepted. */
@@ -214,6 +219,11 @@ export function fieldValidationError(
         : 'expected "niri" | "web" | "screen"';
     case "singleTabsBar":
       return value === undefined || typeof value === "boolean" ? null : "expected boolean";
+    case "duration":
+      return value === undefined ||
+        (typeof value === "number" && Number.isFinite(value) && value > 0)
+        ? null
+        : "expected a positive finite number";
   }
 }
 
@@ -319,6 +329,10 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return value === "niri" || value === "web" || value === "screen" ? value : undefined;
     case "singleTabsBar":
       return typeof value === "boolean" ? value : undefined;
+    case "duration":
+      return typeof value === "number" && Number.isFinite(value) && value > 0
+        ? value
+        : undefined;
   }
 }
 
@@ -426,13 +440,23 @@ export function pickDocGlobalFields(
     resizeMode?: ResizeMode | undefined;
     titleDoubleClick?: TitleDoubleClickAction | undefined;
     singleTabsBar?: boolean | undefined;
+    doubleClickInterval?: number | undefined;
+    longPressDuration?: number | undefined;
   },
   mode: "storage" | "create",
-): { resizeMode?: ResizeMode; titleDoubleClick?: TitleDoubleClickAction; singleTabsBar?: boolean } {
+): {
+  resizeMode?: ResizeMode;
+  titleDoubleClick?: TitleDoubleClickAction;
+  singleTabsBar?: boolean;
+  doubleClickInterval?: number;
+  longPressDuration?: number;
+} {
   const out: {
     resizeMode?: ResizeMode;
     titleDoubleClick?: TitleDoubleClickAction;
     singleTabsBar?: boolean;
+    doubleClickInterval?: number;
+    longPressDuration?: number;
   } = {};
   if (raw.resizeMode === "resize" || (mode === "storage" && raw.resizeMode === "extend")) {
     out.resizeMode = raw.resizeMode;
@@ -446,6 +470,20 @@ export function pickDocGlobalFields(
   }
   if (raw.singleTabsBar === true || (mode === "storage" && raw.singleTabsBar === false)) {
     out.singleTabsBar = raw.singleTabsBar;
+  }
+  if (
+    typeof raw.doubleClickInterval === "number" &&
+    Number.isFinite(raw.doubleClickInterval) &&
+    raw.doubleClickInterval > 0
+  ) {
+    out.doubleClickInterval = raw.doubleClickInterval;
+  }
+  if (
+    typeof raw.longPressDuration === "number" &&
+    Number.isFinite(raw.longPressDuration) &&
+    raw.longPressDuration > 0
+  ) {
+    out.longPressDuration = raw.longPressDuration;
   }
   return out;
 }

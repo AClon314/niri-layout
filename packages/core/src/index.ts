@@ -8,6 +8,8 @@
 export {
   DEFAULT_CROSS_SIZE,
   DEFAULT_DEFAULT_LENGTH,
+  DEFAULT_DOUBLE_CLICK_INTERVAL,
+  DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_MAX_LENGTH,
   DEFAULT_MIN_LENGTH,
   DEFAULT_NEW_PANE_TYPE,
@@ -55,6 +57,8 @@ export {
   resolveNewPaneType,
   resolveParentPipeTraits,
   resolvePipeTraits,
+  resolveDoubleClickInterval,
+  resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,

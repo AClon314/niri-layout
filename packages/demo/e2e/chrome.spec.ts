@@ -597,7 +597,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   ).toHaveCount(2);
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(3);
+  ).toHaveCount(5);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
   ).toHaveCount(7);
@@ -1049,7 +1049,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const globalFields = settings.locator('[data-settings-section="global"] [data-settings-field]');
-  await expect(globalFields).toHaveCount(3);
+  await expect(globalFields).toHaveCount(5);
   const singleSelect = settings.locator('select[data-settings-field="singleTabsBar"]');
   await expect(singleSelect).toHaveValue("false");
   await singleSelect.selectOption("true");
@@ -1129,4 +1129,116 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   expect(
     await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip').count(),
   ).toBe(1);
+});
+
+test("global timing fields: detectors sync values and govern double-click and long-press", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const dcInput = settings.locator('input[data-settings-field="doubleClickInterval"]');
+  const lpInput = settings.locator('input[data-settings-field="longPressDuration"]');
+  await expect(dcInput).toHaveValue("200");
+  await expect(lpInput).toHaveValue("500");
+  await expect(settings.locator('[data-settings-detector="doubleClickInterval"]')).toBeVisible();
+  await expect(settings.locator('[data-settings-detector="longPressDuration"]')).toBeVisible();
+
+  const detectorBox = async (kind: string) =>
+    (await settings.locator(`[data-settings-detector="${kind}"]`).boundingBox())!;
+  const doubleClickSample = async (gap: number) => {
+    const box = await detectorBox("doubleClickInterval");
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(gap);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForTimeout(60);
+  };
+  await doubleClickSample(80);
+  await doubleClickSample(100);
+  await doubleClickSample(120);
+  const dcAvg = Number(await dcInput.inputValue());
+  expect(dcAvg).toBeGreaterThanOrEqual(78);
+  expect(dcAvg).toBeLessThanOrEqual(122);
+  expect(
+    await page.evaluate(() => (window.__niriDemo.doc() as { doubleClickInterval?: number }).doubleClickInterval),
+  ).toBe(dcAvg);
+  await expect(settings.locator('[data-settings-detector="doubleClickInterval"]')).toHaveClass(
+    /is-recorded/,
+  );
+
+  // Manual input change updates the global document field.
+  await dcInput.fill("120");
+  await dcInput.press("Enter");
+  await page.waitForTimeout(100);
+  expect(
+    await page.evaluate(() => (window.__niriDemo.doc() as { doubleClickInterval?: number }).doubleClickInterval),
+  ).toBe(120);
+
+  const lpDetector = settings.locator('[data-settings-detector="longPressDuration"]');
+  const lpBox = (await lpDetector.boundingBox())!;
+  await page.mouse.move(lpBox.x + lpBox.width / 2, lpBox.y + lpBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(160);
+  // Shape/recorded state only changes after release.
+  await expect(lpDetector).not.toHaveClass(/is-recorded/);
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  await expect(settings.locator('[data-settings-detector="longPressDuration"]')).toHaveClass(
+    /is-recorded/,
+  );
+  const firstHold = Number(await lpInput.inputValue());
+  expect(firstHold).toBeGreaterThanOrEqual(120);
+  expect(firstHold).toBeLessThanOrEqual(260);
+  const lpBox2 = (await settings.locator('[data-settings-detector="longPressDuration"]').boundingBox())!;
+  await page.mouse.move(lpBox2.x + lpBox2.width / 2, lpBox2.y + lpBox2.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(220);
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const avgHold = Number(await lpInput.inputValue());
+  expect(avgHold).toBeGreaterThan(firstHold - 10);
+  expect(
+    await page.evaluate(() => (window.__niriDemo.doc() as { longPressDuration?: number }).longPressDuration),
+  ).toBe(avgHold);
+
+  // Set explicit values, close settings, and verify gestures honor them.
+  await settings.locator('input[data-settings-field="doubleClickInterval"]').fill("120");
+  await settings.locator('input[data-settings-field="doubleClickInterval"]').press("Enter");
+  await settings.locator('input[data-settings-field="longPressDuration"]').fill("200");
+  await settings.locator('input[data-settings-field="longPressDuration"]').press("Enter");
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+
+  const header = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  const hx = header.x + 40;
+  const hy = header.y + header.height / 2;
+  // Two clicks farther apart than 120ms are not a double-click.
+  await page.mouse.click(hx, hy);
+  await page.waitForTimeout(240);
+  await page.mouse.click(hx, hy);
+  await page.waitForTimeout(80);
+  await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
+  await page.waitForTimeout(160);
+  // Two clicks inside the 120ms interval trigger the title double-click fill.
+  await page.mouse.click(hx, hy);
+  await page.waitForTimeout(30);
+  await page.mouse.click(hx, hy);
+  await expect(page.locator(".nl-root")).toHaveClass(/is-fill-active/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
+
+  // Mouse long-press on a splitter uses the 200ms global duration.
+  const splitter = (await page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-splitter').first().boundingBox())!;
+  await page.mouse.move(splitter.x + splitter.width / 2, splitter.y + splitter.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(240);
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+  expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("resize");
 });

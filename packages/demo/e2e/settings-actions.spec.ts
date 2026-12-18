@@ -546,3 +546,64 @@ test("one unified --layout-radius token drives every layout part", async ({ page
     }),
   ).toEqual(["", "", "", "", "", ""]);
 });
+
+test("full actions retarget to the nearest surviving parent DOM when the target is closed or ungrouped", async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() => window.__niriDemo.handle.toggleFill("source", "web"));
+  await page.waitForTimeout(160);
+  const initial = await page.evaluate(() => ({
+    fill: window.__niriDemo.handle.fill,
+    targetId: document.querySelector(".is-fill-target")?.getAttribute("data-node-id") ?? null,
+    mode: document.querySelector(".nl-root")?.getAttribute("data-fill-mode") ?? null,
+  }));
+  expect(initial).toEqual({
+    fill: { nodeId: "source", mode: "web", screen: false },
+    targetId: "source",
+    mode: "web",
+  });
+
+  // Closing the filled pane falls back to its parent pipe DOM, keeping web fill.
+  await page.locator('.nl-pane[data-pane-id="source"] .pane-close-btn').click();
+  await page.waitForTimeout(200);
+  const afterClose = await page.evaluate(() => ({
+    fill: window.__niriDemo.handle.fill,
+    targetId: document.querySelector(".is-fill-target")?.getAttribute("data-node-id") ?? null,
+    mode: document.querySelector(".nl-root")?.getAttribute("data-fill-mode") ?? null,
+    active: document.querySelector(".nl-root")?.classList.contains("is-fill-active") ?? false,
+    sourceExists: Boolean(window.__niriDemo.doc().nodes.source),
+  }));
+  expect(afterClose).toEqual({
+    fill: { nodeId: "pipe-source", mode: "web", screen: false },
+    targetId: "pipe-source",
+    mode: "web",
+    active: true,
+    sourceExists: false,
+  });
+
+  // Ungrouping the now-filled pipe falls back to its parent (the root pipe)
+  // without exiting fill.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "dissolve-pipe", pipeId: "pipe-source" });
+    demo.handle.update(demo.history.doc);
+  });
+  await page.waitForTimeout(200);
+  const afterUngroup = await page.evaluate(() => ({
+    fill: window.__niriDemo.handle.fill,
+    targetId: document.querySelector(".is-fill-target")?.getAttribute("data-node-id") ?? null,
+    mode: document.querySelector(".nl-root")?.getAttribute("data-fill-mode") ?? null,
+    active: document.querySelector(".nl-root")?.classList.contains("is-fill-active") ?? false,
+    pipeExists: Boolean(window.__niriDemo.doc().nodes["pipe-source"]),
+  }));
+  expect(afterUngroup).toEqual({
+    fill: { nodeId: "root", mode: "web", screen: false },
+    targetId: "root",
+    mode: "web",
+    active: true,
+    pipeExists: false,
+  });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
+});

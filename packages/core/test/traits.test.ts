@@ -15,6 +15,8 @@ import {
   resolvePipeTraits,
   rootBranchInsertIndex,
   resolveNewPaneType,
+  resolveDoubleClickInterval,
+  resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
@@ -842,5 +844,53 @@ describe("global single tabs bar", () => {
     expect(computeGeometry(verticalRoot).byId.get("root")!.stripHeight).toBe(0);
     const verticalSingle = computeGeometry({ ...verticalRoot, singleTabsBar: true });
     expect(verticalSingle.byId.get("root")!.stripHeight).toBeGreaterThan(0);
+  });
+});
+
+
+describe("global timing fields", () => {
+  test("defaults and commands for doubleClickInterval / longPressDuration", () => {
+    const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
+    expect(resolveDoubleClickInterval(doc)).toBe(200);
+    expect(resolveLongPressDuration(doc)).toBe(500);
+    const withDouble = applyCommand(doc, { type: "set-double-click-interval", interval: 320 });
+    expect(withDouble.doubleClickInterval).toBe(320);
+    expect(resolveDoubleClickInterval(withDouble)).toBe(320);
+    expect(applyCommand(withDouble, { type: "set-double-click-interval", interval: 320 })).toBe(withDouble);
+    const resetDouble = applyCommand(withDouble, { type: "set-double-click-interval", interval: 200 });
+    expect(resetDouble.doubleClickInterval).toBeUndefined();
+    expect(resolveDoubleClickInterval(resetDouble)).toBe(200);
+
+    const withPress = applyCommand(doc, { type: "set-long-press-duration", duration: 750 });
+    expect(withPress.longPressDuration).toBe(750);
+    expect(resolveLongPressDuration(withPress)).toBe(750);
+    const resetPress = applyCommand(withPress, { type: "set-long-press-duration", duration: 500 });
+    expect(resetPress.longPressDuration).toBeUndefined();
+    expect(validateCommand(doc, { type: "set-double-click-interval", interval: 0 })).toContain(
+      "positive finite",
+    );
+    expect(validateCommand(doc, { type: "set-long-press-duration", duration: -5 })).toContain(
+      "positive finite",
+    );
+    const roundtrip = repair(JSON.parse(serialize(withPress)) as unknown);
+    expect(roundtrip.longPressDuration).toBe(750);
+    expect(resolveDoubleClickInterval(roundtrip)).toBe(200);
+    expect(
+      validate({
+        version: "0.1.0",
+        layers: [{ id: "L", rootId: "root", activePaneId: null }],
+        nodes: {
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            label: "niri",
+            children: [],
+            longPressDuration: 200,
+          } as never,
+        },
+        activeLayerId: "L",
+      }).errors.join("\n"),
+    ).toContain("nodes.root.longPressDuration: longPressDuration is a global document property");
   });
 });

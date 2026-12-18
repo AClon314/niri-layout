@@ -38,6 +38,8 @@ import {
   type PaneId,
   type Pipe,
   type Size,
+  resolveDoubleClickInterval,
+  resolveLongPressDuration,
   resolveMaxLengthPx,
   resolvePipeTraits,
   resolveResizeMode,
@@ -240,8 +242,18 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   const dragEnabled = config.drag ?? true;
   const resizeEnabled = config.resize ?? true;
   const autoScrollConfig = config.autoScroll === false ? null : (config.autoScroll ?? {});
-  const longPressMs = Math.max(120, config.chipLongPressMs ?? 320);
-  const splitterLongPressMs = Math.max(200, config.splitterLongPressMs ?? 500);
+  const longPressMsFor = (kind: "chip" | "splitter"): number => {
+    const docNow = host.getDoc();
+    const docValue = docNow.longPressDuration;
+    if (typeof docValue === "number" && Number.isFinite(docValue) && docValue > 0) {
+      return Math.max(1, docValue);
+    }
+    const override = kind === "chip" ? config.chipLongPressMs : config.splitterLongPressMs;
+    if (override !== undefined && Number.isFinite(override) && override > 0) {
+      return Math.max(1, override);
+    }
+    return Math.max(1, resolveLongPressDuration(docNow));
+  };
   const middleClickClose = config.middleClickClose ?? true;
   const threeFingerScroll = config.threeFingerScroll ?? true;
   const scheduler: FrameScheduler = createFrameScheduler();
@@ -276,6 +288,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   let stripSwipe: StripSwipeState | null = null;
   let suppressClick = false;
   let suppressTimer: number | null = null;
+  let lastLayoutDoubleClick: { key: string; time: number; x: number; y: number } | null = null;
   let frameQueued = false;
   let hoveredEdge: HTMLElement | null = null;
   let edgeHighlightTargets: HTMLElement[] = [];
@@ -1133,7 +1146,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           return;
         }
         beginNodeDrag(state);
-      }, longPressMs);
+      }, longPressMsFor("chip"));
     }
     return state;
   }
@@ -1983,7 +1996,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     // extend ↔ resize directly on the owning pipe. No prior click/activation
     // is needed; trailing edges are extend-only and do not toggle.
     if (
-      performance.now() - state.startedAt >= splitterLongPressMs &&
+      performance.now() - state.startedAt >= longPressMsFor("splitter") &&
       state.nextNodeId !== null
     ) {
       const current = host.getDoc();
@@ -1998,19 +2011,30 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- pointer lifecycle --------------------------------------------------
 
   const onPointerUp = (event: PointerEvent): void => {
-    if (drag && event.pointerId === drag.pointerId) {
-      finishDrag(true);
-      return;
-    }
-    if (cornerResize && event.pointerId === cornerResize.pointerId) {
-      finishCornerResize(true);
-      return;
-    }
-    if (stripSwipe && event.pointerId === stripSwipe.pointerId) {
-      stripSwipe = null;
-      return;
-    }
-    if (resize && event.pointerId === resize.pointerId) finishResize(true);
+    const activeDrag = drag && event.pointerId === drag.pointerId ? drag : null;
+    const activeResize = resize && event.pointerId === resize.pointerId ? resize : null;
+    const activeCorner =
+      cornerResize && event.pointerId === cornerResize.pointerId ? cornerResize : null;
+    const activeSwipe = stripSwipe && event.pointerId === stripSwipe.pointerId ? stripSwipe : null;
+    const longPressToggle = Boolean(
+      activeResize &&
+        !activeResize.moved &&
+        activeResize.nextNodeId !== null &&
+        performance.now() - activeResize.startedAt >= longPressMsFor("splitter"),
+    );
+    const wasGesture = Boolean(
+      activeDrag?.started ||
+        activeDrag?.mode === "scroll" ||
+        activeResize?.moved ||
+        activeCorner?.moved ||
+        activeSwipe?.moved ||
+        longPressToggle,
+    );
+    if (activeDrag) finishDrag(true);
+    else if (activeCorner) finishCornerResize(true);
+    else if (activeSwipe) stripSwipe = null;
+    else if (activeResize) finishResize(true);
+    notePointerUpForDoubleClick(event, wasGesture);
   };
 
   const onPointerCancel = (event: PointerEvent): void => {
@@ -2286,7 +2310,62 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   // --- double-click fill -------------------------------------------------
 
-  const onDoubleClick = (event: MouseEvent): void => {
+  function doubleClickRegionKey(target: Element): string | null {
+    if (target.closest(".nl-pipe-settings")) return null;
+    const splitter = target.closest<HTMLElement>(".nl-splitter");
+    if (splitter?.dataset.nodeId) return `splitter:${splitter.dataset.nodeId}`;
+    const label = target.closest<HTMLElement>(".nl-pipe-strip-label");
+    if (label?.dataset.pipeId) return `label:${label.dataset.pipeId}`;
+    const chip = target.closest<HTMLElement>(CHIPS);
+    if (chip?.dataset.childId) return `chip:${chip.dataset.childId}`;
+    const header = target.closest<HTMLElement>(".nl-pane-header");
+    if (header) {
+      if (isInteractiveTarget(target)) return null;
+      const paneEl = target.closest<HTMLElement>(".nl-pane");
+      const paneId = paneEl?.dataset.nodeId ?? paneEl?.dataset.paneId;
+      if (paneId) return `pane:${paneId}`;
+    }
+    return null;
+  }
+
+  function notePointerUpForDoubleClick(event: PointerEvent, wasGesture: boolean): void {
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      lastLayoutDoubleClick = null;
+      return;
+    }
+    if (wasGesture || event.button !== 0) {
+      lastLayoutDoubleClick = null;
+      return;
+    }
+    const key = doubleClickRegionKey(target);
+    if (!key) {
+      lastLayoutDoubleClick = null;
+      return;
+    }
+    const now = performance.now();
+    const interval = resolveDoubleClickInterval(host.getDoc());
+    const previous = lastLayoutDoubleClick;
+    if (
+      previous &&
+      previous.key === key &&
+      now - previous.time <= interval &&
+      Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 12
+    ) {
+      lastLayoutDoubleClick = null;
+      // Let the second click's own click handler run first (matching native
+      // dblclick ordering: click, click, dblclick) before applying the double
+      // click action.
+      const targetEvent = event;
+      win.setTimeout(() => {
+        onDoubleClick(targetEvent);
+      }, 0);
+    } else {
+      lastLayoutDoubleClick = { key, time: now, x: event.clientX, y: event.clientY };
+    }
+  }
+
+  const onDoubleClick = (event: Event): void => {
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     const splitter = target.closest<HTMLElement>(".nl-splitter");
@@ -2420,7 +2499,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   win.addEventListener("pointermove", onPointerMove);
   win.addEventListener("pointerup", onPointerUp);
   win.addEventListener("pointercancel", onPointerCancel);
-  host.root.addEventListener("dblclick", onDoubleClick);
   host.root.addEventListener("touchstart", onTouchStart, { passive: false });
   host.root.addEventListener("touchmove", onTouchMove, { passive: false });
   host.root.addEventListener("touchend", onTouchEnd);
@@ -2473,7 +2551,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       win.removeEventListener("pointermove", onPointerMove);
       win.removeEventListener("pointerup", onPointerUp);
       win.removeEventListener("pointercancel", onPointerCancel);
-      host.root.removeEventListener("dblclick", onDoubleClick);
       host.root.removeEventListener("touchstart", onTouchStart);
       host.root.removeEventListener("touchmove", onTouchMove);
       host.root.removeEventListener("touchend", onTouchEnd);

@@ -179,6 +179,8 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(
     page.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter').first(),
   ).toHaveAttribute("title", /边：/);
+  // Separate clicks (not a double-click): wait past the default double-click interval.
+  await page.waitForTimeout(260);
   await rootLabel.click();
 
   // Shell pane uses localized UI strings (textarea fallback + labels).

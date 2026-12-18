@@ -62,6 +62,7 @@
 | M6.45 | settings/fields/X 视觉：仅 root niri 渲染全部 tabs（keys/import 仅 root），非 root 只有 tabs+fields 且尾部追加前往 root 设置链接；新增可继承 traits `defaultLength`（root niri 默认 50%，竖向自动 fit；显式代码 `size` 优先）与 `minLength`（root 默认 null 不限制最小），显式/默认长度受 minLength/maxLength 硬夹取；非 root fields 留空=继承父级，placeholder/option `继承:<computed>`；所有 trait 命令支持 `inherit:true`；X wedge 模式隐藏同轴冗余内菱形段，保留垂直方向内菱形逻辑；i18n help/docs/tests（378 unit / 124 e2e） | ✅ | 2026-12-18 |
 | M6.46 | 修复/体验：撤回 M6.45 的 X wedge 隐藏内菱形视觉；maxLength 100%（及百分比/defaultLength/cq 容器单位）改以 strip+scrollPadding 后的 inner 内容长度为参照，移除 root body `scrollbar-gutter: stable`，双击/拖拽到 100% 不再让 root 产生滚动条或可滚动；settings tabs 栏拖拽重排补齐普通 pipe strip 体验（chip 中点插入线 `.nl-drop-line`、条带 `.is-drop-target`、源透明度、边缘自动滚动、pane-body 拖拽镜像插入线、拖出取消不可 ungroup/detach） | ✅ | 2026-12-18 |
 | M6.47 | fields/tabs 整理与全局唯一 tabs 栏：新增全局 `singleTabsBar`（schema/validate/repair/serialize/命令 `set-single-tabs-bar`/root Global fields；启用后 geometry/DOM 只保留 root strip，嵌套 group strip 隐藏，纵向 root 也获得 strip）；移除 tabs 动作行重复 Strip select（stripPosition 归 fields Inherited）；settings tabs list 改为 tabs tree（递归展示后代 group/pane、折叠/展开、勾选批量关闭后代、齿轮切到分组设置、任意节点 focus/close、列表限高滚动）；shell devtools 风格惰性 console inspector（描述符读取、不触发 getter/Proxy get trap、再展开实时刷新、分块读取 + Cancel `AbortSignal`、`formatShellValue` 安全化、`ShellState.entries`）；launcher 原语 API（`niri.pane/pipe/layer/action/help`：search/list/get/activate/close/ungroup/add/set，target=id/RegExp/query；ShellHost 可选 getDoc/dispatch，main/popout 接入；保留旧 addPane/addPipe/runAction/close_all）；completion/i18n/help/README/文档同步（384 unit / 128 e2e） | ✅ | 2026-12-18 |
+| M6.48 | full/pop-out 目标消失回退 + 全局时长字段：fill/Expand target 被 close/ungroup 时按旧 doc 父链回退到最近幸存父 DOM 并保持 fill mode；demo pop-out restore 枚举 carrier root 所有 survivors（branch 消失/自动 ungroup 后）回 source root 原槽位并恢复 branch slot size，修复节点孤儿化/丢失；新增全局 `doubleClickInterval`（默认 200ms，`set-double-click-interval`）与 `longPressDuration`（默认 500ms，`set-long-press-duration`）schema/validate/repair/serialize/命令；root Global fields 两个 `<input number>` + 节拍检测器（重复双击采样平均间隔；按住松手采样长按时长、release 后才变形态）；pointer 自定义双击检测替代原生 dblclick（interval 动态）与 mouse/touch/pen 统一长按时长；i18n/README/docs/tests（385 unit / 131 e2e） | ✅ | 2026-12-18 |
 | M7 Svelte adapter | 未开始 | 等 code-graph 接入 |
 | M8 发布 | 未开始 | 源码直出，未产出 dist / 未发 npm |
 
@@ -119,7 +120,7 @@ packages/demo/{index.html,src/{main,layoutDoc,term,perf}.ts,perf.html,e2e/*.spec
 ```ts
 LayoutDoc { version: 3, layers: Layer[], nodes: Record<NodeId, Pipe|Pane>, activeLayerId }
 Layer   { id, rootId, activePaneId, style?, detached? }
-LayoutDoc { version, resizeMode?, titleDoubleClick?, singleTabsBar?, layers, nodes, activeLayerId }
+LayoutDoc { version, resizeMode?, titleDoubleClick?, singleTabsBar?, doubleClickInterval?, longPressDuration?, layers, nodes, activeLayerId }
 Pipe    { kind:"pipe", id, flowAxis, children, size?, flow?, minSize?, label, color?, gap?, stripPosition?, maxLength?, newPaneType? }
 Pane    { kind:"pane", id, title?, minWidth?, minHeight?, size? }
 ```
