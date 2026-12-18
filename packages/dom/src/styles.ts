@@ -224,9 +224,10 @@ export const LAYOUT_STYLES = `
 }
 /* The root pipe scrolls through its layer, not itself. */
 .nl-root .nl-pipe.is-root { overflow: visible; background: transparent; border-radius: var(--layout-radius); contain: none; }
-/* Paint the drop tint on the scrolling body/viewport, not the outer pipe box
-   (the outer box includes the strip and can exceed the scrollable area). */
-.nl-root .nl-pipe.is-drop-target > .nl-pipe-body { background: color-mix(in srgb, var(--layout-accent) 9%, transparent); }
+/* Drop targets never paint a full-body wash: the edge insertion line, pane X
+   zones and pointer-anchored hint communicate the resolved drop action without
+   looking like selection or group tint. The is-drop-target class stays as a
+   stable semantic hook (plus data-drop-target-kind) for hosts and automation. */
 .nl-root .nl-pipe.is-expanded { outline: 2px dashed color-mix(in srgb, var(--layout-accent) 55%, transparent); outline-offset: -2px; }
 
 .nl-root .is-tab-hidden { display: none !important; }
@@ -236,7 +237,6 @@ export const LAYOUT_STYLES = `
   min-height: 0;
   position: relative;
   overflow: hidden;
-  transition: background 120ms ease;
 }
 .nl-root .nl-pipe-body[data-flow="x"] { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .nl-root .nl-pipe-body[data-flow="y"] { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
@@ -641,6 +641,25 @@ export const LAYOUT_STYLES = `
   background: var(--layout-tab-active);
 }
 @media (forced-colors: active) {
+  .nl-root .nl-drop-indicator,
+  .nl-root .nl-drop-indicator::before,
+  .nl-root .nl-drop-indicator::after,
+  .nl-root .nl-drop-line,
+  .nl-root .nl-pipe-strip.is-drop-target {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    box-shadow: 0 0 0 1px CanvasText;
+  }
+  .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone,
+  .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .nl-root .nl-drop-hint {
+    forced-color-adjust: none;
+    border: 2px solid Highlight;
+  }
   .nl-root .nl-pipe-strip-tab.is-active,
   .nl-root .nl-single-tab-group-header {
     border-bottom-color: Highlight;
@@ -1184,26 +1203,30 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-settings-embed-tab { cursor: pointer; }
 .nl-root .nl-pipe-settings-embed > .nl-pipe-strip .nl-settings-root-link {
+  appearance: none;
   flex: 0 0 auto;
   align-self: center;
   display: inline-flex;
   align-items: center;
-  height: calc(var(--layout-control-size) - 4px);
+  justify-content: center;
+  min-height: calc(var(--layout-control-size) - 8px);
   margin: 0 4px 0 auto;
-  padding: 0 6px;
+  padding: 0 calc(var(--layout-ui-gap) + 2px);
+  border: 1px solid var(--layout-pane-border);
   border-radius: var(--layout-radius);
-  color: var(--layout-accent);
+  background: var(--layout-tab-bg);
+  color: var(--layout-fg);
   font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
 }
 .nl-root .nl-pipe-settings-embed > .nl-pipe-strip .nl-settings-root-link:hover,
 .nl-root .nl-pipe-settings-embed > .nl-pipe-strip .nl-settings-root-link:focus-visible {
-  outline: 1px solid var(--layout-accent);
-  background: var(--layout-tab-bg);
-  text-decoration: none;
+  outline: none;
+  border-color: var(--layout-accent);
+  background: var(--layout-tab-active);
 }
 .nl-root .nl-pipe-settings-fieldset {
   display: flex;
@@ -1623,14 +1646,40 @@ export const LAYOUT_STYLES = `
   top: 0;
   left: 0;
   z-index: 5;
-  border-radius: var(--layout-radius);
+  border-radius: 999px;
   background: var(--layout-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--layout-accent) 22%, transparent);
+  box-shadow:
+    0 0 0 1px var(--layout-pane-bg, transparent),
+    0 0 0 4px color-mix(in srgb, var(--layout-accent) 26%, transparent);
   pointer-events: none;
   transition: transform 80ms ease-out;
 }
-.nl-root .nl-drop-indicator[data-axis="x"] { width: 3px; }
-.nl-root .nl-drop-indicator[data-axis="y"] { height: 3px; }
+.nl-root .nl-drop-indicator[data-axis="x"] { width: 4px; }
+.nl-root .nl-drop-indicator[data-axis="y"] { height: 4px; }
+/* End caps make the edge line read as an insertion marker (not a scrollbar). */
+.nl-root .nl-drop-indicator:not(.is-pane-zone)::before,
+.nl-root .nl-drop-indicator:not(.is-pane-zone)::after {
+  content: "";
+  position: absolute;
+  background: var(--layout-accent);
+  border-radius: 999px;
+}
+.nl-root .nl-drop-indicator[data-axis="x"]:not(.is-pane-zone)::before,
+.nl-root .nl-drop-indicator[data-axis="x"]:not(.is-pane-zone)::after {
+  left: -2px;
+  width: 8px;
+  height: 3px;
+}
+.nl-root .nl-drop-indicator[data-axis="x"]:not(.is-pane-zone)::before { top: 0; }
+.nl-root .nl-drop-indicator[data-axis="x"]:not(.is-pane-zone)::after { bottom: 0; }
+.nl-root .nl-drop-indicator[data-axis="y"]:not(.is-pane-zone)::before,
+.nl-root .nl-drop-indicator[data-axis="y"]:not(.is-pane-zone)::after {
+  top: -2px;
+  width: 3px;
+  height: 8px;
+}
+.nl-root .nl-drop-indicator[data-axis="y"]:not(.is-pane-zone)::before { left: 0; }
+.nl-root .nl-drop-indicator[data-axis="y"]:not(.is-pane-zone)::after { right: 0; }
 
 /* Pane drag zone: highlight follows whether inner and outer actions match.
    - data-highlight="wedge": inner diamond and outer X same direction both
@@ -1797,7 +1846,9 @@ export const LAYOUT_STYLES = `
   .nl-root .nl-drop-line,
   .nl-root .nl-pipe-strip-tab,
   .nl-root .nl-pipe-strip-add,
-  .nl-root .nl-single-tab-group-chevron { transition: none !important; }
+  .nl-root .nl-single-tab-group-chevron,
+  .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone,
+  .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part { transition: none !important; }
 }
 `;
 

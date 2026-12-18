@@ -1,12 +1,13 @@
 import { createNiriCompletionSource } from "./completions.ts";
 import type { Extension } from "@codemirror/state";
+import type { DecorationSet, WidgetType as WidgetTypeValue } from "@codemirror/view";
 import type {
   MountShellPaneOptions,
   ShellEditor,
   ShellEditorLoader,
   ShellEditorOptions,
 } from "@niri-layout/shell-web";
-import { mountShellPane } from "@niri-layout/shell-web";
+import { mountShellPane, shouldSmartRunCode } from "@niri-layout/shell-web";
 
 export { createNiriCompletionSource } from "./completions.ts";
 
@@ -102,8 +103,8 @@ export async function createCodeMirrorEditor(
       import("@lezer/highlight"),
     ]);
 
-  const { EditorState, Prec } = stateMod;
-  const { EditorView, keymap, tooltips } = viewMod;
+  const { EditorState, Prec, StateEffect, StateField } = stateMod;
+  const { EditorView, keymap, tooltips, Decoration, WidgetType } = viewMod;
   const {
     HighlightStyle,
     bracketMatching,
@@ -115,6 +116,7 @@ export async function createCodeMirrorEditor(
     autocompletion,
     closeBrackets,
     closeBracketsKeymap,
+    completionStatus,
     startCompletion,
   } = autocompleteMod;
   const { javascript, javascriptLanguage } = jsMod;
@@ -179,7 +181,7 @@ export async function createCodeMirrorEditor(
     {
       "&.cm-focused": {
         outline: `2px solid ${accent}`,
-        outlineOffset: "1px",
+        outlineOffset: "-2px",
       },
       ".cm-scroller": {
         color: fg,
@@ -189,10 +191,10 @@ export async function createCodeMirrorEditor(
       },
       ".cm-content": {
         caretColor: accent,
-        padding: "6px 0",
+        padding: "10px 0 18px",
       },
       ".cm-line": {
-        padding: "0 8px",
+        padding: "0 12px",
       },
       ".cm-cursor, .cm-dropCursor": {
         borderLeftColor: accent,
@@ -230,9 +232,78 @@ export async function createCodeMirrorEditor(
   const root = (options.container.closest(".nl-root") as HTMLElement | null) ?? document.body;
   const niriCompletions = createNiriCompletionSource(options.host, options.i18n);
 
+  // Host-owned output element rendered inline after the code as one block
+  // widget inside .cm-content: one full-bleed surface/scrollbar, while the
+  // EditorState doc stays code-only (undo/selection/copy remain clean).
+  class ShellOutputWidget extends WidgetType {
+    constructor(readonly output: HTMLElement) {
+      super();
+    }
+    override eq(other: WidgetTypeValue): boolean {
+      return other instanceof ShellOutputWidget && other.output === this.output;
+    }
+    override toDOM(): HTMLElement {
+      const wrap = options.container.ownerDocument.createElement("div");
+      wrap.className = "nl-shell-inline-output";
+      wrap.setAttribute("contenteditable", "false");
+      wrap.appendChild(this.output);
+      return wrap;
+    }
+    override ignoreEvent(): boolean {
+      return true;
+    }
+  }
+  const setOutputEffect = StateEffect.define<HTMLElement | null>();
+  interface OutputFieldState {
+    output: HTMLElement | null;
+    widget: ShellOutputWidget | null;
+    decorations: DecorationSet;
+  }
+  const outputField = StateField.define<OutputFieldState>({
+    create() {
+      return {
+        output: null,
+        widget: null,
+        decorations: Decoration.none,
+      };
+    },
+    update(value, tr) {
+      let next = value;
+      for (const effect of tr.effects) {
+        if (!effect.is(setOutputEffect)) continue;
+        const output = effect.value;
+        const widget = output ? new ShellOutputWidget(output) : null;
+        next = {
+          output,
+          widget,
+          decorations: widget
+            ? Decoration.set([
+                Decoration.widget({ widget, block: true, side: 1 }).range(tr.state.doc.length),
+              ])
+            : Decoration.none,
+        };
+      }
+      if (next !== value) return next;
+      if (!value.widget || !tr.docChanged) return value;
+      // Re-anchor the same widget instance at the end of the input without
+      // touching the document; DOM state (expanded inspectors, buttons) lives
+      // in the host-owned output element and is preserved.
+      return {
+        ...value,
+        decorations: Decoration.set([
+          Decoration.widget({ widget: value.widget, block: true, side: 1 }).range(
+            tr.state.doc.length,
+          ),
+        ]),
+      };
+    },
+    provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
+  });
+
   const state = EditorState.create({
     doc: options.value,
     extensions: [
+      outputField,
       javascript(),
       javascriptLanguage.data.of({ autocomplete: niriCompletions }),
       history(),
@@ -250,9 +321,40 @@ export async function createCodeMirrorEditor(
       theme,
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap]),
       Prec.highest(
+        keymap.of([
+          {
+            key: "Enter",
+            run(view) {
+              if (completionStatus(view.state) === "active") return false;
+              if (!shouldSmartRunCode(view.state.doc.toString())) return false;
+              options.onRun();
+              return true;
+            },
+          },
+          {
+            key: "Mod-k",
+            run() {
+              if (!options.onClear) return false;
+              options.onClear();
+              return true;
+            },
+          },
+        ]),
+      ),
+      Prec.highest(
         EditorView.domEventHandlers({
           keydown(event, view) {
             if (event.isComposing || event.defaultPrevented) return false;
+            if (
+              (event.ctrlKey || event.metaKey) &&
+              !event.altKey &&
+              event.key.toLowerCase() === "k" &&
+              options.onClear
+            ) {
+              options.onClear();
+              event.preventDefault();
+              return true;
+            }
             const defaults: Record<string, readonly string[]> = {
               "cm-run": ["Mod+Enter"],
               "cm-delete-line": ["Shift+Backspace"],
@@ -301,6 +403,10 @@ export async function createCodeMirrorEditor(
     },
     focus() {
       view.focus();
+    },
+    attachOutput(element: HTMLElement) {
+      view.dispatch({ effects: setOutputEffect.of(element) });
+      return true;
     },
     destroy() {
       view.destroy();

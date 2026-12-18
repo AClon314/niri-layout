@@ -1289,10 +1289,22 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     state.indicatorParent = null;
   }
 
-  function highlightDrag(state: NodeDragState, element: HTMLElement | null): void {
-    if (state.highlighted === element) return;
+  function highlightDrag(
+    state: NodeDragState,
+    element: HTMLElement | null,
+    kind = "",
+  ): void {
+    if (state.highlighted === element) {
+      if (element) element.dataset.dropTargetKind = kind;
+      return;
+    }
     state.highlighted?.classList.remove("is-drop-target");
-    element?.classList.add("is-drop-target");
+    if (state.highlighted) delete state.highlighted.dataset.dropTargetKind;
+    if (state.highlighted) delete state.highlighted.dataset.dropTargetKind;
+    if (element) {
+      element.classList.add("is-drop-target");
+      element.dataset.dropTargetKind = kind;
+    }
     state.highlighted = element;
   }
 
@@ -1301,13 +1313,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     state.hint = null;
   }
 
-  function showDragHint(
+  function ensureDragHint(
     state: NodeDragState,
-    target: Extract<DropTarget, { kind: "pane" }>,
-    docNow: LayoutDoc,
     pointerX: number,
     pointerY: number,
-  ): void {
+  ): HTMLElement {
     if (!state.hint) {
       const hint = doc.createElement("div");
       hint.className = "nl-drop-hint";
@@ -1318,6 +1328,34 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       state.hint = hint;
     }
     const hint = state.hint;
+    hint.style.transform = `translate3d(${pointerX - 18}px, ${pointerY + 18}px, 0) translateX(-100%)`;
+    return hint;
+  }
+
+  function showPipeDragHint(
+    state: NodeDragState,
+    parentId: NodeId,
+    docNow: LayoutDoc,
+    pointerX: number,
+    pointerY: number,
+  ): void {
+    const hint = ensureDragHint(state, pointerX, pointerY);
+    hint.dataset.zone = "pipe";
+    hint.dataset.kind = "pipe";
+    const targetPipe = docNow.nodes[parentId];
+    const pipeName =
+      targetPipe?.kind === "pipe" ? (targetPipe.label ?? targetPipe.id) : parentId;
+    hint.textContent = t("dom.drop.intoPipe", { pipe: pipeName });
+  }
+
+  function showDragHint(
+    state: NodeDragState,
+    target: Extract<DropTarget, { kind: "pane" }>,
+    docNow: LayoutDoc,
+    pointerX: number,
+    pointerY: number,
+  ): void {
+    const hint = ensureDragHint(state, pointerX, pointerY);
     hint.dataset.zone = target.zone;
     hint.dataset.kind = target.hoist ? "hoist" : target.mode;
     const targetPipe = docNow.nodes[target.parentId];
@@ -1342,8 +1380,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         : t("dom.drop.join", { pipe: pipeName, position });
     }
     hint.textContent = text;
-    // Keep the hint in the pointer's lower-left quadrant, out of the cursor.
-    hint.style.transform = `translate3d(${pointerX - 18}px, ${pointerY + 18}px, 0) translateX(-100%)`;
   }
 
   function resetIndicator(indicator: HTMLElement): void {
@@ -1352,6 +1388,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     delete indicator.dataset.zone;
     delete indicator.dataset.kind;
     delete indicator.dataset.highlight;
+    delete indicator.dataset.dropKind;
+    delete indicator.dataset.dropPipeId;
+    delete indicator.dataset.dropIndex;
+    delete indicator.dataset.dropTargetPaneId;
+    delete indicator.dataset.dropMode;
     if (indicator.childElementCount > 0) indicator.replaceChildren();
   }
 
@@ -1628,10 +1669,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const stripEl = pipeEl?.querySelector<HTMLElement>(":scope > .nl-pipe-strip") ?? null;
       const tabs = stripEl?.querySelector<HTMLElement>(".nl-pipe-strip-tabs") ?? null;
       if (!stripEl || !tabs) return;
-      highlightDrag(state, stripEl);
+      highlightDrag(state, stripEl, "strip");
       keepLine = true;
       const line = ensureDragDropLine(state, tabs);
       positionDragDropLine(line, tabs, target.index, state.nodeId);
+      line.dataset.dropKind = "strip";
+      line.dataset.dropPipeId = target.parentId;
+      line.dataset.dropIndex = String(target.index);
       trimVisuals();
       autoScrollInto([tabs, host.getScrollElement(target.parentId)]);
       return;
@@ -1642,10 +1686,24 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const pipeEl = host.getNodeElement(target.parentId);
       const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
       if (!box || !pipeEl || !track) return;
-      highlightDrag(state, pipeEl);
+      highlightDrag(state, pipeEl, "pipe");
       keepIndicator = true;
       const indicator = ensureDragIndicator(state, track);
       placePipeIndicator(indicator, box, target.index, state.nodeId, geometry);
+      indicator.dataset.dropKind = "pipe";
+      indicator.dataset.dropPipeId = target.parentId;
+      indicator.dataset.dropIndex = String(target.index);
+      indicator.dataset.dropMode = state.isPipe ? "pipe" : "pane";
+      // An edge insertion line under the pointer (e.g. splitter hit band) is
+      // already precise; only add a text hint when the target is background /
+      // empty/gap space away from an edge.
+      const underPointer = doc.elementFromPoint(pointerX, pointerY);
+      if (underPointer?.closest(".nl-splitter")) {
+        keepHint = false;
+      } else {
+        keepHint = true;
+        showPipeDragHint(state, target.parentId, docNow, pointerX, pointerY);
+      }
       trimVisuals();
       autoScrollInto([
         host.getScrollElement(target.parentId),
@@ -1660,10 +1718,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const pipeEl = host.getNodeElement(target.parentId);
       const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
       if (!destBox || !pipeEl || !track) return;
-      highlightDrag(state, pipeEl);
+      highlightDrag(state, pipeEl, target.hoist ? "hoist" : "move");
       keepIndicator = true;
       const indicator = ensureDragIndicator(state, track);
       placePipeIndicator(indicator, destBox, target.index, state.nodeId, geometry);
+      indicator.dataset.dropKind = target.hoist ? "pane-hoist" : "pane-move";
+      indicator.dataset.dropPipeId = target.parentId;
+      indicator.dataset.dropIndex = String(target.index);
+      indicator.dataset.dropTargetPaneId = target.targetPaneId;
+      indicator.dataset.dropMode = target.mode;
       trimVisuals();
       autoScrollInto([
         host.getScrollElement(target.parentId),
@@ -1679,11 +1742,16 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const pipeEl = host.getNodeElement(visualParentId);
     const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
     if (!visualParentBox || !targetPaneBox || !pipeEl || !track) return;
-    highlightDrag(state, pipeEl);
+    highlightDrag(state, pipeEl, "group");
     keepIndicator = true;
     keepHint = true;
     const indicator = ensureDragIndicator(state, track);
     placePaneZoneIndicator(indicator, visualParentBox, targetPaneBox, target);
+    indicator.dataset.dropKind = "pane-group";
+    indicator.dataset.dropPipeId = visualParentId;
+    indicator.dataset.dropIndex = String(target.index);
+    indicator.dataset.dropTargetPaneId = target.targetPaneId;
+    indicator.dataset.dropMode = target.mode;
     showDragHint(state, target, docNow, pointerX, pointerY);
     trimVisuals();
     autoScrollInto([

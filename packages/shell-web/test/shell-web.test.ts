@@ -13,6 +13,7 @@ import {
   runBrowserCode,
   runBrowserCodeEntries,
   runShellCode,
+  shouldSmartRunCode,
   type ShellHost,
 } from "../src/index.ts";
 
@@ -114,6 +115,24 @@ describe("@niri-layout/shell-web runtime", () => {
     expect(entries.map((entry) => entry.kind)).toEqual(["log", "result"]);
     expect(entries[0]!.values).toEqual(["kind", 2]);
     expect(entries[1]!.values[0]).toEqual({ ok: true });
+  });
+
+  test("browser runner is expression-first and smart Enter stays conservative", async () => {
+    const host = makeHost();
+    const api = createNiriShellApi(host);
+    expect(await runBrowserCode("1 + await Promise.resolve(2)", api)).toBe("3");
+    const entries = await runBrowserCodeEntries("({ a: 1 })", api);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.kind).toBe("result");
+    expect(entries[0]!.values[0]).toEqual({ a: 1 });
+    expect(shouldSmartRunCode("1 + 1")).toBe(true);
+    expect(shouldSmartRunCode("console.log('ok')")).toBe(true);
+    expect(shouldSmartRunCode("const x = 1")).toBe(true);
+    expect(shouldSmartRunCode("niri.")).toBe(false);
+    expect(shouldSmartRunCode("if (x) {")).toBe(false);
+    expect(shouldSmartRunCode("const s = 'unterminated")).toBe(false);
+    expect(shouldSmartRunCode("const x = 1\nx + 1")).toBe(false);
+    expect(shouldSmartRunCode("   ")).toBe(false);
   });
 
   test("state store isolates entries by pane id and deletes cleanly", () => {

@@ -48,7 +48,22 @@ export async function runBrowserCodeEntries(
     debug: (...args: unknown[]) => push("debug", args),
     table: (...args: unknown[]) => push("table", args),
   };
-  const fn = new AsyncFunction("console", "print", "niri", code);
+  // Expression-first, like a real JS/DevTools console: `1 + 1`, top-level
+  // await and `niri.pane.add(...)` display their value without requiring an
+  // explicit `return`. Program bodies (multi-statement code / explicit return)
+  // compile cleanly through the fallback form.
+  let fn: (...values: unknown[]) => Promise<unknown>;
+  try {
+    fn = new AsyncFunction(
+      "console",
+      "print",
+      "niri",
+      `return await (\n${code}\n);`,
+    ) as (...values: unknown[]) => Promise<unknown>;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    fn = new AsyncFunction("console", "print", "niri", code);
+  }
   const result = await fn(fakeConsole, sink, niri);
   if (result !== undefined) entries.push({ kind: "result", values: [result] });
   return entries;

@@ -33,7 +33,7 @@ export async function replaceShellCode(
 ): Promise<void> {
   const editor = shellPane.locator(".nl-shell-editor .cm-content");
   await expect(editor).toBeVisible();
-  await editor.click();
+  await editor.focus();
   await page.keyboard.press("Control+a");
   await page.keyboard.insertText(code);
 }
@@ -42,5 +42,9 @@ export async function replaceShellCode(
 export async function shellCodeText(
   shellPane: import("@playwright/test").Locator,
 ): Promise<string> {
-  return shellPane.locator(".nl-shell-editor .cm-content").evaluate((node) => node.textContent ?? "");
+  return shellPane.locator(".nl-shell-editor .cm-content").evaluate((node) => {
+    const clone = node.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".nl-shell-inline-output").forEach((el) => el.remove());
+    return clone.textContent ?? "";
+  });
 }

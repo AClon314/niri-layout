@@ -770,11 +770,17 @@ body.popout-body {
   overflow: visible;
 }
 
-/* Drop target: tint only the scrolling body/viewport, never the pipe box
-   (which includes the strip and can exceed the scrollable area). */
-.nl-root .nl-pipe.is-drop-target > .nl-pipe-body {
-  background: color-mix(in srgb, var(--layout-accent) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--layout-accent) 55%, transparent);
+/* JS shell: the pane body is one full-bleed editor/input surface. */
+.nl-root .nl-pane.pane-kind-shell > .nl-pane-body {
+  display: flex;
+  flex-direction: column;
+}
+.nl-root .nl-pane.pane-kind-shell > .nl-pane-body > .nl-pane-content {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* --- generated pane content -------------------------------------------- */

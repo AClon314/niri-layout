@@ -155,9 +155,11 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
 
   if (options.titleSlot) {
     options.titleSlot.appendChild(bar);
-    root.append(editorSlot, inspectBar, output, foot);
+    // Body contains only the single full-bleed editor/input surface (+ sr-only
+    // security note); output is attached inline inside that component.
+    root.append(editorSlot, foot);
   } else {
-    root.append(bar, editorSlot, inspectBar, output, foot);
+    root.append(bar, editorSlot, foot);
   }
   slot.appendChild(root);
 
@@ -165,6 +167,11 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   const bindInspector = (session: InspectorSession): void => {
     session.setBusyListener((busy) => {
       inspectBar.hidden = !busy;
+      if (busy) {
+        if (inspectBar.parentElement !== output) output.appendChild(inspectBar);
+      } else {
+        inspectBar.remove();
+      }
     });
   };
   bindInspector(inspector);
@@ -180,7 +187,6 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     runBtn.disabled = current.running;
     const hasOutput = Boolean(current.entries?.length) || Boolean(current.output);
     output.dataset.empty = hasOutput ? "false" : "true";
-    if (!hasOutput) output.textContent = t("shell.output.placeholder");
   };
 
   const renderOutput = (): void => {
@@ -215,18 +221,37 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     onRun() {
       void run();
     },
+    onClear: clearOutput,
   });
 
   let disposed = false;
-  let editor: ShellEditor = createTextareaEditor(makeEditorOptions());
-  editorSlot.appendChild(editor.element);
-
   const resetInspector = (): void => {
     inspector.destroy();
     inspector = createInspectorSession(doc);
     bindInspector(inspector);
     inspectBar.hidden = true;
   };
+  const clearOutput = (): void => {
+    resetInspector();
+    current.output = "";
+    current.entries = [];
+    inspectBar.hidden = true;
+    inspectBar.remove();
+    output.replaceChildren();
+    refresh();
+  };
+
+  // The body has one full-bleed editor/input component. Rich CodeMirror
+  // adopts the host-owned output inline (end-of-document block widget); the
+  // plain textarea fallback docks it inside the same surface wrapper.
+  const attachOutputNode = (target: ShellEditor): void => {
+    if (target.attachOutput?.(output)) return;
+    editorSlot.appendChild(output);
+  };
+
+  let editor: ShellEditor = createTextareaEditor(makeEditorOptions());
+  editorSlot.appendChild(editor.element);
+  attachOutputNode(editor);
 
   const run = async (): Promise<void> => {
     if (current.running) return;
@@ -236,6 +261,8 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     current.output = "";
     delete current.entries;
     resetInspector();
+    inspectBar.hidden = true;
+    inspectBar.remove();
     output.replaceChildren();
     output.dataset.empty = "true";
     refresh();
@@ -246,7 +273,7 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
     } catch (error) {
       runEntries = [
         {
-          kind: "text",
+          kind: "error",
           values: [error instanceof Error ? `${error.name}: ${error.message}` : String(error)],
         },
       ];
@@ -278,16 +305,11 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
   runBtn.addEventListener("click", () => {
     void run();
   });
-  clearBtn.addEventListener("click", () => {
-    resetInspector();
-    current.output = "";
-    current.entries = [];
-    output.replaceChildren();
-    refresh();
-  });
+  clearBtn.addEventListener("click", clearOutput);
   cancelInspectBtn.addEventListener("click", () => {
     inspector.abort();
     inspectBar.hidden = true;
+    inspectBar.remove();
   });
 
   if (options.loadEditor) {
@@ -303,7 +325,9 @@ export function mountShellPane(slot: HTMLElement, options: MountShellPaneOptions
         const focused =
           editorSlot.contains(doc.activeElement) || doc.activeElement === editor.element;
         next.setValue(current.code);
+        const attached = next.attachOutput?.(output) === true;
         editorSlot.replaceChildren(next.element);
+        if (!attached) editorSlot.appendChild(output);
         editor.destroy();
         editor = next;
         if (focused) next.focus();

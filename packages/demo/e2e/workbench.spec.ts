@@ -219,6 +219,66 @@ test("JS shell pane evaluates browser code, guards typing and reports missing br
   await expect(shellPane).toHaveCount(0);
 });
 
+test("JS shell is one full-bleed surface with inline output, expression-first eval and smart Enter", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+E");
+  const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
+  await expect(shell).toBeVisible();
+  await expect(shell.locator(".nl-shell-editor .cm-editor")).toBeVisible();
+  // Pane body has only the single editor/input surface: output lives inline
+  // inside the CodeMirror component (block widget at the end of .cm-content),
+  // not a sibling card or a separate editor box.
+  const surface = await page.evaluate(() => {
+    const shells = Array.from(document.querySelectorAll<HTMLElement>('.nl-pane[data-pane-id^="shell-"]'));
+    const target = shells.at(-1)!;
+    const root = target.querySelector(".nl-shell") as HTMLElement;
+    const editorSlot = target.querySelector(".nl-shell-editor") as HTMLElement;
+    const cm = target.querySelector(".cm-editor") as HTMLElement;
+    const output = target.querySelector(".nl-shell-output") as HTMLElement;
+    const body = target.querySelector(".nl-pane-body") as HTMLElement;
+    return {
+      rootChildren: Array.from(root.children).map((el) => el.className),
+      bodyBar: target.querySelectorAll(".nl-pane-body .nl-shell-bar").length,
+      outputInEditor: Boolean(output.closest(".nl-shell-editor")),
+      outputInCm: Boolean(output.closest(".cm-editor")),
+      outputInScroller: Boolean(output.closest(".cm-scroller")),
+      cmHeight: cm.getBoundingClientRect().height,
+      bodyHeight: body.getBoundingClientRect().height,
+      editorHeight: editorSlot.getBoundingClientRect().height,
+      borderWidth: getComputedStyle(cm).borderTopWidth,
+    };
+  });
+  expect(surface.rootChildren).toEqual(["nl-shell-editor", "nl-shell-foot"]);
+  expect(surface.bodyBar).toBe(0);
+  expect(surface.outputInEditor).toBe(true);
+  expect(surface.outputInCm).toBe(true);
+  expect(surface.outputInScroller).toBe(true);
+  expect(surface.borderWidth).toBe("0px");
+  expect(surface.cmHeight).toBeGreaterThan(surface.bodyHeight - 6);
+  expect(surface.editorHeight).toBeGreaterThan(surface.bodyHeight - 6);
+
+  // Expression-first eval: no explicit return needed, and top-level await works.
+  const editor = shell.locator(".nl-shell-editor .cm-content");
+  await replaceShellCode(page, shell, "1 + 2");
+  await shell.locator(".nl-shell-run").click();
+  await expect(shell.locator(".nl-shell-output")).toContainText("3");
+  await replaceShellCode(page, shell, "await Promise.resolve(40) + 2");
+  await editor.press("Enter"); // smart Enter runs a complete single-line snippet
+  await expect(shell.locator(".nl-shell-output")).toContainText("42");
+  // Shift+Enter always inserts a newline rather than running.
+  await replaceShellCode(page, shell, "return 1");
+  await editor.press("Shift+Enter");
+  await page.keyboard.insertText("+ 2");
+  await expect.poll(async () => (await shell.locator(".cm-line").allTextContents()).filter((line) => line.length > 0))
+    .toEqual(["return 1", "+ 2"]);
+  await editor.press("Control+Enter");
+  await expect(shell.locator(".nl-shell-output")).toContainText("3");
+  // Mod+K clears the inline output but keeps the draft.
+  await editor.press("Control+k");
+  await expect(shell.locator(".nl-shell-output")).toBeHidden();
+  await expect(editor).toContainText("return 1");
+});
+
 test("JS shell console inspector expands lazy values, never triggers getters, and can cancel reads", async ({
   page,
 }) => {
@@ -482,10 +542,9 @@ test("CodeMirror default shortcuts: Shift+Backspace deletes line, Alt+Space comp
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("End");
   await page.keyboard.press("Shift+Backspace");
-  await expect.poll(() => shell.locator(".cm-line").allTextContents()).toEqual([
-    "const a = 1;",
-    "const c = 3;",
-  ]);
+  await expect
+    .poll(async () => (await shell.locator(".cm-line").allTextContents()).filter((line) => line.length > 0))
+    .toEqual(["const a = 1;", "const c = 3;"]);
 
   await replaceShellCode(page, shell, "niri.");
   const tooltip = page.locator(".cm-tooltip-autocomplete");
@@ -1276,7 +1335,7 @@ test("combining panes remembers the target width; Ungroup restores it", async ({
   expect(ungrouped.widths[1]).toBeCloseTo(before.width, 0);
 });
 
-test("root drop-target tint stays inside the scroll body, not the strip", async ({ page }) => {
+test("dragging in the root uses edge insertion line without a full-body drop wash", async ({ page }) => {
   await open(page);
   await clearLayout(page);
   await page.waitForTimeout(120);
@@ -1293,7 +1352,7 @@ test("root drop-target tint stays inside the scroll body, not the strip", async 
   await page.mouse.move(header.x + 40, header.y + header.height / 2);
   await page.mouse.down();
   await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
-  await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, { steps: 10 });
+  await page.mouse.move(target.x + target.width - 24, target.y + target.height * 0.5, { steps: 10 });
   const probe = await page.evaluate(() => {
     const root = document.querySelector('.nl-pipe[data-node-id="root"]') as HTMLElement;
     const body = root.querySelector(":scope > .nl-pipe-body") as HTMLElement;
@@ -1307,8 +1366,23 @@ test("root drop-target tint stays inside the scroll body, not the strip", async 
     };
   });
   expect(probe.rootBg).toBe("rgba(0, 0, 0, 0)");
-  expect(probe.bodyBg).not.toBe("rgba(0, 0, 0, 0)");
+  // No translucent body rectangle; target semantics stay in DOM + edge line.
+  expect(probe.bodyBg).toBe("rgba(0, 0, 0, 0)");
   expect(probe.gap).toBeGreaterThanOrEqual(-1);
+  const dropState = await page.evaluate(() => {
+    const root = document.querySelector('.nl-pipe[data-node-id="root"]') as HTMLElement;
+    const indicator = document.querySelector(".nl-drop-indicator") as HTMLElement | null;
+    return {
+      rootTarget: root.classList.contains("is-drop-target"),
+      targetKind: root.dataset.dropTargetKind ?? null,
+      indicatorKind: indicator?.dataset.dropKind ?? null,
+      indicatorPipe: indicator?.dataset.dropPipeId ?? null,
+    };
+  });
+  expect(dropState.rootTarget).toBe(true);
+  expect(dropState.targetKind).toBe("move");
+  expect(dropState.indicatorKind).toBe("pane-move");
+  expect(dropState.indicatorPipe).toBe("root");
   await page.mouse.up();
   await expect(page.locator(".nl-pipe.is-drop-target")).toHaveCount(0);
 });

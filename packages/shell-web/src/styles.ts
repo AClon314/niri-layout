@@ -19,7 +19,6 @@ export const SHELL_STYLES = /* css */ `
   --_nl-shell-button-fg: var(--nl-shell-button-fg, var(--_nl-shell-fg));
   --_nl-shell-font: var(--nl-shell-font, var(--layout-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
   --_nl-shell-mono: var(--nl-shell-mono, var(--_nl-shell-font));
-  --_nl-shell-editor-height: var(--nl-shell-editor-height, 140px);
   --_nl-shell-syntax-keyword: var(--nl-shell-syntax-keyword, var(--_nl-shell-accent));
   --_nl-shell-syntax-string: var(--nl-shell-syntax-string, color-mix(in srgb, var(--_nl-shell-accent) 32%, var(--_nl-shell-fg)));
   --_nl-shell-syntax-number: var(--nl-shell-syntax-number, color-mix(in srgb, var(--_nl-shell-accent) 52%, var(--_nl-shell-fg)));
@@ -31,11 +30,15 @@ export const SHELL_STYLES = /* css */ `
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-  padding: 5px 6px 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 160px;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
   color: var(--_nl-shell-fg);
-  font: 11px/1.35 var(--_nl-shell-font);
+  background: var(--_nl-shell-code-bg);
+  font: var(--layout-font-size-sm, 11px)/1.5 var(--_nl-shell-mono);
   box-sizing: border-box;
 }
 
@@ -124,7 +127,7 @@ export const SHELL_STYLES = /* css */ `
   background: var(--_nl-shell-code-bg);
   color: var(--_nl-shell-fg);
   border: 1px solid var(--_nl-shell-border);
-  border-radius: 5px;
+  border-radius: var(--layout-radius);
   font: 10px/1.2 var(--_nl-shell-mono);
 }
 
@@ -133,7 +136,7 @@ export const SHELL_STYLES = /* css */ `
   min-height: calc(var(--layout-control-size, 32px) - 8px);
   padding: 0 7px;
   border: 1px solid var(--_nl-shell-border);
-  border-radius: 5px;
+  border-radius: var(--layout-radius);
   background: var(--_nl-shell-button-bg);
   color: var(--_nl-shell-button-fg);
   font: 500 10.5px/1 var(--_nl-shell-mono);
@@ -172,54 +175,80 @@ export const SHELL_STYLES = /* css */ `
 }
 
 .nl-shell-editor {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 100px;
-  font: 11px/1.5 var(--_nl-shell-mono);
+  overflow: hidden;
+  font: inherit;
 }
 
 .nl-shell-code {
+  flex: 1 1 auto;
   width: 100%;
-  min-height: 100px;
-  resize: vertical;
-  padding: 6px;
-  background: var(--_nl-shell-code-bg);
+  height: 100%;
+  min-height: 0;
+  resize: none;
+  padding: 10px 12px;
+  background: transparent;
   color: var(--_nl-shell-fg);
-  border: 1px solid var(--_nl-shell-border);
-  border-radius: 6px;
-  font: 11px/1.5 var(--_nl-shell-mono);
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  line-height: 1.5;
   tab-size: 2;
+  outline: none;
 }
 
 .nl-shell-code:focus-visible {
-  outline: 2px solid var(--_nl-shell-accent);
-  outline-offset: 1px;
+  box-shadow: inset 0 0 0 2px var(--_nl-shell-accent);
 }
 
 .nl-shell-editor .cm-editor {
-  height: var(--_nl-shell-editor-height);
-  border: 1px solid var(--_nl-shell-border);
-  border-radius: 6px;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow: hidden;
 }
 
 .nl-shell-editor .cm-scroller {
-  font: 11px/1.5 var(--_nl-shell-mono);
+  font: inherit;
+  line-height: 1.5;
 }
+
+/* Inline output inside the single editor surface: no separate card box. */
+.nl-shell-inline-output {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--_nl-shell-soft-border);
+  user-select: text;
+}
+.nl-shell-inline-output:has(> .nl-shell-output[data-empty="true"]) { display: none; }
 
 .nl-shell-output {
   margin: 0;
   min-height: 0;
-  max-height: 180px;
-  overflow: auto;
-  padding: 5px 6px;
-  background: var(--_nl-shell-output-bg);
+  padding: 8px 12px 14px;
+  background: transparent;
   color: var(--_nl-shell-fg);
-  border: 1px solid var(--_nl-shell-soft-border);
-  border-radius: 6px;
-  font: 10.5px/1.4 var(--_nl-shell-mono);
+  border: 0;
+  font: calc(var(--layout-font-size-sm, 11px) * .96)/1.5 var(--_nl-shell-mono);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* Plain textarea fallback docks the same output inside the shared surface. */
+.nl-shell-editor > .nl-shell-output {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow: auto;
+  border-top: 1px solid var(--_nl-shell-soft-border);
+  background: color-mix(in srgb, var(--_nl-shell-fg) 3%, transparent);
 }
 .nl-shell-output[data-empty="true"] { display: none; }
 .nl-shell-line {
@@ -284,15 +313,16 @@ export const SHELL_STYLES = /* css */ `
 .nl-shell-note { opacity: .6; font-style: italic; }
 .nl-shell-note.is-error { color: var(--_nl-shell-syntax-invalid, #d14343); opacity: 1; }
 .nl-shell-inspect-bar {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
+  position: sticky;
+  bottom: 2px;
   z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 3px 5px;
+  width: max-content;
+  margin: 4px 0 0 auto;
+  padding: 2px 6px;
   border-radius: 5px;
   background: var(--_nl-shell-output-bg);
   border: 1px solid var(--_nl-shell-soft-border);

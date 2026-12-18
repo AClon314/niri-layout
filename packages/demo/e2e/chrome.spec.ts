@@ -923,7 +923,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await expect(settings.locator('.nl-settings-pane[data-settings-panel="import"]')).toHaveCount(0);
   const link = settings.locator("[data-settings-root-link]");
   await expect(link).toBeVisible();
-  await expect(link).toHaveText("Go to root settings");
+  await expect(link).toHaveText("Root settings");
 
   await settings.locator('[data-settings-embed-tab="fields"]').click();
   const form = settings.locator(".nl-pipe-settings-form");

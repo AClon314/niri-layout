@@ -174,6 +174,8 @@ export interface ShellEditorOptions {
   container: HTMLElement;
   onChange(code: string): void;
   onRun(): void;
+  /** Optional: Mod-K-style clear of the transcript/output. */
+  onClear?(): void;
 }
 
 export interface ShellEditor {
@@ -182,6 +184,12 @@ export interface ShellEditor {
   setValue(code: string): void;
   focus(): void;
   destroy(): void;
+  /**
+   * Optional: adopt the host-owned `.nl-shell-output` element inline inside
+   * the editor surface (CodeMirror renders it as an end-of-document block
+   * widget). Return false/omit to dock it inside the shared surface wrapper.
+   */
+  attachOutput?(element: HTMLElement): boolean;
 }
 
 export type ShellEditorLoader = (

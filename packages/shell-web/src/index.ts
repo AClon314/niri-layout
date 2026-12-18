@@ -1,4 +1,4 @@
-export { createTextareaEditor } from "./editor.ts";
+export { createTextareaEditor, shouldSmartRunCode } from "./editor.ts";
 export {
   createNiriShellApi,
   formatShellValue,

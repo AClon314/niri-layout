@@ -16,7 +16,7 @@
 | edge 长按 / 双击 | 普通单击无动作；长按松手直接切全局 `LayoutDoc.resizeMode` `extend↔resize`；双击切 `fit` ↔ `maxLength`（null 无限制回退 100%）；角点 hover 显示 diagonal cursor（nwse/nesw），`[data-drag-handle]` 优先拖 pane；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]`、`.nl-root[data-corner-cursor]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
-| 拖拽目标 pipe | 只给 **滚动 body** 染色，不涂外层 pipe 盒（避免盖住/超出 strip） | `.nl-pipe.is-drop-target > .nl-pipe-body` | 修复清空新建两 pane 时蓝色框超出滚动范围、tabs 栏悬浮感 |
+| 拖拽目标 pipe | **无整块 body 半透明染色**；目标由 edge 插入线（加粗 + 端点 cap）、pane X 菱形/楔形以及 gap/空 pipe 的指针旁文本 hint 表达；`.is-drop-target` 保留为语义 hook + `data-drop-target-kind`，indicator/line 带 `data-drop-*` 供自动化；forced-colors 使用 Highlight 边框/填充 | `.nl-drop-indicator[data-axis]` / `.nl-drop-hint` / `.nl-drop-indicator.is-pane-zone` | 移除后不再像选中/分组 tint，也不再在 root gaps 出现整片 glow；空/sparse 目标用 hint 文案补足目标名 |
 | 拖拽 ghost | title / tab / pipeName 共用同一 `.nl-drag-ghost` 尺寸与字体（不再有更小的 chip ghost）；拖出布局虚线 `.is-detach` | `.nl-drag-ghost` / `.nl-drag-ghost.is-detach` | 统一拖拽原语：pane header 可落 tabs 栏，chip 可落上方滚动区 X zones |
 | 展开模式 Expand | 虚线 accent 外框 | `.nl-pipe.is-expanded` | 临时、非 undo 状态有可见反馈 |
 | 条带位置 | `bottom | top | left | right`，独立于 `flowAxis` | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；settings 面板的 Strip `<select>` 选择边缘 |
@@ -53,6 +53,31 @@
 - **GridStack nested grids**（<https://gridstackjs.com/demo/nested_advanced.html>）：完全覆盖=嵌套、部分覆盖=推挤，需要停顿区分；本库不用 pause/dwell，而用显式内外环 + `data-zone` + hint 去掉时间依赖。
 - **dnd-kit nested sortable**（<https://github.com/clauderic/dnd-kit/issues/1780>）：嵌套 drop 要用 `pointerWithin`/同层过滤；本库仍用 `elementFromPoint` + `closest(.nl-pane)` + 祖先关系校验（不把 pipe 放进自己后代）。
 - **Zendesk Garden / SAP Fiori**：同一时刻只显示一个明确指示（line 或 border，不叠加）；跨容器才给容器框，本库用 hint + semantic color 区分。
+
+## 拖拽 dropzone 审计与决定（无 body 染色）
+
+- **旧行为**：`highlightDrag()` 给目标 `.nl-pipe` 加 `.is-drop-target`，CSS 给 `.nl-pipe-body` 涂 9–10% accent 底色（demo 还有 1px 55% inset 边框）；它会同时出现在 pipe 重排、pane move、pane group 三种完全不同的语义上，group 时涂的还是目标 pane 的**整个父 pipe**，paint 在 root gaps 上像全局面板 glow / 被选中，且半透明低对比本身不满足非文本对比要求。
+- **多 agent 讨论 + 外部参考**：
+  - Apple HIG Drag and Drop：显示**插入点**或只在目的地可接受时高亮容器；多个可选目的地时一次只给一个明确 cues（<https://developer.apple.com/design/human-interface-guidelines/drag-and-drop>）。
+  - NN/g Drag-and-Drop：拖拽全程需要清晰反馈，但避免与 hover/selected 状态混淆（<https://www.nngroup.com/articles/drag-drop/>）。
+  - WCAG 2.2 2.5.7 拖拽动作需有非拖拽替代路径（本库保留 Alt 键盘移动）；1.4.11 非文本对比要求 3:1，低透明度 tint 不能作为唯一指示（<https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html>）。
+  - Dockview DnD compass/overlay、Atlassian pragmatic-drag-and-drop Hitbox：显式 drop cell/conditional targets；VS Code 边缘 zone 过窄的社区反馈：edge line 需更显眼（<https://dockview.dev/docs/core/dnd/dndCompass/>、<https://atlassian.design/components/pragmatic-drag-and-drop/optional-packages/hitbox/about>、<https://github.com/microsoft/vscode/issues/198603>）。
+  - Anthropic/OpenAI computer-use 指南：截图型 agent 对高对比、语义明确、带文本标签的状态更可靠，DOM 自动化则依赖稳定 `data-*` 属性（<https://docs.anthropic.com/en/docs/build-with-claude/computer-use>、<https://openai.com/index/computer-using-agent/>）。
+  - 两个子 agent 结论：一方建议保留但缩窄为目标 pipe 的非填充 corner frame + 文本标签；另一方主张完全移除 body wash，加强 edge line + 文本 hint + 数据属性。最终采纳**移除整块半透明染色**（直接解决用户痛点/不再像选中），同时加强 edge 插入线（4px、canvas 分隔 halo、两端 caps）、为 pipe 背景/空目标显示指针旁 `.nl-drop-hint`（`Drop into {pipe}` / `放入 {pipe}`），并暴露 `data-drop-kind` / `data-drop-pipe-id` / `data-drop-index` / `data-drop-target-pane-id` / `data-drop-mode`，保留 `.is-drop-target` 类和 `data-drop-target-kind`；forced-colors 下高亮 cues 用 `Highlight`，reduced-motion 关闭 X/线条动画。
+- **各语义 cue**：
+  - pane reorder/join/hoist：edge insertion line（无 body fill、无额外 hint，保持简洁）；
+  - pane group：inner X diamond / outer wedge + 现有 pointer hint；
+  - pipe body / gap / empty pipe：edge insertion line + 指针旁 `Drop into <pipe>` hint；
+  - strip：strip inset 高亮 + `.nl-drop-line`；
+  - detach：ghost 虚线 + 文案；settings/无效：清空所有 cue。
+
+## JS shell single full-bleed surface（设计依据）
+
+- **TempleOS / HolyC shell**：直接、无仪式、prompt 立即可用；保留 monospace/高对比/键盘优先，不复制复古观感（<https://templeos.org/>、<https://en.wikipedia.org/wiki/TempleOS>）。
+- **Typora**：去掉 preview/mode switch 与多余 chrome，单一 live editing surface；因此 shell 去掉 editor/output 双卡片、外框 padding 和多余装饰，代码与输出在同一全出血 surface 中，输出行内跟随输入，无独立 output 卡片（<https://typora.io/>）。
+- **IPython interactive tutorial**：In/Out 语义、自适应 Enter（完整即运行，否则换行）、Shift+Enter 换行、Tab completion、Mod+Enter 显式运行、历史/可复制结果；本库实现为表达式优先 eval（无需 `return` 显示 `1+1`/`await` 值，程序体 fallback）、smart Enter、`Shift+Enter` 换行、`Mod+Enter` 运行、`Mod+K` 清空 transcript（保留草稿），错误 inline 显示（<https://ipython.readthedocs.io/en/stable/interactive/tutorial.html>）。
+- **Chrome DevTools console / Jupyter / Observable**：结果附着在产生它的代码后，表达式 cell 显示值，语句需显式输出/`return`；本库由 CodeMirror end-of-document block widget 把宿主 `.nl-shell-output` 放进 `.cm-content` 内，输出随代码同一 scroll，EditorState 文档保持纯代码（undo/全选不被输出污染）；惰性检查器保留描述符安全（不触发 getter/Proxy get trap）、rAF 分块与 Cancel；fallback textarea 把同一输出停靠在共享 `.nl-shell-editor` surface 内（<https://developer.chrome.com/docs/devtools/console/reference>、<https://jupyter-notebook.readthedocs.io/en/stable/notebook.html>、<https://github.com/observablehq/notebook-kit>）。
+- **布局**：pane body 只包含 `.nl-shell-editor`（CodeMirror 或 textarea）+ sr-only 安全说明；runtime/Run/Clear 仍在 pane title slot；`.nl-shell` 全高 100%、无 padding/card border；CodeMirror `.cm-editor` 100% 高、无边（无边框/无圆角）；输出 `.nl-shell-output` 透明无边框，`.nl-shell-inline-output` 仅一条柔分隔线；busy Cancel bar 改为行内 sticky，不再绝对定位悬浮在编辑器上。
 
 ## 全局唯一 tabs 栏（`singleTabsBar`）与浏览器标签组参考
 
