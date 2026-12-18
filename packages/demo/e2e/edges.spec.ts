@@ -242,7 +242,7 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   expect(typeof full).toBe("number");
   const parentLength = await page.evaluate(() => {
     const box = window.__niriDemo.handle.geometry.byId.get("pipe-source")!;
-    return box.inner.height + window.__niriDemo.handle.geometry.options.scrollPadding * 2;
+    return box.inner.height;
   });
   expect(full).toBeCloseTo(parentLength, 0);
 
@@ -912,15 +912,61 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
     const node = doc.nodes[id] as { size?: unknown };
     const paneBox = handle.geometry.byId.get(id)!;
     const rootBox = handle.geometry.byId.get("root")!;
+    const body = document.querySelector(".nl-pipe.is-root > .nl-pipe-body") as HTMLElement;
+    const track = body.querySelector(":scope > .nl-pipe-track") as HTMLElement;
     return {
       size: node.size,
       width: paneBox.width,
-      visibleWidth: rootBox.inner.width + handle.geometry.options.scrollPadding * 2,
+      innerWidth: rootBox.inner.width,
+      rootOverflowX: rootBox.overflowX,
+      bodyClientWidth: body.clientWidth,
+      bodyScrollWidth: body.scrollWidth,
+      bodyScrollLeft: body.scrollLeft,
+      trackWidth: track.getBoundingClientRect().width,
+      scrollPadding: handle.geometry.options.scrollPadding,
     };
   }, paneId);
   expect(typeof result.size).toBe("number");
   expect(result.width).toBeCloseTo(result.size as number, 0);
-  expect(result.width).toBeCloseTo(result.visibleWidth, 0);
+  // 100% is the inner content length (inside strip + scroll-padding), not the
+  // outer box: filling it must never make the root scroll or show a scrollbar.
+  expect(result.width).toBeCloseTo(result.innerWidth, 0);
+  expect(result.rootOverflowX).toBe(false);
+  expect(result.bodyScrollWidth).toBeLessThanOrEqual(result.bodyClientWidth);
+  expect(result.bodyScrollLeft).toBe(0);
   // 1440px viewport: old demo cap pinned pipes/panes at 1200px; now 100% fills root.
   expect(result.width).toBeGreaterThan(1300);
+
+  // Dragging the trailing edge far past 100% must clamp at the same content
+  // length and still never overflow the root scroller.
+  await doubleClickEdge(page, edge); // maxLength -> fit
+  const fitEdge = await edgeCenter(page, edge);
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(fitEdge.x, fitEdge.y);
+  await page.mouse.down();
+  await page.mouse.move(viewport.width - 6, fitEdge.y, { steps: 12 });
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+  await page.waitForTimeout(240);
+  const dragged = await page.evaluate((id) => {
+    const handle = window.__niriDemo.handle;
+    const doc = window.__niriDemo.doc();
+    const paneBox = handle.geometry.byId.get(id)!;
+    const rootBox = handle.geometry.byId.get("root")!;
+    const body = document.querySelector(".nl-pipe.is-root > .nl-pipe-body") as HTMLElement;
+    return {
+      size: (doc.nodes[id] as { size?: unknown }).size,
+      width: paneBox.width,
+      innerWidth: rootBox.inner.width,
+      bodyClientWidth: body.clientWidth,
+      bodyScrollWidth: body.scrollWidth,
+      bodyScrollLeft: body.scrollLeft,
+      rootOverflowX: rootBox.overflowX,
+    };
+  }, paneId);
+  expect(typeof dragged.size).toBe("number");
+  expect(dragged.width).toBeCloseTo(dragged.innerWidth, 0);
+  expect(dragged.rootOverflowX).toBe(false);
+  expect(dragged.bodyScrollWidth).toBeLessThanOrEqual(dragged.bodyClientWidth);
+  expect(dragged.bodyScrollLeft).toBe(0);
 });

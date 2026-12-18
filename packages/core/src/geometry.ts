@@ -531,7 +531,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const gap = traits.gap ?? options.gap;
   const stripPosition = traits.stripPosition;
   const hasStrip = pipeHasStrip(pipe, input.isRoot);
-  const { inner, visible, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
+  const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
     box,
     stripPosition,
     hasStrip,
@@ -539,9 +539,10 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     options.scrollPadding,
   );
   const innerFlow = axis === "x" ? inner.width : inner.height;
-  // `100%` is the parent's visible DOM length (the scroll body), which still
-  // includes the scroll-padding margin around the geometry track.
-  const maxLengthReference = axis === "x" ? visible.width : visible.height;
+  // `100%` is the parent's visible content length inside the strip and scroll
+  // padding (the track area where children actually live), so 100% never
+  // pushes the scroll body into overflow.
+  const maxLengthReference = innerFlow;
   const flow = traits.flow;
 
   if (flow === "tabs") {
@@ -587,11 +588,11 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       const child = doc.nodes[childId];
       if (!child) continue;
       if (childId === activeId) {
-        const maxExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, visible);
+        const maxExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, inner);
         const minTrait =
           traits.minLength === null
             ? null
-            : resolveMaxLengthPx(traits.minLength, maxLengthReference, options, visible);
+            : resolveMaxLengthPx(traits.minLength, maxLengthReference, options, inner);
         const activeMin = minTrait ?? 0;
         let extent = Math.min(innerFlow, maxExtent);
         if (Number.isFinite(maxExtent) && maxExtent < innerFlow) {
@@ -645,11 +646,11 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     return nodeBox;
   }
 
-  const maxChildExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, visible);
+  const maxChildExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, inner);
   const minChildExtent =
     traits.minLength === null
       ? null
-      : resolveMaxLengthPx(traits.minLength, maxLengthReference, options, visible);
+      : resolveMaxLengthPx(traits.minLength, maxLengthReference, options, inner);
   const childNodes = pipe.children
     .map((childId) => doc.nodes[childId])
     .filter((node): node is LayoutNode => Boolean(node));
@@ -700,10 +701,10 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
         fixed = 0;
       } else if (fallback.endsWith("%")) {
         mode = "fixed";
-        fixed = resolveMaxLengthPx(fallback, defaultReference, options, visible);
+        fixed = resolveMaxLengthPx(fallback, defaultReference, options, inner);
       } else {
         mode = "fixed";
-        fixed = resolveMaxLengthPx(fallback, maxLengthReference, options, visible);
+        fixed = resolveMaxLengthPx(fallback, maxLengthReference, options, inner);
       }
     } else {
       explicit = true;

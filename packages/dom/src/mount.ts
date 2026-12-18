@@ -1769,10 +1769,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         .map((tab) => settingsPanes.get(tab.id)?.pane)
         .filter((pane): pane is HTMLElement => Boolean(pane));
 
-    const clearDropMarks = (): void => {
-      for (const pane of paneElements()) delete pane.dataset.settingsDrop;
-    };
-
     const onDoubleClick = (event: MouseEvent): void => {
       const target = event.target as Element | null;
       if (!(target instanceof Element)) return;
@@ -1950,6 +1946,35 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       let moved = false;
       let dropIndex: number | null = null;
       let ghost: HTMLElement | null = null;
+      let dropLine: HTMLElement | null = null;
+      const embedStrip = embedTabs.parentElement;
+      const dropChips = (): HTMLElement[] =>
+        Array.from(embedTabs.querySelectorAll<HTMLElement>("[data-settings-embed-tab]")).filter(
+          (item) => item.dataset.settingsEmbedTab !== tabId,
+        );
+      const removeDropLine = (): void => {
+        dropLine?.remove();
+        dropLine = null;
+      };
+      const placeDropLine = (index: number): void => {
+        if (!dropLine) {
+          dropLine = doc.createElement("div");
+          dropLine.className = "nl-drop-line nl-settings-drop-line";
+          embedTabs.appendChild(dropLine);
+        }
+        const chips = dropChips();
+        let offset = 2;
+        if (chips.length > 0) {
+          if (index >= chips.length) {
+            const last = chips.at(-1)!;
+            offset = last.offsetLeft + last.offsetWidth + 1;
+          } else {
+            const next = chips[Math.max(0, index)]!;
+            offset = next.offsetLeft - 1;
+          }
+        }
+        dropLine.style.transform = `translateX(${offset}px)`;
+      };
 
       const move = (ev: PointerEvent): void => {
         if (ev.pointerId !== pointerId) return;
@@ -1974,21 +1999,54 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           ev.clientY <= rect.bottom;
         if (!inside) {
           dropIndex = null;
+          removeDropLine();
+          embedStrip?.classList.remove("is-drop-target");
           clearDropMarks();
           return;
         }
+        // Tabs-bar reorder uses the same horizontal chip-midpoint insertion
+        // line as a normal pipe strip; dropping over the pane body still uses
+        // pane midpoints (and mirrors the target index in the tab bar).
+        const stripRect = embedStrip?.getBoundingClientRect();
+        const overStrip =
+          stripRect !== undefined &&
+          ev.clientX >= stripRect.left &&
+          ev.clientX <= stripRect.right &&
+          ev.clientY >= stripRect.top &&
+          ev.clientY <= stripRect.bottom;
+        embedStrip?.classList.toggle("is-drop-target", overStrip);
         const others = paneElements().filter((pane) => pane !== sourcePane);
         let index = 0;
-        for (const pane of others) {
-          const paneRect = pane.getBoundingClientRect();
-          if (ev.clientY > paneRect.top + paneRect.height / 2) index += 1;
-          else break;
+        if (overStrip) {
+          clearDropMarks();
+          const chips = dropChips();
+          for (const item of chips) {
+            const chipRect = item.getBoundingClientRect();
+            if (ev.clientX < chipRect.left + chipRect.width / 2) break;
+            index += 1;
+          }
+          // Scroll the tab track when dragging near its edges (like strip
+          // chips in a regular pipe), so off-screen settings tabs stay reachable.
+          const tabsRect = embedTabs.getBoundingClientRect();
+          if (ev.clientX < tabsRect.left + 28) embedTabs.scrollLeft -= 16;
+          else if (ev.clientX > tabsRect.right - 28) embedTabs.scrollLeft += 16;
+        } else {
+          for (const pane of others) {
+            const paneRect = pane.getBoundingClientRect();
+            if (ev.clientY > paneRect.top + paneRect.height / 2) index += 1;
+            else break;
+          }
+          clearDropMarks();
+          if (others.length > 0) {
+            if (index < others.length) others[index]!.dataset.settingsDrop = "before";
+            else others.at(-1)!.dataset.settingsDrop = "after";
+          }
         }
         dropIndex = index;
-        clearDropMarks();
-        if (others.length === 0) return;
-        if (index < others.length) others[index]!.dataset.settingsDrop = "before";
-        else others.at(-1)!.dataset.settingsDrop = "after";
+        placeDropLine(index);
+      };
+      const clearDropMarks = (): void => {
+        for (const pane of paneElements()) delete pane.dataset.settingsDrop;
       };
       const apply = (): void => {
         if (dropIndex === null) return;
@@ -2025,8 +2083,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         embed.classList.remove("is-settings-reordering");
         sourceEl!.classList.remove("is-settings-drag-source");
         container.classList.remove("is-dragging");
+        embedStrip?.classList.remove("is-drop-target");
         ghost?.remove();
         ghost = null;
+        removeDropLine();
         clearDropMarks();
         detachActive = null;
       };

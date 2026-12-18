@@ -120,7 +120,16 @@ describe("max-length inherited trait", () => {
   test("geometry caps children at max-length by default and null removes the cap", () => {
     const defaultGeo = computeGeometry(docWith(undefined, 2000), OPTIONS);
     const col = defaultGeo.byId.get("col")!;
-    expect(col.width).toBe(800); // 100% of the root's visible inner width
+    expect(col.width).toBe(800); // 100% of the root's visible content length
+
+    const padded = computeGeometry(docWith(undefined, 2000), {
+      ...OPTIONS,
+      scrollPadding: 4,
+    });
+    // scrollPadding insets the track on both sides: 100% is the inner content
+    // length (800 - 8) and never makes the parent overflow/scroll.
+    expect(padded.byId.get("col")!.width).toBe(792);
+    expect(padded.byId.get("root")!.overflowX).toBe(false);
 
     const explicit = computeGeometry(docWith("50%", 2000), OPTIONS);
     expect(explicit.byId.get("col")!.width).toBe(400);

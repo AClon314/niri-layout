@@ -321,9 +321,11 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   await page.mouse.move(chipBox.x + chipBox.width / 2, chipBox.y + chipBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(chipBox.x + 40, bodyBox.y + 24, { steps: 10 });
-  // Same drag ghost/threshold feedback as document title/chip drags.
+  // Same drag ghost/threshold feedback as document title/chip drags, plus the
+  // mirrored insertion line in the settings tab strip.
   await expect(page.locator(".nl-drag-ghost")).toHaveText("keys");
   await expect(settings.locator('[data-settings-drop="before"]')).toHaveCount(1);
+  await expect(settings.locator(".nl-pipe-settings-embed .nl-drop-line")).toHaveCount(1);
   await page.mouse.up();
   await page.waitForTimeout(140);
   const order = await page.evaluate(() => {
@@ -391,6 +393,94 @@ test("settings vertical pipe panes support resize + reorder inside only, without
   expect(afterHeaderOutside.panes).toEqual(["keys", "tabs", "fields", "import"]);
   expect(afterHeaderOutside.ghosts).toBe(0);
   expect(afterHeaderOutside.doc).toBe(beforeDoc);
+});
+
+test("settings tabs bar chip reorder mirrors regular pipe strips: insertion line, strip highlight, no detach", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  const beforeDoc = await page.evaluate(() => window.__niriDemo.serialize());
+  const chipOrder = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-settings-embed-tab]')).map(
+        (chip) => chip.dataset.settingsEmbedTab,
+      ),
+    );
+  const paneOrder = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>('.nl-settings-pane[data-settings-panel]')).map(
+        (pane) => pane.dataset.settingsPanel,
+      ),
+    );
+  expect(await chipOrder()).toEqual(["tabs", "fields", "keys", "import"]);
+
+  const importChip = settings.locator('[data-settings-embed-tab="import"]');
+  const tabsChip = settings.locator('[data-settings-embed-tab="tabs"]');
+  const importBox = (await importChip.boundingBox())!;
+  const tabsBox = (await tabsChip.boundingBox())!;
+  await page.mouse.move(importBox.x + importBox.width / 2, importBox.y + importBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(importBox.x + importBox.width / 2 - 12, importBox.y + importBox.height / 2 + 4, {
+    steps: 3,
+  });
+  // Between the first and second tabs: same chip midpoint rule as normal pipe
+  // strips, with the accent insertion line in the tab track and the strip
+  // highlighted as a drop target.
+  await page.mouse.move(tabsBox.x + tabsBox.width + 2, tabsBox.y + tabsBox.height / 2, {
+    steps: 8,
+  });
+  const line = settings.locator(".nl-pipe-settings-embed .nl-drop-line");
+  await expect(line).toHaveCount(1);
+  await expect(settings.locator(".nl-pipe-settings-embed .nl-pipe-strip")).toHaveClass(/is-drop-target/);
+  await expect(importChip).toHaveClass(/is-settings-drag-source/);
+  await expect(page.locator(".nl-drag-ghost")).toHaveText("import json");
+  await expect(settings.locator("[data-settings-drop]")).toHaveCount(0);
+  await page.waitForTimeout(140);
+  const lineMetrics = await line.evaluate((el) => {
+    const tabs = document.querySelector(".nl-pipe-settings-embed .nl-pipe-strip-tabs") as HTMLElement;
+    const fields = document.querySelector('[data-settings-embed-tab="fields"]') as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    return {
+      transform: (el as HTMLElement).style.transform,
+      tabsLeft: tabs.getBoundingClientRect().left,
+      lineX: rect.left - tabs.getBoundingClientRect().left + tabs.scrollLeft,
+      fieldsLeft: fields.offsetLeft,
+      lineWidth: rect.width,
+      lineHeight: rect.height,
+    };
+  });
+  expect(lineMetrics.transform).toContain("translateX");
+  expect(lineMetrics.lineX).toBeCloseTo(lineMetrics.fieldsLeft - 1, 0);
+  expect(lineMetrics.lineWidth).toBeGreaterThan(1);
+  expect(lineMetrics.lineHeight).toBeGreaterThan(10);
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  await expect(settings.locator(".nl-drop-line")).toHaveCount(0);
+  await expect(settings.locator(".nl-pipe-settings-embed .nl-pipe-strip")).not.toHaveClass(/is-drop-target/);
+  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys"]);
+  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys"]);
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
+
+  // Drag outside the embedded settings pipe cancels: no insertion line, no
+  // ungroup/detach, no doc mutation or reorder.
+  const keysChip = settings.locator('[data-settings-embed-tab="keys"]');
+  const keysBox = (await keysChip.boundingBox())!;
+  await page.mouse.move(keysBox.x + keysBox.width / 2, keysBox.y + keysBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(keysBox.x + keysBox.width / 2 - 12, keysBox.y + keysBox.height / 2 + 4, {
+    steps: 3,
+  });
+  await page.mouse.move(24, 24, { steps: 8 });
+  await expect(settings.locator(".nl-drop-line")).toHaveCount(0);
+  await expect(settings.locator(".nl-pipe-settings-embed .nl-pipe-strip")).not.toHaveClass(/is-drop-target/);
+  await expect(page.locator(".nl-drag-ghost")).toBeVisible();
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+  expect(await chipOrder()).toEqual(["tabs", "import", "fields", "keys"]);
+  expect(await paneOrder()).toEqual(["tabs", "import", "fields", "keys"]);
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDoc);
+  await expect(page.locator(".nl-pipe-settings")).toHaveCount(1);
 });
 
 test("settings inner vertical pipe is centered, resizable by its edge handles, and double-click resets", async ({

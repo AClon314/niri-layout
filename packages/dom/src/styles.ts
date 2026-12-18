@@ -240,7 +240,6 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe-body[data-flow="x"] { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .nl-root .nl-pipe-body[data-flow="y"] { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
-.nl-root .nl-pipe.is-root > .nl-pipe-body { scrollbar-gutter: stable; }
 .nl-root .nl-pipe-track { position: relative; }
 
 /* Tab-group strip: name button · scrolling chip track · pinned "+" button. */
@@ -995,7 +994,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-pane[data-settings-drop="before"] { box-shadow: inset 0 2px 0 var(--layout-accent); }
 .nl-root .nl-settings-pane[data-settings-drop="after"] { box-shadow: inset 0 -2px 0 var(--layout-accent); }
 .nl-root .nl-settings-pane.is-settings-drag-source,
-.nl-root .nl-settings-embed-tab.is-settings-drag-source { opacity: .45; }
+.nl-root .nl-settings-embed-tab.is-settings-drag-source { opacity: .32; }
 .nl-root .nl-settings-splitter {
   position: relative;
   flex: 0 0 var(--layout-edge-hit-size, 20px);
@@ -1405,20 +1404,6 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="left"] .nl-pane-drop-diamond-part.is-left {
   opacity: 1;
   background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
-}
-/* In wedge mode the active axis matches the full X wedge action (e.g. top /
-   bottom group wedges on an x-flow parent), so the corresponding inner
-   diamond segments are redundant visual noise: hide them while keeping the
-   perpendicular segments (and all hit logic) intact. */
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="top"] .nl-pane-drop-diamond-part.is-top,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="top"] .nl-pane-drop-diamond-part.is-bottom,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="bottom"] .nl-pane-drop-diamond-part.is-top,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="bottom"] .nl-pane-drop-diamond-part.is-bottom,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="left"] .nl-pane-drop-diamond-part.is-left,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="left"] .nl-pane-drop-diamond-part.is-right,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="right"] .nl-pane-drop-diamond-part.is-left,
-.nl-root .nl-drop-indicator.is-pane-zone[data-highlight="wedge"][data-direction="right"] .nl-pane-drop-diamond-part.is-right {
-  display: none;
 }
 
 /* Operation badge attached to the dragged ghost (body-level, like ghost). */

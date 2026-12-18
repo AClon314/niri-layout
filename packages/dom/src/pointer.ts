@@ -2304,12 +2304,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (!parent || parent.kind !== "pipe" || !parentBox) return;
       if (node.size === "fit") {
         const axis = parent.flowAxis;
-        const innerExtent =
-          (axis === "x" ? parentBox.inner.width : parentBox.inner.height) +
-          geometry.options.scrollPadding * 2;
+        const innerExtent = axis === "x" ? parentBox.inner.width : parentBox.inner.height;
         const container = {
-          width: parentBox.inner.width + geometry.options.scrollPadding * 2,
-          height: parentBox.inner.height + geometry.options.scrollPadding * 2,
+          width: parentBox.inner.width,
+          height: parentBox.inner.height,
         };
         const cap = resolveMaxLengthPx(
           resolvePipeTraits(docNow, parent.id).maxLength,
@@ -2317,7 +2315,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           geometry.options,
           container,
         );
-        // maxLength null (unlimited) falls back to 100% of the parent's visible length.
+        // maxLength null (unlimited) falls back to 100% of the parent's visible content length.
         const targetSize = Math.round(
           Number.isFinite(cap) && cap > 0 ? cap : Math.max(1, innerExtent),
         );

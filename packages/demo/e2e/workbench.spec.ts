@@ -707,19 +707,12 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
           Number.parseFloat(getComputedStyle(el).opacity),
         ]),
       );
-      const diamondsDisplay = Object.fromEntries(
-        Array.from(root.querySelectorAll<HTMLElement>(".nl-pane-drop-diamond-part")).map((el) => [
-          el.dataset.part,
-          getComputedStyle(el).display,
-        ]),
-      );
       const style = getComputedStyle(root);
       return {
         highlight: root.dataset.highlight,
         rootWidth: root.getBoundingClientRect().width,
         zones,
         diamonds,
-        diamondsDisplay,
         diagonalCount: root.querySelectorAll(".nl-pane-drop-x").length,
         dropNewVar: style.getPropertyValue("--layout-drop-new-color").trim(),
         dropHoistVar: style.getPropertyValue("--layout-drop-hoist-color").trim(),
@@ -746,12 +739,6 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
   expect(innerTop.zones.left!.display).toBe("none");
   expect(innerTop.diamonds.top).toBeLessThan(0.5);
   expect(innerTop.diamonds.top).toBeCloseTo(innerTop.diamonds.left!, 5);
-  // Wedge mode hides the corresponding inner diamond segments (top/bottom on
-  // an x-flow parent), while left/right inner diamond remains available.
-  expect(innerTop.diamondsDisplay.top).toBe("none");
-  expect(innerTop.diamondsDisplay.bottom).toBe("none");
-  expect(innerTop.diamondsDisplay.left).not.toBe("none");
-  expect(innerTop.diamondsDisplay.right).not.toBe("none");
 
   // 2) Inner left on an x-flow root: left/right outer would reorder (parent axis)
   // while inner creates a new pipe => actions differ, so only the inner diamond
@@ -772,7 +759,6 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
   expect(innerLeft.diamonds.top).toBeLessThan(0.5);
   expect(innerLeft.diamonds.right).toBeLessThan(0.5);
   expect(innerLeft.diamonds.bottom).toBeLessThan(0.5);
-  expect(innerLeft.diamondsDisplay.left).not.toBe("none");
 
   // 3) Outer top wedge on the same x-flow root: outer also resolves to a new
   // vertical pipe (same action) => full top X wedge highlights again.
@@ -792,8 +778,6 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
   expect(outerTop.zones.left!.display).toBe("none");
   expect(outerTop.diamonds.top).toBeLessThan(0.5);
   expect(outerTop.diamonds.top).toBeCloseTo(outerTop.diamonds.left!, 5);
-  expect(outerTop.diamondsDisplay.top).toBe("none");
-  expect(outerTop.diamondsDisplay.bottom).toBe("none");
   expect(outerTop.diagonalCount).toBe(0);
   expect(outerTop.dropNewVar).toBe("");
   expect(outerTop.dropHoistVar).toBe("");
@@ -1072,17 +1056,21 @@ test("same-direction inner diamond preserves original pane widths", async ({ pag
       aWidth: rect(a).width,
       bWidth: rect(b).width,
       pipeWidth: pipeRect.width,
+      scrollPadding: window.__niriDemo.handle.geometry.options.scrollPadding,
       sizes: [(doc.nodes[a] as { size?: unknown }).size, (doc.nodes[b] as { size?: unknown }).size],
     };
   }, { a: pane1, b: pane2 });
   expect(after.flowAxis).toBe("x");
   expect(after.children).toEqual([pane1, pane2]);
-  // Both implicit/default widths are materialized: pane2 keeps its old width.
-  expect(after.aWidth).toBeCloseTo(before.a, 0);
-  expect(after.bWidth).toBeCloseTo(before.b, 0);
+  // Both implicit/default widths are materialized on the panes, and the fresh
+  // horizontal pipe keeps the original root slot width. Its inherited
+  // maxLength 100% now caps children to its inner content length (slot width
+  // minus scroll padding), so the panes stay 8px inside that slot.
   expect(typeof after.sizes[0]).toBe("number");
   expect(typeof after.sizes[1]).toBe("number");
   expect(after.pipeWidth).toBeCloseTo(before.a, 0);
+  expect(after.aWidth).toBeCloseTo(before.a - after.scrollPadding * 2, 0);
+  expect(after.bWidth).toBeCloseTo(before.b - after.scrollPadding * 2, 0);
 });
 
 test("combining panes remembers the target width; Ungroup restores it", async ({ page }) => {
