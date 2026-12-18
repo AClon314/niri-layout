@@ -124,6 +124,11 @@ audits and research notes live in [`UX.md`](./UX.md).
   splitter double-click restores natural fit-content. Typography and spacing in
   settings panes use layout tokens (`--layout-font-size*`, `--layout-ui-gap`,
   `--layout-padding`, `--layout-control-size`), so they follow density.
+  Switching flow between scroll and tabs keeps the visible pane and relative
+  in-pane offset: scroll→tabs selects the top scroll-spy anchor pane and
+  restores its relative scrollTop; tabs→scroll positions that pane at its stacked
+  slot plus the relative offset; same-flow rebuilds preserve scrollTop in both
+  modes. Explicit tab-chip clicks in tabs mode reset the body scrollTop to 0.
 - Cross-axis trailing splitters (`crossSplitters`, `data-resize-field="crossSize"`)
   appear when a child is smaller than its parent's visible cross extent, or
   when it is the root pipe's sole visible child (bottom edge for x-flow children,
@@ -168,7 +173,22 @@ audits and research notes live in [`UX.md`](./UX.md).
   `inputExclusive`, default shortcut `Ctrl+Shift+Enter` (disable/rebind with
   `interaction.exclusiveShortcut`). It sets `data-input-exclusive="true"` on the
   root and suppresses layout shortcuts/gestures until toggled again; `Esc`/fill
-  still have their normal escape hatches.
+  still have their normal escape hatches. The demo registers it as the
+  rebindable Keys action `input-exclusive` (default `Control+Shift+Enter`,
+  persisted overrides) and passes `interaction.exclusiveShortcut: null` on the
+  main mount so the built-in does not shadow restores/clears; the capture
+  listener still lets this action turn exclusive mode back off. Exclusive mode
+  colors the active pane outer ring and `::before` inner border with the public
+  token `--layout-exclusive-color` (day/night/warm defaults, host-overridable)
+  and transitions via `--layout-transition` unless camera motion is off or
+  reduced motion is requested.
+- Keys settings only lists actions with `inKeys !== false`: assigned actions,
+  the exclusive toggle, CodeMirror commands, and four deliberately Unassigned
+  actions (Copy JSON, Import, Theme, Density). Toolbar/shell-only actions
+  without defaults (add pipe, reset, pop-out variants, drag preview, shell
+  editor) remain in the action map for UI/shell use but are filtered out of the
+  shortcut registry; empty default-key entries were removed from the shared
+  keymap tables.
 - Demo-host action shortcuts (`alt+T` add pane, `alt+Q` remove pane, etc.) run in
   a capture listener before the layout keymap when `shortcuts` priority is
   `"layout"` and not exclusive; this lets demo actions sharing combos with
@@ -181,7 +201,13 @@ audits and research notes live in [`UX.md`](./UX.md).
   the pointer adapter skips the default in-layout detach/wrap. Returning false
   falls back to the classic in-layout behavior. The demo focuses the branch
   first, opens the requested surface via `openPopout`, and returns whether it
-  succeeded.
+  succeeded. While dragging outside the root with `dragOutPopout !== "none"`,
+  the DOM adapter renders a built-in `.nl-popout-hint` inside `.nl-root`
+  (centered, high z-index, pointer-events none, `data-drop-kind="popout"`,
+  `data-popout=<kind>`, text `dom.drop.popoutHint` + `dom.drop.popoutKinds.*`);
+  ghost/announcement use popout wording, and moving back inside/canceling/
+  dropping removes the hint. `dragOutPopout="none"` keeps the classic
+  in-layout detach ghost and no hint.
 - Drag preview modes: compact title chip (`"label"`) or whole pane/pipe DOM clone
   (`"element"`). Ghost clones remove identity attributes/ids and apply the root
   layout/theme variables; settings drags reuse the same primitives.

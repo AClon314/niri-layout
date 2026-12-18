@@ -282,7 +282,7 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   const keyText = async (id: string) =>
     (await page.locator(`.shortcut-row[data-shortcut-id="${id}"] .shortcut-key-btn`).textContent()) ?? "";
   expect(await keyText("add-pane")).toContain("Alt+T");
-  expect(await keyText("add-pipe")).toContain("Unassigned");
+  await expect(page.locator('.shortcut-row[data-shortcut-id="add-pipe"]')).toHaveCount(0);
   expect(await keyText("close-pane")).toContain("Alt+Q");
   expect(await keyText("close-pipe")).toContain("Alt+Shift+Q");
   expect(await keyText("pipe-flow")).toContain("Alt+W");
@@ -297,10 +297,23 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   expect(await keyText("overlay")).toContain("Alt+L");
   expect(await keyText("layers")).toContain("Alt+Shift+L");
   expect(await keyText("popout-layer")).toContain("Alt+P");
+  expect(await keyText("input-exclusive")).toMatch(/Ctrl\+Shift\+Enter|⌘\+Shift\+Enter/);
   expect(await keyText("shortcuts")).toContain("Alt+/");
   expect(await keyText("help")).toContain("F1");
-  for (const id of ["copy", "import", "theme", "density", "drag-preview", "shell-editor", "popout-pip", "popout-window", "popout-tab"]) {
+  for (const id of ["copy", "import", "theme", "density"]) {
     expect(await keyText(id)).toContain("Unassigned");
+  }
+  // Other unassigned toolbar/pop-out actions are not shortcut rows in Keys.
+  for (const id of [
+    "add-pipe",
+    "reset",
+    "drag-preview",
+    "shell-editor",
+    "popout-pip",
+    "popout-window",
+    "popout-tab",
+  ]) {
+    await expect(page.locator(`.shortcut-row[data-shortcut-id="${id}"]`)).toHaveCount(0);
   }
   await page.keyboard.press("Escape");
   await expect(keyPanel).toHaveCount(0);
@@ -309,6 +322,79 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 10, y: 10 } });
   await page.keyboard.press("Alt+q");
   await expect.poll(() => paneCount(page)).toBe(before - 1);
+});
+
+test("exclusive input shortcut is configurable in Keys; active border uses its CSS token with motion-aware transition", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Alt+/");
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  const row = settings.locator('.shortcut-row[data-shortcut-id="input-exclusive"]');
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".shortcut-key-btn")).toContainText(/Ctrl\+Shift\+Enter|⌘\+Shift\+Enter/);
+  await row.locator(".shortcut-key-btn").click();
+  await page.keyboard.press("Control+Alt+e");
+  await expect(row.locator(".shortcut-key-btn")).toContainText(/Ctrl\+Alt\+E|⌘\+Alt\+E/);
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  const root = page.locator(".nl-root");
+  const activePane = page.locator(".nl-layer.is-active .nl-pane.is-active").first();
+  await activePane.locator(".nl-pane-header").click({ position: { x: 12, y: 10 } });
+  // Rebinding replaces the old combo (the built-in adapter shortcut is off).
+  await page.keyboard.press("Control+Shift+Enter");
+  await expect(root).not.toHaveAttribute("data-input-exclusive");
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>(".nl-root")!.style.setProperty(
+      "--layout-exclusive-color",
+      "oklch(0.62 0.21 28)",
+    );
+  });
+  await page.keyboard.press("Control+Alt+e");
+  await expect(root).toHaveAttribute("data-input-exclusive", "true");
+  await page.waitForTimeout(260);
+  const exclusiveStyle = await page.evaluate(() => {
+    const rootEl = document.querySelector<HTMLElement>(".nl-root")!;
+    const probe = document.createElement("span");
+    probe.style.color = "var(--layout-exclusive-color)";
+    rootEl.appendChild(probe);
+    const expected = getComputedStyle(probe).color;
+    probe.remove();
+    const pane = document.querySelector<HTMLElement>(".nl-pane.is-active")!;
+    const before = getComputedStyle(pane, "::before");
+    const style = getComputedStyle(pane);
+    return {
+      token: getComputedStyle(rootEl).getPropertyValue("--layout-exclusive-color").trim(),
+      expected,
+      pseudoBorder: before.borderTopColor,
+      pseudoTransitionProperty: before.transitionProperty,
+      pseudoTransitionDuration: before.transitionDuration,
+      paneBoxShadow: style.boxShadow,
+      paneTransitionProperty: style.transitionProperty,
+      paneTransitionDuration: style.transitionDuration,
+    };
+  });
+  expect(exclusiveStyle.token).toBe("oklch(0.62 0.21 28)");
+  expect(exclusiveStyle.pseudoBorder).toBe(exclusiveStyle.expected);
+  expect(exclusiveStyle.paneBoxShadow).toContain(exclusiveStyle.expected);
+  expect(exclusiveStyle.pseudoTransitionProperty).toContain("border-color");
+  expect(Number.parseFloat(exclusiveStyle.pseudoTransitionDuration)).toBeGreaterThan(0);
+  expect(exclusiveStyle.paneTransitionProperty).toContain("border-color");
+  expect(Number.parseFloat(exclusiveStyle.paneTransitionDuration)).toBeGreaterThan(0);
+  // Turning CSS camera motion off also disables the exclusive border fade.
+  await page.evaluate(() => window.__niriDemo.handle.controls.setCameraAnimation(false));
+  const durationOff = await activePane.evaluate((pane) => ({
+    rootMotion: document.querySelector<HTMLElement>(".nl-root")!.dataset.cameraMotion,
+    pseudo: getComputedStyle(pane, "::before").transitionDuration,
+    pane: getComputedStyle(pane).transitionDuration,
+  }));
+  expect(durationOff.rootMotion).toBe("off");
+  expect(Number.parseFloat(durationOff.pseudo)).toBe(0);
+  expect(Number.parseFloat(durationOff.pane)).toBe(0);
+  // Toggling off works while exclusive mode is active, with the custom combo.
+  await page.keyboard.press("Control+Alt+e");
+  await expect(root).not.toHaveAttribute("data-input-exclusive");
 });
 
 test("iframe pane title-bar address field: presets, URL apply, reload and local mock restore", async ({

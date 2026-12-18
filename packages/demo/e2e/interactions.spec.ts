@@ -442,7 +442,14 @@ test("dragging a pane outside the layout defaults to a PiP pop-out", async ({ pa
   await page.mouse.move(header.x + 40, header.y + 12, { steps: 3 });
   await page.mouse.move(viewport.width / 2, 18, { steps: 12 });
   await expect(page.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
+  const popoutHint = page.locator(".nl-root .nl-popout-hint");
+  await expect(popoutHint).toBeVisible();
+  await expect(popoutHint).toHaveAttribute("data-drop-kind", "popout");
+  await expect(popoutHint).toHaveAttribute("data-popout", "pip");
+  await expect(popoutHint).toContainText("Release to pop out");
+  await expect(popoutHint).toContainText("Picture-in-Picture");
   await page.mouse.up();
+  await expect(popoutHint).toHaveCount(0);
   await expect(page.locator("#status-geometry")).toContainText("popout:pip");
   await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
   await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(0);

@@ -213,7 +213,7 @@
           "host": "host system",
           "pane": "pane app"
         },
-        "inputPriorityNote": "Order from highest to lowest priority. Default niri-layout → pane app → host system: layout shortcuts and gestures win, e.g. Alt+ArrowLeft is handled by the layout. Host-first lets the browser keep Back/Forward and F5 refresh. Pane-first is exclusive input mode (iframe/game receives raw input); Ctrl+Shift+Enter toggles runtime exclusive mode."
+        "inputPriorityNote": "Order from highest to lowest priority. Default niri-layout → pane app → host system: layout shortcuts and gestures win, e.g. Alt+ArrowLeft is handled by the layout. Host-first lets the browser keep Back/Forward and F5 refresh. Pane-first is exclusive input mode (iframe/game receives raw input); the runtime exclusive toggle is the Exclusive input action in Keys (default Ctrl+Shift+Enter, rebindable)."
       },
       "rootLinkAria": "Jump to the root niri pipe settings panel",
       "treeAriaLabel": "Pipe tabs and groups"
@@ -233,7 +233,15 @@
       },
       "detachPipe": "out of pipe",
       "detachPane": "new group",
-      "intoPipe": "Drop into {pipe}"
+      "intoPipe": "Drop into {pipe}",
+      "popoutHint": "Release to pop out",
+      "popout": "Pop out",
+      "popoutKinds": {
+        "pip": "Picture-in-Picture",
+        "layer": "in-layout layer",
+        "window": "new window",
+        "tab": "new tab"
+      }
     },
     "pipeHueColors": {
       "red": "Red",
@@ -638,6 +646,11 @@
           "label": "Editor: CodeMirror",
           "hint": "Toggle shell editor for new JS shells: CodeMirror 6 when available ↔ plain native textarea fallback",
           "category": "View"
+        },
+        "input-exclusive": {
+          "label": "Exclusive input",
+          "hint": "Toggle runtime exclusive input for the active pane",
+          "category": "Panes"
         }
       },
       "scenario": {
@@ -740,7 +753,7 @@
         "ariaLabel": "Filter shortcuts"
       },
       "reset": "Reset all",
-      "note": "Simplified defaults: Alt+T add pane, Alt+Q remove pane, Alt+Shift+Q remove pipe, Alt+Z / Alt+Shift+Z undo / redo, Alt+H history, Alt+R new tab, Alt+W flow scroll/tabs, Alt+Shift+R random group label/color, Alt+Shift+T strip cycle, Alt+L overlay, Alt+Shift+L layers, Alt+PageUp/PageDown layers, Alt+P pop out, Alt+/ keys, F1 help. Ctrl+Shift+Enter toggles runtime exclusive input. Demo actions win shared combos over layout navigation; rebind anything here, overrides persist; keys are ignored inside inputs, textareas and editors.",
+      "note": "Simplified defaults: Alt+T add pane, Alt+Q remove pane, Alt+Shift+Q remove pipe, Alt+Z / Alt+Shift+Z undo / redo, Alt+H history, Alt+R new tab, Alt+W flow scroll/tabs, Alt+Shift+R random group label/color, Alt+Shift+T strip cycle, Alt+L overlay, Alt+Shift+L layers, Alt+PageUp/PageDown layers, Alt+P pop out, Alt+/ keys, F1 help. Ctrl+Shift+Enter toggles runtime exclusive input (rebindable in this Keys list). Only Copy JSON, Import, Theme and Density remain listed as Unassigned; other toolbar/pop-out actions are not shortcut rows. Demo actions win shared combos over layout navigation; rebind anything here, overrides persist; keys are ignored inside inputs, textareas and editors.",
       "empty": "No shortcuts match this filter.",
       "key": {
         "title": "Click, then press a key combination (Esc cancels)",
@@ -793,7 +806,7 @@
           "escape": "Cancel a drag / resize, close a sheet",
           "toggles": "Alt+L overlay · Alt+Shift+L layers · Alt+Shift+T strip · Alt+W flow · Alt+Shift+R group random · F1 help · Alt+/ keys",
           "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R new tab (JS shell pane) · Alt+H history",
-          "panes": "History and preferences live in root settings; Alt+R opens a new tab; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane.",
+          "panes": "History and preferences live in root settings; Alt+R opens a new tab; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane (rebind it via the Exclusive input row in Keys; active borders use --layout-exclusive-color).",
           "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings panel",
           "editor": "CodeMirror shell editor: Ctrl/Cmd+Enter runs the code; Shift+Backspace deletes the cursor line including its newline; Alt+Space opens the completion list (Ctrl/Cmd+Space remains available). These live-editable commands are listed under the CodeMirror section in Keys (Alt+/)."
         },

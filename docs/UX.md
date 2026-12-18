@@ -273,3 +273,10 @@ flowchart LR
 - Demo host preferences 移入 root fields 的 Global fieldset（`data-settings-preferences="host"`）；只有两个选项的偏好（拖拽预览、Shell 编辑器）使用 radio，3+ 选项（主题/密度/语言）保留 select。
 - 子节点交叉轴小于父可见盒或为根 pipe 唯一可见子节点时，显示底边（x 流）/右边（y 流）交叉轴 edge（`data-resize-field="crossSize"`），可拖拽/键盘调整 `crossSize`（单步 undo）；命中带半宽居中，覆盖 title bar 底边但不吞按钮。Active pane 的 1px 内圈 accent border 用 `::before` 画在 header 之上，外圈 3px 保留。
 - 根条带在左时 settings panel 紧跟左侧 strip（`justify-content:flex-start`），右侧保持贴右。
+
+### 独占输入 shortcut/主题色、Keys 精简与拖出弹窗提示
+
+- **独占输入**：`input-exclusive` 作为 Keys 中可重绑动作（默认 `Control+Shift+Enter`），支持录制/清除/Reset all 并写入快捷键 overrides；主窗口禁用适配器内置默认避免重绑后旧键仍触发，capture 监听允许该动作随时切回非独占。启用时 `.nl-root[data-input-exclusive="true"]` 的 active pane 外圈与 `::before` 内圈使用 `--layout-exclusive-color`（day/night/warm 各自 OKLCH 值，可覆盖），过渡用 `--layout-transition`/easing；`data-camera-motion="off"`、`prefers-reduced-motion` 与拖拽/调整时禁用过渡。
+- **Keys 精简**：只有 4 个无默认键动作保留为 Unassigned 行（Copy JSON、Import、Theme、Density）；add-pipe/reset/popout-pip/window/tab/drag-preview/shell-editor 通过 `inKeys:false` 从快捷键列表与 shortcut 注册表移除，仍保留工具栏/shell 动作与 i18n 文案；空默认键表项从 keymap/TUI keymap 清除。
+- **设置 flow 切换保持位置**：scroll↔tabs 切换按旧流当前锚点 pane + 相对滚动偏移重定位（视觉不跳到别的 pane）；同流字段更新保留 scrollTop；tabs 模式点 chip 切换 pane 才回到顶部。
+- **拖出布局提示（builtin）**：拖出 `.nl-root` 且 `dragOutPopout !== "none"` 时，DOM pointer 在 root 内显示居中高对比 `.nl-popout-hint`（“松开可独立弹窗 / Release to pop out” + 方式胶囊，`data-drop-kind="popout"`/`data-popout`）；ghost/announce 同步 popout 文案；`none`/回到布局内/取消/完成即清理，属于适配器内置交互而非 demo 逻辑。

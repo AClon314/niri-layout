@@ -213,7 +213,7 @@
           "host": "宿主系统",
           "pane": "窗格内应用"
         },
-        "inputPriorityNote": "优先级从高到低。默认 niri-layout → 窗格内应用 → 宿主系统：布局快捷键与手势优先，例如 Alt+左由布局接管。外部系统最优先时，浏览器保留后退/前进与 F5 刷新。窗格内应用最优先即独占模式（iframe/游戏直通原始输入）；Ctrl+Shift+Enter 可在运行时切换独占模式。"
+        "inputPriorityNote": "优先级从高到低。默认 niri-layout → 窗格内应用 → 宿主系统：布局快捷键与手势优先，例如 Alt+ArrowLeft 由布局接管。外部系统最优先时，浏览器保留后退/前进与 F5 刷新。窗格内应用最优先即独占输入模式（iframe/游戏直接接收原始输入）；运行时独占切换位于 Keys 的“独占输入”动作（默认 Ctrl+Shift+Enter，可重绑）。"
       },
       "rootLinkAria": "跳转到 root niri 管道设置面板",
       "treeAriaLabel": "管道标签与分组"
@@ -233,7 +233,15 @@
       },
       "detachPipe": "移出管道",
       "detachPane": "新分组",
-      "intoPipe": "放入 {pipe}"
+      "intoPipe": "放入 {pipe}",
+      "popoutHint": "松开可独立弹窗",
+      "popout": "独立弹窗",
+      "popoutKinds": {
+        "pip": "画中画",
+        "layer": "布局内图层",
+        "window": "新窗口",
+        "tab": "新标签页"
+      }
     },
     "pipeHueColors": {
       "red": "红",
@@ -638,6 +646,11 @@
           "label": "编辑器: CodeMirror",
           "hint": "切换新 JS shell 的编辑器：可用时 CodeMirror 6 ↔ 回退原生纯文本 textarea",
           "category": "视图"
+        },
+        "input-exclusive": {
+          "label": "独占输入",
+          "hint": "为当前活动窗格切换运行时独占输入",
+          "category": "窗格"
         }
       },
       "scenario": {
@@ -740,7 +753,7 @@
         "ariaLabel": "筛选快捷键"
       },
       "reset": "全部重置",
-      "note": "精简默认键位：Alt+T 添加窗格、Alt+Q 移除窗格、Alt+Shift+Q 移除管道、Alt+Z / Alt+Shift+Z 撤销/重做、Alt+H 历史、Alt+R 新建标签页、Alt+W 流模式 scroll/tabs、Alt+Shift+R 随机分组标签/颜色、Alt+Shift+T 标签栏循环、Alt+L 叠层、Alt+Shift+L 图层、Alt+PageUp/PageDown 图层、Alt+P 浮出、Alt+/ 快捷键、F1 帮助。Ctrl+Shift+Enter 切换运行时独占输入。demo 动作在同组合上优先于布局导航；可在此重绑并持久化；输入框、textarea 与编辑器内自动让键。",
+      "note": "精简默认键位：Alt+T 添加窗格、Alt+Q 移除窗格、Alt+Shift+Q 移除管道、Alt+Z / Alt+Shift+Z 撤销/重做、Alt+H 历史、Alt+R 新建标签页、Alt+W 流模式 scroll/tabs、Alt+Shift+R 随机分组标签/颜色、Alt+Shift+T 标签栏循环、Alt+L 叠层、Alt+Shift+L 图层、Alt+PageUp/PageDown 图层、Alt+P 浮出、Alt+/ 快捷键、F1 帮助。Ctrl+Shift+Enter 切换运行时独占输入（可在此 Keys 列表重绑）。仅复制 JSON、导入、主题、密度保留为“未分配”行；其余工具栏/弹出动作不再列入快捷键行。demo 动作在同组合上优先于布局导航；可在此重绑并持久化；输入框、textarea 与编辑器内自动让键。",
       "empty": "没有匹配此筛选的快捷键。",
       "key": {
         "title": "点击后按下按键组合（Esc 取消）",
@@ -793,7 +806,7 @@
           "escape": "取消拖拽/调整大小，关闭面板",
           "toggles": "Alt+L 叠层 · Alt+Shift+L 图层 · Alt+Shift+T 标签栏 · Alt+W 流模式 · Alt+Shift+R 随机分组 · F1 帮助 · Alt+/ 快捷键",
           "addClose": "Alt+T 添加窗格 · Alt+Q 关闭窗格 · Alt+Shift+Q 关闭管道 · Alt+R 新建标签页 · Alt+H 历史",
-          "panes": "历史与偏好位于根设置；Alt+R 新建标签页；Ctrl+Shift+Enter 切换活动窗格的运行时独占输入。",
+          "panes": "历史与偏好位于根设置；Alt+R 新建标签页；Ctrl+Shift+Enter 切换活动窗格的运行时独占输入（可在 Keys 的“独占输入”行重绑；活动边框使用 --layout-exclusive-color）。",
           "undo": "Alt+Z / Alt+Shift+Z 撤销/重做（焦点变化不计入撤销步骤）· Alt+/ 打开快捷键设置面板",
           "editor": "CodeMirror shell 编辑器：Ctrl/Cmd+Enter 运行代码；Shift+Backspace 删除光标所在整行（含换行）；Alt+Space 打开补全列表（Ctrl/Cmd+Space 仍可用）。这些可实时改键的命令列在 Keys（Alt+/）的 CodeMirror 分区中。"
         },

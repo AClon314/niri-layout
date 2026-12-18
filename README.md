@@ -135,7 +135,7 @@ const handle = mountLayout(document.querySelector("#layout")!, {
 - **layout 最优先（默认）**：布局快捷键/手势先处理，例如 `Alt+ArrowLeft` 被布局消费，不触发浏览器后退，也不传给 pane 内子应用。
 - **host 最优先**：布局不拦截快捷键/手势；浏览器可原生处理 `Alt+ArrowLeft` 后退、F5 刷新等（事件不 `preventDefault`）。
 - **pane 最优先**：布局跳过快捷键与 pane body 手势，等价于独占输入；iframe/游戏直接接收原始输入。
-- 运行时还可用 `handle.controls.setInputExclusive(bool)` / `toggleInputExclusive()` / `inputExclusive` 切换独占模式；DOM 默认快捷键为 **`Ctrl+Shift+Enter`**（可用 `interaction.exclusiveShortcut` 改绑或设为 `null` 禁用）。
+- 运行时还可用 `handle.controls.setInputExclusive(bool)` / `toggleInputExclusive()` / `inputExclusive` 切换独占模式；DOM 默认快捷键为 **`Ctrl+Shift+Enter`**（宿主可用 `interaction.exclusiveShortcut` 改绑或设为 `null` 禁用；demo 把它作为 Keys 中的 **Exclusive input / 独占输入** 动作，默认 `Ctrl+Shift+Enter`，可重绑/清除/重置并持久化）。启用时 `.nl-root[data-input-exclusive="true"]`，active pane 的内外边框改用可覆盖 token **`--layout-exclusive-color`**（三套主题分别给出 OKLCH 值）；`--layout-transition` 驱动颜色渐变，`data-camera-motion="off"` / `prefers-reduced-motion` 时立即切换。
 
 ### 新管道自动身份（颜色 + pipeName）
 
@@ -225,9 +225,9 @@ mountLayout(el, {
 
 - **激活**：`handle.controls.activate(target, options)` 是统一激活原语（Pane 或 Pipe；`camera: "none" | "nearest" | "start" | "center"`，`focusDom`、`emitCommand`、`closeSettings`）。点击窗格仅聚焦激活，不自动滚动。
 - **分割条**：默认不可见但始终可交互；悬停/拖动时真实节点本地 `::after` 显示虚线/渐变高亮与连体 resize bbox（无 JS overlay）。长按松手在 `extend ↔ resize` 切换全局模式；双击在 `fit ↔ maxLength` 切换；末尾 trailing edge 仅 extend。子节点交叉轴小于父 pipe 可见盒（或根 pipe 仅有一个可见子节点）时，额外出现下方（x 流）/右侧（y 流）交叉轴边缘，拖拽/方向键/Home/End 调整该节点 `crossSize`（`resize-nodes` 单步 undo，带 ARIA 值）。
-- **拖拽**：`label` 紧凑标题 chip 或 `element` 整棵 DOM 克隆预览；4px 阈值；拖出布局调用 `onDragOut`，默认 `"pip"` 时 demo 打开 Document PiP（不支持时回退）；`wrap-pane`/`group-panes`/`move-pane` 保持单次 undo 与尺寸记忆。
+- **拖拽**：`label` 紧凑标题 chip 或 `element` 整棵 DOM 克隆预览；4px 阈值；拖出布局调用 `onDragOut`，默认 `"pip"` 时 demo 打开 Document PiP（不支持时回退）；`wrap-pane`/`group-panes`/`move-pane` 保持单次 undo 与尺寸记忆。当指针真正离开布局根且解析后的 `dragOutPopout !== "none"` 时，DOM 适配器内置在布局内显示高对比提示 **`.nl-popout-hint`**（主文案 `松开可独立弹窗` / `Release to pop out` + 当前方式标签，如画中画/新窗口/新标签页，带 `data-drop-kind="popout"`/`data-popout`）；`"none"` 或普通布局内目标不显示，拖回布局内或结束立即移除。该提示属于 builtin 交互能力，demo 只提供 `onDragOut` 实现。
 - **Drop 视觉**：不整块涂色；edge 插入线（4px + 端点 caps/halo）、pipe body/空目标指针旁 `.nl-drop-hint`、内层菱形/外层 X 楔形；均带 `data-drop-*` 语义属性并支持 forced-colors/reduced-motion。
-- **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。**设置 pipe 的 tabs 栏跟随被设置 pipe 的解析 `stripPosition`（bottom / top / left / right）**：左右时变为竖排侧栏，内容区相应收窄；tabs 模式的方向键导航/重排/自动滚动也按轴适配。目标 `stripPosition=left` 时设置面板紧跟左侧条带（不再整体被挤到右侧），right 保持贴右。**设置 pipe 内各分区全量展示：`nl-settings-pane`、标签树、历史列表、快捷键列表等均不设 `max-height`/内部滚动**，由外层设置管道原生滚动、底部 tabs 快速跳转；字号与间距统一走 layout 字号/间距 token（header/body/表单/列表随密度缩放；宿主偏好和 pane 内 mock 内容同样使用 `--layout-font-size*` / `--ui-font*`，无写死 px）。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。
+- **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。**设置 pipe 的 tabs 栏跟随被设置 pipe 的解析 `stripPosition`（bottom / top / left / right）**：左右时变为竖排侧栏，内容区相应收窄；tabs 模式的方向键导航/重排/自动滚动也按轴适配。目标 `stripPosition=left` 时设置面板紧跟左侧条带（不再整体被挤到右侧），right 保持贴右。**设置 pipe 内各分区全量展示：`nl-settings-pane`、标签树、历史列表、快捷键列表等均不设 `max-height`/内部滚动**，由外层设置管道原生滚动、底部 tabs 快速跳转；在 `flow: scroll ↔ tabs` 切换时保留当前可见分区与相对滚动偏移（scroll 模式下按当前顶部锚点 pane 计算，tabs 模式下保留单 pane 内滚动位置；切回 scroll 时重定位到同一 pane 槽位 + 相对偏移），不跳到别的 pane；tabs 模式下显式点击 chip 切换到某分区时该分区回到顶部。字号与间距统一走 layout 字号/间距 token（header/body/表单/列表随密度缩放；宿主偏好和 pane 内 mock 内容同样使用 `--layout-font-size*` / `--ui-font*`，无写死 px）。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。
 - **滚动记忆**：根设置面板会在关闭/切换 pipe 设置后临时记忆滚动位置，下次重新打开恢复；显式跳转某个 tab 则不恢复旧偏移而滚动到目标 tab。
 - **Pop-out**：`openSurface` / `mountPopoutPage` 支持 `layer`（文档内临时 carrier 层）、`pip`（Document PiP 同 realm 挂载）、`window`/`tab`（`BroadcastChannel` 批量命令桥接，主窗口校验并原子 undo）；关闭恢复分支到原槽位/尺寸，导出/存储会剔除 carrier 层。
 - **主题/密度/相机**：三套主题（`auto` 跟随 `prefers-color-scheme`、`day` 水墨、`night` OLED、`warm` 护眼）、密度（`auto`/`compact`/`default`/`touch`）；公开 CSS 变量覆盖仍生效。相机滚动动画可配置并由用户输入打断，遵守 `prefers-reduced-motion`。
@@ -252,11 +252,12 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 | 叠层显示/隐藏 | `Alt+L` |
 | 图层 z 栈面板 | `Alt+Shift+L` |
 | 浮出图层弹出（拖动出布局默认 PiP） | `Alt+P` |
-| 复制 JSON / 导入 JSON / 主题 / 密度 / 拖拽预览 / 编辑器切换 / 添加管道 / 重置 | 未分配（工具栏按钮仍可点击） |
+| 独占输入（运行时输入独占） | `Ctrl+Shift+Enter`（可在 Keys 重绑；绑定失效时仍可用 `handle.controls.toggleInputExclusive()`） |
+| 复制 JSON / 导入 JSON / 主题 / 密度 | 未分配（仅这 4 个未分配动作显示在 Keys；工具栏按钮仍可点击） |
 | 快捷键设置 / 帮助 | `Alt+/` / `F1` |
 | CodeMirror：运行 / 删除当前行 / 补全 | `Ctrl+Enter`（`Mod+Enter`）/ `Shift+Backspace` / `Alt+Space` |
 
-> 说明：原按键需求中 `Alt+T`（添加窗格）与 `Alt+t`（流模式）在规范化组合键中冲突（大小写不敏感）；这里保留 `Alt+T` 给添加窗格，将流模式设为 `Alt+W`。空布局提示（NO PANES）里的“或按…”会实时读取当前 `add-pane`/新建标签页键位（重绑/清除后同步更新）。恢复出厂设置是 `reset-layout` 命令，可直接撤销/重做。
+> 说明：原按键需求中 `Alt+T`（添加窗格）与 `Alt+t`（流模式）在规范化组合键中冲突（大小写不敏感）；这里保留 `Alt+T` 给添加窗格，将流模式设为 `Alt+W`。空布局提示（NO PANES）里的“或按…”会实时读取当前 `add-pane`/新建标签页键位（重绑/清除后同步更新）。恢复出厂设置是 `reset-layout` 命令，可直接撤销/重做。Keys 列表不再列出无快捷键的工具栏/弹出动作（添加管道、重置、PiP/新窗口/新标签页弹出、拖拽预览、编辑器切换），只保留上述 4 个未分配动作与可配置的独占输入行。
 
 核心布局导航仍保留 `Alt+Arrow`、`Alt+H/J/K/L` 等（见 `@niri-layout/core` 的 `LAYOUT_KEYBINDINGS`）；与 demo 动作同组合时 demo 动作优先。
 

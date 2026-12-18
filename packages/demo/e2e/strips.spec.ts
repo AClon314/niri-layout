@@ -184,6 +184,8 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
   await page.mouse.move(60, 40, { steps: 12 });
   await expect(page.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
   await expect(page.locator(".nl-drag-ghost")).toContainText("new group");
+  // dragOutPopout=none keeps in-layout detach semantics (no pop-out cue).
+  await expect(page.locator(".nl-popout-hint")).toHaveCount(0);
   await page.mouse.up();
 
   await expect.poll(async () => (await shape(page)).pipes).toBe(before.pipes + 1);

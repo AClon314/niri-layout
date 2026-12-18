@@ -1592,9 +1592,19 @@ interface ToolbarAction {
   defaultKeys: string[];
   run: () => void;
   enabled?: () => boolean;
+  /** False: toolbar/shell action without a row in the Keys settings list. */
+  inKeys?: boolean;
 }
 
 const actionKeys = (id: string): string[] => [...(DEFAULT_ACTION_KEYS[id] ?? [])];
+
+/** Runtime exclusive-input toggle (rebindable through the Keys panel). */
+function toggleInputExclusiveAction(): void {
+  if (!handle) return;
+  handle.controls.toggleInputExclusive();
+  lastCommand = `input-exclusive · ${handle.controls.inputExclusive ? "on" : "off"}`;
+  renderStatus();
+}
 
 const ACTIONS: readonly ToolbarAction[] = [
   {
@@ -1611,6 +1621,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Insert a new scrolling pipe with a pane",
     category: "Layout",
     defaultKeys: actionKeys("add-pipe"),
+    inKeys: false,
     run: addPipe,
   },
   {
@@ -1665,7 +1676,8 @@ const ACTIONS: readonly ToolbarAction[] = [
     defaultKeys: actionKeys("shell-pane"),
     run: addShellPane,
   },
-  { id: "reset", label: "Reset", hint: "Reset to the seed workbench", category: "Layout", defaultKeys: actionKeys("reset"), run: resetDemo },
+  { id: "reset", label: "Reset", hint: "Reset to the seed workbench", category: "Layout", defaultKeys: actionKeys("reset"),
+    inKeys: false, run: resetDemo },
   {
     id: "pipe-flow",
     label: "Flow: scroll",
@@ -1683,6 +1695,15 @@ const ACTIONS: readonly ToolbarAction[] = [
     defaultKeys: actionKeys("group-meta"),
     run: cycleGroupMeta,
     enabled: () => activePipeOf(history.doc) !== null,
+  },
+  {
+    id: "input-exclusive",
+    label: "Exclusive input",
+    hint: "Toggle runtime exclusive input for the active pane",
+    category: "Panes",
+    defaultKeys: actionKeys("input-exclusive"),
+    run: toggleInputExclusiveAction,
+    enabled: () => Boolean(handle),
   },
   {
     id: "copy",
@@ -1756,6 +1777,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Pop out: overlay layer in a Document Picture-in-Picture window",
     category: "Pop out",
     defaultKeys: actionKeys("popout-pip"),
+    inKeys: false,
     run: () => openPopout("pip"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1765,6 +1787,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Pop out: overlay layer in a separate window (BroadcastChannel bridge)",
     category: "Pop out",
     defaultKeys: actionKeys("popout-window"),
+    inKeys: false,
     run: () => openPopout("window"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1774,6 +1797,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Pop out: overlay layer in a browser tab (BroadcastChannel bridge)",
     category: "Pop out",
     defaultKeys: actionKeys("popout-tab"),
+    inKeys: false,
     run: () => openPopout("tab"),
     enabled: () => overlayExists(history.doc),
   },
@@ -1799,6 +1823,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone",
     category: "View",
     defaultKeys: actionKeys("drag-preview"),
+    inKeys: false,
     run: cycleDragPreview,
   },
   {
@@ -1807,6 +1832,7 @@ const ACTIONS: readonly ToolbarAction[] = [
     hint: "Toggle shell editor for new JS shells: CodeMirror 6 when available ↔ plain native textarea fallback",
     category: "View",
     defaultKeys: actionKeys("shell-editor"),
+    inKeys: false,
     run: cycleShellEditor,
   },
   {
@@ -1854,7 +1880,7 @@ const EDITOR_SHORTCUTS: readonly ShortcutDefinition[] = [
 ];
 
 const shortcutDefinitions: ShortcutDefinition[] = [
-  ...ACTIONS.map((action) => ({
+  ...ACTIONS.filter((action) => action.inKeys !== false).map((action) => ({
     id: action.id,
     title: action.label === "↶" ? "Undo" : action.label === "↷" ? "Redo" : action.label,
     category: action.category,
@@ -2698,7 +2724,9 @@ handle = mountLayout(layoutEl, {
     theme: themeMode,
     density: densityMode,
   },
-  interaction: INTERACTION,
+  // The demo shortcut registry owns the configurable exclusive-input toggle
+  // (Keys panel); disable the adapter's built-in default on the main window.
+  interaction: { ...INTERACTION, exclusiveShortcut: null },
   callbacks: {
     onThemeChange(theme, mode) {
       applyDocumentTheme(theme, mode);
@@ -3060,7 +3088,6 @@ function shortcutsAllowedByPriority(): boolean {
 window.addEventListener(
   "keydown",
   (event) => {
-    if (!shortcutsAllowedByPriority()) return;
     const target = event.target;
     const typing =
       target instanceof HTMLElement &&
@@ -3070,6 +3097,9 @@ window.addEventListener(
     if (!actionId) return;
     const action = actionById.get(actionId);
     if (!action || (action.enabled && !action.enabled())) return;
+    // Exclusive-input toggle stays available while exclusive mode is on (and
+    // regardless of priority) so it can always be turned back off.
+    if (actionId !== "input-exclusive" && !shortcutsAllowedByPriority()) return;
     event.preventDefault();
     event.stopPropagation();
     action.run();

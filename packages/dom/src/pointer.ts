@@ -238,6 +238,7 @@ interface NodeDragState {
   indicatorParent: HTMLElement | null;
   highlighted: HTMLElement | null;
   hint: HTMLElement | null;
+  popoutHint: HTMLElement | null;
   target: DropTarget | null;
   hoist: boolean;
 }
@@ -1180,6 +1181,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       indicatorParent: null,
       highlighted: null,
       hint: null,
+      popoutHint: null,
       target: null,
       hoist: false,
     };
@@ -1240,12 +1242,18 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     return pipeId !== nodeId && !isAncestor(docNow, nodeId, pipeId);
   }
 
-  function setDragGhostDetach(state: NodeDragState, detach: boolean): void {
+  function setDragGhostDetach(
+    state: NodeDragState,
+    detach: boolean,
+    popout: "layer" | "pip" | "window" | "tab" | null = null,
+  ): void {
     const ghost = state.ghost;
     if (!ghost) return;
     ghost.classList.toggle("is-detach", detach);
     if (ghost.classList.contains("is-element")) return;
-    const detachLabel = t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
+    const detachLabel = popout
+      ? `${t("dom.drop.popout")} · ${t(`dom.drop.popoutKinds.${popout}`)}`
+      : t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
     ghost.textContent = detach ? `${state.label} · ${detachLabel}` : state.label;
   }
 
@@ -1337,6 +1345,39 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function hideDragHint(state: NodeDragState): void {
     state.hint?.remove();
     state.hint = null;
+  }
+
+  function hidePopoutHint(state: NodeDragState): void {
+    state.popoutHint?.remove();
+    state.popoutHint = null;
+  }
+
+  function showPopoutHint(
+    state: NodeDragState,
+    popout: "layer" | "pip" | "window" | "tab",
+  ): void {
+    let hint = state.popoutHint;
+    if (!hint) {
+      hint = doc.createElement("div");
+      hint.className = "nl-popout-hint";
+      hint.setAttribute("aria-hidden", "true");
+      hint.dataset.dropKind = "popout";
+      const icon = doc.createElement("span");
+      icon.className = "nl-popout-hint-icon";
+      icon.textContent = "↗";
+      const text = doc.createElement("span");
+      text.className = "nl-popout-hint-text";
+      const kind = doc.createElement("span");
+      kind.className = "nl-popout-hint-kind";
+      hint.append(icon, text, kind);
+      host.root.appendChild(hint);
+      state.popoutHint = hint;
+    }
+    hint.dataset.popout = popout;
+    const text = hint.querySelector<HTMLElement>(".nl-popout-hint-text");
+    const kind = hint.querySelector<HTMLElement>(".nl-popout-hint-kind");
+    if (text) text.textContent = t("dom.drop.popoutHint");
+    if (kind) kind.textContent = t(`dom.drop.popoutKinds.${popout}`);
   }
 
   function ensureDragHint(
@@ -1681,24 +1722,35 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
     const target = resolveDragTarget(state, pointerX, pointerY);
     state.target = target;
+    const detachPopout =
+      target?.kind === "detach" ? resolveDragOutPopout(host.getDoc()) : "none";
+    const detachPopoutKind =
+      detachPopout === "none" ? null : (detachPopout as "layer" | "pip" | "window" | "tab");
     if (!target) announce("");
-    else if (target.kind === "detach") announce(t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane"));
-    else if (target.kind === "strip" || target.kind === "pipe") {
+    else if (target.kind === "detach") {
+      announce(
+        detachPopoutKind
+          ? t("dom.drop.popoutHint")
+          : t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane"),
+      );
+    } else if (target.kind === "strip" || target.kind === "pipe") {
       const pipe = host.getDoc().nodes[target.parentId];
       const pipeName = pipe?.kind === "pipe" ? (pipe.label ?? pipe.id) : target.parentId;
       announce(t("dom.drop.intoPipe", { pipe: pipeName }));
     } else announce(paneDropText(state, target, host.getDoc()));
-    host.root.classList.remove("is-detaching");
+    host.root.classList.remove("is-detaching", "is-detaching-popout");
     setDragGhostDetach(state, false);
     // Keep indicator/line/hint elements alive across frames; only remove the
     // visuals the current target does not use.
     let keepLine = false;
     let keepIndicator = false;
     let keepHint = false;
+    let keepPopoutHint = false;
     const trimVisuals = (): void => {
       if (!keepLine) removeDragDropLine(state);
       if (!keepIndicator) removeDragIndicator(state);
       if (!keepHint) hideDragHint(state);
+      if (!keepPopoutHint) hidePopoutHint(state);
     };
 
     if (!target) {
@@ -1710,8 +1762,16 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (target.kind === "detach") {
       highlightDrag(state, null);
       host.root.classList.add("is-detaching");
-      setDragGhostDetach(state, true);
       stopAutoScroll();
+      if (detachPopoutKind) {
+        host.root.classList.add("is-detaching-popout");
+        setDragGhostDetach(state, true, detachPopoutKind);
+        showPopoutHint(state, detachPopoutKind);
+        keepPopoutHint = true;
+      } else {
+        setDragGhostDetach(state, true);
+        hidePopoutHint(state);
+      }
       trimVisuals();
       return;
     }
@@ -1930,8 +1990,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     removeDragDropLine(state);
     removeDragIndicator(state);
     hideDragHint(state);
+    hidePopoutHint(state);
     state.highlighted?.classList.remove("is-drop-target");
-    host.root.classList.remove("is-detaching");
+    host.root.classList.remove("is-detaching", "is-detaching-popout");
     state.grabEl.classList.remove("is-drag-source");
     host.setDragging(false);
     if (!state.started) return;

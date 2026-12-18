@@ -57,6 +57,7 @@ const NIGHT_THEME = `
   --layout-pane-header-fg: oklch(0.7634 0.0199 255.56);
   --layout-tab-bg: oklch(0.1344 0 0);
   --layout-accent: oklch(0.7478 0.1357 248.99);
+  --layout-exclusive-color: oklch(0.76 0.16 305);
   --_nl-tab-active-mix: 26%;
   --_nl-settings-active-mix: 26%;
   --_nl-splitter-mix: 22%;
@@ -78,6 +79,7 @@ const WARM_THEME = `
   --layout-pane-header-fg: oklch(0.528 0.0428 81.18);
   --layout-tab-bg: oklch(0.9129 0.0397 86.06);
   --layout-accent: oklch(0.5516 0.1068 68.89);
+  --layout-exclusive-color: oklch(0.52 0.16 305);
   --_nl-tab-active-mix: 13%;
   --_nl-settings-active-mix: 25%;
   --_nl-splitter-mix: 24%;
@@ -146,6 +148,7 @@ export const LAYOUT_STYLES = `
   --layout-pane-header-fg: oklch(0.3867 0 0);
   --layout-tab-bg: oklch(0.9491 0 0);
   --layout-accent: oklch(0.1776 0 0);
+  --layout-exclusive-color: oklch(0.55 0.2 305);
 
   /* Theme tier 2: derived tokens are computed once from those seeds (or from
      host overrides of the public seeds) in the same OKLab family. */
@@ -740,7 +743,8 @@ export const LAYOUT_STYLES = `
     forced-color-adjust: none;
     background: Highlight;
   }
-  .nl-root .nl-drop-hint {
+  .nl-root .nl-drop-hint,
+  .nl-root .nl-popout-hint {
     forced-color-adjust: none;
     border: 2px solid Highlight;
   }
@@ -789,7 +793,8 @@ export const LAYOUT_STYLES = `
   box-shadow: inset 0 0 0 1px var(--layout-pane-border);
   transform: translate3d(0, 0, 0);
   transition: transform var(--layout-transition) var(--layout-camera-easing),
-    border-color 120ms ease, box-shadow 120ms ease;
+    border-color var(--layout-transition) var(--layout-camera-easing),
+    box-shadow var(--layout-transition) var(--layout-camera-easing);
   will-change: transform;
 }
 .nl-root .nl-pane:focus-visible { outline: 2px solid var(--layout-accent); outline-offset: -2px; }
@@ -811,6 +816,16 @@ export const LAYOUT_STYLES = `
   box-sizing: border-box;
   border: 1px solid var(--layout-accent);
   border-radius: var(--layout-radius);
+  transition: border-color var(--layout-transition) var(--layout-camera-easing);
+}
+/* Runtime exclusive input: active pane border uses the dedicated configurable
+   token, transitioning smoothly when CSS motion is enabled. */
+.nl-root[data-input-exclusive="true"] .nl-pane.is-active {
+  border-color: var(--layout-exclusive-color);
+  box-shadow: 0 0 0 var(--layout-active-border-width, 3px) var(--layout-exclusive-color);
+}
+.nl-root[data-input-exclusive="true"] .nl-pane.is-active::before {
+  border-color: var(--layout-exclusive-color);
 }
 .nl-root .nl-pane.is-active:focus-visible { outline: 0; }
 /* Edge hover / drag highlight overlays (inside the parent pipe track):
@@ -1811,17 +1826,21 @@ export const LAYOUT_STYLES = `
 .nl-root.is-resizing * { user-select: none !important; }
 .nl-root.is-resizing .nl-pipe,
 .nl-root.is-resizing .nl-pane,
+.nl-root.is-resizing .nl-pane::before,
 .nl-root.is-dragging .nl-pipe,
-.nl-root.is-dragging .nl-pane { transition: none !important; }
+.nl-root.is-dragging .nl-pane,
+.nl-root.is-dragging .nl-pane::before { transition: none !important; }
 /* Camera motion off: no scroll tween and no transform transitions. */
 .nl-root[data-camera-motion="off"] .nl-pipe,
 .nl-root[data-camera-motion="off"] .nl-pane,
+.nl-root[data-camera-motion="off"] .nl-pane::before,
 .nl-root[data-camera-motion="off"] .nl-layer,
 .nl-root[data-camera-motion="off"] .nl-drop-indicator,
 .nl-root[data-camera-motion="off"] .nl-drop-line { transition: none !important; }
 .nl-root[data-camera-motion="off"] .nl-single-tab-group-members,
 .nl-root[data-camera-motion="off"] .nl-single-tab-proxy,
-.nl-root[data-camera-motion="off"] .nl-single-tab-group-chevron { animation: none !important; transition: none !important; }
+.nl-root[data-camera-motion="off"] .nl-single-tab-group-chevron,
+.nl-root[data-camera-motion="off"] .nl-popout-hint { animation: none !important; transition: none !important; }
 
 .nl-root .nl-drop-indicator {
   position: absolute;
@@ -2020,10 +2039,63 @@ export const LAYOUT_STYLES = `
   color: var(--layout-fg, oklch(0.1776 0 0));
 }
 
+/* Built-in drag-out pop-out cue rendered inside the layout when dragging a
+   pane/pipe outside the root and dragOutPopout is not "none". */
+.nl-root .nl-popout-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 2px solid var(--layout-accent);
+  border-radius: var(--layout-radius);
+  background: color-mix(in oklab, var(--layout-accent) 16%, var(--layout-pane-bg));
+  color: var(--layout-fg);
+  box-shadow:
+    0 14px 36px -14px oklch(0 0 0 / 0.55),
+    0 0 0 4px color-mix(in oklab, var(--layout-accent) 24%, transparent);
+  font: 600 var(--layout-font-size) / 1.35 var(--layout-font-family);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: nl-popout-hint-in 140ms ease-out;
+}
+.nl-root .nl-popout-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--layout-control-size) - 10px);
+  height: calc(var(--layout-control-size) - 10px);
+  border-radius: 50%;
+  background: var(--layout-accent);
+  color: var(--layout-pane-bg);
+  font-size: var(--layout-font-size-sm);
+  line-height: 1;
+}
+.nl-root .nl-popout-hint-kind {
+  padding: 2px 6px;
+  border: 1px solid color-mix(in oklab, var(--layout-accent) 55%, var(--layout-pane-border));
+  border-radius: var(--layout-radius);
+  color: color-mix(in oklab, var(--layout-fg) 75%, var(--layout-accent));
+  font-size: var(--layout-font-size-xs);
+  font-weight: 500;
+  opacity: .9;
+}
+@keyframes nl-popout-hint-in {
+  from { opacity: 0; transform: translate(-50%, -46%) scale(.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nl-root .nl-layer,
   .nl-root .nl-pipe,
   .nl-root .nl-pane,
+  .nl-root .nl-pane::before,
+  .nl-root .nl-popout-hint,
   .nl-root .nl-drop-indicator,
   .nl-root .nl-drop-line,
   .nl-root .nl-pipe-strip-tab,

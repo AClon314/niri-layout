@@ -1748,16 +1748,42 @@ test("settings pipe preserves scroll on updates, syncs active tab while scrollin
   await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveClass(/is-active/);
 
   // flow:tabs on the configured pipe switches the embedded settings pipe to
-  // the same tabs presentation: only the active settings pane is visible and
-  // clicking chips swaps panes without scrolling.
+  // the same tabs presentation while keeping the current visible pane and its
+  // relative scroll offset instead of jumping to another pane.
   await settings.locator('[data-settings-embed-tab="fields"]').click();
-  await settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]').check();
-  await page.waitForTimeout(100);
+  const beforeFlowSwitch = await settings
+    .locator(".nl-pipe-settings-pipe > .nl-pipe-body")
+    .evaluate((body) => {
+      const pane = body.querySelector<HTMLElement>(
+        '.nl-settings-pane[data-settings-panel="fields"]',
+      )!;
+      const delta = pane.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      body.scrollTop += delta + 320;
+      return { relative: 320 };
+    });
+  await page.waitForTimeout(80);
+  const setFlow = async (value: "scroll" | "tabs") => {
+    await settings
+      .locator(`input[type="radio"][data-settings-field="flow"][value="${value}"]`)
+      .evaluate((el) => {
+        const input = el as HTMLInputElement;
+        input.checked = true;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await page.waitForTimeout(140);
+  };
+  await setFlow("tabs");
   const inner = settings.locator(".nl-pipe-settings-pipe");
   await expect(inner).toHaveAttribute("data-flow-mode", "tabs");
   await expect(settings.locator('[data-settings-panel="fields"]')).toBeVisible();
+  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveClass(/is-active/);
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeHidden();
   await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(4);
+  const tabsOffset = await settings
+    .locator(".nl-pipe-settings-pipe > .nl-pipe-body")
+    .evaluate((body) => body.scrollTop);
+  expect(Math.abs(tabsOffset - beforeFlowSwitch.relative)).toBeLessThan(10);
+  // Explicit tab chip clicks in tabs mode jump that pane to its top.
   await settings.locator('[data-settings-embed-tab="keys"]').click();
   await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
   await expect(settings.locator('[data-settings-panel="fields"]')).toBeHidden();
@@ -1765,13 +1791,30 @@ test("settings pipe preserves scroll on updates, syncs active tab while scrollin
     "scrollTop",
     0,
   );
-  // Back to scroll restores all stacked panes.
+  // Back to scroll restores all stacked panes and keeps the same visual spot.
   await settings.locator('[data-settings-embed-tab="fields"]').click();
-  await settings.locator('input[type="radio"][data-settings-field="flow"][value="scroll"]').check();
-  await page.waitForTimeout(100);
+  const tabsVisual = await settings
+    .locator(".nl-pipe-settings-pipe > .nl-pipe-body")
+    .evaluate((body) => {
+      body.scrollTop = 260;
+      const pane = body.querySelector<HTMLElement>('.nl-settings-pane[data-settings-panel="fields"]')!;
+      return pane.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    });
+  await setFlow("scroll");
   await expect(inner).toHaveAttribute("data-flow-mode", "scroll");
   await expect(settings.locator(".nl-settings-pane.is-tab-hidden")).toHaveCount(0);
-  await expect(settings.locator('[data-settings-panel="keys"]')).toBeVisible();
+  await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveClass(/is-active/);
+  const scrollState = await settings
+    .locator(".nl-pipe-settings-pipe > .nl-pipe-body")
+    .evaluate((body) => {
+      const pane = body.querySelector<HTMLElement>('.nl-settings-pane[data-settings-panel="fields"]')!;
+      return {
+        scrollTop: body.scrollTop,
+        visual: pane.getBoundingClientRect().top - body.getBoundingClientRect().top,
+      };
+    });
+  expect(scrollState.scrollTop).toBeGreaterThan(260);
+  expect(Math.abs(scrollState.visual - tabsVisual)).toBeLessThan(12);
 });
 
 

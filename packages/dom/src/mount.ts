@@ -1380,7 +1380,14 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const panel = record?.kind === "pipe" ? record.settings : null;
       if (panel) {
         syncSettingsActive(panel, nextTab);
-        scrollSettingsTab(panel, nextTab);
+        if (settingsFlowMode(panel) === "tabs") {
+          const body = panel.querySelector<HTMLElement>(
+            ".nl-pipe-settings-pipe > .nl-pipe-body",
+          );
+          if (body) body.scrollTop = 0;
+        } else {
+          scrollSettingsTab(panel, nextTab);
+        }
       }
       embedTab.focus({ preventScroll: true });
       return;
@@ -2538,6 +2545,46 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       { id: "fields", label: t("dom.settings.tabs.fields") },
       ...hostTabs.map((tab) => ({ id: tab.id, label: tab.label })),
     ];
+    // Capture the current scroll anchor / relative offset before a rebuild so
+    // switching flow between scroll-stack and tabs keeps the visible section
+    // and offset instead of jumping to another pane.
+    const prevFlowPipe = panel.querySelector<HTMLElement>(".nl-pipe-settings-pipe");
+    const previousSettingsFlow: "scroll" | "tabs" | null = prevFlowPipe
+      ? prevFlowPipe.dataset.flowMode === "tabs"
+        ? "tabs"
+        : "scroll"
+      : null;
+    let flowAnchorTab: string | null = null;
+    let flowAnchorOffset = 0;
+    if (prevFlowPipe && previousSettingsFlow) {
+      const prevBody = panel.querySelector<HTMLElement>(
+        ".nl-pipe-settings-pipe > .nl-pipe-body",
+      );
+      const prevPanes = Array.from(
+        panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]"),
+      );
+      if (prevBody && prevPanes.length > 0) {
+        if (previousSettingsFlow === "scroll") {
+          const bodyRect = prevBody.getBoundingClientRect();
+          const threshold = bodyRect.top + Math.min(48, Math.max(0, bodyRect.height * 0.2));
+          let anchor = prevPanes[0]!;
+          for (const pane of prevPanes) {
+            if (pane.getBoundingClientRect().top <= threshold) anchor = pane;
+            else break;
+          }
+          flowAnchorTab = anchor.dataset.settingsPanel ?? null;
+          const paneTop =
+            anchor.getBoundingClientRect().top - bodyRect.top + prevBody.scrollTop;
+          flowAnchorOffset = prevBody.scrollTop - paneTop;
+        } else {
+          flowAnchorTab = settingsActiveTab.get(record.id) ?? null;
+          flowAnchorOffset = prevBody.scrollTop;
+        }
+      }
+    }
+    if (flowAnchorTab && previousSettingsFlow === "scroll") {
+      settingsActiveTab.set(record.id, flowAnchorTab);
+    }
     let activeTab = settingsActiveTab.get(record.id) ?? "tabs";
     if (!allTabs.some((tab) => tab.id === activeTab)) activeTab = "tabs";
     settingsActiveTab.set(record.id, activeTab);
@@ -3194,16 +3241,35 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const nextInnerBody = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-pipe > .nl-pipe-body",
     );
-    const targetInnerScroll =
-      savedInnerScroll !== null
-        ? savedInnerScroll
-        : !skipScrollMemory && rememberedScroll
-          ? rememberedScroll.innerTop
-          : 0;
-    if (nextInnerBody && settingsFlow === "scroll") {
-      nextInnerBody.scrollTop = targetInnerScroll;
-    } else if (nextInnerBody) {
-      nextInnerBody.scrollTop = 0;
+    if (nextInnerBody) {
+      let targetInnerScroll: number;
+      if (savedInnerScroll === null) {
+        targetInnerScroll =
+          settingsFlow === "scroll" && !skipScrollMemory && rememberedScroll
+            ? rememberedScroll.innerTop
+            : 0;
+      } else if (previousSettingsFlow && previousSettingsFlow !== settingsFlow) {
+        if (settingsFlow === "scroll") {
+          const anchorPane = Array.from(
+            panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]"),
+          ).find((pane) => pane.dataset.settingsPanel === activeTab);
+          if (anchorPane) {
+            const paneTop =
+              anchorPane.getBoundingClientRect().top -
+              nextInnerBody.getBoundingClientRect().top +
+              nextInnerBody.scrollTop;
+            targetInnerScroll = paneTop + flowAnchorOffset;
+          } else {
+            targetInnerScroll = savedInnerScroll;
+          }
+        } else {
+          targetInnerScroll = flowAnchorOffset;
+        }
+      } else {
+        // Same flow: preserve the existing viewport offset in both modes.
+        targetInnerScroll = savedInnerScroll;
+      }
+      nextInnerBody.scrollTop = Math.max(0, targetInnerScroll);
     }
     const nextEmbedBody = panel.querySelector<HTMLElement>(
       ".nl-pipe-settings-embed > .nl-pipe-body",
