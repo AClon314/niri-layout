@@ -253,6 +253,23 @@
       "purple": "Purple"
     }
   },
+  "floating": {
+    "region": "Floating windows",
+    "defaultTitle": "Window",
+    "resize": "Resize window",
+    "actions": {
+      "minimize": "Minimize",
+      "maximize": "Maximize",
+      "restore": "Restore",
+      "close": "Close",
+      "popout": "Pop out",
+      "dockBack": "Dock back"
+    },
+    "dock": {
+      "region": "Minimized windows",
+      "restore": "Restore {title}"
+    }
+  },
   "shell": {
     "tag": "js",
     "runtime": {
@@ -651,6 +668,11 @@
           "label": "Exclusive input",
           "hint": "Toggle runtime exclusive input for the active pane",
           "category": "Panes"
+        },
+        "floating-windows": {
+          "label": "Floating",
+          "hint": "Toggle the optional floating-window overlay (Phase 2 demo)",
+          "category": "View"
         }
       },
       "scenario": {
@@ -838,7 +860,7 @@
         },
         "demo": {
           "title": "Demo",
-          "body": "Settings panel: root has tabs (标签页), preferences (偏好 merged layout fields + host prefs), history (历史), keys (快捷键) and import JSON (导入 JSON); other pipes expose tabs + preferences plus a Root settings link. Copy/Export JSON includes layout + preferences; drag-out defaults to PiP; pane type chooser puts built-ins shell/blank/iframe in row 1 and host types in row 2. Root settings remembers its scroll position when reopened."
+          "body": "Settings panel: root has tabs (标签页), preferences (偏好 merged layout fields + host prefs), history (历史), keys (快捷键) and import JSON (导入 JSON); other pipes expose tabs + preferences plus a Root settings link. Copy/Export JSON includes layout + preferences; drag-out defaults to PiP; pane type chooser puts built-ins shell/blank/iframe in row 1 and host types in row 2. Root settings remembers its scroll position when reopened. Floating windows live in the optional @niri-layout/floating package and are not part of LayoutDoc: the toolbar Floating button toggles the demo overlay (drag/resize/snap/maximize/keyboard, minimized dock preserving DOM, Dock back combined undo); Copy/Export JSON includes a top-level floating document and the demo persists it under its own storage key."
         }
       }
     },

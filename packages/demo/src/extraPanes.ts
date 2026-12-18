@@ -4,12 +4,25 @@
  * shell lives in the optional `@niri-layout/shell-web` and
  * `@niri-layout/shell-codemirror` packages.
  */
-import type { HistoryEntry, LayoutCommand, LayoutHistory } from "@niri-layout/core";
+import type { LayoutCommand } from "@niri-layout/core";
 
 export const DEMO_HISTORY_EVENT = "niri-demo:history";
 
+export interface DemoHistoryEntryView {
+  label?: string;
+  command?: LayoutCommand;
+  commands?: readonly unknown[];
+}
+
+export interface DemoHistoryView {
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly entries: readonly DemoHistoryEntryView[];
+  readonly futureEntries: readonly DemoHistoryEntryView[];
+}
+
 export interface HistoryPaneEnv {
-  history: LayoutHistory;
+  history: DemoHistoryView;
   describe(command: LayoutCommand): string;
   undo(): void;
   redo(): void;
@@ -34,8 +47,12 @@ function button(className: string, label: string): HTMLButtonElement {
   return node;
 }
 
-function entryLabel(entry: HistoryEntry, describe: (command: LayoutCommand) => string): string {
-  return entry.label ?? describe(entry.command);
+function entryLabel(
+  entry: DemoHistoryEntryView,
+  describe: (command: LayoutCommand) => string,
+): string {
+  if (entry.label !== undefined) return entry.label;
+  return entry.command ? describe(entry.command) : "floating";
 }
 
 export function renderHistoryPane(id: string, slot: HTMLElement, env: HistoryPaneEnv): (() => void) | void {

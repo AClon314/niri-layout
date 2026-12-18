@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { en_US, zh_CN, type Catalog } from "../src/index.ts";
 
-const TOP_LEVEL = ["meta", "dom", "shell", "completions", "demo"];
+const TOP_LEVEL = ["meta", "dom", "floating", "shell", "completions", "demo"];
 
 function flatten(value: unknown, prefix = ""): Map<string, unknown> {
   const out = new Map<string, unknown>();

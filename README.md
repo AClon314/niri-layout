@@ -19,6 +19,7 @@ Layer (z 栈；每层一个 niri 实例，可弹出 PiP / 新窗口 / 新标签)
 
 - `packages/core` `@niri-layout/core`：零依赖、无 DOM 的模型/几何/命令/历史/视图投影。
 - `packages/dom` `@niri-layout/dom`：原生 DOM 挂载与交互（仅依赖 core + 内部 i18n）。
+- `packages/floating` `@niri-layout/floating`：可选浮动窗口包（纯 `FloatingDoc`/几何/命令 + 独立 `/dom` 原生控制器；不依赖 core/dom，状态不进 `LayoutDoc`）。
 - `packages/i18n` `@niri-layout/i18n`：纯 JSON 中文/英文词典与零依赖 helper。
 - `packages/shell-web` `@niri-layout/shell-web`：可选 Web JS shell/编辑器宿主（零外部运行时依赖）。
 - `packages/shell-codemirror` `@niri-layout/shell-codemirror`：唯一允许引用 CodeMirror 6 的可选适配层（peerDependencies，动态 import）。
@@ -103,6 +104,7 @@ const handle = mountLayout(document.querySelector("#layout")!, {
 | 概念 | 说明 |
 | --- | --- |
 | **Layer** | z 栈中的独立 niri 实例：`rootId`、`activePaneId`、`visible?`（省略=true）、`detached?`。`layers` 数组顺序即 z（底→顶）；只有指向 live 层（`visible !== false && !detached`）的 `activeLayerId` 接收输入。隐藏层保留 DOM/状态但 `data-layer-hidden`、`inert`、`aria-hidden`、不可见且不命中；至少保留一个 live 层。无 `Layer.style`（视觉样式由 host/CSS 管理）。 |
+| **FloatingDoc**（可选） | 独立于 `LayoutDoc` 的浮动窗口文档：`windows` 数组顺序即 z（底→顶）、`focusedId`；`FloatingWindow` 有 `id`、`title?`、`paneType?`、`paneRef?`、`bounds`（始终存 normal 恢复矩形）、`state?: "normal" \| "minimized" \| "maximized"`、`minSize?`、`resizable?`、`draggable?`、`workAreaId?`。焦点永远为 `null` 或非最小化窗口；关闭/最小化 focused 自动回退最顶层剩余窗口。 |
 | **Pipe** | 同时是标签组与滚动隧道：`flowAxis: "x" \| "y"`，`flow: "scroll" \| "tabs"`，`label`（`pipeName`，默认 root `niri` / 嵌套 `Group N`），`color`，`children`。横向 root 永远显示 strip；非 root pipe 在 `children.length > 1` 时显示 strip。 |
 | **Pane** | 叶子窗格：`title`、`paneType`（宿主自定义字符串）、`size`、`crossSize`、`minWidth`/`minHeight`。 |
 | **Size** | `size` 沿父 pipe `flowAxis`：`number \| "fit" \| "fill"`；省略时使用父 pipe 的 `defaultLength`。`crossSize` 沿交叉轴：`number \| "fit" \| "fill" \| CSS 长度`（x 父默认 `100cqmin`，y 父默认 `"fill"`）。 |
@@ -236,6 +238,38 @@ mountLayout(el, {
 
 主题、ARIA、交互审计与调研细节见 [`docs/UX.md`](./docs/UX.md)。
 
+## 可选浮动窗口（`@niri-layout/floating`）
+
+经典堆叠浮动窗口是独立可选包（不依赖 core/dom，零第三方运行时依赖；内部 i18n 与 dom 一致）。它**不把窗口写入 `LayoutDoc`**：窗口位置、z 栈、最小化/最大化在 `FloatingDoc` 中；需要统一 undo 的宿主自己组合两份不可变快照（demo 的 `createDemoHistory` 即示例，单次拖拽/缩放/停靠回布局只产生一步 undo）。pop-out 仍复用 `Layer.detached`/`BroadcastChannel` 协议。
+
+- 纯入口 `@niri-layout/floating`：
+  - `FLOATING_VERSION`、`createFloatingDoc(windows, { focusedId? })`、`emptyFloatingDoc`、`cloneFloatingDoc`、`getFloatingWindow`、`nextFloatingWindowId`、`validateFloatingDoc`、`repairFloatingDoc`、`serializeFloatingDoc` / `deserializeFloatingDoc`；
+  - `applyFloatingCommand(doc, cmd)` 纯 reducer（非法/无变化返回同一引用）、`applyFloatingCommands`、`validateFloatingCommand`、`describeFloatingCommand`、`isFloatingFocusCommand`；
+  - 命令：`add-window`、`remove-window`、`focus-window`（raise + 恢复 minimized）、`blur-window`、`move-window-in-stack`、`set-window-bounds`、`set-window-state`、`update-window`；
+  - 几何：`resolveFloatingGeometry(doc, { workAreas? | getWorkArea?, minWidth?, minHeight? })` → `FloatingBox`（`rect` 为实际渲染矩形；maximized=工作区、normal 夹在工作区内且满足 `minSize`；minimized 仍保几何但 `visible:false`）、`clampFloatingRect`、`moveFloatingRect`、`resizeFloatingRect`（8 方向）、`resolveFloatingSnapTarget`（左右半屏 / 顶边最大化）。
+- DOM 入口 `@niri-layout/floating/dom`：
+  ```ts
+  const floating = mountFloating({
+    root: layoutHandle.element,           // 容器；overlay 追加为 .nl-floating-root
+    doc: floatingDoc,
+    renderWindow(windowId, slot, window) { // 返回 cleanup；最小化/移动保留 DOM
+      return renderMyContent(window, slot);
+    },
+    onCommand(cmd) { /* 宿主应用并 update(floatingDoc) */ },
+    getWorkArea(window) { return { x: 0, y: 0, width, height }; }, // 或 workAreas
+    i18n,
+    onFocusChange(id) { /* 焦点仲裁 */ },
+    onRequestDockBack(window) { /* 停靠回布局 */ },
+    // 可选 onRequestClose / onRequestPopout；onRequest* 按钮按需出现
+  });
+  floating.update(nextFloatingDoc);
+  ```
+  - `FloatingHandle`：`element`、`container`、`doc`、`update`、`setI18n`、`setTheme`、`setDensity`、`focusWindow`、`blurWindow`、`minimizeWindow`、`restoreWindow`、`toggleMaximize`、`closeWindow`、`getWindowElement`、`getWindowBody`、`destroy`。
+  - 标题栏（拖动、双击最大化/还原、按钮最小化/最大化/关闭，可选 popout/dockBack）、8 方向缩放把手、边缘吸附虚线预览、最小化窗口底部 dock（点击还原并聚焦）、键盘 `方向键` 移动 / `Ctrl+方向键` 缩放（`Shift` 1px 步进）/ `Esc` 取消手势。Pointer Events + `setPointerCapture`；拖动/缩放预览 rAF 合帧，`pointerup` 只提交一条命令；最小化保留窗口 DOM 与 iframe/编辑器状态（`hidden`/`inert`/`aria-hidden`）。
+  - 样式 `FLOATING_STYLES` / `ensureFloatingStyles`：挂载在 `.nl-root` 内自动继承主题/密度与 `--layout-*`；独立挂载可用 `theme`/`density` option 或 `setTheme`/`setDensity`（OKLCH token，`data-floating-theme`/`data-floating-density`）。标题栏操作按钮位于 resize 命中带之上避免误触；无强制动画，遵守 reduced-motion 环境默认无过渡。
+  - `createFloatingFocusArbiter({ setLayoutInputExclusive, onChange? })`：`focusFloating(id)` 进入浮动焦点并把布局切到 runtime exclusive input（`handle.controls.setInputExclusive(true)`，阻止布局快捷键/手势），`focusLayout()`/`focusFloating(null)` 释放；宿主点击布局区域时调用 `blurWindow`/`focusLayout` 即可完成互斥焦点。
+- demo 工具栏 **Floating / 悬浮窗** 按钮切换 overlay demo（默认隐藏，状态独立持久化到 `niri-layout-demo/v0.1.0/floating`）：两个示例窗口、拖动/缩放/吸附/最大化/键盘、最小化 dock 与 DOM 保留、停靠回布局（布局+浮动单步组合 undo）、`Copy/Export JSON` 的顶层 `floating` 字段可导入导出。
+
 ## Demo 快捷键（默认，Alt ≈ niri Super）
 
 demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror）内自动让键；动作可在根设置 `快捷键` 面板重新绑定/清除/恢复，覆盖存 `localStorage["niri-layout-demo/shortcuts"]`。
@@ -267,7 +301,7 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 - 根设置 **偏好**（`data-settings-embed-tab="fields"`）合并了原生管道字段（identity / Global / Inherited traits，全部枚举为 radio，max/default/min 输入带校验）与宿主偏好（主题、密度、拖拽预览、Shell 编辑器、语言、铺满布局边缘 flush、允许布局溢出）。**宿主偏好（Demo 偏好）位于 Global section 内**；只有 2 个选项的偏好（拖拽预览、Shell 编辑器）使用 radio，3 个及以上选项（主题/密度/语言）保持 `<select>`。宿主偏好不写入 `LayoutDoc`、不被管道继承，单独存 `localStorage`。
 - **历史**：操作历史视图已移入根设置 `history` 分区（不再是可插入的文档 pane 类型），支持撤销/重做/点击历史行跳转。
 - **新标签页类型**：选择器第一行是内置 `shell`、`blank`、`iframe`，第二行是宿主类型；顶栏 `<select>` 同序；`newPaneType` trait 驱动所有默认新建入口。
-- **偏好与 JSON**：`复制 JSON` / 设置里的 **导出并复制** 输出 `LayoutDoc` 顶层字段 + `preferences` 对象；**加载** 接受纯 `LayoutDoc` 或带 `preferences` 的对象，加载布局并恢复合法偏好。快捷键覆盖仍独立保存于 `localStorage["niri-layout-demo/shortcuts"]`，不进入导出 JSON。运行时 pop-out carrier 层不会进入存储/导出。
+- **偏好与 JSON**：`复制 JSON` / 设置里的 **导出并复制** 输出 `LayoutDoc` 顶层字段 + `preferences` 对象 + `floating` 浮动文档（可选）；**加载** 接受纯 `LayoutDoc` 或带 `preferences`/`floating` 的对象，加载布局并恢复合法偏好/浮动窗口。快捷键覆盖仍独立保存于 `localStorage["niri-layout-demo/shortcuts"]`，不进入导出 JSON。运行时 pop-out carrier 层不会进入存储/导出；浮动文档另存 `niri-layout-demo/v0.1.0/floating`。
 - **自动语言**：语言偏好默认 `Auto (browser)`，无显式存储时按 `navigator.languages` 映射 `zh_CN`/`en_US`，监听 `languagechange` 实时切换；显式选择持久化到 `localStorage["niri-layout-demo/locale"]`。
 
 ## 可选 Shell / TUI
@@ -291,7 +325,7 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 
 ## 明确不做
 
-- 不是通用窗口管理器 / 固定视口 dockview 替代品：不做跨源 pop-out、浮动窗口位置持久化、多显示器窗口管理、图布局算法。
+- 不是通用 OS 合成器 / docking workbench：可选 `@niri-layout/floating` 只提供经典堆叠浮动窗口（移动/8 向缩放/吸附/最小化/最大化/焦点/z/dock-back），不做多显示器系统级窗口管理、跨源 pop-out、Wayland layer-shell 协议、图布局算法；不依赖 Dockview/wmkit/deskpane（候选审计见 `TODO.md` 与 `docs/UX.md`）。
 - 不引入运行时框架/拖拽/手势/动画/状态管理第三方库；DOM 交互只依赖原生能力。
 - 不把 CodeMirror/重依赖塞进 core/dom/shell-web。
 - 不提供旧 schema 迁移或字段兼容别名（净室当前 schema；`repair()` 容错重建）。
@@ -311,6 +345,7 @@ bun run typecheck && bun run test && bun run demo:build && bun run e2e
 
 - [niri](https://github.com/YaLTeR/niri)（YaLTeR）：滚动平铺 Wayland 合成器；本项目的核心布局语义、管道/tabs 与交互默认键位灵感来源。
 - [Dockview](https://github.com/mathuo/dockview)（mathuo）：强大的浏览器 dock/tab 工作区库；本项目在标签组、拖拽重排与宿主定制 API 上参考了其设计思路；本项目为独立实现，不包含其代码。
+- 浮动窗口库审计（2026-12 registry/GitHub 快照）：`@surdeddd/wmkit`（裸 `wmkit` 不存在）架构上最接近 headless 状态机，但 single-maintainer/0.x 与独立 undo/focus/keymap 不适合作为基础依赖；`deskpane`、`@donneko/window-system` 因 DOM 自持/成熟度/iframe-only 被拒；`dockview` 是成熟 docking workbench，非自由浮窗 WM。最终 Phase 2 采用自研纯模型 + 原生 DOM 控制器，不包含第三方代码。
 
 ## License
 

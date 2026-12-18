@@ -616,14 +616,22 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
     nodes: Record<string, { kind: string; maxLength?: string }>;
     activeLayerId: string;
     preferences: Record<string, unknown>;
+    floating: {
+      version: string;
+      windows: Array<{ id: string; bounds: { x: number; y: number; width: number; height: number } }>;
+      focusedId: string | null;
+    };
   };
   expect(Object.keys(parsed).sort()).toEqual([
     "activeLayerId",
+    "floating",
     "layers",
     "nodes",
     "preferences",
     "version",
   ]);
+  expect(parsed.floating.focusedId).toBe("float-2");
+  expect(parsed.floating.windows.map((window) => window.id)).toEqual(["float-1", "float-2"]);
   expect(parsed.nodes["pipe-source"]!.maxLength).toBe("50%");
   expect(parsed.preferences).toMatchObject({
     theme: "day",
@@ -643,6 +651,7 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
   parsed.preferences.theme = "warm";
   parsed.preferences.density = "touch";
   parsed.preferences.flush = true;
+  parsed.floating.windows[0]!.bounds.x = 321;
   const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
   await rootLabel.click();
   const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
@@ -658,6 +667,9 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
   await expect(page.locator("html")).toHaveAttribute("data-theme", "warm");
   await expect(page.locator("html")).toHaveAttribute("data-density", "touch");
   await expect(page.locator("#layout")).toHaveAttribute("data-flush", "true");
+  expect(
+    await page.evaluate(() => window.__niriDemo.floating().windows.find((w) => w.id === "float-1")?.bounds.x),
+  ).toBe(321);
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/theme"))).toBe("warm");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
   // Export & Copy fills the textarea with the current envelope and updates it.

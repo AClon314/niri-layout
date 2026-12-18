@@ -29,6 +29,7 @@
         "@lezer/highlight": "^1",
         "@niri-layout/core": "workspace:*",
         "@niri-layout/dom": "workspace:*",
+        "@niri-layout/floating": "workspace:*",
         "@niri-layout/i18n": "workspace:*",
         "@niri-layout/shell-codemirror": "workspace:*",
         "@niri-layout/shell-web": "workspace:*",
@@ -46,6 +47,13 @@
       },
       "peerDependencies": {
         "@niri-layout/core": "0.1.0",
+      },
+    },
+    "packages/floating": {
+      "name": "@niri-layout/floating",
+      "version": "0.1.0",
+      "dependencies": {
+        "@niri-layout/i18n": "workspace:*",
       },
     },
     "packages/i18n": {
@@ -121,6 +129,8 @@
     "@niri-layout/demo": ["@niri-layout/demo@workspace:packages/demo"],
 
     "@niri-layout/dom": ["@niri-layout/dom@workspace:packages/dom"],
+
+    "@niri-layout/floating": ["@niri-layout/floating@workspace:packages/floating"],
 
     "@niri-layout/i18n": ["@niri-layout/i18n@workspace:packages/i18n"],
 

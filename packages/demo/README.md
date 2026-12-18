@@ -27,6 +27,7 @@ bun run perf                                  # 100/500/2000 pane 基线
 - **NO PANES 提示**：提示里的“或按 …”实时读取 `add-pane`（新建标签页）的当前绑定，重绑或清除后立即更新。
 - **密度与字号**：demo chrome、mock 内建 pane、JS shell 与 settings pipe/内嵌 pane 的所有字号、间距与控件统一跟随密度 token（compact/default/touch），无固定 px 字号；settings 内各分区全量展示（不设 max-height/内部滚动），由外层设置 pipe 滚动 + tabs 跳转。
 - **设置面板对齐**：root strip 在左时根设置面板紧跟左条带；在右时贴右。设置 pipe tabs 栏跟随目标 pipe `stripPosition`（含 top/left/right）。
+- **Floating Phase 2**：工具栏 **Floating / 悬浮窗** 打开可选 `@niri-layout/floating` 覆盖层（两个示例窗口，独立 `niri-layout-demo/v0.1.0/floating` 存储）：拖动/8 向缩放/吸附/标题栏双击最大化/键盘移动缩放、最小化保留 DOM + 底部 dock 还原、焦点仲裁切换 `.nl-root` runtime 独占输入；**Dock back** 按钮把浮动窗口作为布局 pane 插回并把布局+浮动作为单步组合 undo；`Copy/Export JSON` 顶层 `floating` 字段往返导入导出。
 - **Layer Phase 1**：overlay 隐藏改为第一等 `visible:false`（保留 DOM/状态、inert、不命中），overlay 视觉样式由 demo CSS 管理；顶层示例显示在宿主 `renderBackground` 提供的 `.demo-wallpaper` 背景槽上；图层顺序/显示与导出 JSON 同步。
 - **拖出提示（builtin）**：拖出布局且 `dragOutPopout !== "none"` 时，niri-layout 内置在布局内显示“松开可独立弹窗”高亮提示与当前弹出方式（PiP/图层/新窗口/新标签页）。
 - **边缘调整**：根 pipe 的每个可见直接子节点始终提供底部（横向流）或右侧（纵向流）交叉轴 edge（嵌套节点收缩后显示）；流轴尾边与交叉轴尾边正交，四角可同时调整两轴；双击 flow edge 循环 100% → fit-content → 100%。active 内圈边框绘制在 title bar 之上。

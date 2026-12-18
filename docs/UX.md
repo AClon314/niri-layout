@@ -289,3 +289,12 @@ flowchart LR
 - 宿主 `hooks.renderBackground(slot, { root })` 在 `.nl-root > .nl-background[data-nl-part="background"]` 挂壁纸/背景，`pointer-events:none`、z0、不进 `LayoutDoc`/focus/undo；destroy 调 cleanup；demo 用 `.demo-wallpaper` 验证。
 - shell `LayerInfo.visible` / `LayerSearchQuery.visible` / `layer.set(target,{visible,index})`、`ViewLayer.visible` 与 TUI 跳过 hidden 同步；e2e 覆盖背景槽、overlay 隐藏→显示→隐藏保留同一 pane 节点、hidden 不命中、show 不抢焦点、move-layer 的 DOM/z/active 保持、隐藏最后 live 被拒与导出 `visible:false`。
 - 双击 flow edge 顺序修正为 `100% → fit-content → 100%`；e2e 覆盖鼠标与触摸双击循环、null 回退、50% maxLength 上限与 100% 不溢出。
+
+
+### Phase 2 浮动窗口（当前）
+
+- **定位**：可选包 `@niri-layout/floating`，经典堆叠浮窗（不是 OS 合成器/docking workbench）：`FloatingDoc` 独立于 `LayoutDoc`，`windows` 数组即 z；normal 存恢复矩形、maximized 渲染工作区、minimized 保留 DOM/几何但不可见；close/minimize focused 回退最顶层非最小化窗口。
+- **交互**：标题栏拖动/双击最大化（4px 阈值、`setPointerCapture`、rAF 合帧、pointerup 单条 `set-window-bounds`/`set-window-state`、Esc/pointercancel/blur 取消）；8 方向缩放；左右边缘半屏吸附、顶边最大化虚线预览；最小化 dock 点击还原聚焦；键盘方向键移动 / `Ctrl+方向键` 缩放（Shift 1px）；关闭按钮可委派 `onRequestClose`，可选 popout/dockBack 按钮仅在宿主提供回调时出现。
+- **焦点/输入优先级**：`onFocusChange` + `createFloatingFocusArbiter` 让浮动焦点调用 `layout.controls.setInputExclusive(true)` 暂停布局快捷键/手势，点击布局区域 `blurWindow` 释放；浮动 root 在冒泡阶段拦截 pointer/key/wheel/touch/focusin，避免布局视作 niri 手势。窗口 DOM 按 id 只创建一次并在最小化时 `hidden`/`inert`/`aria-hidden`，保留 iframe/编辑器/滚动状态；`renderWindow` cleanup 只在关闭/destroy 调用。
+- **视觉/ARIA**：root `.nl-floating-root` 继承 `.nl-root` 主题/密度 token，独立场景可 `setTheme`/`setDensity`（OKLCH 种子，无 hex/rgb）；窗口 `role=dialog aria-modal=false aria-labelledby`，激活态 accent 外圈；8 向缩放把手 `aria-hidden`（键盘调整在窗口/titlebar 上），dock 为 labelled region + 还原按钮，吸附预览 `aria-hidden`。操作按钮层级高于 resize 命中带避免误触。
+- **调研/取舍**：`@surdeddd/wmkit`（裸 `wmkit` npm 404；headless 状态机但 0.x/单人/独立 undo/focus/keymap）只作参考；`deskpane`（DOM 自持/样式注入/无 headless/小社区）、`@donneko/window-system`（0.2.0-alpha、iframe-only、极小社区）拒绝；`dockview`（成熟 docking workbench，非自由堆叠浮窗，~90–110KB gzip 且接管 DOM/主题）仅在产品转向停靠 IDE 时考虑；`@interactjs/interact` 仅在触控/吸附成为瓶颈时评估。采用自研纯模型+原生 DOM 控制器，demo 用 `DemoHistory` 组合布局/浮动快照实现单步 undo 与 dock-back，独立 `floating` localStorage 与导出 JSON 字段。

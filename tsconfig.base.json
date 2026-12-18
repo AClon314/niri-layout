@@ -43,6 +43,15 @@
       ],
       "@niri-layout/i18n": [
         "packages/i18n/src/index.ts"
+      ],
+      "@niri-layout/floating": [
+        "packages/floating/src/index.ts"
+      ],
+      "@niri-layout/floating/dom": [
+        "packages/floating/src/dom.ts"
+      ],
+      "@niri-layout/floating/styles": [
+        "packages/floating/src/styles.ts"
       ]
     },
     "resolveJsonModule": true

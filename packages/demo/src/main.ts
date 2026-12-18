@@ -15,7 +15,6 @@ import {
   applyCommand,
   autoPipeIdentity,
   closePipeChildrenCommands,
-  createHistory,
   createPipe,
   describeCommand,
   deserialize,
@@ -43,7 +42,6 @@ import {
   type LayerId,
   type LayoutCommand,
   type LayoutDoc,
-  type LayoutHistory,
   type NodeId,
   type Pane,
   type PaneId,
@@ -89,6 +87,28 @@ import {
 } from "@niri-layout/shell-web";
 import { createDemoPaneHooks } from "./demoHooks.ts";
 import { DEMO_HISTORY_EVENT, renderHistoryPane } from "./extraPanes.ts";
+import { createDemoHistory, type DemoHistory } from "./demoHistory.ts";
+import {
+  describeFloatingCommand,
+  getFloatingWindow,
+  repairFloatingDoc,
+  serializeFloatingDoc,
+  validateFloatingDoc,
+  type FloatingCommand,
+  type FloatingDoc,
+  type FloatingWindow,
+} from "@niri-layout/floating";
+import {
+  createFloatingFocusArbiter,
+  mountFloating,
+  type FloatingFocusArbiter,
+  type FloatingHandle,
+} from "@niri-layout/floating/dom";
+import {
+  bootFloatingDoc,
+  renderFloatingDemoWindow,
+  saveFloatingDoc,
+} from "./floatingDemo.ts";
 import {
   comboFromEvent,
   createShortcutManager,
@@ -477,6 +497,7 @@ function refreshI18nChrome(): void {
   applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
   applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
   applyDragPreviewButton();
+  applyFloatingButtonState();
 }
 
 function applyResolvedLocale(next: AppLocale): boolean {
@@ -533,7 +554,8 @@ function boot(): Boot {
 }
 
 const bootState = boot();
-const history: LayoutHistory = createHistory(bootState.doc, {
+const bootFloating = bootFloatingDoc();
+const history: DemoHistory = createDemoHistory(bootState.doc, bootFloating.doc, {
   bounds: DEMO_BOUNDS,
   recordFocus: false,
 });
@@ -551,6 +573,10 @@ for (const layer of history.doc.layers) {
 if (reattachedLayers > 0) history.reset(history.doc);
 
 let handle: LayoutHandle;
+let floatingHandle: FloatingHandle | null = null;
+let floatingOpen = false;
+let floatingArbiter: FloatingFocusArbiter | null = null;
+let syncingDom = false;
 let lastCommand = bootState.restored
   ? reattachedLayers > 0
     ? t("demo.status.boot.reattached", { count: reattachedLayers })
@@ -681,12 +707,25 @@ const describe = describeCommand;
 
 /** Push the committed doc through history → renderer → chrome → storage. */
 function afterChange(label: string): void {
-  handle.layout.update(history.doc);
-  lastCommand = label;
-  renderStatus();
-  renderLayers();
-  scheduleSave();
-  focusActivePane();
+  syncingDom = true;
+  try {
+    handle.layout.update(history.doc);
+    floatingHandle?.update(history.floating);
+    if (floatingHandle && floatingOpen) floatingHandle.element.hidden = false;
+    lastCommand = label;
+    renderStatus();
+    renderLayers();
+    scheduleSave();
+    if (floatingOpen && history.floating.focusedId !== null) {
+      const windowEl = floatingHandle?.getWindowElement(history.floating.focusedId);
+      if (windowEl && !windowEl.hidden) windowEl.focus({ preventScroll: true });
+      floatingArbiter?.focusFloating(history.floating.focusedId);
+    } else {
+      focusActivePane();
+    }
+  } finally {
+    syncingDom = false;
+  }
 }
 
 function commit(label: string, commands: readonly LayoutCommand[]): boolean {
@@ -737,6 +776,130 @@ function focusActivePane(): void {
   if (paneId) handle.controls.focusPane(paneId);
   const focused = document.activeElement;
   if (!(focused instanceof HTMLElement) || !focused.closest("#layout")) layoutEl.focus();
+}
+
+// --- floating windows (Phase 2 optional package demo) --------------------
+
+function applyFloatingButtonState(): void {
+  const button = actionButtons.get("floating-windows") ?? null;
+  if (!button) return;
+  button.classList.toggle("is-on", floatingOpen);
+  button.setAttribute("aria-pressed", floatingOpen ? "true" : "false");
+}
+
+function isInsideFloating(target: EventTarget | null): boolean {
+  return Boolean(
+    floatingHandle && target instanceof Node && floatingHandle.element.contains(target),
+  );
+}
+
+function blurFloatingForLayout(): void {
+  if (history.floating.focusedId !== null) {
+    if (history.applyFloating({ type: "blur-window" }, "blur-window")) {
+      floatingHandle?.update(history.floating);
+      renderStatus();
+      scheduleSave();
+    }
+  }
+  floatingArbiter?.focusLayout();
+}
+
+function onFloatingCommand(command: FloatingCommand): void {
+  const label = describeFloatingCommand(command);
+  if (!history.applyFloating(command, label)) return;
+  lastCommand = label;
+  floatingHandle?.update(history.floating);
+  renderStatus();
+  scheduleSave();
+  emitHistoryEvent();
+}
+
+function ensureFloatingMounted(): FloatingHandle | null {
+  if (floatingHandle) return floatingHandle;
+  if (!handle) return null;
+  floatingHandle = mountFloating({
+    root: handle.element,
+    doc: history.floating,
+    renderWindow: renderFloatingDemoWindow,
+    onCommand: onFloatingCommand,
+    i18n,
+    minimizedDock: true,
+    onFocusChange(focusedId) {
+      if (focusedId) {
+        floatingArbiter?.focusFloating(focusedId);
+      } else {
+        floatingArbiter?.focusLayout();
+        if (
+          floatingOpen &&
+          (document.activeElement === document.body || document.activeElement === null)
+        ) {
+          focusActivePane();
+        }
+      }
+    },
+    onRequestDockBack(window) {
+      dockBackFloatingWindow(window);
+    },
+  });
+  return floatingHandle;
+}
+
+function toggleFloatingDemo(): void {
+  if (!handle) return;
+  if (!floatingOpen) {
+    floatingOpen = true;
+    const mounted = ensureFloatingMounted();
+    if (mounted) {
+      mounted.element.hidden = false;
+      const focused =
+        history.floating.focusedId ??
+        [...history.floating.windows].reverse().find((window) => window.state !== "minimized")?.id ??
+        null;
+      if (focused && getFloatingWindow(history.floating, focused)) {
+        mounted.focusWindow(focused);
+        floatingArbiter?.focusFloating(history.floating.focusedId ?? focused);
+      } else {
+        floatingArbiter?.focusLayout();
+      }
+    }
+    lastCommand = "floating · open";
+  } else {
+    floatingOpen = false;
+    floatingHandle?.blurWindow();
+    if (floatingHandle) floatingHandle.element.hidden = true;
+    floatingArbiter?.focusLayout();
+    focusActivePane();
+    lastCommand = "floating · close";
+  }
+  applyFloatingButtonState();
+  renderStatus();
+}
+
+function dockBackFloatingWindow(window: FloatingWindow): void {
+  const doc = history.doc;
+  const plan = planPaneInsertion(doc, { activePaneId: activePaneIdOf(doc) });
+  if (!plan) return;
+  const requested = window.paneType;
+  const kind =
+    requested && ALL_PANE_KINDS.includes(requested as PaneKind)
+      ? (requested as PaneKind)
+      : resolveNewPaneKind(doc, plan.traitPipeId);
+  const pane = launchedPane(kind, window.title !== undefined ? { title: window.title } : {});
+  const layoutCommands = insertionCommands(plan, pane);
+  const floatingCommands: FloatingCommand[] = [
+    { type: "remove-window", windowId: window.id },
+    { type: "blur-window" },
+  ];
+  const label = `dock-back ${window.id} → ${pane.id}`;
+  if (!history.applyCombined(layoutCommands, floatingCommands, label)) return;
+  lastCommand = label;
+  handle.layout.update(history.doc);
+  floatingHandle?.update(history.floating);
+  renderStatus();
+  renderLayers();
+  scheduleSave();
+  emitHistoryEvent();
+  focusActivePane();
 }
 
 // --- toolbar actions ------------------------------------------------------
@@ -1017,6 +1180,7 @@ function resetDemo(): void {
   // Factory reset is a regular undoable command (redo replays the seed doc).
   history.apply({ type: "reset-layout", doc: scenarioSeed(scenarioId) }, label);
   handle.layout.update(history.doc);
+  floatingHandle?.update(history.floating);
   lastCommand = label;
   renderStatus();
   renderLayers();
@@ -1062,6 +1226,7 @@ function switchScenario(next: ScenarioId): void {
   closeAllSurfaces();
   history.reset(scenarioSeed(scenarioId));
   handle.layout.update(history.doc);
+  floatingHandle?.update(history.floating);
   lastCommand = `scenario · ${scenarioId}`;
   renderStatus();
   renderLayers();
@@ -1088,6 +1253,7 @@ function collectExportPreferences(): Record<string, unknown> {
 function exportJson(): string {
   const layout = JSON.parse(serialize(docForStorage())) as Record<string, unknown>;
   layout.preferences = collectExportPreferences();
+  layout.floating = JSON.parse(serializeFloatingDoc(history.floating)) as unknown;
   return JSON.stringify(layout);
 }
 
@@ -1150,13 +1316,19 @@ function applyImport(rawInput: string): void {
   closeAllSurfaces();
   let layoutRaw = raw;
   let importedPreferences: unknown;
+  let importedFloating: unknown;
+  let hasImportedFloating = false;
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
       const record = parsed as Record<string, unknown>;
-      if ("preferences" in record) {
-        importedPreferences = record.preferences;
-        const { preferences: _preferences, ...layout } = record;
+      if ("preferences" in record) importedPreferences = record.preferences;
+      if ("floating" in record) {
+        hasImportedFloating = true;
+        importedFloating = record.floating;
+      }
+      if ("preferences" in record || "floating" in record) {
+        const { preferences: _preferences, floating: _floating, ...layout } = record;
         layoutRaw = JSON.stringify(layout);
       }
     }
@@ -1164,10 +1336,19 @@ function applyImport(rawInput: string): void {
     // deserialize reports the parse error consistently below.
   }
   const { doc, errors } = deserialize(layoutRaw);
-  history.reset(doc);
+  let nextFloating = history.floating;
+  const floatingErrors: string[] = [];
+  if (hasImportedFloating) {
+    floatingErrors.push(
+      ...validateFloatingDoc(importedFloating).errors.map((error) => `floating.${error}`),
+    );
+    nextFloating = repairFloatingDoc(importedFloating);
+  }
+  history.reset(doc, nextFloating);
   handle.layout.update(history.doc);
+  floatingHandle?.update(history.floating);
   const preferenceErrors = applyImportedPreferences(importedPreferences);
-  errors.push(...preferenceErrors);
+  errors.push(...preferenceErrors, ...floatingErrors);
   lastCommand = errors.length > 0 ? `import · repaired ${errors.length} issue(s)` : "import";
   renderStatus();
   renderLayers();
@@ -1799,6 +1980,15 @@ const ACTIONS: readonly ToolbarAction[] = [
     enabled: () => overlayExists(history.doc),
   },
   {
+    id: "floating-windows",
+    label: "Floating",
+    hint: "Toggle the optional floating-window overlay (Phase 2 demo)",
+    category: "View",
+    defaultKeys: actionKeys("floating-windows"),
+    inKeys: false,
+    run: toggleFloatingDemo,
+  },
+  {
     id: "theme",
     label: "Theme: Auto",
     hint: "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care",
@@ -2093,6 +2283,7 @@ function buildToolbar(): void {
   addButton("popout-pip");
   addButton("popout-window");
   addButton("popout-tab");
+  addButton("floating-windows");
 
   dragPreviewButton = actionButtons.get("drag-preview") ?? null;
   shellEditorButton = actionButtons.get("shell-editor") ?? null;
@@ -2194,6 +2385,7 @@ function renderStatus(): void {
 
   applyDragPreviewButton();
   applyShellEditorButton();
+  applyFloatingButtonState();
 
   if (sizeSelect) {
     const target = sizeTargetOf(doc);
@@ -2306,6 +2498,7 @@ function flushSave(): void {
   }
   try {
     window.localStorage.setItem(STORAGE_KEY, serialize(docForStorage()));
+    saveFloatingDoc(history.floating);
   } catch {
     // Storage can be disabled or full; the demo keeps working in memory.
   }
@@ -2824,6 +3017,20 @@ handle = mountLayout(layoutEl, {
   },
 });
 
+floatingArbiter = createFloatingFocusArbiter({
+  setLayoutInputExclusive(enabled) {
+    handle.controls.setInputExclusive(enabled);
+  },
+});
+const onLayoutOwnershipStart = (event: Event): void => {
+  if (!floatingOpen || syncingDom || isInsideFloating(event.target)) return;
+  if (history.floating.focusedId !== null || floatingArbiter?.surface === "floating") {
+    blurFloatingForLayout();
+  }
+};
+handle.element.addEventListener("pointerdown", onLayoutOwnershipStart, true);
+handle.element.addEventListener("focusin", onLayoutOwnershipStart, true);
+
 handle.layout.onUpdate(() => emitHistoryEvent());
 applyDragPreviewButton();
 applyShellEditorButton();
@@ -3146,8 +3353,10 @@ declare global {
   interface Window {
     __niriDemo: {
       handle: LayoutHandle;
-      history: LayoutHistory;
+      history: DemoHistory;
       doc(): LayoutDoc;
+      floating(): FloatingDoc;
+      floatingOpen(): boolean;
       serialize(): string;
       layoutJson(): string;
       runAction(id: string): boolean;
@@ -3161,6 +3370,8 @@ window.__niriDemo = {
   handle,
   history,
   doc: () => history.doc,
+  floating: () => history.floating,
+  floatingOpen: () => floatingOpen,
   serialize: () => exportJson(),
   layoutJson: () => serialize(docForStorage()),
   runAction: (id: string) => {

@@ -253,6 +253,23 @@
       "purple": "紫"
     }
   },
+  "floating": {
+    "region": "浮动窗口",
+    "defaultTitle": "窗口",
+    "resize": "调整窗口大小",
+    "actions": {
+      "minimize": "最小化",
+      "maximize": "最大化",
+      "restore": "还原",
+      "close": "关闭",
+      "popout": "弹出",
+      "dockBack": "停靠回布局"
+    },
+    "dock": {
+      "region": "最小化窗口",
+      "restore": "还原 {title}"
+    }
+  },
   "shell": {
     "tag": "js",
     "runtime": {
@@ -651,6 +668,11 @@
           "label": "独占输入",
           "hint": "为当前活动窗格切换运行时独占输入",
           "category": "窗格"
+        },
+        "floating-windows": {
+          "label": "悬浮窗",
+          "hint": "切换可选浮动窗口覆盖层（Phase 2 演示）",
+          "category": "视图"
         }
       },
       "scenario": {
@@ -838,7 +860,7 @@
         },
         "demo": {
           "title": "演示",
-          "body": "设置面板：根管道有标签页、偏好（布局字段与宿主偏好合并）、历史、快捷键、导入 JSON；其他管道只有标签页、偏好与“根设置”按钮。复制/导出 JSON 包含布局与偏好；拖出布局默认 PiP；新类型选择器第一行内置 shell/blank/iframe，第二行宿主类型。根设置会记忆滚动位置供下次打开恢复。"
+          "body": "设置面板：根管道有标签页、偏好（布局字段与宿主偏好合并）、历史、快捷键、导入 JSON；其他管道只有标签页、偏好与“根设置”按钮。复制/导出 JSON 包含布局与偏好；拖出布局默认 PiP；新类型选择器第一行内置 shell/blank/iframe，第二行宿主类型。根设置会记忆滚动位置供下次打开恢复。 浮动窗口属于可选包 @niri-layout/floating，不写入 LayoutDoc：工具栏 Floating/悬浮窗 按钮切换演示覆盖层（拖动/缩放/吸附/最大化/键盘，最小化 dock 保留 DOM，停靠回布局为单步组合 undo）；复制/导出 JSON 包含顶层 floating 文档并单独持久化。"
         }
       }
     },

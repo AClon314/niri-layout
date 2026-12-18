@@ -42,6 +42,8 @@ Layer (z 栈, 每层独立 niri 实例; rootId/activePaneId/visible?/detached?; 
 packages/core/src/
   doc.ts schema.ts validate.ts commands.ts history.ts navigate.ts geometry.ts actions.ts
   operations.ts view.ts keymap.ts index.ts
+packages/floating/src/  纯 FloatingDoc/命令/几何 + DOM 控制器（不依赖 core/dom；独立可选包）
+  model.ts commands.ts geometry.ts index.ts dom.ts styles.ts i18n.ts
 packages/dom/src/
   mount.ts mount-options.ts mount-options-resolve.ts layout-handle.ts pane-types.ts
   settings-fields.ts single-tabs.ts single-bar-target.ts gestures.ts drag-preview.ts
@@ -49,7 +51,7 @@ packages/dom/src/
 packages/shell-web/src/       textarea-first shell host / state / API / inspector / runner
 packages/shell-codemirror/src/ 唯一 CodeMirror 6 适配层（dynamic import, peer deps）
 packages/i18n/                locales/en_US.json zh_CN.json + zero-dep helper
-packages/demo/                Vite 验收 demo + src/{main,layoutDoc,demoHooks,extraPanes,keymap,term,scenarios,blenderScenario,i18n}.ts + e2e/
+packages/demo/                Vite 验收 demo + src/{main,layoutDoc,demoHooks,extraPanes,demoHistory,floatingDemo,keymap,term,scenarios,blenderScenario,i18n}.ts + e2e/
 docs/                         UX.md architecture.md
 ```
 
@@ -58,8 +60,8 @@ docs/                         UX.md architecture.md
 ```bash
 bun install
 bun run typecheck           # 全仓 strict tsc
-bun run test                # core/dom/i18n/shell-web/shell-codemirror/demo/test
-bun run build               # 5 包 tsc → dist（ESM + d.ts + map）
+bun run test                # core/dom/i18n/shell-web/shell-codemirror/floating/demo/test
+bun run build               # 6 包 tsc → dist（ESM + d.ts + map）
 bun run demo:build          # build + demo Vite build
 bun run e2e                 # Playwright（preview :4173；自动构建需先 demo:build）
 bun run perf                # 性能基线 100/500/2000 pane
@@ -68,6 +70,7 @@ bun run term                # TUI 渲染器（--interactive）
 
 - **core**：零运行时依赖、零 DOM、无 `Date.now()/Math.random()` 参与 id；必须能 Node/Bun/Worker 运行。所有几何/命令/查询集中在此。
 - **dom**：只依赖 core + 内部 i18n；只用原生 API（Pointer Events、`setPointerCapture`、`ResizeObserver`、rAF、原生滚动、transform、CSS 变量）；不导出组件/框架。
+- **floating**：可选经典堆叠浮窗包；纯入口无 core/dom 依赖（内部 i18n 仅供 DOM 默认文案），`/dom` 原生 Pointer Events/`setPointerCapture`/rAF，`/styles` OKLCH token；`FloatingDoc` 不进 `LayoutDoc`，宿主自己组合 undo；不依赖第三方窗口库（`wmkit`/`deskpane`/`donneko`/`dockview` 审计见 TODO/UX）。
 - **shell-web**：零外部运行时依赖；textarea 先挂载，`loadEditor` 可选异步升级，失败保留 textarea；`ShellStateStore`/宿主机 `getDoc`/`dispatch` 注入。
 - **shell-codemirror**：仓库中唯一 import CodeMirror 6 的包；CM 模块必须列 `peerDependencies`（devDependencies 仅供本仓类型/测试），内部动态 import。
 - **i18n**：纯 JSON 词典 + 零依赖 helper；DOM/shell/demo 接受 `{ t, locale?, revision? }` 注入；默认 en_US。
@@ -79,6 +82,7 @@ bun run term                # TUI 渲染器（--interactive）
 - 稳定 id；树无环；每层单 root pipe；pane 最多放置一次（`validate` 报告未放置 pane）；每层 activePaneId 指向该层 pane（空布局为 null）；`activeLayerId` 指向 live 层（`visible !== false && !detached`）；`applyCommand` 自动 fallback，且文档至少保留一个 live 层（createLayout/repair 保证；隐藏/解除 detached/移除最后一个 live 层被拒绝）。
 - `NodeBox.childIds` 扁平 + `LayerGeometry.boxes` preorder 扁平 + `geometry.byId`；不要恢复递归 `children` box。
 - **Layer Phase 1（visible / 顺序 / host 背景）**：`Layer { id, rootId, activePaneId, visible?: false, detached?: true }`，删除 `Layer.style` / `LayerStyle` / `set-layer-style`（未知旧 `style` 被当前 schema 拒绝并由 repair 丢弃）。`visible` 省略=true；live = `visible !== false && !detached`。`set-layer-visible`：隐藏 active 层回退到最顶层 live 层；show 不抢焦点；`focus-layer` 拒绝 hidden/detached；`focus-pane` 可更新隐藏层自己的 `activePaneId` 但绝不把 `activeLayerId` 指向隐藏层（detached 同理）；`layer-prev/next` 跳过 hidden/detached；`insert-layer` 默认追加顶部并支持可选有限 `index`，插入 hidden 层不改变当前 live active；`remove-layer`/hide/detach 不能让文档失去最后一个 live 层；validate 报错、repair 会将顶层非 detached 层恢复可见并选 live active。`layers` 数组顺序即 z；DOM 每次 render 只在相对顺序不一致时重排 `.nl-layer`（避免 pointer capture 丢失），zIndex = index+1，背景槽 `.nl-background` z0。隐藏层**不能 unmount**：保留 DOM/编辑器/滚动状态，`data-layer-hidden="true"` / `.is-layer-hidden` + `inert` + `aria-hidden=true`，CSS `visibility:hidden!important; opacity:0!important; pointer-events:none!important`；仍参与 render 以保持文档/状态同步，但不接收输入/focus/ARIA。`renderBackground(slot,{root})` 挂载在 `.nl-root > .nl-background[data-nl-part="background"]`，位于所有层后方、`pointer-events:none`、不写入 doc；`destroy` 调用 cleanup 并移除槽。`filterDocForLayer` 删除 `visible`（detached 弹窗总能显示自己的层）；`ViewLayer.visible` / shell `LayerInfo.visible`、`LayerSearchQuery.visible`、`layer.set(target,{visible,index})` 同步；TUI 跳过 hidden/detached。不要给 Layer 加 render factoryFunc/闭包；任意内容用 `paneType` registry/hooks 或 host slot。
+- **Floating Phase 2（可选包 `@niri-layout/floating`）**：`FloatingDoc { version, windows[], focusedId }`（`windows` 数组顺序即 z 底→顶；`FloatingWindow.bounds` 永远是 normal 恢复矩形；`state?` 省略=normal；`minimized` 保留 DOM/几何但不可见；`focusedId` 只能是 `null` 或非最小化窗口 id）；`FLOATING_VERSION` 读 `packages/floating/package.json`。`applyFloatingCommand` 纯函数（非法/无变化返回同一引用）；命令 `add-window`/`remove-window`/`focus-window`（raise+恢复 minimized）/`blur-window`/`move-window-in-stack`/`set-window-bounds`/`set-window-state`/`update-window`；`focus-window`/`blur-window` 用 `isFloatingFocusCommand` 可排除 undo。`validateFloatingDoc`/`repairFloatingDoc`/`serializeFloatingDoc`/`deserializeFloatingDoc` 与 core 同规则；几何 `resolveFloatingGeometry(doc,{workAreas|getWorkArea,minWidth,minHeight})` 把 normal 矩形完整夹进工作区并满足 minSize、maximized=工作区、minimized `visible:false`；`resizeFloatingRect` 8 向夹取、`resolveFloatingSnapTarget` 左右半屏/顶边最大化。DOM `mountFloating({root,doc,renderWindow,onCommand,getWorkArea?|workAreas?,minimizedDock?,snapThreshold?,i18n?,theme?,density?,onFocusChange?,onRequestClose?,onRequestPopout?,onRequestDockBack?})` 是 controlled mount：创建 `.nl-floating-root`（需挂在定位容器，demo 挂 `.nl-root`），每个 id 创建一次 `<section role=dialog aria-modal=false>` + 标题栏/按钮/8 缩放把手/body，最小化保留 DOM 用 `hidden`+`inert`+`aria-hidden`，`renderWindow(id,slot,window)` cleanup 只在关闭/destroy 调用；根上 stopPropagation 隔离布局指针/键盘/滚轮/focusin。指针手势 4px 阈值、`setPointerCapture`、rAF 合帧预览、pointerup 单命令提交、Esc/pointercancel/blur 取消；标题栏双击最大化；方向键移动（Shift 1px）/Ctrl+方向键缩放；dock 点击 `focus-window` 还原聚焦；`onRequestPopout`/`onRequestDockBack` 回调存在时才创建对应按钮；`FloatingHandle` 含 update/setI18n/setTheme/setDensity/focusWindow/blurWindow/minimize/restore/toggleMaximize/closeWindow/getWindowElement/getWindowBody/destroy；`createFloatingFocusArbiter({setLayoutInputExclusive,onChange?})` 让 floating 焦点设置 `handle.controls.setInputExclusive(true)`、layout 焦点释放。demo 用 `DemoHistory` 组合 `{layout,floating}` 快照实现单步 undo（拖/缩放/停靠回布局）；`FloatingDoc` 独立存 `niri-layout-demo/v0.1.0/floating`，导出 JSON 顶层 `floating` 可导入导出；布局命令程序化 focus 恢复期间用 `syncingDom` 防止误触浮动 blur；`floatingOpen=false` 时布局 focusin 不修改 floating.focusedId。demo Floating 工具栏动作 `inKeys:false`，不新增快捷键。
 - **双击 flow edge 顺序**：`100% → fit-content → 100%`；当前 `node.size` 为数值且与解析后的 `maxLength` 目标（`null`/无限制回退父 inner 100% 长度）误差 ≤1px 时切 `fit`，否则写入该数值上限（因此默认/隐式 fit/fit/fill/其他宽度先到 100%，而不是先 fit）。cross-axis edge 双击仍 no-op。
 - 所有可继承 trait 解析集中 `resolvePipeTraits`；DOM/pointer/mount/term 不自己沿父链查 trait。全局属性用 `resolve*`；`resizeMode`/`titleDoubleClick`/`singleTabsBar`/timings/`dragOutPopout`/`inputPriority` 不是 pipe trait。
 - `maxLength` 无限制用 `null`；`newPaneType` 空状态用 `null`（空串非法）；不接受 `"none"`/空字符串 sentinel。
@@ -106,17 +110,17 @@ bun run term                # TUI 渲染器（--interactive）
 
 ## 5. 测试要点
 
-- 单元：`packages/core/test`（含 fast-check property 不变量、traits、commands、validate/repair、history、actions、view、pipe-colors）、`packages/dom/test`（API/registry/options）、`packages/i18n/test`（词典 key/placeholder parity）、`shell-web`/`shell-codemirror`/`demo/test`（含 TUI keymap parity/解析）。最近基线：**396 unit pass / 152 e2e pass**。
+- 单元：`packages/core/test`（含 fast-check property 不变量、traits、commands、validate/repair、history、actions、view、pipe-colors）、`packages/floating/test`（模型/校验/repair/序列化/命令/fast-check 不变量/几何/吸附/焦点仲裁）、`packages/dom/test`（API/registry/options）、`packages/i18n/test`（词典 key/placeholder parity，顶层含 `floating`）、`shell-web`/`shell-codemirror`/`demo/test`（含 TUI keymap parity/解析）。最近基线：**407 unit pass / 155 e2e pass**。
 - 新命令/字段必须同时覆盖：创建/校验/repair/序列化、命令校验/reducer、history undo/redo、DTO 类型与相关 DOM 表单/i18n；全局字段不可挂节点。
 - e2e（`packages/demo/e2e`）只使用 `data-node-id`/`data-pane-id`/`data-layer-id`/`.nl-*` 选择器。含 transition 用 `expect.poll`；精确点击需等待过 `doubleClickInterval`（≥280ms）避免误触双击；取消手势用 `PointerEvent("pointercancel")`；拖拽后等动画/存储防抖。
-- 现有 e2e 覆盖：布局/拖拽/X 区域/edge 长按双击/四边 strip/settings 嵌入 resize+reorder+scrollMemory+焦点/singleTabsBar 树与 ARIA/主题/密度/相机/fill/expand/pop-out/iframe/偏好合并/JSON 偏好导出导入/输入优先级与独占切换/默认 PiP 拖出/历史根设置/快捷键面板/JS shell+CodeMirror。
+- 现有 e2e 覆盖：布局/拖拽/X 区域/edge 长按双击/四边 strip/settings 嵌入 resize+reorder+scrollMemory+焦点/singleTabsBar 树与 ARIA/主题/密度/相机/fill/expand/pop-out/iframe/偏好合并/JSON 偏好+浮动文档导出导入/输入优先级与独占切换/默认 PiP 拖出/历史根设置/快捷键面板/JS shell+CodeMirror/浮动 overlay 拖动/缩放/吸附/最大化/键盘/最小化 dock/DOM 保留/焦点仲裁/dock-back/重载。
 - 性能基线：2000 pane/45 pipe geometry ~0.6ms、mount ~36ms、update ~9ms、scroll/drag p95 ~16.8ms；`maxSplitterChildren` 默认 12 是 2000-pane 60fps 的关键，改阈值前先 `bun run perf`。
 
 ## 6. 文档同步 & 平台约定
 
 | 改动 | 更新 |
 | --- | --- |
-| 模型/命令/API/选项/全局字段/CSS 使用面 | `README.md`（同步保持简洁） |
+| 模型/命令/API/选项/全局字段/CSS 使用面（含 floating） | `README.md`（同步保持简洁） |
 | 详细行为、边界、实现策略 | `docs/architecture.md` |
 | 视觉/ARIA/交互审计与调研 | `docs/UX.md` |
 | 待办/路线 | `TODO.md`（完成项及时清理，不堆积历史） |

@@ -296,10 +296,10 @@ audits and research notes live in [`UX.md`](./UX.md).
   separate localStorage keys and never enter `LayoutDoc`. Demo mocks, built-in
   shell and settings keys/history/import/preferences use layout/ui density font
   tokens so typography follows `data-density`.
-- Copy/Export JSON produces a LayoutDoc-shaped object plus a top-level
-  `preferences` object. Import accepts either a raw LayoutDoc (preferences
-  omitted) or the envelope; exporting applies valid preferences after loading
-  the document, while shortcut overrides remain in their independent host key.
+- Copy/Export JSON produces a LayoutDoc-shaped object plus top-level
+  `preferences` and optional `floating` objects. Import accepts a raw LayoutDoc
+  or the envelope; exporting applies valid preferences and floating windows
+  after loading, while shortcut overrides remain in their independent host key.
   Import UI buttons are `Load` and `Export & Copy` (the latter fills the textarea
   and copies the envelope). Runtime pop-out carrier layers and transient sizes
   are excluded from exported/stored documents by `docForStorage`.
@@ -309,6 +309,65 @@ audits and research notes live in [`UX.md`](./UX.md).
   and applies atomic batches). Closing restores surviving branch nodes to their
   original source slot/size and removes carrier layers; detached layers are
   reattached on reload.
+
+## 7. Optional floating windows (`@niri-layout/floating`)
+
+- Phase 2 adopts an in-house optional package instead of a third-party window
+  manager. Pure entry exports `FloatingDoc`/`FloatingWindow`/reducer/geometry;
+  `/dom` exports `mountFloating` and `createFloatingFocusArbiter`; `/styles`
+  exports `FLOATING_STYLES`/`ensureFloatingStyles`. The package has no runtime
+  dependency on core/dom (only internal i18n for default DOM messages) and its
+  state never enters `LayoutDoc` or core history.
+- Model: `windows` array is the bottom→top z stack (no numeric z persisted);
+  `bounds` is always the normal restore rect; `state` omitted = normal;
+  `focusedId` is null or an existing non-minimized window; minimizing/closing
+  the focused window falls back to the topmost remaining non-minimized window;
+  focus on a minimized window restores it and raises it. `validateFloatingDoc`/
+  `repairFloatingDoc`/`serializeFloatingDoc`/`deserializeFloatingDoc` follow the
+  same pure/immutable/no-op-same-reference rules as core. Commands:
+  `add-window`, `remove-window`, `focus-window`, `blur-window`,
+  `move-window-in-stack`, `set-window-bounds`, `set-window-state`,
+  `update-window`. `isFloatingFocusCommand` lets hosts keep focus/raise/blur out
+  of undo when `recordFocus` is false.
+- Geometry: `resolveFloatingGeometry(doc, { workAreas | getWorkArea, minWidth,
+  minHeight })` clamps normal windows fully inside their work area with
+  `minSize` (or per-window defaults), renders maximized windows as the work
+  area, and keeps minimized windows in geometry with `visible:false`.
+  `moveFloatingRect` / `resizeFloatingRect` implement clamped drag and 8-way
+  resize; `resolveFloatingSnapTarget` detects left/right half-screen and top
+  maximize snaps.
+- DOM controller: controlled mount (`doc` + `onCommand`, host calls `update`).
+  Creates `.nl-floating-root` inside a positioned host (normally
+  `.nl-root`), one `<section role="dialog" aria-modal="false">` per window with
+  titlebar/action buttons/body/8 resize handles, a snap preview, and a minimized
+  dock. Window DOM is created once per id and retained while minimized or
+  hidden (`hidden`/`inert`/`aria-hidden`), preserving host content such as
+  iframe/CodeMirror state; `renderWindow(id, slot, window)` gets one cleanup
+  call on close/destroy. The floating root stops pointer/key/wheel/focus
+  propagation so the layout underneath never interprets its gestures, and
+  layout `focusin` handlers in hosts call `blurWindow`/focus arbiter when focus
+  returns to layout.
+- Interaction: pointerdown focuses/raises the window; titlebar drag (4px
+  threshold) and 8-way resize use `setPointerCapture`; previews coalesce in rAF
+  and commit one `set-window-bounds`/`set-window-state` on pointerup;
+  pointercancel/blur/Escape cancel. Titlebar double-click toggles maximize;
+  arrows move (Shift 1px, default 16px), Ctrl+arrows resize. Minimize retains
+  DOM and falls back focus; dock restores+focuses; close delegates to
+  `onRequestClose` or emits remove-window; optional popout/dockBack buttons
+  only appear when callbacks are provided. Theme/density inherit `.nl-root`
+  tokens or use explicit `theme`/`density` attrs; own CSS tokens are OKLCH.
+- Host history/persistence: the demo composes `DemoHistory` snapshots of
+  `{layout, floating}` so a single drag/resize or dock-back is one undo step;
+  `floating` persists under `niri-layout-demo/v0.1.0/floating` and is included
+  in exported JSON envelopes. Layout remains pure and untouched by floating
+  interactions.
+- Library audit (2026-12 snapshot): `@surdeddd/wmkit` (bare `wmkit` 404) is the
+  closest headless design but single-maintainer 0.x with its own undo/focus/
+  keymap; `deskpane` is DOM-owned with injected CSS; `@donneko/window-system` is
+  alpha iframe-only; `dockview` is a mature docking workbench rather than a
+  stacking WM. All were rejected as runtime dependencies; revisit only as an
+  isolated optional adapter if an adoption gate (headless, no competing
+  history/focus, theme/i18n injection, clean DOM ownership, maintenance) holds.
 
 ## 6. Testing / repository conventions
 
@@ -323,7 +382,8 @@ audits and research notes live in [`UX.md`](./UX.md).
 - DOM e2e covers arbitrary pane focus, X-zone drag semantics, edge mouse/touch
   long-press/double-click, corner resize, four strip positions, settings embed
   resize/reorder/scroll memory/focus, single global tabs bar tree/ARIA, themes,
-  density, camera, fill/expand/ungroup/native fullscreen fallbacks, pop-outs and
-  iframe/pane-kind behavior.
+  density, camera, fill/expand/ungroup/native fullscreen fallbacks, pop-outs,
+  iframe/pane-kind behavior, and floating overlay drag/resize/snap/maximize/
+  keyboard/minimize-dock/dock-back/reload behavior.
 - Keep generated build output out of git (`dist/`/stray `src/*.js|d.ts|map`);
   package manifests stay at version `0.1.0` until a deliberate release window.

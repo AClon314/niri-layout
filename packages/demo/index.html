@@ -129,8 +129,10 @@
             <p class="muted">
               <code>LayoutDoc</code> (version 0.1.0) holds an optional global <code>resizeMode</code> (<code>extend</code> default, or <code>resize</code> for the whole document; not inherited), a <code>layers</code> z stack (bottom → top), <code>nodes</code> and <code>activeLayerId</code>. Each
               layer is an independent niri instance: a <code>rootId</code> pipe, its own
-              <code>activePaneId</code>, a host-owned <code>style</code> and a <code>detached</code> flag
-              while it lives in a pop-out. A <code>pipe</code> is both a tab group and a scroll tunnel:
+              <code>activePaneId</code>, an optional <code>visible</code> flag (omitted = true; hidden
+              layers stay mounted inert preserving state) and a <code>detached</code> flag
+              while it lives in a pop-out. Layer order is the <code>layers</code> array itself
+              (no numeric z or style field); host backgrounds use <code>renderBackground</code> outside LayoutDoc. A <code>pipe</code> is both a tab group and a scroll tunnel:
               all its children lay out along <code>flowAxis</code>: <code>flow: "scroll"</code> stacks/scrolls them,
               <code>flow: "tabs"</code> shows only the active tab; they claim space with
               <code>size: number | "fit" | "fill"</code> (omitted size in a horizontal flow = ~50% width, vertical flow = fit height).
@@ -169,7 +171,7 @@
               the layer <code>detached</code>; the main renderer hides it while the pop-out renders
               <code>filterDocForLayer(doc, layerId)</code>. Main stays the single source of truth: window/tab
               talk over <code>BroadcastChannel</code> (<code>?channel=…&amp;layer=…</code>), PiP mounts
-              directly. Closing brings the layer back and restores its hidden style. The pop-out entry page
+              directly. Closing brings the layer back and restores its original visibility/slot state. The pop-out entry page
               calls <code>mountPopoutPage(container, { renderPane, options, bounds, interactive,
               onAddPane })</code>, which mounts one layer, requests the doc, and forwards commands. Popup
               blocked or PiP unavailable shows the chip and leaves the layer in the main window.
@@ -185,7 +187,12 @@
               issues listed in the warning chip. A layer stored as <code>detached</code> (e.g. the browser
               closed while a pop-out was open) is reattached on boot via
               <code>set-layer-detached: false</code>. The fps meter is the frame-budget evidence: rAF
-              deltas, p50 / p95 of the last 60 frames.
+              deltas, p50 / p95 of the last 60 frames. The optional floating-window demo
+              (<code>@niri-layout/floating</code>) opens from the toolbar <strong>Floating</strong> button:
+              drag titlebars, 8-way resize, edge snap, double-click maximize, keyboard arrows/Ctrl+arrows;
+              minimized windows keep DOM state in a bottom dock; <strong>Dock back</strong> inserts the window
+              as a layout pane and combines layout + floating undo; <code>floating</code> persists separately
+              and is included in Copy/Export JSON.
             </p>
           </section>
           <section>

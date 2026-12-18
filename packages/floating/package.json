@@ -1,0 +1,59 @@
+{
+  "name": "@niri-layout/floating",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Optional zero-dependency floating-window model (pure) and native DOM controller for niri-layout.",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./dom": {
+      "types": "./dist/dom.d.ts",
+      "bun": "./src/dom.ts",
+      "development": "./src/dom.ts",
+      "import": "./dist/dom.js",
+      "default": "./dist/dom.js"
+    },
+    "./styles": {
+      "types": "./dist/styles.d.ts",
+      "bun": "./src/styles.ts",
+      "development": "./src/styles.ts",
+      "import": "./dist/styles.js",
+      "default": "./dist/styles.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p ../../tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@niri-layout/i18n": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AClon314/niri-layout.git"
+  },
+  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "bugs": {
+    "url": "https://github.com/AClon314/niri-layout/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
