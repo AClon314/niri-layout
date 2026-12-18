@@ -24,12 +24,11 @@ import {
   focusTargetInSubtree,
   isAncestor,
   isRootPipe,
-  moveCommandFor,
-  movePipeCommandFor,
-  neighborPane,
   nodeSizeLimits,
   parentPipeOf,
-  resizeCommandFor,
+  planLayoutAction,
+  resolveLayoutKey,
+  type LayoutAction,
   type CommandBounds,
   type LayoutCommand,
   type LayoutDoc,
@@ -2226,53 +2225,38 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const geometry = host.getGeometry();
     const active = activeLayer(docNow)?.activePaneId ?? null;
     if (active && host.isPaneExclusive(active)) return;
-    const box = active ? geometry.byId.get(active) : undefined;
-    const direction = directionFromKey(event);
+    const resolved = resolveLayoutKey(event);
+    if (!resolved) return;
 
-    if (direction) {
-      // Alt ≈ niri Mod (Super on Wayland). Claim the combination even when
-      // no neighbour exists, otherwise browser Alt+Left/Right navigates back.
-      event.preventDefault();
+    if (resolved.kind === "resize") {
       if (!active) return;
-      // Alt+hjkl/arrows focus, Alt+Shift moves the pane, Alt+Ctrl moves the
-      // owning pipe left/right.
-      if (event.ctrlKey) {
-        if (direction !== "left" && direction !== "right") return;
-        const owningPipeId = box?.parentId ?? null;
-        const command = owningPipeId ? movePipeCommandFor(docNow, owningPipeId, direction) : null;
-        if (command) {
-          host.emit(command);
-          event.preventDefault();
-        }
-        return;
-      }
-      if (event.shiftKey) {
-        const command = moveCommandFor(docNow, active, direction);
-        if (command) {
-          host.emit(command);
-          event.preventDefault();
-        }
-        return;
-      }
-      const next = neighborPane(geometry, active, direction);
-      if (!next) return;
+      const base = config.resizeStep ?? 40;
+      const delta = (resolved.grow ? 1 : -1) * base * resolved.factor;
+      const plan = planLayoutAction(docNow, geometry, { type: "resize", delta });
+      if (plan.commands.length === 0) return;
       event.preventDefault();
-      host.activate(next, { by: "keyboard", camera: "nearest" });
+      for (const command of plan.commands) host.emit(command);
       return;
     }
 
-    if (!active || event.ctrlKey) return;
-    const key = event.key;
-    if (key === "-" || key === "_" || key === "=" || key === "+") {
-      const base = config.resizeStep ?? 40;
-      const step = event.shiftKey ? base * 3 : base;
-      const grow = key === "=" || key === "+";
-      const command = resizeCommandFor(docNow, active, grow ? step : -step, geometry);
-      if (command) {
-        host.emit(command);
-        event.preventDefault();
+    // Alt ≈ niri Mod (Super on Wayland). Claim the combination even when no
+    // neighbour/active pane exists, otherwise Alt+Left/Right navigates back.
+    event.preventDefault();
+    if (resolved.kind === "inert" || !active) return;
+    const action: LayoutAction =
+      resolved.kind === "focus"
+        ? { type: "focus", direction: resolved.direction }
+        : resolved.kind === "move-pane"
+          ? { type: "move-pane", direction: resolved.direction }
+          : { type: "move-pipe", direction: resolved.direction };
+    const plan = planLayoutAction(docNow, geometry, action);
+    if (resolved.kind === "focus") {
+      if (plan.focusPaneId) {
+        host.activate(plan.focusPaneId, { by: "keyboard", camera: "nearest" });
       }
+      return;
     }
+    for (const command of plan.commands) host.emit(command);
   };
 
   const onFocusIn = (event: FocusEvent): void => {
@@ -2490,29 +2474,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       dragPreview = mode;
     },
   };
-}
-
-function directionFromKey(event: KeyboardEvent): "left" | "right" | "up" | "down" | null {
-  switch (event.key) {
-    case "ArrowLeft":
-    case "h":
-    case "H":
-      return "left";
-    case "ArrowRight":
-    case "l":
-    case "L":
-      return "right";
-    case "ArrowUp":
-    case "k":
-    case "K":
-      return "up";
-    case "ArrowDown":
-    case "j":
-    case "J":
-      return "down";
-    default:
-      return null;
-  }
 }
 
 /** Exported for tests / hosts that mirror the drop logic. */

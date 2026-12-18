@@ -653,3 +653,42 @@ test("touch: tap, swipe, long-press drag, pane header drag and splitter resize",
   expect(errors).toEqual([]);
   await context.close();
 });
+
+test("active tab switch updates strip chips in place without rebuilding them", async ({ page }) => {
+  await page.goto("/");
+  const tabs = page.locator('.nl-pipe[data-node-id="root"] .nl-pipe-strip-tab');
+  await expect(tabs.nth(1)).toBeVisible();
+  const firstChildId = (await tabs.nth(0).getAttribute("data-child-id"))!;
+  const secondChildId = (await tabs.nth(1).getAttribute("data-child-id"))!;
+  await tabs.nth(0).evaluate((el) => {
+    (el as HTMLElement & { __chipProbe?: boolean }).__chipProbe = true;
+  });
+  await tabs.nth(1).click();
+  await expect(tabs.nth(1)).toHaveClass(/is-active/);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ firstId, secondId }) => {
+          const first = document.querySelector<HTMLElement>(
+            `.nl-pipe[data-node-id="root"] .nl-pipe-strip-tab[data-child-id="${firstId}"]`,
+          );
+          const second = document.querySelector<HTMLElement>(
+            `.nl-pipe[data-node-id="root"] .nl-pipe-strip-tab[data-child-id="${secondId}"]`,
+          );
+          return {
+            preserved: (first as (HTMLElement & { __chipProbe?: boolean }) | null)?.__chipProbe === true,
+            firstActive: first?.classList.contains("is-active") ?? null,
+            firstSelected: first?.getAttribute("aria-selected") ?? null,
+            secondActive: second?.classList.contains("is-active") ?? null,
+          };
+        },
+        { firstId: firstChildId, secondId: secondChildId },
+      ),
+    )
+    .toEqual({
+      preserved: true,
+      firstActive: false,
+      firstSelected: "false",
+      secondActive: true,
+    });
+});

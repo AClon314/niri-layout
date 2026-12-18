@@ -143,7 +143,7 @@ describe("bounds and predicates", () => {
   test("resolveBounds merges overrides and clampPipeSize clamps", () => {
     expect(resolveBounds()).toEqual(DEFAULT_BOUNDS);
     expect(resolveBounds({ minPipeSize: 10 })).toEqual({ ...DEFAULT_BOUNDS, minPipeSize: 10 });
-    expect(clampPipeSize(50, DEFAULT_BOUNDS)).toBe(120);
+    expect(clampPipeSize(50, DEFAULT_BOUNDS)).toBe(160);
     expect(clampPipeSize(5000, DEFAULT_BOUNDS)).toBe(2400);
     expect(clampPipeSize(Number.NaN, DEFAULT_BOUNDS)).toBe(420);
     expect(clampPipeSize(300, DEFAULT_BOUNDS)).toBe(300);
@@ -395,9 +395,9 @@ describe("resize-node / set-node-size", () => {
     const doc = baseDoc();
     expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 500 }).nodes.p1 as Pipe).size).toBe(500);
     expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5000 }).nodes.p1 as Pipe).size).toBe(2400);
-    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5 }).nodes.p1 as Pipe).size).toBe(120);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5 }).nodes.p1 as Pipe).size).toBe(160);
     expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 5 }, { minPipeSize: 200 }).nodes.p1 as Pipe).size).toBe(200);
-    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 0 }).nodes.p1 as Pipe).size).toBe(120);
+    expect((applyCommand(doc, { type: "resize-node", nodeId: "p1", size: 0 }).nodes.p1 as Pipe).size).toBe(160);
     // Non-finite sizes are rejected before clamping (see invalid commands).
     expect(applyCommand(doc, { type: "resize-node", nodeId: "p1", size: Number.NaN })).toBe(doc);
     // Panes are resized through the same clamp (unit = the command's bounds).
@@ -1188,6 +1188,35 @@ describe("resize-pair", () => {
     expect(
       validateCommand(doc, { type: "resize-pair", firstId: "a", firstSize: Number.NaN, secondId: "b", secondSize: 2 }),
     ).toBe("resize-pair: firstSize must be finite");
+  });
+});
+
+describe("detached layer focus invariant", () => {
+  test("set-layer-detached moves activeLayerId to a live layer; focus-pane keeps live active layer", () => {
+    const base = createLayout({
+      layers: [
+        { id: "L1", root: { kind: "pipe", id: "r1", flowAxis: "x", children: [{ kind: "pane", id: "a" }] }, activePaneId: "a" },
+        { id: "L2", root: { kind: "pipe", id: "r2", flowAxis: "x", children: [{ kind: "pane", id: "b" }] }, activePaneId: "b" },
+      ],
+      activeLayerId: "L2",
+    });
+    const detached = applyCommand(base, {
+      type: "set-layer-detached",
+      layerId: "L2",
+      detached: true,
+    });
+    expect(detached.layers.find((layer) => layer.id === "L2")?.detached).toBe(true);
+    expect(detached.activeLayerId).toBe("L1");
+    // Focusing a pane in the detached layer updates that layer's focus but
+    // does not steal the document's active live layer.
+    const focused = applyCommand(detached, {
+      type: "focus-pane",
+      paneId: "b",
+    });
+    expect(focused.activeLayerId).toBe("L1");
+    expect(focused.layers.find((layer) => layer.id === "L2")?.activePaneId).toBe("b");
+    // focus-layer to a detached layer is a no-op.
+    expect(applyCommand(focused, { type: "focus-layer", layerId: "L2" })).toBe(focused);
   });
 });
 

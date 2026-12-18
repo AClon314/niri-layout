@@ -144,6 +144,7 @@ export {
   activePipeOf,
   activeRootPipe,
   closePipeChildrenCommands,
+  insertionCommands,
   isDetachedLayer,
   nodeDisplayTitle,
   planPaneInsertion,
@@ -168,3 +169,21 @@ export {
   type HistoryOptions,
   type LayoutHistory,
 } from "./history.ts";
+
+export {
+  DEFAULT_ACTION_KEYS,
+  DEFAULT_KEYBINDINGS,
+  LAYOUT_KEYBINDINGS,
+  NIRI_MODIFIER,
+  directionFromKeyboardKey,
+  resolveLayoutKey,
+  type LayoutKeyInput,
+  type LayoutKeyResolution,
+} from "./keymap.ts";
+
+export {
+  planLayoutAction,
+  type LayoutAction,
+  type LayoutActionPlan,
+  type LayoutPipeMetaPreset,
+} from "./actions.ts";

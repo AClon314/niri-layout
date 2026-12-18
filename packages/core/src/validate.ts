@@ -11,7 +11,6 @@ import {
   collectSubtreePaneIds,
   createPipe,
   emptyLayout,
-  isMaxLengthValue,
   nextId,
   nextPipeLabel,
   nextRootPipeLabel,
@@ -19,11 +18,28 @@ import {
   type LayoutDoc,
   type LayoutNode,
   type NodeId,
-  type Pane,
   type Pipe,
-  type Size,
-  type StripPosition,
 } from "./doc.ts";
+import {
+  GLOBAL_FIELDS_FORBIDDEN_ON_NODES,
+  LAYER_FIELDS,
+  PANE_FIELDS,
+  PIPE_FIELDS,
+  PIPE_STRUCTURAL_FIELDS,
+  cloneLayerRecord,
+  clonePaneRecord,
+  clonePipeRecord,
+  fieldError,
+  pickDocGlobalFields,
+  sanitizeFieldValue,
+  sanitizePaneRecord,
+  sanitizePipeRecord,
+  serializeLayerRecord,
+  serializePaneRecord,
+  serializePipeRecord,
+  validateChildrenField,
+  validateDocGlobalFields,
+} from "./schema.ts";
 
 export interface ValidationResult {
   ok: boolean;
@@ -34,18 +50,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isFiniteNonNegative(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function isValidSize(value: unknown): value is Size {
-  return value === "fit" || value === "fill" || isFiniteNonNegative(value);
-}
-
-function isStripPosition(value: unknown): value is StripPosition {
-  return value === "bottom" || value === "top" || value === "left" || value === "right";
-}
-
 /** Structural validation. Does not throw. */
 export function validate(doc: unknown): ValidationResult {
   const errors: string[] = [];
@@ -53,21 +57,7 @@ export function validate(doc: unknown): ValidationResult {
   if (doc.version !== LAYOUT_VERSION) {
     errors.push(`version: expected ${LAYOUT_VERSION}, got ${String(doc.version)}`);
   }
-  if (
-    doc.resizeMode !== undefined &&
-    doc.resizeMode !== "extend" &&
-    doc.resizeMode !== "resize"
-  ) {
-    errors.push('resizeMode: expected "extend" | "resize"');
-  }
-  if (
-    doc.titleDoubleClick !== undefined &&
-    doc.titleDoubleClick !== "niri" &&
-    doc.titleDoubleClick !== "web" &&
-    doc.titleDoubleClick !== "screen"
-  ) {
-    errors.push('titleDoubleClick: expected "niri" | "web" | "screen"');
-  }
+  validateDocGlobalFields(doc, errors);
   if (!Array.isArray(doc.layers)) {
     errors.push("layers: expected an array");
   } else if (doc.layers.length === 0) {
@@ -90,94 +80,40 @@ export function validate(doc: unknown): ValidationResult {
       continue;
     }
     if (value.kind === "pane") {
-      if (value.title !== undefined && typeof value.title !== "string") {
-        errors.push(`nodes.${key}.title: expected string`);
+      for (const field of PANE_FIELDS) {
+        if (value[field.key] === undefined) continue;
+        const error = fieldError(field, `nodes.${key}.${field.key}`, value[field.key]);
+        if (error) errors.push(error);
       }
-      if (value.paneType !== undefined && typeof value.paneType !== "string") {
-        errors.push(`nodes.${key}.paneType: expected string`);
-      }
-      for (const field of ["minWidth", "minHeight"] as const) {
-        const min = value[field];
-        if (min !== undefined && !isFiniteNonNegative(min)) {
-          errors.push(`nodes.${key}.${field}: expected a non-negative finite number`);
+      for (const forbidden of GLOBAL_FIELDS_FORBIDDEN_ON_NODES) {
+        if (value[forbidden] !== undefined) {
+          errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a global document property`);
         }
-      }
-      if (value.size !== undefined && !isValidSize(value.size)) {
-        errors.push(`nodes.${key}.size: expected a number | "fit" | "fill"`);
       }
       continue;
     }
-    if (value.flowAxis !== "x" && value.flowAxis !== "y") {
-      errors.push(`nodes.${key}.flowAxis: expected "x" | "y"`);
-    }
-    if (!Array.isArray(value.children)) {
-      errors.push(`nodes.${key}.children: expected an array`);
-    } else {
-      const seen = new Set<NodeId>();
-      for (const childId of value.children) {
-        if (typeof childId !== "string") {
-          errors.push(`nodes.${key}.children: expected string ids`);
-          continue;
-        }
-        if (seen.has(childId)) errors.push(`nodes.${key}.children: duplicate child ${childId}`);
-        seen.add(childId);
-        if (!nodes[childId]) errors.push(`nodes.${key}.children: unknown node ${childId}`);
+    for (const field of PIPE_STRUCTURAL_FIELDS) {
+      if (field.kind === "children") {
+        errors.push(...validateChildrenField(`nodes.${key}.children`, value.children, nodes));
+        continue;
       }
+      const error = fieldError(field, `nodes.${key}.${field.key}`, value[field.key]);
+      if (error) errors.push(error);
     }
-    if (
-      value.flow !== undefined &&
-      value.flow !== null &&
-      value.flow !== "scroll" &&
-      value.flow !== "tabs"
-    ) {
-      errors.push(`nodes.${key}.flow: expected "scroll" | "tabs" | null`);
+    for (const field of PIPE_FIELDS) {
+      if (field.kind === "label") {
+        const error = fieldError(field, `nodes.${key}.label`, value.label);
+        if (error) errors.push(error);
+        continue;
+      }
+      if (value[field.key] === undefined) continue;
+      const error = fieldError(field, `nodes.${key}.${field.key}`, value[field.key]);
+      if (error) errors.push(error);
     }
-    if (value.size !== undefined && !isValidSize(value.size)) {
-      errors.push(`nodes.${key}.size: expected a number | "fit" | "fill"`);
-    }
-    if (value.minSize !== undefined && !isFiniteNonNegative(value.minSize)) {
-      errors.push(`nodes.${key}.minSize: expected a non-negative finite number`);
-    }
-    if (typeof value.label !== "string" || value.label.length === 0) {
-      errors.push(`nodes.${key}.label: expected a non-empty pipe name`);
-    }
-    if (value.color !== undefined && typeof value.color !== "string") {
-      errors.push(`nodes.${key}.color: expected string`);
-    }
-    if (value.resizeMode !== undefined) {
-      errors.push(`nodes.${key}.resizeMode: resizeMode is a global document property`);
-    }
-    if (
-      value.gap !== undefined &&
-      value.gap !== null &&
-      (typeof value.gap !== "number" || !Number.isFinite(value.gap) || value.gap < 0)
-    ) {
-      errors.push(`nodes.${key}.gap: expected a non-negative finite number or null`);
-    }
-    if (
-      value.stripPosition !== undefined &&
-      value.stripPosition !== null &&
-      !isStripPosition(value.stripPosition)
-    ) {
-      errors.push(
-        `nodes.${key}.stripPosition: expected "bottom" | "top" | "left" | "right" | null`,
-      );
-    }
-    if (
-      value.maxLength !== undefined &&
-      value.maxLength !== null &&
-      !isMaxLengthValue(value.maxLength)
-    ) {
-      errors.push(
-        `nodes.${key}.maxLength: expected a CSS length (e.g. "100%" | "100vw") | null (unlimited)`,
-      );
-    }
-    if (
-      value.newPaneType !== undefined &&
-      value.newPaneType !== null &&
-      (typeof value.newPaneType !== "string" || value.newPaneType.length === 0)
-    ) {
-      errors.push(`nodes.${key}.newPaneType: expected a non-empty string or null`);
+    for (const forbidden of GLOBAL_FIELDS_FORBIDDEN_ON_NODES) {
+      if (value[forbidden] !== undefined) {
+        errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a global document property`);
+      }
     }
   }
 
@@ -200,21 +136,10 @@ export function validate(doc: unknown): ValidationResult {
       const root = typeof layer.rootId === "string" ? nodes[layer.rootId] : undefined;
       if (!isRecord(root)) errors.push(`layers[${index}].rootId: unknown node ${String(layer.rootId)}`);
       else if (root.kind !== "pipe") errors.push(`layers[${index}].rootId: must be a pipe`);
-      if (layer.activePaneId !== null && typeof layer.activePaneId !== "string") {
-        errors.push(`layers[${index}].activePaneId: expected string or null`);
-      }
-      if (layer.detached !== undefined && typeof layer.detached !== "boolean") {
-        errors.push(`layers[${index}].detached: expected boolean`);
-      }
-      if (layer.style !== undefined) {
-        if (!isRecord(layer.style)) errors.push(`layers[${index}].style: expected an object`);
-        else {
-          for (const [prop, propValue] of Object.entries(layer.style)) {
-            if (typeof propValue !== "string") {
-              errors.push(`layers[${index}].style.${prop}: expected string`);
-            }
-          }
-        }
+      for (const field of LAYER_FIELDS) {
+        if (field.kind !== "activePaneId" && value[field.key] === undefined) continue;
+        const error = fieldError(field, `layers[${index}].${field.key}`, value[field.key]);
+        if (error) errors.push(error);
       }
       // Walk the layer tree: every pane may be placed once, and no cycles.
       const visiting = new Set<NodeId>();
@@ -292,54 +217,15 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
   const sourceNodes = isRecord(raw.nodes) ? raw.nodes : {};
   const nodes: Record<NodeId, LayoutNode> = {};
 
-  const sanitizeSize = (value: unknown): Size | undefined =>
-    value === "fit" || value === "fill" ? value : isFiniteNonNegative(value) ? value : undefined;
-
   // Pass 1: shallow sanitize every node (children/refs may still dangle).
   for (const [key, value] of Object.entries(sourceNodes)) {
     if (!isRecord(value)) continue;
     const id = typeof value.id === "string" && value.id ? value.id : key;
     if (nodes[id]) continue;
     if (value.kind === "pane") {
-      const pane: Pane = { kind: "pane", id };
-      if (typeof value.title === "string") pane.title = value.title;
-      if (typeof value.paneType === "string") pane.paneType = value.paneType;
-      if (isFiniteNonNegative(value.minWidth)) pane.minWidth = value.minWidth;
-      if (isFiniteNonNegative(value.minHeight)) pane.minHeight = value.minHeight;
-      const size = sanitizeSize(value.size);
-      if (size !== undefined) pane.size = size;
-      nodes[id] = pane;
+      nodes[id] = sanitizePaneRecord(value, id);
     } else if (value.kind === "pipe") {
-      const pipe: Pipe = {
-        kind: "pipe",
-        id,
-        flowAxis: value.flowAxis === "y" ? "y" : "x",
-        children: Array.isArray(value.children)
-          ? (value.children as unknown[]).filter((child): child is string => typeof child === "string")
-          : [],
-      };
-      if (value.flow === "scroll" || value.flow === "tabs" || value.flow === null) {
-        pipe.flow = value.flow;
-      }
-      const size = sanitizeSize(value.size);
-      if (size !== undefined) pipe.size = size;
-      if (isFiniteNonNegative(value.minSize)) pipe.minSize = value.minSize;
-      if (typeof value.label === "string") pipe.label = value.label;
-      if (typeof value.color === "string") pipe.color = value.color;
-      if (value.gap === null || isFiniteNonNegative(value.gap)) pipe.gap = value.gap;
-      if (isStripPosition(value.stripPosition) || value.stripPosition === null) {
-        pipe.stripPosition = value.stripPosition;
-      }
-      if (isMaxLengthValue(value.maxLength) || value.maxLength === null) {
-        pipe.maxLength = value.maxLength;
-      }
-      if (
-        value.newPaneType === null ||
-        (typeof value.newPaneType === "string" && value.newPaneType.length > 0)
-      ) {
-        pipe.newPaneType = value.newPaneType;
-      }
-      nodes[id] = pipe;
+      nodes[id] = sanitizePipeRecord(value, id);
     }
   }
 
@@ -388,13 +274,11 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
     const active = typeof layerValue.activePaneId === "string" ? layerValue.activePaneId : null;
     const layer: Layer = { id: layerId, rootId, activePaneId: active };
-    if (isRecord(layerValue.style)) {
-      const style: Record<string, string> = {};
-      for (const [prop, propValue] of Object.entries(layerValue.style)) {
-        style[prop] = typeof propValue === "string" ? propValue : String(propValue);
-      }
-      if (Object.keys(style).length > 0) layer.style = style;
-    }
+    const style = sanitizeFieldValue(
+      LAYER_FIELDS.find((field) => field.kind === "style")!,
+      layerValue.style,
+    ) as Record<string, string> | undefined;
+    if (style !== undefined) layer.style = style;
     if (layerValue.detached === true) layer.detached = true;
     layers.push(layer);
   }
@@ -449,14 +333,21 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
   return {
     version: LAYOUT_VERSION,
-    ...(raw.resizeMode === "resize" || raw.resizeMode === "extend"
-      ? { resizeMode: raw.resizeMode }
-      : {}),
-    ...(raw.titleDoubleClick === "niri" ||
-    raw.titleDoubleClick === "web" ||
-    raw.titleDoubleClick === "screen"
-      ? { titleDoubleClick: raw.titleDoubleClick }
-      : {}),
+    ...pickDocGlobalFields(
+      {
+        resizeMode:
+          raw.resizeMode === "resize" || raw.resizeMode === "extend"
+            ? raw.resizeMode
+            : undefined,
+        titleDoubleClick:
+          raw.titleDoubleClick === "niri" ||
+          raw.titleDoubleClick === "web" ||
+          raw.titleDoubleClick === "screen"
+            ? raw.titleDoubleClick
+            : undefined,
+      },
+      "storage",
+    ),
     layers,
     nodes,
     activeLayerId,
@@ -469,17 +360,12 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 export function clone(doc: LayoutDoc): LayoutDoc {
   const nodes: Record<NodeId, LayoutNode> = {};
   for (const [id, node] of Object.entries(doc.nodes)) {
-    if (node.kind === "pipe") nodes[id] = { ...node, children: [...node.children] };
-    else nodes[id] = { ...node };
+    nodes[id] = node.kind === "pipe" ? clonePipeRecord(node) : clonePaneRecord(node);
   }
   return {
     version: LAYOUT_VERSION,
-    ...(doc.resizeMode ? { resizeMode: doc.resizeMode } : {}),
-    ...(doc.titleDoubleClick ? { titleDoubleClick: doc.titleDoubleClick } : {}),
-    layers: doc.layers.map((layer) => ({
-      ...layer,
-      ...(layer.style ? { style: { ...layer.style } } : {}),
-    })),
+    ...pickDocGlobalFields(doc, "storage"),
+    layers: doc.layers.map(cloneLayerRecord),
     nodes,
     activeLayerId: doc.activeLayerId,
   };
@@ -490,44 +376,12 @@ export function serialize(doc: LayoutDoc): string {
   const nodes: Record<string, unknown> = {};
   for (const id of Object.keys(doc.nodes).sort()) {
     const node = doc.nodes[id]!;
-    if (node.kind === "pipe") {
-      const out: Record<string, unknown> = {
-        kind: "pipe",
-        id: node.id,
-        flowAxis: node.flowAxis,
-        children: node.children,
-      };
-      if (node.flow !== undefined) out.flow = node.flow;
-      if (node.size !== undefined) out.size = node.size;
-      if (node.minSize !== undefined) out.minSize = node.minSize;
-      if (node.label !== undefined) out.label = node.label;
-      if (node.color !== undefined) out.color = node.color;
-      if (node.gap !== undefined) out.gap = node.gap;
-      if (node.stripPosition !== undefined) out.stripPosition = node.stripPosition;
-      if (node.maxLength !== undefined) out.maxLength = node.maxLength;
-      if (node.newPaneType !== undefined) out.newPaneType = node.newPaneType;
-      nodes[id] = out;
-    } else {
-      const out: Record<string, unknown> = { kind: "pane", id: node.id };
-      if (node.title !== undefined) out.title = node.title;
-      if (node.paneType !== undefined) out.paneType = node.paneType;
-      if (node.minWidth !== undefined) out.minWidth = node.minWidth;
-      if (node.minHeight !== undefined) out.minHeight = node.minHeight;
-      if (node.size !== undefined) out.size = node.size;
-      nodes[id] = out;
-    }
+    nodes[id] = node.kind === "pipe" ? serializePipeRecord(node) : serializePaneRecord(node);
   }
   return JSON.stringify({
     version: doc.version,
-    ...(doc.resizeMode ? { resizeMode: doc.resizeMode } : {}),
-    ...(doc.titleDoubleClick ? { titleDoubleClick: doc.titleDoubleClick } : {}),
-    layers: doc.layers.map((layer) => ({
-      id: layer.id,
-      rootId: layer.rootId,
-      activePaneId: layer.activePaneId,
-      ...(layer.detached ? { detached: true } : {}),
-      ...(layer.style ? { style: layer.style } : {}),
-    })),
+    ...pickDocGlobalFields(doc, "storage"),
+    layers: doc.layers.map(serializeLayerRecord),
     nodes,
     activeLayerId: doc.activeLayerId,
   });

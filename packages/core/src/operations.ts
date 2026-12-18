@@ -20,6 +20,7 @@ import {
   type Pipe,
 } from "./doc.ts";
 import type { LayoutCommand } from "./commands.ts";
+import type { Pane } from "./doc.ts";
 
 /** Display title for a pane or pipe (singleton pipes show their sole member). */
 export function nodeDisplayTitle(
@@ -145,6 +146,31 @@ export function planPaneInsertion(
     wrapNewPipe: false,
     index: position ? position.index + 1 : owner.children.length,
   };
+}
+
+/** Command batch for creating a pane from a `planPaneInsertion` plan. */
+export function insertionCommands(
+  plan: PaneInsertionPlan,
+  pane: Pane,
+  wrapPipe?: Pipe,
+): LayoutCommand[] {
+  if (wrapPipe) {
+    return [
+      {
+        type: "insert-pipe",
+        pipe: wrapPipe,
+        parentId: plan.parentId,
+        index: plan.index,
+        panes: [pane],
+      },
+      { type: "focus-pane", paneId: pane.id },
+    ];
+  }
+  if (plan.wrapNewPipe) return [];
+  return [
+    { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
+    { type: "focus-pane", paneId: pane.id },
+  ];
 }
 
 /** Remove every child of a pipe (defaults to the active layer root) as one batch. */

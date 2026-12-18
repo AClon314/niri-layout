@@ -14,6 +14,9 @@
  */
 
 import corePackage from "../package.json";
+import { pickDocGlobalFields, sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
+
+export { isMaxLengthValue } from "./schema.ts";
 
 /**
  * Schema version of {@link LayoutDoc}. It is the package version (SemVer):
@@ -45,14 +48,6 @@ export type StripPosition = "bottom" | "top" | "left" | "right";
  * nested pipe to the default cap).
  */
 export type MaxLength = string;
-
-/** True for a valid `maxLength` CSS length token (never `"none"`/`""`). */
-export function isMaxLengthValue(value: unknown): value is MaxLength {
-  if (typeof value !== "string") return false;
-  return /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|vw|vh|vmin|vmax|dvw|dvh|svw|svh|lvw|lvh))$/.test(
-    value,
-  );
-}
 
 export const DEFAULT_MAX_LENGTH = "100%";
 
@@ -263,13 +258,7 @@ export function resetIdCounter(value = 0): void {
 }
 
 export function createPane(input: PaneInput): Pane {
-  const pane: Pane = { kind: "pane", id: input.id };
-  if (input.title !== undefined) pane.title = input.title;
-  if (typeof input.paneType === "string") pane.paneType = input.paneType;
-  if (isFiniteNumber(input.minWidth)) pane.minWidth = input.minWidth;
-  if (isFiniteNumber(input.minHeight)) pane.minHeight = input.minHeight;
-  if (input.size !== undefined) pane.size = input.size;
-  return pane;
+  return sanitizePaneRecord(input as unknown as Record<string, unknown>, input.id);
 }
 
 export function createPipe(input: {
@@ -286,33 +275,17 @@ export function createPipe(input: {
   newPaneType?: string | null;
   children?: NodeId[];
 }): Pipe {
-  const pipe: Pipe = {
-    kind: "pipe",
-    id: input.id ?? nextId("pipe"),
-    flowAxis: input.flowAxis,
-    children: [...(input.children ?? [])],
-  };
-  if (input.flow !== undefined) pipe.flow = input.flow;
-  if (input.size !== undefined) pipe.size = input.size;
-  if (isFiniteNumber(input.minSize)) pipe.minSize = input.minSize;
-  if (input.label !== undefined) pipe.label = input.label;
-  if (input.color !== undefined) pipe.color = input.color;
-  if (input.gap === null || isFiniteNumber(input.gap)) pipe.gap = input.gap;
-  if (
-    input.stripPosition === "bottom" ||
-    input.stripPosition === "top" ||
-    input.stripPosition === "left" ||
-    input.stripPosition === "right" ||
-    input.stripPosition === null
-  ) {
-    pipe.stripPosition = input.stripPosition;
-  }
-  if (input.maxLength === null || isMaxLengthValue(input.maxLength)) {
-    pipe.maxLength = input.maxLength;
-  }
-  if (input.newPaneType === null || (typeof input.newPaneType === "string" && input.newPaneType.length > 0)) {
-    pipe.newPaneType = input.newPaneType;
-  }
+  const pipe = sanitizePipeRecord(
+    {
+      ...input,
+      id: input.id ?? nextId("pipe"),
+      children: input.children ?? [],
+    } as unknown as Record<string, unknown>,
+    input.id ?? "pipe",
+  );
+  // createPipe historically carries an explicitly supplied string label,
+  // including "" (validation/repair normalize empty names separately).
+  if (typeof input.label === "string") pipe.label = input.label;
   return pipe;
 }
 
@@ -393,19 +366,10 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       return pane.id;
     }
     const node = input as PipeInput;
-    const pipe = createPipe({
-      ...(node.id ? { id: node.id } : {}),
-      flowAxis: node.flowAxis === "y" ? "y" : "x",
-      ...(node.flow !== undefined ? { flow: node.flow } : {}),
-      ...(node.size !== undefined ? { size: node.size } : {}),
-      ...(node.minSize !== undefined ? { minSize: node.minSize } : {}),
-      ...(node.label !== undefined ? { label: node.label } : {}),
-      ...(node.color !== undefined ? { color: node.color } : {}),
-      ...(node.gap !== undefined ? { gap: node.gap } : {}),
-      ...(node.stripPosition !== undefined ? { stripPosition: node.stripPosition } : {}),
-      ...(node.maxLength !== undefined ? { maxLength: node.maxLength } : {}),
-      ...(node.newPaneType !== undefined ? { newPaneType: node.newPaneType } : {}),
-    });
+    const pipe = sanitizePipeRecord(
+      node as unknown as Record<string, unknown>,
+      node.id ?? nextId("pipe"),
+    );
     nodes[pipe.id] = pipe;
     if (pipe.label === undefined) unlabelledPipes.push(pipe.id);
     for (const child of node.children ?? []) {
@@ -457,22 +421,9 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       ? preferred
       : (layers.at(-1)?.id ?? "layer1");
 
-  const mode: ResizeMode | undefined =
-    input.resizeMode === "resize" || input.resizeMode === "extend"
-      ? input.resizeMode
-      : undefined;
-  const titleAction: TitleDoubleClickAction | undefined =
-    input.titleDoubleClick === "niri" ||
-    input.titleDoubleClick === "web" ||
-    input.titleDoubleClick === "screen"
-      ? input.titleDoubleClick
-      : undefined;
   return {
     version: LAYOUT_VERSION,
-    ...(mode === "resize" ? { resizeMode: mode } : {}),
-    ...(titleAction && titleAction !== DEFAULT_TITLE_DOUBLE_CLICK
-      ? { titleDoubleClick: titleAction }
-      : {}),
+    ...pickDocGlobalFields(input, "create"),
     layers,
     nodes,
     activeLayerId,
@@ -900,8 +851,4 @@ export function focusTargetInSubtree(
   const active = layer.activePaneId;
   if (active && isAncestor(doc, childId, active)) return active;
   return firstPaneInSubtree(doc, childId);
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
 }

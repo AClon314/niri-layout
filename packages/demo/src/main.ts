@@ -22,10 +22,12 @@ import {
   getNode,
   getPane,
   getPipe,
+  insertionCommands,
   nextId,
   nodeExtent,
   paneCount,
   parentPipeOf,
+  planLayoutAction,
   planPaneInsertion,
   removablePipeOf as coreRemovablePipeOf,
   resolvePipeTraits,
@@ -700,23 +702,17 @@ function insertNewPane(request: InsertPaneRequest = {}): string | null {
   }
   const kind = request.kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = launchedPane(kind, request.options ?? {});
-  if (plan.wrapNewPipe) {
-    const pipe = createPipe({
-      id: uniqueNodeId("pipe"),
-      flowAxis: "y",
-      color: "#4aa8ff",
-      children: [pane.id],
-    });
-    const changed = commit(`insert-pipe ${pipe.id} (pane ${pane.id})`, [
-      { type: "insert-pipe", pipe, parentId: plan.parentId, index: plan.index, panes: [pane] },
-      { type: "focus-pane", paneId: pane.id },
-    ]);
-    return changed ? pane.id : null;
-  }
-  const changed = commit(`insert-pane ${pane.id}`, [
-    { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
-    { type: "focus-pane", paneId: pane.id },
-  ]);
+  const pipe = plan.wrapNewPipe
+    ? createPipe({
+        id: uniqueNodeId("pipe"),
+        flowAxis: "y",
+        color: "#4aa8ff",
+        children: [pane.id],
+      })
+    : undefined;
+  const commands = insertionCommands(plan, pane, pipe);
+  const label = pipe ? `insert-pipe ${pipe.id} (pane ${pane.id})` : `insert-pane ${pane.id}`;
+  const changed = commit(label, commands);
   return changed ? pane.id : null;
 }
 
@@ -753,10 +749,17 @@ function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneL
     color: "#c39dff",
     children: [pane.id],
   });
-  const changed = commit(`insert-pipe ${pipe.id}`, [
-    { type: "insert-pipe", pipe, parentId: root.id, index: rootBranchInsertIndex(doc, root.id), panes: [pane] },
-    { type: "focus-pane", paneId: pane.id },
-  ]);
+  const commands = insertionCommands(
+    {
+      traitPipeId: root.id,
+      parentId: root.id,
+      wrapNewPipe: false,
+      index: rootBranchInsertIndex(doc, root.id),
+    },
+    pane,
+    pipe,
+  );
+  const changed = commit(`insert-pipe ${pipe.id}`, commands);
   return changed ? pipe.id : null;
 }
 
@@ -784,29 +787,27 @@ function jumpHistoryTo(target: number): void {
 }
 
 function closePane(): void {
-  const paneId = activePaneIdOf(history.doc);
-  if (!paneId) return;
-  commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
+  const plan = planLayoutAction(history.doc, handle.geometry, { type: "close-pane" });
+  if (plan.commands.length === 0) return;
+  commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function closePipe(): void {
-  const pipe = removablePipeOf(history.doc);
-  if (!pipe) {
+  const plan = planLayoutAction(history.doc, handle.geometry, { type: "close-pipe" });
+  if (plan.commands.length === 0) {
     notify(t("demo.notifications.closePipeRoot"), "warn");
     return;
   }
-  commit(`remove-pipe ${pipe.id}`, [{ type: "remove-pipe", pipeId: pipe.id }]);
+  commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function togglePipeFlow(): void {
-  const doc = history.doc;
-  const pipe = activePipeOf(doc);
-  if (!pipe) {
+  const plan = planLayoutAction(history.doc, handle.geometry, { type: "toggle-pipe-flow" });
+  if (plan.commands.length === 0) {
     notify(t("demo.notifications.selectPaneInPipe"), "warn");
     return;
   }
-  const flow = resolvePipeTraits(doc, pipe.id).flow === "tabs" ? "scroll" : "tabs";
-  commit(`set-pipe-flow ${pipe.id} ${flow}`, [{ type: "set-pipe-flow", pipeId: pipe.id, flow }]);
+  commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function cycleShellEditor(): void {
@@ -856,47 +857,33 @@ function cycleDragPreview(): void {
 }
 
 function cycleGroupMeta(): void {
-  const doc = history.doc;
-  const pipe = activePipeOf(doc);
-  if (!pipe) {
+  const plan = planLayoutAction(history.doc, handle.geometry, {
+    type: "cycle-pipe-meta",
+    presets: GROUP_PRESETS,
+  });
+  if (plan.commands.length === 0) {
     notify(t("demo.notifications.selectPaneInPipe"), "warn");
     return;
   }
-  const current = GROUP_PRESETS.findIndex(
-    (preset) => preset.label === pipe.label && preset.color === pipe.color,
-  );
-  const next =
-    GROUP_PRESETS[(current + 1 + GROUP_PRESETS.length) % GROUP_PRESETS.length] ?? GROUP_PRESETS[0]!;
-  commit(`set-pipe-meta ${pipe.id} ${next.label}`, [
-    { type: "set-pipe-meta", pipeId: pipe.id, label: next.label, color: next.color },
-  ]);
+  commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function cycleStripPosition(): void {
-  const doc = history.doc;
-  const pipe = activePipeOf(doc);
-  if (!pipe) return;
-  const order = ["bottom", "top", "left", "right"] as const;
-  const current = resolvePipeTraits(doc, pipe.id).stripPosition;
-  const next = order[(order.indexOf(current) + 1) % order.length] ?? "bottom";
-  commit(`set-pipe-strip-position ${pipe.id} ${next}`, [
-    { type: "set-pipe-strip-position", pipeId: pipe.id, position: next },
-  ]);
+  const plan = planLayoutAction(history.doc, handle.geometry, { type: "cycle-strip-position" });
+  if (plan.commands.length === 0) return;
+  commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function focusRelativeLayer(step: -1 | 1): void {
-  const doc = history.doc;
-  const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
-  if (activeIndex < 0) return;
-  for (let offset = 1; offset < doc.layers.length; offset += 1) {
-    const index = activeIndex + step * offset;
-    const layer = doc.layers[index];
-    if (!layer) break;
-    if (layer.detached) continue;
-    focusLayer(layer.id);
+  const plan = planLayoutAction(history.doc, handle.geometry, {
+    type: "focus-relative-layer",
+    step,
+  });
+  if (!plan.targetLayerId) {
+    notify(t("demo.notifications.noOtherLayer"), "warn");
     return;
   }
-  notify(t("demo.notifications.noOtherLayer"), "warn");
+  focusLayer(plan.targetLayerId);
 }
 
 function setNodeSize(value: string): void {
@@ -1081,7 +1068,6 @@ function refreshChrome(): void {
 /** Apply commands coming from a pop-out surface; main stays the source of truth. */
 function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
   if (!handle || commands.length === 0) return;
-  const before = history.doc;
   const label =
     commands.length === 1
       ? describe(commands[0]!)
@@ -1098,14 +1084,6 @@ function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
       record.detached = command.detached;
       if (command.detached) record.opened = true;
     }
-  }
-  // `focus-pane` activates its pane's layer, even when that layer is detached in
-  // a pop-out. Keep the main window on a non-detached layer so it stays live.
-  const activeId = history.doc.activeLayerId;
-  const activeLayer = getLayer(history.doc, activeId);
-  if (activeLayer?.detached && activeId !== before.activeLayerId) {
-    const fallback = history.doc.layers.find((layer) => !layer.detached && layer.id !== activeId)?.id;
-    if (fallback) history.apply({ type: "focus-layer", layerId: fallback });
   }
   handle.update(history.doc);
   lastCommand = label;

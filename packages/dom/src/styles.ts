@@ -14,7 +14,7 @@
  * --layout-pane-bg --layout-pane-border --layout-pane-header-bg
  * --layout-pane-header-fg --layout-accent --layout-tab-bg --layout-tab-active
  * --layout-min-pane-width --layout-min-pane-height --layout-min-pipe-size
- * --layout-max-pipe-size --layout-collapsed-width
+ * --layout-max-pipe-size --layout-default-pane-extent --layout-collapsed-width
  *
  * One unified radius token for every layout surface/control: --layout-radius.
  * --layout-settings-tab-active-bg
@@ -119,6 +119,7 @@ export const LAYOUT_STYLES = `
   --layout-min-pane-height: 96px;
   --layout-min-pipe-size: 160px;
   --layout-max-pipe-size: 2400px;
+  --layout-default-pane-extent: 160px;
   --layout-collapsed-width: 44px;
 
   /* Optional visible splitter bars. Default 0: edges are invisible hit-boxes

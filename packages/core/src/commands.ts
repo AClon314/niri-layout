@@ -9,12 +9,12 @@
  * auto-scroll direction) never enters the document.
  */
 import type { Axis } from "./doc.ts";
+import { DEFAULT_LAYOUT_OPTIONS } from "./geometry.ts";
 import {
   LAYOUT_VERSION,
   collectSubtreeIds,
   collectSubtreePaneIds,
   findNodePosition,
-  findNodePositionInNodes,
   firstPaneInNodes,
   getLayer,
   getNode,
@@ -47,6 +47,7 @@ import {
   type Size,
   type StripPosition,
 } from "./doc.ts";
+import { sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
 
 export type LayoutCommand =
   | { type: "insert-pane"; pane: Pane; parentId: NodeId; index?: number }
@@ -132,11 +133,11 @@ export interface CommandBounds {
 }
 
 export const DEFAULT_BOUNDS: CommandBounds = {
-  minPipeSize: 120,
-  maxPipeSize: 2400,
-  defaultPipeSize: 420,
-  minPaneWidth: 120,
-  minPaneHeight: 96,
+  minPipeSize: DEFAULT_LAYOUT_OPTIONS.minPipeSize,
+  maxPipeSize: DEFAULT_LAYOUT_OPTIONS.maxPipeSize,
+  defaultPipeSize: DEFAULT_LAYOUT_OPTIONS.defaultPipeSize,
+  minPaneWidth: DEFAULT_LAYOUT_OPTIONS.minPaneWidth,
+  minPaneHeight: DEFAULT_LAYOUT_OPTIONS.minPaneHeight,
   keepEmptyPipes: false,
 };
 
@@ -681,6 +682,21 @@ export function applyCommand(
 ): LayoutDoc {
   if (validateCommand(doc, command) !== null) return doc;
   const bounds = resolveBounds(boundsInput);
+  const next = applyCommandInternal(doc, command, bounds);
+  if (next === doc) return doc;
+  // Single detached-focus invariant: activeLayerId always points at a live
+  // (non-detached) layer when one exists. This centralizes the fallback that
+  // hosts previously patched around surface dispatch.
+  const live = liveActiveLayerId(next.layers, next.activeLayerId);
+  if (live !== next.activeLayerId) return { ...next, activeLayerId: live };
+  return next;
+}
+
+function applyCommandInternal(
+  doc: LayoutDoc,
+  command: LayoutCommand,
+  bounds: CommandBounds,
+): LayoutDoc {
   switch (command.type) {
     case "insert-pane":
       return insertPane(doc, command.pane, command.parentId, command.index);
@@ -839,8 +855,8 @@ function insertPane(
   const nodes: Record<NodeId, LayoutNode> = {
     ...doc.nodes,
     [pane.id]: sanitizePane(pane),
-    [parent.id]: { ...parent, children: withInserted(parent.children, at, pane.id) },
   };
+  replacePipeChildren(nodes, parent.id, withInserted(parent.children, at, pane.id));
   const layer = layerOfNode(doc, parentId);
   const layers = layer
     ? doc.layers.map((item) =>
@@ -898,7 +914,7 @@ function promotePipeIntoParent(
   pipeId: PipeId,
   children: readonly NodeId[],
 ): NodeId | null {
-  const position = findNodePositionInNodes(nodes, pipeId);
+  const position = workingPosition(nodes, pipeId);
   const pipe = nodes[pipeId];
   if (!position) return null;
   const parent = nodes[position.parentId];
@@ -920,8 +936,9 @@ function promotePipeIntoParent(
     ...children,
     ...parent.children.slice(position.index + 1),
   ];
-  nodes[parent.id] = { ...parent, children: nextChildren };
+  replacePipeChildren(nodes, parent.id, nextChildren);
   delete nodes[pipeId];
+  forgetWorkingNode(nodes, pipeId);
   return parent.id;
 }
 
@@ -947,7 +964,7 @@ function normalizeTouchedPipes(
     const pipe = nodes[pipeId];
     if (!pipe || pipe.kind !== "pipe") continue;
     if (isRootPipe(doc, pipeId)) continue;
-    const position = findNodePositionInNodes(nodes, pipeId);
+    const position = workingPosition(nodes, pipeId);
     if (!position) continue;
     if (pipe.children.length === 0) {
       if (bounds.keepEmptyPipes) continue;
@@ -979,27 +996,24 @@ function movePane(
 
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   const stripped = source.children.filter((id) => id !== paneId);
-  nodes[source.id] = { ...source, children: stripped };
+  replacePipeChildren(nodes, source.id, stripped);
 
   if (source.id === parentId) {
     const at = clampIndex(index, stripped.length);
     if (at === position.index) return doc;
-    nodes[source.id] = { ...source, children: withInserted(stripped, at, paneId) };
+    replacePipeChildren(nodes, source.id, withInserted(stripped, at, paneId));
   } else {
-    const targetAfter = getPipe({ ...doc, nodes }, parentId);
-    if (!targetAfter) return doc;
+    const targetAfter = nodes[parentId];
+    if (!targetAfter || targetAfter.kind !== "pipe") return doc;
     const moved = nodes[paneId];
     if (moved && source.flowAxis !== targetAfter.flowAxis) {
       nodes[paneId] = clearSizeIfCrossAxis(moved, source.flowAxis, targetAfter.flowAxis);
     }
     const at = clampIndex(index, targetAfter.children.length);
-    nodes[parentId] = {
-      ...targetAfter,
-      children: withInserted(targetAfter.children, at, paneId),
-    };
+    replacePipeChildren(nodes, parentId, withInserted(targetAfter.children, at, paneId));
     normalizeTouchedPipes(nodes, [source.id], doc, bounds);
   }
-  const layer = layerOfNode({ ...doc, nodes }, paneId);
+  const layer = layerOfNode(doc, parentId);
   const focused = doc.layers.map((item) =>
     layer && item.id === layer.id ? { ...item, activePaneId: paneId } : item,
   );
@@ -1057,13 +1071,13 @@ function wrapPane(
   }
   applySlotSize(fresh, reference, template);
 
-  nodes[source.id] = { ...source, children: stripped };
+  replacePipeChildren(nodes, source.id, stripped);
   const targetAfter = nodes[target.id] as Pipe;
   const at = clampIndex(index, targetAfter.children.length);
   nodes[fresh.id] = fresh;
-  nodes[target.id] = { ...targetAfter, children: withInserted(targetAfter.children, at, fresh.id) };
+  replacePipeChildren(nodes, target.id, withInserted(targetAfter.children, at, fresh.id));
   if (source.id !== target.id) normalizeTouchedPipes(nodes, [source.id], doc, bounds);
-  const layer = layerOfNode({ ...doc, nodes }, paneId);
+  const layer = layerOfNode(doc, parentId);
   const layers = repairLayerFocus(
     doc.layers.map((item) =>
       layer && item.id === layer.id ? { ...item, activePaneId: paneId } : item,
@@ -1117,7 +1131,7 @@ function groupPanes(
   const collapseParent = parentRemaining.length === 0 && parentPosition !== null;
   for (const [sourceId, children] of remainingByParent) {
     const source = getPipe(doc, sourceId);
-    if (source) nodes[sourceId] = { ...source, children };
+    if (source) replacePipeChildren(nodes, sourceId, children);
   }
   const fresh: Pipe = sanitizePipe(
     { ...template, id: template.id, children: [...paneIds] },
@@ -1159,13 +1173,13 @@ function groupPanes(
   }
   applySlotSize(fresh, reference, template);
   nodes[fresh.id] = fresh;
-  const parentAfter = getPipe({ ...doc, nodes }, parentId);
-  if (!parentAfter) return doc;
+  const parentAfter = nodes[parentId];
+  if (!parentAfter || parentAfter.kind !== "pipe") return doc;
   if (collapseParent && parentPosition) {
     // All children of a non-root target parent were grouped: replace that
     // empty wrapper slot with the fresh pipe (ungroup primitives).
-    const grand = getPipe({ ...doc, nodes }, parentPosition.parentId);
-    if (!grand) return doc;
+    const grand = nodes[parentPosition.parentId];
+    if (!grand || grand.kind !== "pipe") return doc;
     nodes[fresh.id] = fresh;
     const grandChildren = [...grand.children];
     if (grandChildren[parentPosition.index] === parentId) {
@@ -1174,14 +1188,12 @@ function groupPanes(
       const at = clampIndex(parentPosition.index, grandChildren.length);
       grandChildren.splice(at, 0, fresh.id);
     }
-    nodes[parentPosition.parentId] = { ...grand, children: grandChildren };
+    replacePipeChildren(nodes, parentPosition.parentId, grandChildren);
     delete nodes[parentId];
+    forgetWorkingNode(nodes, parentId);
   } else {
     const at = clampIndex(index, parentAfter.children.length);
-    nodes[parentId] = {
-      ...parentAfter,
-      children: withInserted(parentAfter.children, at, fresh.id),
-    };
+    replacePipeChildren(nodes, parentId, withInserted(parentAfter.children, at, fresh.id));
   }
   const touched = [...remainingByParent.keys()].filter((sourceId) => sourceId !== parentId);
   normalizeTouchedPipes(nodes, touched, doc, bounds);
@@ -1194,8 +1206,10 @@ function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
   const layer = layerOfNode(doc, paneId);
   if (!layer) return doc;
   // A detached layer lives in a pop-out window: its own focus updates, but the
-  // main window must keep an in-document layer active (otherwise it goes inert).
-  const nextActiveLayerId = layer.detached ? doc.activeLayerId : layer.id;
+  // document-level activeLayerId must stay on a live (non-detached) layer.
+  const nextActiveLayerId = layer.detached
+    ? liveActiveLayerId(doc.layers, doc.activeLayerId)
+    : layer.id;
   if (layer.activePaneId === paneId && doc.activeLayerId === nextActiveLayerId) return doc;
   const layers = doc.layers.map((item) =>
     item.id === layer.id && item.activePaneId !== paneId ? { ...item, activePaneId: paneId } : item,
@@ -1341,7 +1355,7 @@ function insertPipe(
   const next: Pipe = sanitizePipe({ ...pipe, children }, pipe.label ?? nextPipeLabel(nodes));
   nodes[next.id] = next;
   const at = clampIndex(index, parent.children.length);
-  nodes[parentId] = { ...parent, children: withInserted(parent.children, at, next.id) };
+  replacePipeChildren(nodes, parentId, withInserted(parent.children, at, next.id));
   const layer = layerOfNode(doc, parentId);
   const layers = layer
     ? doc.layers.map((item) =>
@@ -1367,7 +1381,7 @@ function insertNodes(
     nodes[node.id] = sanitizeNode(node, node.kind === "pipe" ? nextPipeLabel(nodes) : undefined);
   }
   const at = clampIndex(index, parent.children.length);
-  nodes[parent.id] = { ...parent, children: withInserted(parent.children, at, rootId) };
+  replacePipeChildren(nodes, parent.id, withInserted(parent.children, at, rootId));
   const layer = layerOfNode(doc, parentId);
   const layers = layer
     ? doc.layers.map((item) =>
@@ -1387,7 +1401,7 @@ function removePipe(doc: LayoutDoc, pipeId: PipeId, bounds: CommandBounds): Layo
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   for (const id of removedIds) delete nodes[id];
   const children = parent.children.filter((id) => id !== pipeId);
-  nodes[parent.id] = { ...parent, children };
+  replacePipeChildren(nodes, parent.id, children);
   normalizeTouchedPipes(nodes, [parent.id], doc, bounds);
   const layers = repairLayerFocus(doc.layers, nodes);
   return { ...doc, nodes, layers };
@@ -1422,23 +1436,20 @@ function movePipe(
   if (!position || !target || !source) return doc;
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   const stripped = source.children.filter((id) => id !== pipeId);
-  nodes[source.id] = { ...source, children: stripped };
+  replacePipeChildren(nodes, source.id, stripped);
   if (source.id === parentId) {
     const at = clampIndex(index, stripped.length);
     if (at === position.index) return doc;
-    nodes[source.id] = { ...source, children: withInserted(stripped, at, pipeId) };
+    replacePipeChildren(nodes, source.id, withInserted(stripped, at, pipeId));
   } else {
-    const parentAfter = getPipe({ ...doc, nodes }, parentId);
-    if (!parentAfter) return doc;
+    const parentAfter = nodes[parentId];
+    if (!parentAfter || parentAfter.kind !== "pipe") return doc;
     const moved = nodes[pipeId];
     if (moved && source.flowAxis !== parentAfter.flowAxis) {
       nodes[pipeId] = clearSizeIfCrossAxis(moved, source.flowAxis, parentAfter.flowAxis);
     }
     const at = clampIndex(index, parentAfter.children.length);
-    nodes[parentId] = {
-      ...parentAfter,
-      children: withInserted(parentAfter.children, at, pipeId),
-    };
+    replacePipeChildren(nodes, parentId, withInserted(parentAfter.children, at, pipeId));
     normalizeTouchedPipes(nodes, [source.id], doc, bounds);
   }
   const layers = repairLayerFocus(doc.layers, nodes);
@@ -1493,7 +1504,8 @@ function moveLayer(doc: LayoutDoc, layerId: LayerId, index: number): LayoutDoc {
 
 function focusLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   if (doc.activeLayerId === layerId) return doc;
-  if (!getLayer(doc, layerId)) return doc;
+  const layer = getLayer(doc, layerId);
+  if (!layer || layer.detached) return doc;
   return { ...doc, activeLayerId: layerId };
 }
 
@@ -1529,6 +1541,86 @@ function setLayerDetached(doc: LayoutDoc, layerId: LayerId, detached: boolean): 
 }
 
 // --- helpers --------------------------------------------------------------
+
+interface WorkingIndex {
+  parents: Map<NodeId, NodeId>;
+  positions: Map<NodeId, NodePosition>;
+}
+
+/**
+ * Per-working-nodes index for mutable reducers. Working node maps are created
+ * once per reducer invocation (fresh object), mutated locally and then frozen
+ * into the returned immutable doc, so identity-keyed WeakMap caching is safe
+ * and avoids rebuilding a full tree index for every mutation helper.
+ */
+const workingIndexes = new WeakMap<Record<NodeId, LayoutNode>, WorkingIndex>();
+
+function workingIndexFor(nodes: Record<NodeId, LayoutNode>): WorkingIndex {
+  let index = workingIndexes.get(nodes);
+  if (index) return index;
+  const parents = new Map<NodeId, NodeId>();
+  const positions = new Map<NodeId, NodePosition>();
+  for (const node of Object.values(nodes)) {
+    if (node.kind !== "pipe") continue;
+    for (let i = 0; i < node.children.length; i += 1) {
+      const childId = node.children[i]!;
+      if (!parents.has(childId)) {
+        parents.set(childId, node.id);
+        positions.set(childId, { parentId: node.id, index: i });
+      }
+    }
+  }
+  index = { parents, positions };
+  workingIndexes.set(nodes, index);
+  return index;
+}
+
+function workingPosition(
+  nodes: Record<NodeId, LayoutNode>,
+  nodeId: NodeId,
+): NodePosition | null {
+  return workingIndexFor(nodes).positions.get(nodeId) ?? null;
+}
+
+/** Replace a pipe's children while keeping the working index coherent. */
+function replacePipeChildren(
+  nodes: Record<NodeId, LayoutNode>,
+  pipeId: NodeId,
+  children: NodeId[],
+): void {
+  const pipe = nodes[pipeId];
+  if (!pipe || pipe.kind !== "pipe") return;
+  const index = workingIndexes.get(nodes);
+  if (index) {
+    for (const oldChild of pipe.children) {
+      if (index.parents.get(oldChild) === pipeId) {
+        index.parents.delete(oldChild);
+        index.positions.delete(oldChild);
+      }
+    }
+    for (let i = 0; i < children.length; i += 1) {
+      const childId = children[i]!;
+      index.parents.set(childId, pipeId);
+      index.positions.set(childId, { parentId: pipeId, index: i });
+    }
+  }
+  nodes[pipeId] = { ...pipe, children };
+}
+
+function forgetWorkingNode(nodes: Record<NodeId, LayoutNode>, nodeId: NodeId): void {
+  const index = workingIndexes.get(nodes);
+  if (!index) return;
+  index.parents.delete(nodeId);
+  index.positions.delete(nodeId);
+}
+
+/** Pick a live (non-detached) active layer id, keeping the current one when valid. */
+function liveActiveLayerId(layers: readonly Layer[], preferred: LayerId): LayerId {
+  const current = layers.find((layer) => layer.id === preferred);
+  if (current && !current.detached) return preferred;
+  const fallback = layers.find((layer) => !layer.detached);
+  return fallback?.id ?? preferred;
+}
 
 function isPlacedPane(doc: LayoutDoc, paneId: PaneId | null | undefined): boolean {
   if (!paneId) return false;
@@ -1570,13 +1662,7 @@ function withInserted<T>(items: readonly T[], index: number, value: T): T[] {
 }
 
 function sanitizePane(pane: Pane): Pane {
-  const out: Pane = { kind: "pane", id: pane.id };
-  if (pane.title !== undefined) out.title = pane.title;
-  if (typeof pane.paneType === "string") out.paneType = pane.paneType;
-  if (pane.minWidth !== undefined && Number.isFinite(pane.minWidth)) out.minWidth = pane.minWidth;
-  if (pane.minHeight !== undefined && Number.isFinite(pane.minHeight)) out.minHeight = pane.minHeight;
-  if (pane.size !== undefined) out.size = pane.size;
-  return out;
+  return sanitizePaneRecord(pane as unknown as Record<string, unknown>, pane.id);
 }
 
 function sanitizeNode(node: LayoutNode, labelFallback?: string): LayoutNode {
@@ -1584,42 +1670,10 @@ function sanitizeNode(node: LayoutNode, labelFallback?: string): LayoutNode {
 }
 
 function sanitizePipe(pipe: Pipe, labelFallback?: string): Pipe {
-  const out: Pipe = {
-    kind: "pipe",
-    id: pipe.id,
-    flowAxis: pipe.flowAxis === "y" ? "y" : "x",
-    children: [...pipe.children],
-    label: pipe.label !== undefined && pipe.label.length > 0 ? pipe.label : (labelFallback ?? "Group 1"),
-  };
-  if (pipe.flow === "scroll" || pipe.flow === "tabs" || pipe.flow === null) out.flow = pipe.flow;
-  if (pipe.size !== undefined) out.size = pipe.size;
-  if (pipe.minSize !== undefined) out.minSize = pipe.minSize;
-  if (pipe.color !== undefined) out.color = pipe.color;
-  if (
-    pipe.gap === null ||
-    (typeof pipe.gap === "number" && Number.isFinite(pipe.gap) && pipe.gap >= 0)
-  ) {
-    out.gap = pipe.gap;
-  }
-  if (
-    pipe.stripPosition === "bottom" ||
-    pipe.stripPosition === "top" ||
-    pipe.stripPosition === "left" ||
-    pipe.stripPosition === "right" ||
-    pipe.stripPosition === null
-  ) {
-    out.stripPosition = pipe.stripPosition;
-  }
-  if (pipe.maxLength === null || isMaxLengthValue(pipe.maxLength)) {
-    out.maxLength = pipe.maxLength;
-  }
-  if (
-    pipe.newPaneType === null ||
-    (typeof pipe.newPaneType === "string" && pipe.newPaneType.length > 0)
-  ) {
-    out.newPaneType = pipe.newPaneType;
-  }
-  return out;
+  return sanitizePipeRecord(pipe as unknown as Record<string, unknown>, pipe.id, {
+    ensureLabel: true,
+    ...(labelFallback !== undefined ? { fallbackLabel: labelFallback } : {}),
+  });
 }
 
 /** Root pipe of a layer, if present. */

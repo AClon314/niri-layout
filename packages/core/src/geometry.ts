@@ -75,7 +75,7 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOptions = {
   headerSize: 34,
   defaultPaneExtent: 160,
   defaultPipeSize: 420,
-  minPipeSize: 120,
+  minPipeSize: 160,
   maxPipeSize: 2400,
 };
 

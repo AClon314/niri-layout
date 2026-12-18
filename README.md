@@ -259,8 +259,12 @@ resolveTitleDoubleClick(doc)                                // 全局标题双�
 resolveNewPaneType(doc, pipeId)                             // 继承后的 newPaneType（默认 "shell"）
 nodeDisplayTitle(doc, nodeId)                               // pane/pipe 显示名（单成员 pipe 递归显示唯一成员）
 planPaneInsertion(doc, { targetPipeId?, activePaneId? })     // 统一插入计划（显式 pipe / 嵌套插入 / root 包新竖 pipe + traitPipeId）
+insertionCommands(plan, pane, wrapPipe?)                     // 由插入计划生成 insert-pane/insert-pipe + focus-pane 命令批
 rootBranchInsertIndex(doc, rootId, activePaneId?)            // active 分支后的 root 插入位
 closePipeChildrenCommands(doc, pipeId?)                      // 关闭管道全部子节点（默认 active root）的命令批
+planLayoutAction(doc, geometry, action)                      // 纯动作规划：focus/move-pane/move-pipe/resize/close/toggle/cycle/layer → 命令批 + reason/label
+resolveLayoutKey(event)                                      // 共享键盘解析：Alt 焦点/移动/resize（DOM/TUI/Web 同一套默认键位）
+DEFAULT_KEYBINDINGS / LAYOUT_KEYBINDINGS / DEFAULT_ACTION_KEYS // 单一默认键位表（core 导出，demo keymap/TUI 共用）
 getNode / getPane / getPipe / getLayer / activeLayer / activePaneId
 parentOf / findNodePosition / pathOf / isAncestor / layerNodeIds / layerPaneIds
 firstPaneInSubtree / focusTargetInSubtree / detachedPaneIds / paneCount
@@ -292,7 +296,8 @@ validate / assertValid / repair / clone / serialize / deserialize
 
 `LayoutOptions`：`gap` 8、`padding` 8、`headerSize` 34、`minPaneWidth` 120、`minPaneHeight` 96、
 `defaultPaneExtent` 160、`defaultPipeSize` 420、`minPipeSize` 160、`maxPipeSize` 2400、
-`viewportWidth/Height`。
+`viewportWidth/Height`。core `DEFAULT_LAYOUT_OPTIONS` / `DEFAULT_BOUNDS` 与 DOM 默认值（CSS 变量）共用
+同一组默认几何常量（minPipeSize 160）；改默认值只改 core 常量并同步 CSS。
 
 ## `@niri-layout/dom` API
 
@@ -557,7 +562,7 @@ interactive: {
 - **空白 pane（`blank`）**：`niri.addPane("blank")` / `niri.addPipe("blank")` 可创建无 mock 内容的空白 pane（body 为空、无额外信息干扰，适合截图/纯布局验证）；`paneKindOf` 识别 `blank` 前缀，默认标题如 `blank · canvas`。
 - **JS eval shell pane**（已抽为可选包 `@niri-layout/shell-web` + `@niri-layout/shell-codemirror`；布局收紧：`tag/runtime/Run/Clear/status` 单行工具条通过 `mountShellPane(..., { titleSlot })` 放进 pane 标题栏/header（挂进 `.nl-pane-title-slot`，控件右对齐；tag 在 title 中隐藏省宽度；≤220px 隐藏 runtime 下拉，≤150px Run/Clear 变 24px 图标按钮 ▶/⌫，永不被裁切），body 只留编辑器/输出；去掉可见 footer 行与空输出占位，CodeMirror 高度默认 140px，footer 安全提示仅保留在视觉隐藏 DOM 中供读屏）：浏览器内用 `AsyncFunction` 执行（支持 `await`、可捕获 `console.log`/返回值；**不是沙箱**，仅 demo 用）。运行时选择 `browser · Chrome/Firefox/...`；`nodejs` / `bun` 需要宿主注入 `window.__niriShellBridge = { run: async ({runtime, code}) => ({ output, error }) }`，未注入时显示明确错误。顶栏 **Editor: CodeMirror / plain textarea** 切换新 JS shell 使用的编辑器（`localStorage["niri-layout-demo/shellEditor"]`）：CodeMirror 懒加载失败或选 plain 时自动回退原生 `<textarea>`；宿主可用 `MountShellPaneOptions.loadEditor` 可选注入。新建 shell 的代码区默认回填如何新增 pane 的可运行示例（`niri.addPane("blank", { title: "blank · from shell" })`，并注释 `niri.addPipe`、可用 kinds 与其他 helper）。shell 代码额外注入 demo 宿主 API：`niri.kinds`、`niri.addPane(kind, { id?, title?, size?, pipeId? })`（返回 pane id）、`niri.addPipe(kind, { id?, title?, size? })`、`niri.runAction(actionId)`、`niri.close_all()` / `niri.closeAll()`（清空当前 layer root，等价于 root settings 的 Close all）；例如 `niri.addPane("graph")` / `niri.addPipe("code", { title: "code · main.ts" })` 即可启动其它 pane/pipe。显式 kind 优先于自定义 title 的前缀（例如 `niri.addPane("iframe", { title: "blank · from shell" })` 仍创建 iframe pane，即使标题以 `blank ·` 开头；生成的 `iframe-N` id 也携带 kind）；**省略 kind** 时由宿主解析目标 pipe 的继承 `newPaneType`（默认 JS shell），demo 的空布局点击、工具栏/Alt+T、strip/settings `+`、pop-out 与 TUI 共用同一套解析/创建原语（`resolveNewPaneKind` + `insertNewPane`/`addPipeOfKind`）。demo 的 shell 代码区使用 **CodeMirror 6**：JavaScript 语法高亮、`niri.*` / `console.*` / `print` / pane kinds / action ids / options keys 自动补全（`Ctrl/Cmd+Space` 与 `Alt+Space`，输入 `.` / `("` 自动触发），`Mod+Enter` 运行，`Shift+Backspace` 删除光标所在整行（含换行）；这些编辑器命令在 Keys 设置的 **CodeMirror** 分区中可搜索/录制重绑（通过 host `keybindings` 回调即时生效）。CodeMirror 适配层和模块在首次打开 shell 时异步加载，加载失败或未提供 `loadEditor` 时回退为原生 textarea。
 - demo 通过 `renderPaneActions` 中加一个 `×` 按钮演示 pane 头栏定制（每个 pane 可直接关闭；action 槽排在大小 tail 之后，关闭按钮位于右下角）；iframe 用 `renderPaneTitle` 注入地址栏+重载（返回 cleanup），非 iframe 返回 `false` 保留默认标题；shell 用 `titleSlot` 把工具条放进标题栏，证明 DOM 渐进定制不影响 TUI 只用 `pane.title`。
-- **渐进式 API 分层**：DOM 的丰富 HTML 渐进槽（`renderPane` / `renderPaneTitle` / `renderPaneActions` / `renderStripChip` / parts / settings tabs）保留在 `@niri-layout/dom`；共享语义下沉 core（`nodeDisplayTitle` / `planPaneInsertion` / `rootBranchInsertIndex` / `closePipeChildrenCommands` / traits）。TUI 提供对应的语义级渐进 hooks（`createTermSession(..., hooks?: TermRenderHooks)`：`paneTitle` / `paneLines` / `chipLabel`，返回 `undefined` 回退默认渲染），不复制 DOM 概念；`term.ts` 仍只 import core。
+- **渐进式 API 分层**：DOM 的 strip 仅在结构（条目/标题/标签/i18n）变化时重建，active/settings 状态切换原地更新 `.is-active`/`aria-selected`，不会重建宿主 `renderStripChip` DOM；settings 面板 memo key 是结构化对象（i18n/tab/order/sizes/tabs/pipe traits/selection/children），避免字符串拼接碰撞。DOM 的丰富 HTML 渐进槽（`renderPane` / `renderPaneTitle` / `renderPaneActions` / `renderStripChip` / parts / settings tabs）保留在 `@niri-layout/dom`；共享语义下沉 core（`nodeDisplayTitle` / `planPaneInsertion` / `rootBranchInsertIndex` / `closePipeChildrenCommands` / traits）。TUI 提供对应的语义级渐进 hooks（`createTermSession(..., hooks?: TermRenderHooks)`：`paneTitle` / `paneLines` / `chipLabel`，返回 `undefined` 回退默认渲染），不复制 DOM 概念；`term.ts` 仍只 import core。
 - **新建 tab/pane 语义统一**：`Pipe.newPaneType` 继承 trait 默认 `"shell"`（root fields 可改为其它宿主 paneType，子 pipe 自动继承）；新建 pane 只有一条判断链：显式 kind 优先，否则 `resolveNewPaneKind(doc, targetPipeId)`（core `resolvePipeTraits(...).newPaneType` → demo kind 校验 → 默认 shell）。demo 的 `insertNewPane` 统一空布局点击、Alt+T/Pane +、settings `+ Pane`、strip `+` 与 JS shell `niri.addPane()`；`addPipeOfKind()` 统一 Alt+Shift+T 与 `niri.addPipe()`；pop-out 与 TUI 复用同一 trait 解析（`shell-web` runner 不再硬编码 `"list"`，省略 kind 透传 `undefined` 让宿主决定）。
 - **Copy/Import JSON = 纯布局状态树**：`serialize(history.doc)` 仅输出 `LayoutDoc`（`version/resizeMode?/titleDoubleClick?/layers/nodes/activeLayerId`），不包含快捷键、主题、密度、场景等宿主全局设置（它们各自 localStorage；快捷键仍用 `niri-layout-demo/shortcuts`）。`Pipe.maxLength` 是节点字段，已随 `nodes.<pipeId>.maxLength` 序列化/反序列化并保留（`Pane` 没有 `maxLength`，只有 `minWidth/minHeight/size`）。运行时 pop-out carrier 层不会进入导出/存储（`docForStorage()` 在序列化前把当前分支还原回原槽位并移除 carrier）。
 

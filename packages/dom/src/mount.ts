@@ -26,10 +26,10 @@ import {
   planPipeExpand,
   nodeDisplayTitle,
   resolveMaxLengthPx,
-  resolveNewPaneType,
   resolvePipeTraits,
   resolveResizeMode,
   resolveTitleDoubleClick,
+  DEFAULT_LAYOUT_OPTIONS,
   DEFAULT_NEW_PANE_TYPE,
   scrollPlanForNode,
   scrollPlanForPane,
@@ -347,6 +347,83 @@ export interface LayoutHandle {
   destroy(): void;
 }
 
+interface SettingsTabSnapshot {
+  id: string;
+  label: string;
+}
+
+interface SettingsRenderKey {
+  i18nRevision: number;
+  activeTab: string;
+  cameraCenter: CameraCenterMode;
+  order: string[];
+  sizes: Array<[string, number]>;
+  tabs: SettingsTabSnapshot[];
+  label: string;
+  color: string;
+  activeChild: string | null;
+  fillState: string;
+  expanded: boolean;
+  rootPipe: boolean;
+  stripPosition: string;
+  flow: string;
+  resizeMode: string;
+  titleDoubleClick: string;
+  gap: number | null;
+  maxLength: string | null;
+  newPaneType: string;
+  selection: string[];
+  children: Array<{ id: string; kind: string; title: string }>;
+}
+
+function sameSettingsRenderKey(a: SettingsRenderKey | null, b: SettingsRenderKey): boolean {
+  if (!a) return false;
+  if (
+    a.i18nRevision !== b.i18nRevision ||
+    a.activeTab !== b.activeTab ||
+    a.cameraCenter !== b.cameraCenter ||
+    a.label !== b.label ||
+    a.color !== b.color ||
+    a.activeChild !== b.activeChild ||
+    a.fillState !== b.fillState ||
+    a.expanded !== b.expanded ||
+    a.rootPipe !== b.rootPipe ||
+    a.stripPosition !== b.stripPosition ||
+    a.flow !== b.flow ||
+    a.resizeMode !== b.resizeMode ||
+    a.titleDoubleClick !== b.titleDoubleClick ||
+    a.gap !== b.gap ||
+    a.maxLength !== b.maxLength ||
+    a.newPaneType !== b.newPaneType
+  ) {
+    return false;
+  }
+  if (
+    a.order.length !== b.order.length ||
+    a.order.some((value, index) => value !== b.order[index]) ||
+    a.tabs.length !== b.tabs.length ||
+    a.tabs.some(
+      (tab, index) => tab.id !== b.tabs[index]!.id || tab.label !== b.tabs[index]!.label,
+    ) ||
+    a.selection.length !== b.selection.length ||
+    a.selection.some((value, index) => value !== b.selection[index]) ||
+    a.children.length !== b.children.length ||
+    a.children.some(
+      (child, index) =>
+        child.id !== b.children[index]!.id ||
+        child.kind !== b.children[index]!.kind ||
+        child.title !== b.children[index]!.title,
+    )
+  ) {
+    return false;
+  }
+  if (a.sizes.length !== b.sizes.length) return false;
+  return a.sizes.every(
+    ([key, value], index) =>
+      key === b.sizes[index]![0] && value === b.sizes[index]![1],
+  );
+}
+
 interface PipeRecord {
   kind: "pipe";
   id: NodeId;
@@ -358,7 +435,7 @@ interface PipeRecord {
   stripActive: NodeId | null;
   stripCleanups: Array<() => void>;
   settings: HTMLElement | null;
-  settingsKey: string;
+  settingsKey: SettingsRenderKey | null;
   settingsCleanups: Array<() => void>;
   splitters: Map<NodeId, HTMLElement>;
   x: number;
@@ -529,18 +606,32 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   function measureOptions(node: HTMLElement, overrides: Partial<LayoutOptions>): LayoutOptions {
     const width = node.clientWidth || window.innerWidth;
     const gap = readVar(node, "--layout-gap", 8);
-    const minPipe = readVar(node, "--layout-min-pipe-size", 160);
+    const minPipe = readVar(
+      node,
+      "--layout-min-pipe-size",
+      DEFAULT_LAYOUT_OPTIONS.minPipeSize,
+    );
     const css: Partial<LayoutOptions> = {
       gap,
       padding: readVar(node, "--layout-padding", 8),
       scrollPadding: readVar(node, "--layout-scroll-padding", 4),
       headerSize: readVar(node, "--layout-header-size", 34),
-      minPaneWidth: readVar(node, "--layout-min-pane-width", 120),
-      minPaneHeight: readVar(node, "--layout-min-pane-height", 96),
+      minPaneWidth: readVar(node, "--layout-min-pane-width", DEFAULT_LAYOUT_OPTIONS.minPaneWidth),
+      minPaneHeight: readVar(node, "--layout-min-pane-height", DEFAULT_LAYOUT_OPTIONS.minPaneHeight),
       minPipeSize: minPipe,
-      maxPipeSize: readVar(node, "--layout-max-pipe-size", 2400),
-      defaultPipeSize: Math.max(minPipe, Math.min(2400, Math.round(width * 0.34) || 420)),
-      defaultPaneExtent: readVar(node, "--layout-min-pane-height", 96),
+      maxPipeSize: readVar(node, "--layout-max-pipe-size", DEFAULT_LAYOUT_OPTIONS.maxPipeSize),
+      defaultPipeSize: Math.max(
+        minPipe,
+        Math.min(
+          DEFAULT_LAYOUT_OPTIONS.maxPipeSize,
+          Math.round(width * 0.34) || DEFAULT_LAYOUT_OPTIONS.defaultPipeSize,
+        ),
+      ),
+      defaultPaneExtent: readVar(
+        node,
+        "--layout-default-pane-extent",
+        DEFAULT_LAYOUT_OPTIONS.defaultPaneExtent,
+      ),
       viewportWidth: width,
       viewportHeight: node.clientHeight || window.innerHeight,
     };
@@ -955,7 +1046,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       stripActive: null,
       stripCleanups: [],
       settings: null,
-      settingsKey: "",
+      settingsKey: null,
       settingsCleanups: [],
       splitters: new Map(),
       x: Number.NaN,
@@ -1002,10 +1093,30 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       entries[0]!.active = true;
       activeChild = entries[0]!.childId;
     }
-    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${entries
+    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${entries
       .map((entry) => `${entry.childId}:${entry.kind}:${entry.title}`)
       .join("|")}|i18n:${i18nRevision()}`;
-    if (record.stripKey === key && record.strip.childElementCount > 0) return;
+    if (record.stripKey === key && record.strip.childElementCount > 0) {
+      // Active/settings state changed only: update classes/aria in place so
+      // host renderStripChip DOM (iframes, custom nodes) is never rebuilt.
+      const prevActive = record.stripActive;
+      record.stripActive = activeChild;
+      const tabs = record.strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
+      if (tabs) {
+        for (const tab of tabs.querySelectorAll<HTMLElement>(".nl-pipe-strip-tab")) {
+          const active = tab.dataset.childId === activeChild;
+          tab.classList.toggle("is-active", active);
+          tab.setAttribute("aria-selected", active ? "true" : "false");
+        }
+        const label = tabs.querySelector<HTMLElement>(".nl-pipe-strip-label");
+        if (label) {
+          label.classList.toggle("is-active", settingsOpen);
+          label.setAttribute("aria-selected", settingsOpen ? "true" : "false");
+        }
+      }
+      if (activeChild && prevActive !== activeChild) scheduleReveal(record.id);
+      return;
+    }
     const prevTabs = record.strip.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
     const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
     const scrollLeft = prevTabs ? (vertical ? prevTabs.scrollTop : prevTabs.scrollLeft) : 0;
@@ -1459,7 +1570,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       if (record.settings) {
         record.settings.remove();
         record.settings = null;
-        record.settingsKey = "";
+        record.settingsKey = null;
       }
       return;
     }
@@ -1479,7 +1590,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     });
     record.el.appendChild(panel);
     record.settings = panel;
-    record.settingsKey = "";
+    record.settingsKey = null;
   }
 
   interface SettingsPaneEntry {
@@ -2126,17 +2237,40 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       if (!normalizedOrder.includes(tab)) normalizedOrder.push(tab);
     }
     settingsPaneOrder.set(record.id, normalizedOrder.map((tab) => tab.id));
-    const key = `i18n:${i18nRevision()}|tab:${activeTab}|center:${cameraCenterMode}|order:${normalizedOrder.map((tab) => tab.id).join(",")}|sizes:${[...settingsPaneSizes.entries()].filter(([k]) => k.startsWith(`${record.id}:`)).map(([k, v]) => `${k}=${v}`).join(",")}|tabs:${allTabs
-      .map((tab) => `${tab.id}:${tab.label}`)
-      .join(",")}|${pipe.label ?? ""}|${pipe.color ?? ""}|${activeChild ?? ""}|${fillState}|${expanded ? "expand" : ""}|${rootPipe ? "root" : ""}|${stripPosition}|flow:${resolvePipeTraits(currentDoc, record.id).flow}|resize:${resolveResizeMode(currentDoc)}|titleClick:${resolveTitleDoubleClick(currentDoc)}|gap:${pipe.gap ?? ""}|max:${resolvePipeTraits(currentDoc, record.id).maxLength ?? "null"}|newPane:${resolveNewPaneType(currentDoc, record.id)}|${[...settingsSelection]
-      .sort()
-      .join(",")}|${children
-      .map((id) => {
+    const traits = resolvePipeTraits(currentDoc, record.id);
+    const key: SettingsRenderKey = {
+      i18nRevision: i18nRevision(),
+      activeTab,
+      cameraCenter: cameraCenterMode,
+      order: normalizedOrder.map((tab) => tab.id),
+      sizes: [...settingsPaneSizes.entries()]
+        .filter(([k]) => k.startsWith(`${record.id}:`))
+        .sort(([a], [b]) => a.localeCompare(b)),
+      tabs: allTabs.map((tab) => ({ id: tab.id, label: tab.label })),
+      label: pipe.label ?? "",
+      color: pipe.color ?? "",
+      activeChild,
+      fillState,
+      expanded,
+      rootPipe,
+      stripPosition,
+      flow: traits.flow,
+      resizeMode: resolveResizeMode(currentDoc),
+      titleDoubleClick: resolveTitleDoubleClick(currentDoc),
+      gap: pipe.gap ?? null,
+      maxLength: traits.maxLength,
+      newPaneType: traits.newPaneType,
+      selection: [...settingsSelection].sort(),
+      children: children.map((id) => {
         const node = currentDoc.nodes[id]!;
-        return `${id}:${node.kind}:${node.kind === "pane" ? (node.title ?? "") : (node.label ?? "")}`;
-      })
-      .join("|")}`;
-    if (record.settingsKey === key && panel.childElementCount > 0) return;
+        return {
+          id,
+          kind: node.kind,
+          title: node.kind === "pane" ? (node.title ?? "") : (node.label ?? ""),
+        };
+      }),
+    };
+    if (sameSettingsRenderKey(record.settingsKey, key) && panel.childElementCount > 0) return;
     record.settingsKey = key;
     for (const cleanup of record.settingsCleanups) cleanup();
     record.settingsCleanups = [];
@@ -3566,20 +3700,9 @@ function stripUndefined<T extends object>(value: T): Partial<T> {
 }
 
 function measureDefaults(): LayoutOptions {
-  return {
-    gap: 8,
-    padding: 8,
-    scrollPadding: 0,
-    viewportWidth: 1280,
-    viewportHeight: 720,
-    minPaneWidth: 120,
-    minPaneHeight: 96,
-    headerSize: 34,
-    defaultPaneExtent: 160,
-    defaultPipeSize: 420,
-    minPipeSize: 160,
-    maxPipeSize: 2400,
-  };
+  // DOM defaults mirror core geometry; only scrollPadding differs because the
+  // DOM stylesheet reserves a default inner inset (core geometry stays 0).
+  return { ...DEFAULT_LAYOUT_OPTIONS, scrollPadding: 4 };
 }
 
 function cssColor(value: string): string {

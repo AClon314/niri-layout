@@ -12,6 +12,7 @@ import {
   activeRootPipe,
   closePipeChildrenCommands,
   createPipe,
+  insertionCommands,
   planPaneInsertion,
   rootBranchInsertIndex,
   type LayoutCommand,
@@ -166,23 +167,15 @@ function addPaneFromShell(kind: string | undefined, options?: { id?: string; tit
   const resolvedKind = kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
-  if (plan.wrapNewPipe) {
-    const pipe = createPipe({
-      id: uniquePopPipeId(doc),
-      flowAxis: "y",
-      color: "#4aa8ff",
-      children: [pane.id],
-    });
-    postCommands([
-      { type: "insert-pipe", pipe, parentId: plan.parentId, index: plan.index, panes: [pane] },
-      { type: "focus-pane", paneId: pane.id },
-    ]);
-  } else {
-    postCommands([
-      { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
-      { type: "focus-pane", paneId: pane.id },
-    ]);
-  }
+  const pipe = plan.wrapNewPipe
+    ? createPipe({
+        id: uniquePopPipeId(doc),
+        flowAxis: "y",
+        color: "#4aa8ff",
+        children: [pane.id],
+      })
+    : undefined;
+  postCommands(insertionCommands(plan, pane, pipe));
   return pane.id;
 }
 
@@ -202,10 +195,18 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
     children: [pane.id],
   });
   const index = rootBranchInsertIndex(doc, info.root.id, info.layer.activePaneId);
-  postCommands([
-    { type: "insert-pipe", pipe, parentId: info.root.id, index, panes: [pane] },
-    { type: "focus-pane", paneId: pane.id },
-  ]);
+  postCommands(
+    insertionCommands(
+      {
+        traitPipeId: info.root.id,
+        parentId: info.root.id,
+        wrapNewPipe: false,
+        index,
+      },
+      pane,
+      pipe,
+    ),
+  );
   return pipe.id;
 }
 
@@ -255,10 +256,7 @@ function addPaneToPipe(pipeId: NodeId): void {
   if (!plan) return;
   const pane = nextPane(resolveNewPaneKind(doc, pipeId));
   if (!pane) return;
-  postCommands([
-    { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
-    { type: "focus-pane", paneId: pane.id },
-  ]);
+  postCommands(insertionCommands(plan, pane));
 }
 
 function renamePipe(pipeId: NodeId): void {
