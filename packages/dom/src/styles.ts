@@ -230,6 +230,15 @@ export const LAYOUT_STYLES = `
 
 /* --- layers (z stack) --------------------------------------------------- */
 
+/* Host-owned background surface (wallpaper) beneath every niri layer. */
+.nl-root .nl-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .nl-root .nl-layer {
   position: absolute;
   inset: 0;
@@ -239,6 +248,13 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-layer { overflow: hidden; }
 .nl-root .nl-layer:not(.is-active) { pointer-events: none; }
+/* Hidden layers stay mounted for state/scroll retention but are visually
+   hidden, inert, pointer-transparent and hidden from accessibility. */
+.nl-root .nl-layer[data-layer-hidden="true"] {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 .nl-root .nl-layer-track { position: relative; min-width: 100%; min-height: 100%; }
 
 /* --- pipes -------------------------------------------------------------- */

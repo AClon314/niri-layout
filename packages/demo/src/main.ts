@@ -67,8 +67,6 @@ import {
   DEMO_BOUNDS,
   LAYER_OVERLAY,
   LAYER_WORKBENCH,
-  OVERLAY_HIDDEN,
-  OVERLAY_SHOWN,
   STORAGE_KEY,
   loadShellEditorMode,
   makePane,
@@ -624,7 +622,7 @@ function countPipes(doc: LayoutDoc): number {
 
 function isOverlayOpen(doc: LayoutDoc): boolean {
   const layer = getLayer(doc, LAYER_OVERLAY);
-  return (layer?.style?.opacity ?? "0") !== "0";
+  return layer !== null && layer.visible !== false;
 }
 
 function overlayExists(doc: LayoutDoc): boolean {
@@ -1194,16 +1192,16 @@ function toggleOverlay(): void {
   }
   const open = isOverlayOpen(doc);
   if (open) closeSurface(LAYER_OVERLAY);
-  const styleChanged = history.apply({
-    type: "set-layer-style",
+  const visibilityChanged = history.apply({
+    type: "set-layer-visible",
     layerId: LAYER_OVERLAY,
-    style: open ? { ...OVERLAY_HIDDEN } : { ...OVERLAY_SHOWN },
+    visible: !open,
   });
-  const focusChanged = history.apply({
-    type: "focus-layer",
-    layerId: open ? LAYER_WORKBENCH : LAYER_OVERLAY,
-  });
-  if (styleChanged || focusChanged) {
+  const focusTarget = open ? LAYER_WORKBENCH : LAYER_OVERLAY;
+  const focusChanged = getLayer(history.doc, focusTarget)
+    ? history.apply({ type: "focus-layer", layerId: focusTarget })
+    : false;
+  if (visibilityChanged || focusChanged) {
     afterChange(open ? "overlay · hide" : "overlay · show");
   } else {
     lastCommand = open ? "overlay · hide" : "overlay · show";
@@ -1514,7 +1512,6 @@ function openPopout(kind: SurfaceKind): boolean {
     id: origin.layerId,
     rootId: origin.layerRootId,
     activePaneId: null,
-    ...(kind === "layer" ? { style: { ...OVERLAY_SHOWN } } : {}),
   };
   const commands: LayoutCommand[] = [
     { type: "insert-layer", layer, nodes: { [origin.layerRootId]: rootPipe } },
@@ -2127,14 +2124,14 @@ function renderLayers(): void {
 
     const state = document.createElement("span");
     state.className = "layer-state";
-    const hiddenByStyle = (layer.style?.opacity ?? "1") === "0";
+    const hiddenByVisibility = layer.visible === false;
     state.textContent = layer.detached
       ? t("demo.layers.state.detached", {
           kind: surfaces.get(layer.id)?.kind ?? t("demo.layers.state.popoutFallback"),
         })
       : active
         ? t("demo.layers.state.active")
-        : hiddenByStyle
+        : hiddenByVisibility
           ? t("demo.layers.state.hidden")
           : t("demo.layers.state.inert");
 
@@ -2749,6 +2746,13 @@ handle = mountLayout(layoutEl, {
     onResetAll: resetDemo,
   },
   hooks: {
+    renderBackground(slot) {
+      const backdrop = document.createElement("div");
+      backdrop.className = "demo-wallpaper";
+      backdrop.setAttribute("aria-hidden", "true");
+      slot.appendChild(backdrop);
+      return () => backdrop.remove();
+    },
     pipeSettingsTabs(_pipe, context) {
       if (!context.root) return [];
       return [

@@ -76,6 +76,7 @@ export interface LayerSearchQuery {
   id?: ShellTargetPattern;
   rootId?: ShellTargetPattern;
   active?: boolean;
+  visible?: boolean;
   detached?: boolean;
 }
 
@@ -118,9 +119,15 @@ export interface LayerInfo {
   rootId: string;
   rootTitle: string | null;
   active: boolean;
+  visible: boolean;
   detached: boolean;
   activePaneId: string | null;
   index: number;
+}
+
+export interface ShellLayerPatch {
+  visible?: boolean;
+  index?: number;
 }
 
 export interface ShellPipePatch {

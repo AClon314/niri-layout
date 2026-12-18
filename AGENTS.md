@@ -21,7 +21,7 @@ UX/ARIA/调研在 [`docs/UX.md`](./docs/UX.md)，路线在 [`TODO.md`](./TODO.md
 ## 1. 模型速记
 
 ```text
-Layer (z 栈, 每层独立 niri 实例; rootId/activePaneId/style/detached)
+Layer (z 栈, 每层独立 niri 实例; rootId/activePaneId/visible?/detached?; 无 style)
   └─ Pipe (flowAxis x|y; 标签组 + 滚动隧道; flow scroll|tabs; label=pipeName, color, children)
        ├─ Pane { title?, paneType?, size?, crossSize?, minWidth?, minHeight? }
        └─ Pipe (嵌套分组)
@@ -33,7 +33,7 @@ Layer (z 栈, 每层独立 niri 实例; rootId/activePaneId/style/detached)
 - **7 个可继承 Pipe traits**：`flow`、`gap`、`stripPosition`、`maxLength`（默认 `"100%"`，显式 `null`=无限制）、`defaultLength`（root x `"50%"`，纵向 `"fit"`）、`minLength`（默认 `null`）、`newPaneType`（默认 `"shell"`）。省略=继承、显式覆盖、`null`=重置。统一走 `resolvePipeTraits`（按不可变 doc WeakMap 缓存）。
 - `size` 沿父 `flowAxis`（`number|"fit"|"fill"`）；省略用解析后的 `defaultLength`；显式/默认都按 `minLength`/`maxLength` 硬夹（min 优先）。`crossSize` 沿交叉轴（x 父默认 `100cqmin`，y 父默认 `"fill"`）。
 - **全局文档字段（不继承，禁止挂节点）**：`resizeMode`（`"extend"` 默认 | `"resize"`）、`titleDoubleClick`（`"niri"|"web"|"screen"`）、`singleTabsBar`、`doubleClickInterval`（默认 200ms）、`longPressDuration`（默认 500ms）、`dragOutPopout`（默认 `"pip"`；`"none"` 禁用拖出弹出）、`inputPriority`（默认 shortcuts/gestures 都是 `["layout","pane","host"]`）。
-- 命令：`insert/remove/move/wrap/group-*`、`insert/remove/move/dissolve-pipe`、`focus-pane`、`resize-node(s)/pair`、`set-node-size`、`set-pipe-traits`（tagged patch 数组，`inherit:true`）、`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`reset-layout { doc }`（整文档替换，恢复出厂设置也必须走此可撤销原语）、`insert/remove/move/focus-layer`、`set-layer-style`、`set-layer-detached`；运行时 `scroll` 用 `isRuntimeCommand` 排除 undo。
+- 命令：`insert/remove/move/wrap/group-*`、`insert/remove/move/dissolve-pipe`、`focus-pane`、`resize-node(s)/pair`、`set-node-size`、`set-pipe-traits`（tagged patch 数组，`inherit:true`）、`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`reset-layout { doc }`（整文档替换，恢复出厂设置也必须走此可撤销原语）、`insert/remove/move/focus-layer`（`insert-layer` 可带 `index`）、`set-layer-visible`、`set-layer-detached`；运行时 `scroll` 用 `isRuntimeCommand` 排除 undo。
 - 新 pipe 自动身份：宿主/DOM 新建 pipe 不指定 `pipeName`/`color` 时用 core `autoPipeIdentity({ id, takenLabels: siblingPipeLabels(doc,parentId), colorNames })`：id FNV-1a → OKLCH hue，颜色为 `oklch(var(--_nl-group-l, 0.57) var(--_nl-group-c, 0.15) hue)`（L/C 由主题 token 控制）；`pipeName` 取 `dom.pipeHueColors.<key>`（红/橙/黄/绿/青/蓝/紫，中文不带“色”）；同父直接子 pipe 重名时轮询其余颜色词，全占满后加数字 `红1`…`红10`。
 
 ## 2. 仓库结构
@@ -76,8 +76,10 @@ bun run term                # TUI 渲染器（--interactive）
 
 ## 4. 不变量与实现边界
 
-- 稳定 id；树无环；每层单 root pipe；pane 最多放置一次（`validate` 报告未放置 pane）；每层 activePaneId 指向该层 pane（空布局为 null）；`activeLayerId` 指向非 detached 层（`applyCommand` 自动 fallback）。
+- 稳定 id；树无环；每层单 root pipe；pane 最多放置一次（`validate` 报告未放置 pane）；每层 activePaneId 指向该层 pane（空布局为 null）；`activeLayerId` 指向 live 层（`visible !== false && !detached`）；`applyCommand` 自动 fallback，且文档至少保留一个 live 层（createLayout/repair 保证；隐藏/解除 detached/移除最后一个 live 层被拒绝）。
 - `NodeBox.childIds` 扁平 + `LayerGeometry.boxes` preorder 扁平 + `geometry.byId`；不要恢复递归 `children` box。
+- **Layer Phase 1（visible / 顺序 / host 背景）**：`Layer { id, rootId, activePaneId, visible?: false, detached?: true }`，删除 `Layer.style` / `LayerStyle` / `set-layer-style`（未知旧 `style` 被当前 schema 拒绝并由 repair 丢弃）。`visible` 省略=true；live = `visible !== false && !detached`。`set-layer-visible`：隐藏 active 层回退到最顶层 live 层；show 不抢焦点；`focus-layer` 拒绝 hidden/detached；`focus-pane` 可更新隐藏层自己的 `activePaneId` 但绝不把 `activeLayerId` 指向隐藏层（detached 同理）；`layer-prev/next` 跳过 hidden/detached；`insert-layer` 默认追加顶部并支持可选有限 `index`，插入 hidden 层不改变当前 live active；`remove-layer`/hide/detach 不能让文档失去最后一个 live 层；validate 报错、repair 会将顶层非 detached 层恢复可见并选 live active。`layers` 数组顺序即 z；DOM 每次 render 只在相对顺序不一致时重排 `.nl-layer`（避免 pointer capture 丢失），zIndex = index+1，背景槽 `.nl-background` z0。隐藏层**不能 unmount**：保留 DOM/编辑器/滚动状态，`data-layer-hidden="true"` / `.is-layer-hidden` + `inert` + `aria-hidden=true`，CSS `visibility:hidden!important; opacity:0!important; pointer-events:none!important`；仍参与 render 以保持文档/状态同步，但不接收输入/focus/ARIA。`renderBackground(slot,{root})` 挂载在 `.nl-root > .nl-background[data-nl-part="background"]`，位于所有层后方、`pointer-events:none`、不写入 doc；`destroy` 调用 cleanup 并移除槽。`filterDocForLayer` 删除 `visible`（detached 弹窗总能显示自己的层）；`ViewLayer.visible` / shell `LayerInfo.visible`、`LayerSearchQuery.visible`、`layer.set(target,{visible,index})` 同步；TUI 跳过 hidden/detached。不要给 Layer 加 render factoryFunc/闭包；任意内容用 `paneType` registry/hooks 或 host slot。
+- **双击 flow edge 顺序**：`100% → fit-content → 100%`；当前 `node.size` 为数值且与解析后的 `maxLength` 目标（`null`/无限制回退父 inner 100% 长度）误差 ≤1px 时切 `fit`，否则写入该数值上限（因此默认/隐式 fit/fit/fill/其他宽度先到 100%，而不是先 fit）。cross-axis edge 双击仍 no-op。
 - 所有可继承 trait 解析集中 `resolvePipeTraits`；DOM/pointer/mount/term 不自己沿父链查 trait。全局属性用 `resolve*`；`resizeMode`/`titleDoubleClick`/`singleTabsBar`/timings/`dragOutPopout`/`inputPriority` 不是 pipe trait。
 - `maxLength` 无限制用 `null`；`newPaneType` 空状态用 `null`（空串非法）；不接受 `"none"`/空字符串 sentinel。
 - 默认新增 pane = JS shell；统一解析/插入原语 `resolveNewPaneKind` + `insertNewPane`/`addPipeOfKind`（空布局点击、`Alt+T`、strip/settings `+`、shell 省略 kind、pop-out、TUI）。demo pane kind 集合 `ALL_PANE_KINDS`、`BUILTIN_PANE_KINDS`、`SLUGS` 保持同步：第一行内置 `shell/blank/iframe`，第二行宿主类型。
@@ -104,7 +106,7 @@ bun run term                # TUI 渲染器（--interactive）
 
 ## 5. 测试要点
 
-- 单元：`packages/core/test`（含 fast-check property 不变量、traits、commands、validate/repair、history、actions、view、pipe-colors）、`packages/dom/test`（API/registry/options）、`packages/i18n/test`（词典 key/placeholder parity）、`shell-web`/`shell-codemirror`/`demo/test`（含 TUI keymap parity/解析）。最近基线：**391 unit pass / 150 e2e pass**。
+- 单元：`packages/core/test`（含 fast-check property 不变量、traits、commands、validate/repair、history、actions、view、pipe-colors）、`packages/dom/test`（API/registry/options）、`packages/i18n/test`（词典 key/placeholder parity）、`shell-web`/`shell-codemirror`/`demo/test`（含 TUI keymap parity/解析）。最近基线：**396 unit pass / 152 e2e pass**。
 - 新命令/字段必须同时覆盖：创建/校验/repair/序列化、命令校验/reducer、history undo/redo、DTO 类型与相关 DOM 表单/i18n；全局字段不可挂节点。
 - e2e（`packages/demo/e2e`）只使用 `data-node-id`/`data-pane-id`/`data-layer-id`/`.nl-*` 选择器。含 transition 用 `expect.poll`；精确点击需等待过 `doubleClickInterval`（≥280ms）避免误触双击；取消手势用 `PointerEvent("pointercancel")`；拖拽后等动画/存储防抖。
 - 现有 e2e 覆盖：布局/拖拽/X 区域/edge 长按双击/四边 strip/settings 嵌入 resize+reorder+scrollMemory+焦点/singleTabsBar 树与 ARIA/主题/密度/相机/fill/expand/pop-out/iframe/偏好合并/JSON 偏好导出导入/输入优先级与独占切换/默认 PiP 拖出/历史根设置/快捷键面板/JS shell+CodeMirror。

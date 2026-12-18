@@ -81,6 +81,7 @@ describe("createLayoutView / ViewState", () => {
     expect(view.activePaneId).toBe("a");
     expect(view.layers.find((layer) => layer.id === "L2")).toMatchObject({
       detached: true,
+      visible: true,
       active: false,
     });
     expect(view.nodesByLayer.get("L1")?.map((node) => node.id)).toEqual([

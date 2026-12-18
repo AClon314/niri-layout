@@ -137,7 +137,18 @@ describe("apply / undo / redo", () => {
   });
 
   test("set-pipe-meta and set-layer-detached undo/redo", () => {
-    const initial = baseDoc();
+    const seed = baseDoc();
+    const initial: LayoutDoc = {
+      ...seed,
+      layers: [
+        ...seed.layers,
+        { id: "aux", rootId: "aux-root", activePaneId: null },
+      ],
+      nodes: {
+        ...seed.nodes,
+        "aux-root": { kind: "pipe", id: "aux-root", flowAxis: "x", children: [] },
+      },
+    };
     const initialLabel = (initial.nodes.p1 as Pipe).label;
     expect(initialLabel).toBe("Group 1");
     const history = createHistory(initial);
@@ -146,6 +157,7 @@ describe("apply / undo / redo", () => {
     expect((history.doc.nodes.p1 as Pipe).color).toBe("blue");
     expect(history.apply({ type: "set-layer-detached", layerId: "L", detached: true })).toBe(true);
     expect(history.doc.layers[0]!.detached).toBe(true);
+    expect(history.doc.activeLayerId).toBe("aux");
     const afterBoth = history.doc;
 
     expect(history.undo()).toBe(true);

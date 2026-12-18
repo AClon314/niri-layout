@@ -13,7 +13,7 @@
 | pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
 | extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见；fade opacity 50%） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
 | resize pair（两 pane / 两 pipe） | 两相邻节点连接成**一个外框圆角虚线 bbox**：共享边无边框、各延伸半 gap、只留外侧圆角；active 侧仍可叠加方向渐变 | `.is-edge-pair[data-edge-side="trailing|leading"]::after` + root `data-edge-axis`；`.is-edge-target.is-edge-peer` / `.is-edge-fade[data-edge-dir]` | 整节点/整 pipe 包裹，不散列内部 pane；纯 CSS 连接，无 JS overlay div/坐标复制 |
-| edge 长按 / 双击 | 普通单击无动作；长按松手直接切全局 `LayoutDoc.resizeMode` `extend↔resize`；双击切 `fit` ↔ `maxLength`（null 无限制回退 100%）；角点 hover 显示 diagonal cursor（nwse/nesw），`[data-drag-handle]` 优先拖 pane；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]`、`.nl-root[data-corner-cursor]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
+| edge 长按 / 双击 | 普通单击无动作；长按松手直接切全局 `LayoutDoc.resizeMode` `extend↔resize`；双击 flow edge 循环 `100% → fit-content → 100%`（当前数值等于解析 `maxLength` 上限时切 `fit`，否则先写 100%；null 无限制回退父 inner 100%）；角点 hover 显示 diagonal cursor（nwse/nesw），`[data-drag-handle]` 优先拖 pane；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]`、`.nl-root[data-corner-cursor]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | **无整块 body 半透明染色**；目标由 edge 插入线（加粗 + 端点 cap）、pane X 菱形/楔形以及 gap/空 pipe 的指针旁文本 hint 表达；`.is-drop-target` 保留为语义 hook + `data-drop-target-kind`，indicator/line 带 `data-drop-*` 供自动化；forced-colors 使用 Highlight 边框/填充 | `.nl-drop-indicator[data-axis]` / `.nl-drop-hint` / `.nl-drop-indicator.is-pane-zone` | 移除后不再像选中/分组 tint，也不再在 root gaps 出现整片 glow；空/sparse 目标用 hint 文案补足目标名 |
@@ -165,7 +165,7 @@ flowchart TD
   REL2 --> HOLD{"held ≥500ms?"}
   HOLD -- yes --> MODE["emit set-resize-mode extend↔resize (全局文档属性, 直接生效, no arm)"]
   HOLD -- no --> NOOP["plain click: inert"]
-  ED --> DBL["dblclick: set-node-size fit ↔ maxLength (null 无限制→100% 父可见长度)"]
+  ED --> DBL["dblclick: 100% → fit-content → 100% (maxLength 上限；null→100% 父 inner 长度)"]
   TITLE --> ACT["global titleDoubleClick: niri Full niri / web Web fill / screen Screen (+root native)"]
   ED -. hover/drag .-> CLS["真实节点 .is-edge-target / .is-edge-peer / .is-edge-fade + data-edge-dir; root .is-edge-active"]
 ```
@@ -212,7 +212,7 @@ stateDiagram-v2
   FillWeb --> FillScreen: settings Screen（data-fill-screen=true）
   FillScreen --> Normal: fullscreenchange / Esc
   Normal --> ResizeMode: long-press edge extend↔resize (no arm)
-  Normal --> FitMax: double-click edge fit↔maxLength
+  Normal --> FitMax: double-click flow edge 100% → fit-content → 100%
 ```
 
 ### 4. 尺寸记忆 / 历史（一条命令一步 undo）
@@ -280,3 +280,12 @@ flowchart LR
 - **Keys 精简**：只有 4 个无默认键动作保留为 Unassigned 行（Copy JSON、Import、Theme、Density）；add-pipe/reset/popout-pip/window/tab/drag-preview/shell-editor 通过 `inKeys:false` 从快捷键列表与 shortcut 注册表移除，仍保留工具栏/shell 动作与 i18n 文案；空默认键表项从 keymap/TUI keymap 清除。
 - **设置 flow 切换保持位置**：scroll↔tabs 切换按旧流当前锚点 pane + 相对滚动偏移重定位（视觉不跳到别的 pane）；同流字段更新保留 scrollTop；tabs 模式点 chip 切换 pane 才回到顶部。
 - **拖出布局提示（builtin）**：拖出 `.nl-root` 且 `dragOutPopout !== "none"` 时，DOM pointer 在 root 内显示居中高对比 `.nl-popout-hint`（“松开可独立弹窗 / Release to pop out” + 方式胶囊，`data-drop-kind="popout"`/`data-popout`）；ghost/announce 同步 popout 文案；`none`/回到布局内/取消/完成即清理，属于适配器内置交互而非 demo 逻辑。
+
+### Layer Phase 1：visible / 顺序 / 背景（当前）
+
+- `Layer` 删除 `style`（不再用 CSS opacity/pointerEvents 伪装可见性）；加 `visible?: boolean`（省略 true，live = visible && !detached）。`set-layer-visible` 隐藏 active 回退最顶层 live，show 不抢焦点；`focus-layer`/相对层切换跳过 hidden/detached；`focus-pane` 不把 activeLayerId 指向隐藏层；隐藏/解除 detached/移除最后一个 live 层被拒绝；repair 恢复至少一个 live 层；pop-out 切片忽略主文档 visible（detached 表面始终显示自己）。
+- 隐藏层**保留 DOM 与状态**（不 unmount）：`data-layer-hidden="true"` / `.is-layer-hidden`、`inert`、`aria-hidden=true`、CSS `visibility:hidden!important; opacity:0!important; pointer-events:none!important`；CodeMirror/iframe/滚动状态隐藏后显示仍保持同一节点。非 active 仍 inert + pointer none。
+- `move-layer` 只改顺序：DOM `.nl-layer` 顺序与 zIndex（背景 z0，层从 z1 起）同步 `layers` 数组；仅当相对顺序不一致时移动节点，避免拖拽预览重排导致 pointer capture 丢失；active pane/焦点不变。
+- 宿主 `hooks.renderBackground(slot, { root })` 在 `.nl-root > .nl-background[data-nl-part="background"]` 挂壁纸/背景，`pointer-events:none`、z0、不进 `LayoutDoc`/focus/undo；destroy 调 cleanup；demo 用 `.demo-wallpaper` 验证。
+- shell `LayerInfo.visible` / `LayerSearchQuery.visible` / `layer.set(target,{visible,index})`、`ViewLayer.visible` 与 TUI 跳过 hidden 同步；e2e 覆盖背景槽、overlay 隐藏→显示→隐藏保留同一 pane 节点、hidden 不命中、show 不抢焦点、move-layer 的 DOM/z/active 保持、隐藏最后 live 被拒与导出 `visible:false`。
+- 双击 flow edge 顺序修正为 `100% → fit-content → 100%`；e2e 覆盖鼠标与触摸双击循环、null 回退、50% maxLength 上限与 100% 不溢出。

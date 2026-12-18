@@ -19,7 +19,6 @@ import {
   validateCommand,
   type CommandBounds,
   type Layer,
-  type LayerStyle,
   type LayoutCommand,
   type LayoutDoc,
   type LayoutNode,
@@ -134,7 +133,7 @@ function threeLayerDoc(): LayoutDoc {
 /** Incoming nodes for an `insert-layer` command (root pipe + one pane). */
 function overlayLayer(id = "overlay", paneId = "op"): { layer: Layer; nodes: Record<string, LayoutNode> } {
   return {
-    layer: { id, rootId: `${id}-root`, activePaneId: paneId, style: { opacity: "0.5" } },
+    layer: { id, rootId: `${id}-root`, activePaneId: paneId },
     nodes: {
       [`${id}-root`]: { kind: "pipe", id: `${id}-root`, flowAxis: "y", children: [paneId] },
       [paneId]: pane(paneId),
@@ -595,7 +594,7 @@ describe("layers", () => {
     expect(next.layers.map((item) => item.id)).toEqual(["L", "overlay"]);
     expect(next.activeLayerId).toBe("overlay");
     expect(next.layers[1]!.activePaneId).toBe("op");
-    expect(next.layers[1]!.style).toEqual({ opacity: "0.5" });
+    expect(next.layers[1]!.visible).toBeUndefined();
     expect(next.nodes.op).toEqual({ kind: "pane", id: "op" });
     expect((next.nodes["overlay-root"] as Pipe).children).toEqual(["op"]);
   });
@@ -669,17 +668,75 @@ describe("layers", () => {
     expect(applyCommand(doc, { type: "move-layer", layerId: "l1", index: 1 })).toBe(doc);
   });
 
-  test("focus-layer and set-layer-style", () => {
+  test("focus-layer and set-layer-visible", () => {
     const doc = threeLayerDoc();
     const focused = applyCommand(doc, { type: "focus-layer", layerId: "l0" });
     expect(focused.activeLayerId).toBe("l0");
     expect(applyCommand(focused, { type: "focus-layer", layerId: "l0" })).toBe(focused);
 
-    const styled = applyCommand(doc, { type: "set-layer-style", layerId: "l1", style: { opacity: "0.8" } });
-    expect(styled.layers[1]!.style).toEqual({ opacity: "0.8" });
-    const merged = applyCommand(styled, { type: "set-layer-style", layerId: "l1", style: { filter: "blur(2px)" } });
-    expect(merged.layers[1]!.style).toEqual({ opacity: "0.8", filter: "blur(2px)" });
-    expect(applyCommand(merged, { type: "set-layer-style", layerId: "l1", style: { filter: "blur(2px)" } })).toBe(merged);
+    const hidden = applyCommand(doc, { type: "set-layer-visible", layerId: "l1", visible: false });
+    expect(hidden.layers[1]!.visible).toBe(false);
+    expect(validateCommand(hidden, { type: "focus-layer", layerId: "l1" })).toContain(
+      "hidden or detached",
+    );
+    expect(applyCommand(hidden, { type: "focus-layer", layerId: "l1" })).toBe(hidden);
+    const shown = applyCommand(hidden, { type: "set-layer-visible", layerId: "l1", visible: true });
+    expect(shown.layers[1]!.visible).toBeUndefined();
+    // Showing does not steal focus from the current active layer.
+    expect(shown.activeLayerId).toBe(doc.activeLayerId);
+    expect(applyCommand(hidden, { type: "set-layer-visible", layerId: "l1", visible: false })).toBe(hidden);
+  });
+
+  test("hiding the active layer falls back to the topmost live layer; hiding the last live layer is rejected", () => {
+    const doc = threeLayerDoc();
+    expect(doc.activeLayerId).toBe("l2");
+    const hideTop = applyCommand(doc, { type: "set-layer-visible", layerId: "l2", visible: false });
+    expect(hideTop.activeLayerId).toBe("l1");
+    const hideNext = applyCommand(hideTop, { type: "set-layer-visible", layerId: "l1", visible: false });
+    expect(hideNext.activeLayerId).toBe("l0");
+    expect(
+      validateCommand(hideNext, { type: "set-layer-visible", layerId: "l0", visible: false }),
+    ).toContain("no visible, non-detached layer");
+    expect(applyCommand(hideNext, { type: "set-layer-visible", layerId: "l0", visible: false })).toBe(hideNext);
+    // Hidden layers keep their own activePaneId and never become active.
+    const updated = applyCommand(hideNext, { type: "focus-pane", paneId: "p2" });
+    expect(updated.activeLayerId).toBe("l0");
+    expect(updated.layers[2]!.activePaneId).toBe("p2");
+  });
+
+  test("insert-layer with visible:false preserves the current active layer and index inserts anywhere", () => {
+    const doc = baseDoc();
+    const { nodes } = overlayLayer("hidden-overlay");
+    const hidden = applyCommand(doc, {
+      type: "insert-layer",
+      index: 0,
+      layer: { id: "hidden-overlay", rootId: "hidden-overlay-root", activePaneId: null, visible: false },
+      nodes,
+    });
+    expect(hidden.layers.map((layer) => layer.id)).toEqual(["hidden-overlay", "L"]);
+    expect(hidden.layers[0]!.visible).toBe(false);
+    expect(hidden.activeLayerId).toBe("L");
+    expect(validateCommand(doc, {
+      type: "insert-layer",
+      index: Number.NaN,
+      layer: { id: "hidden-overlay", rootId: "hidden-overlay-root", activePaneId: null },
+      nodes,
+    })).toContain("index must be finite");
+  });
+
+  test("remove-layer cannot remove the last live layer", () => {
+    const doc = createLayout({
+      layers: [
+        { id: "hidden", visible: false, root: { kind: "pipe", id: "rh", flowAxis: "x", children: [] } },
+        { id: "live", root: { kind: "pipe", id: "rl", flowAxis: "x", children: [{ kind: "pane", id: "a" }] } },
+      ],
+    });
+    expect(validateCommand(doc, { type: "remove-layer", layerId: "live" })).toContain(
+      "no visible, non-detached layer",
+    );
+    expect(applyCommand(doc, { type: "remove-layer", layerId: "live" })).toBe(doc);
+    const withoutHidden = applyCommand(doc, { type: "remove-layer", layerId: "hidden" });
+    expect(withoutHidden.layers.map((layer) => layer.id)).toEqual(["live"]);
   });
 
   test("set-layer-detached toggles and removes the flag", () => {
@@ -750,8 +807,9 @@ describe("invalid commands return the same document", () => {
     { type: "move-layer", layerId: "zzz", index: 0 },
     { type: "move-layer", layerId: "L", index: Number.NaN },
     { type: "focus-layer", layerId: "zzz" },
-    { type: "set-layer-style", layerId: "zzz", style: {} },
-    { type: "set-layer-style", layerId: "L", style: null as unknown as LayerStyle },
+    { type: "set-layer-visible", layerId: "zzz", visible: false },
+    { type: "set-layer-visible", layerId: "L", visible: "yes" as unknown as boolean },
+    { type: "set-layer-visible", layerId: "L", visible: false },
     { type: "set-layer-detached", layerId: "zzz", detached: true },
     { type: "set-layer-detached", layerId: "L", detached: "yes" as unknown as boolean },
   ];
@@ -770,7 +828,15 @@ describe("invalid commands return the same document", () => {
     expect(validateCommand(doc, { type: "insert-pane", pane: pane("x"), parentId: "p1" })).toBeNull();
     expect(validateCommand(doc, { type: "focus-pane", paneId: "b" })).toBeNull();
     expect(validateCommand(doc, { type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "label", value: "A" }, { trait: "color", value: null }] })).toBeNull();
-    expect(validateCommand(doc, { type: "set-layer-detached", layerId: "L", detached: true })).toBeNull();
+    const extra = applyCommand(doc, {
+      type: "insert-layer",
+      layer: { id: "aux", rootId: "aux-root", activePaneId: null },
+      nodes: { "aux-root": { kind: "pipe", id: "aux-root", flowAxis: "x", children: [] } },
+    });
+    expect(validateCommand(extra, { type: "set-layer-detached", layerId: "aux", detached: true })).toBeNull();
+    expect(
+      validateCommand(doc, { type: "set-layer-detached", layerId: "L", detached: true }),
+    ).toContain("no visible, non-detached layer");
   });
 });
 

@@ -61,6 +61,12 @@ export interface AfterRenderContext {
   geometry: LayoutGeometry;
 }
 
+/** Host-owned background surface behind every niri layer (e.g. wallpaper). */
+export interface BackgroundRenderContext {
+  /** The layout root containing the background slot. */
+  root: HTMLElement;
+}
+
 /** Host action slot inside the built-in `.nl-pipe-settings` panel. */
 export interface PipeSettingsHostContext {
   pipeId: NodeId;
@@ -130,6 +136,15 @@ export interface MountAppearanceOptions {
 
 /** Progressive rendering/customization hooks injected by the host. */
 export interface MountHooks {
+  /**
+   * Host-owned wallpaper/background content rendered in a dedicated slot
+   * behind every niri layer. Called once on mount; return an optional cleanup.
+   * It never enters LayoutDoc, never receives layout focus or undo history.
+   */
+  renderBackground?: (
+    slot: HTMLElement,
+    context: BackgroundRenderContext,
+  ) => void | (() => void);
   /** Fill a pane body. Called once per pane element; may return a cleanup. */
   renderPane?: (pane: Pane, slot: HTMLElement, context: PaneRenderContext) => void | (() => void);
   /**

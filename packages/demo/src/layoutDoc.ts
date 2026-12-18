@@ -16,7 +16,6 @@ import {
   createLayout,
   resolvePipeTraits,
   type CommandBounds,
-  type LayerStyle,
   type LayoutDoc,
   type NodeId,
   type Pane,
@@ -51,29 +50,6 @@ export function saveShellEditorMode(mode: ShellEditorMode): void {
 
 export const LAYER_WORKBENCH = "workbench";
 export const LAYER_OVERLAY = "overlay";
-
-/**
- * Host-owned overlay layer styles. The layer is part of the doc, so "hidden"
- * is a style, not a mount option: it survives reload and is one undo step.
- */
-export const OVERLAY_LAYER_BASE: LayerStyle = {
-  background: "rgba(6, 9, 14, 0.66)",
-  backdropFilter: "blur(7px)",
-};
-
-export const OVERLAY_HIDDEN: LayerStyle = {
-  ...OVERLAY_LAYER_BASE,
-  opacity: "0",
-  transform: "translateY(12px)",
-  pointerEvents: "none",
-};
-
-export const OVERLAY_SHOWN: LayerStyle = {
-  ...OVERLAY_LAYER_BASE,
-  opacity: "1",
-  transform: "none",
-  pointerEvents: "auto",
-};
 
 // --- seed -----------------------------------------------------------------
 
@@ -181,7 +157,7 @@ export function seedDoc(): LayoutDoc {
       {
         id: LAYER_OVERLAY,
         activePaneId: "palette",
-        style: { ...OVERLAY_HIDDEN },
+        visible: false,
         root: {
           kind: "pipe",
           id: "overlay-root",
@@ -204,7 +180,7 @@ export function emptySeedDoc(): LayoutDoc {
       { id: LAYER_WORKBENCH, root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } },
       {
         id: LAYER_OVERLAY,
-        style: { ...OVERLAY_HIDDEN },
+        visible: false,
         root: { kind: "pipe", id: "overlay-root", flowAxis: "y", children: [] },
       },
     ],
@@ -618,7 +594,7 @@ const LIST_NAMES = [
   "PaneMeasurement",
   "Pipe.flowAxis",
   "Pipe.label",
-  "Layer.style",
+  "Layer.visible",
   "focusCommandFor",
   "movePipeCommandFor",
 ] as const;

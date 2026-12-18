@@ -37,9 +37,9 @@
     },
     "splitter": {
       "tooltip": {
-        "extend": "边：extend（拖动增大前一个）· 单击：无动作 · 长按松手：切换 extend/resize · 双击：fit ↔ maxLength",
-        "resize": "边：resize（拖动同时调整两侧）· 单击：无动作 · 长按松手：切换 resize/extend · 双击：fit ↔ maxLength",
-        "trailing": "边缘：仅 extend（拖拽调整末尾子节点沿流轴的宽度/高度）· 单击：无动作",
+        "extend": "边：extend（拖动增大前一个）· 单击：无动作 · 长按松手：切换 extend/resize · 双击：100% → fit ↔ 100%",
+        "resize": "边：resize（拖动同时调整两侧）· 单击：无动作 · 长按松手：切换 resize/extend · 双击：100% → fit ↔ 100%",
+        "trailing": "边缘：仅 extend（拖拽调整末尾子节点沿流轴的宽度/高度）· 单击：无动作 · 双击：100% → fit ↔ 100%",
         "crossSize": "底边/右边：拖拽调整交叉轴尺寸（高度/宽度）· 单击：无动作"
       }
     },
@@ -682,7 +682,7 @@
       "heading": "z 栈",
       "top": "顶部 ↓",
       "listAria": "图层",
-      "note": "只有活动图层接收输入；分离的图层位于浮出窗口中，不在此处显示。",
+      "note": "只有活动且可见的图层接收输入；隐藏图层保留挂载与状态但不命中；分离图层位于浮出窗口，不在此处显示。",
       "toggle": {
         "show": "显示叠层",
         "hide": "隐藏叠层",
@@ -821,12 +821,12 @@
           "edges": "当前激活 pane 始终显示粗强调边框，调整大小时也不例外。悬停或拖动边缘：高亮直接用 CSS 画在真实节点上，对侧是圆角虚线框，含 active/被调整的一侧是指向被拖边缘方向的虚线渐变；resize 配对的相邻两节点连接成一个外框圆角虚线 bbox（纯 CSS 伪元素）。命中带由 --layout-edge-hit-size: calc(var(--layout-control-size) * .65) 随 density 缩放。悬停角点显示对角 resize cursor（nwse ↖↘ / nesw ↗↙）。拖动 pane/pipe 四个对角点（↖↗↙↘）可同时调整该节点自身轴向与最近控制交叉轴的祖先 pipe，一次 resize-nodes 可撤销；标题拖拽手柄会跳过角点命中。右下 width×height 只在正在调整大小时显示，窄头栏自动隐藏。每个管道末尾子节点都有仅 extend 的尾边；所有圆角统一用 --layout-radius。",
           "clickEdge": "单击边缘无动作（不再预激活）；拖动按当前模式（extend 或 resize）调整大小。",
           "longPress": "按住不动超过全局长按时长（Global 字段 longPressDuration，默认 500ms，统一作用于鼠标/触摸/触控笔）后松手，直接切换全局调整模式 extend ↔ resize —— 不需要先点击或激活边缘。按住后拖动则改为调整大小；末尾尾边不会切换模式。",
-          "doubleClick": "在全局 doubleClickInterval（Global 字段，默认 200ms）内双击标题，执行全局 titleDoubleClick 动作：Full niri（默认；根标题回退原生全屏）、Web 铺满或屏幕全屏（原生 Fullscreen API + Full niri）。在同一间隔内双击边缘，在被调整节点的 fit-content 与 maxLength 上限之间切换（null/无限制回退 100% 父容器 inner 内容长度）。标题槽内的交互控件保留自己的双击行为。Global fields 中的双击节拍检测器可反复采样双击对并把平均间隔同步回数字输入框。",
+          "doubleClick": "在全局 doubleClickInterval（Global 字段，默认 200ms）内双击标题，执行全局 titleDoubleClick 动作：Full niri（默认；根标题回退原生全屏）、Web 铺满或屏幕全屏（原生 Fullscreen API + Full niri）。在同一间隔内双击 flow 轴边缘，在被调整节点的 100% → fit-content → 100% 之间循环：当前显式数值尺寸等于解析后的 maxLength 上限（null/无限制回退父容器 inner 内容长度的 100%）时切到 fit-content，其余情况先把数值设到 100% 上限。交叉轴边缘不响应双击。标题槽内的交互控件保留自己的双击行为。Global fields 中的双击节拍检测器可反复采样双击对并把平均间隔同步回数字输入框。",
           "touch": "三指触摸可滚动横向根管道。在条带上滚轮可横向滚动标签。"
         },
         "model": {
           "title": "一屏看懂模型",
-          "body": "LayoutDoc（版本 0.1.0）包含可选全局属性 resizeMode（默认 extend，或整个文档使用 resize）、titleDoubleClick（默认 niri、web 或 screen）、singleTabsBar（默认 false：每管道各自显示条带；true：只保留一个 root Chrome/Firefox 风格 tabs 栏，把嵌套 pipe 分组渲染为彩色可展开/折叠分组、数量 badge 与 active-tab 代理，隐藏嵌套条带）、doubleClickInterval（默认 200ms）与 longPressDuration（默认 500ms）、layers z 栈、nodes 与 activeLayerId。每个图层是独立的 niri 实例，拥有 rootId 管道、activePaneId、宿主 style 和 detached 标记。管道同时是标签组和滚动隧道：flow: scroll 堆叠/滚动子节点，flow: tabs 只显示当前标签页。尺寸为沿父管道 flowAxis 的 number | fit | fill，以及垂直于 flowAxis 的可选 crossSize（number | fit | fill | CSS 长度）；横向管道下的 pane 高度默认 100cqmin，纵向管道下的 pane 宽度默认 fill。新 pane 直接插入 root，不再包一层 pipe；每个 root 子节点都可以单独调整自己的交叉轴高度。Pane.paneType 是可选宿主自定义渲染类型（不再从标题推断）。可继承 traits 是 flow、gap、stripPosition、maxLength、defaultLength、minLength 与 newPaneType（新标签页宿主 paneType，默认 shell）：省略沿用父管道（flow/gap/stripPosition/newPaneType 的 null 重置默认），显式值覆盖。defaultLength 是子节点未指定长宽时的 flow 轴默认长度（root niri 默认 50%，纵向管道默认 fit）；代码显式指定的长宽优先，但会受到 minLength 与 maxLength 硬性限制（minLength 根默认 null = 不限制最小；maxLength 根默认 100% 父容器 inner 内容长度，null = 无限制）。支持 100cqmin/100cqmax 等容器单位与百分比，maxLength 预设为 100%、100cqmin、100cqmax。所有全局属性都不继承，分别用 set-resize-mode / set-title-double-click / set-single-tabs-bar / set-double-click-interval / set-long-press-duration 修改；newPaneType 用 set-pipe-new-pane-type 修改，并统一驱动所有默认新建 pane 调用方。子节点多于一个的非根管道以及横向根管道会获得分组条带，包含固定的 pipeName 标签、可滚动标签和固定的 + 按钮（全局唯一 tabs 栏模式下只有根管道保留条带）。用 set-pipe-meta 重命名/改色。关闭或 ungroup 当前 full/expand 目标或弹出分支时，动作自动回退到最近仍存在的父级 DOM 而不是退出；弹出关闭时会把 carrier root 下所有幸存子节点移回原槽位。 所有内置 DOM/shell/demo CSS 颜色 token 都只用 OKLab 家族：以 oklch() 作者色 + color-mix(in oklab, ...) 派生，不再包含 hex/rgb/hsl 或 in srgb 回退。"
+          "body": "LayoutDoc（版本 0.1.0）包含可选全局属性 resizeMode（默认 extend，或整个文档使用 resize）、titleDoubleClick（默认 niri、web 或 screen）、singleTabsBar（默认 false：每管道各自显示条带；true：只保留一个 root Chrome/Firefox 风格 tabs 栏，把嵌套 pipe 分组渲染为彩色可展开/折叠分组、数量 badge 与 active-tab 代理，隐藏嵌套条带）、doubleClickInterval（默认 200ms）与 longPressDuration（默认 500ms）、layers z 栈、nodes 与 activeLayerId。每个图层是独立的 niri 实例，拥有 rootId 管道、activePaneId、可选 visible 标记（省略=true；隐藏层保留挂载 DOM/状态但 inert、不命中、不进无障碍树）和 detached 标记（与 visible 正交；filterDocForLayer 始终显示 detached 层）。图层顺序就是 layers 数组本身（无数字 z / style 字段）；activeLayerId 始终指向 live 层（visible 且非 detached），文档至少保留一个 live 层。宿主壁纸/背景通过 hooks.renderBackground 放在 LayoutDoc 之外；任意内容走 paneType registry/hooks，不在文档放按层渲染闭包。管道同时是标签组和滚动隧道：flow: scroll 堆叠/滚动子节点，flow: tabs 只显示当前标签页。尺寸为沿父管道 flowAxis 的 number | fit | fill，以及垂直于 flowAxis 的可选 crossSize（number | fit | fill | CSS 长度）；横向管道下的 pane 高度默认 100cqmin，纵向管道下的 pane 宽度默认 fill。新 pane 直接插入 root，不再包一层 pipe；每个 root 子节点都可以单独调整自己的交叉轴高度。Pane.paneType 是可选宿主自定义渲染类型（不再从标题推断）。可继承 traits 是 flow、gap、stripPosition、maxLength、defaultLength、minLength 与 newPaneType（新标签页宿主 paneType，默认 shell）：省略沿用父管道（flow/gap/stripPosition/newPaneType 的 null 重置默认），显式值覆盖。defaultLength 是子节点未指定长宽时的 flow 轴默认长度（root niri 默认 50%，纵向管道默认 fit）；代码显式指定的长宽优先，但会受到 minLength 与 maxLength 硬性限制（minLength 根默认 null = 不限制最小；maxLength 根默认 100% 父容器 inner 内容长度，null = 无限制）。支持 100cqmin/100cqmax 等容器单位与百分比，maxLength 预设为 100%、100cqmin、100cqmax。所有全局属性都不继承，分别用 set-resize-mode / set-title-double-click / set-single-tabs-bar / set-double-click-interval / set-long-press-duration 修改；newPaneType 用 set-pipe-new-pane-type 修改，并统一驱动所有默认新建 pane 调用方。子节点多于一个的非根管道以及横向根管道会获得分组条带，包含固定的 pipeName 标签、可滚动标签和固定的 + 按钮（全局唯一 tabs 栏模式下只有根管道保留条带）。用 set-pipe-meta 重命名/改色。关闭或 ungroup 当前 full/expand 目标或弹出分支时，动作自动回退到最近仍存在的父级 DOM 而不是退出；弹出关闭时会把 carrier root 下所有幸存子节点移回原槽位。 所有内置 DOM/shell/demo CSS 颜色 token 都只用 OKLab 家族：以 oklch() 作者色 + color-mix(in oklab, ...) 派生，不再包含 hex/rgb/hsl 或 in srgb 回退。"
         },
         "theme": {
           "title": "密度、主题与相机",

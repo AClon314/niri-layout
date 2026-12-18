@@ -102,7 +102,7 @@ const handle = mountLayout(document.querySelector("#layout")!, {
 
 | 概念 | 说明 |
 | --- | --- |
-| **Layer** | z 栈中的独立 niri 实例：`rootId`、`activePaneId`、可选宿主 `style`、`detached`。只有 `activeLayerId` 接收输入；非活动层由 DOM 设为 `inert`。 |
+| **Layer** | z 栈中的独立 niri 实例：`rootId`、`activePaneId`、`visible?`（省略=true）、`detached?`。`layers` 数组顺序即 z（底→顶）；只有指向 live 层（`visible !== false && !detached`）的 `activeLayerId` 接收输入。隐藏层保留 DOM/状态但 `data-layer-hidden`、`inert`、`aria-hidden`、不可见且不命中；至少保留一个 live 层。无 `Layer.style`（视觉样式由 host/CSS 管理）。 |
 | **Pipe** | 同时是标签组与滚动隧道：`flowAxis: "x" \| "y"`，`flow: "scroll" \| "tabs"`，`label`（`pipeName`，默认 root `niri` / 嵌套 `Group N`），`color`，`children`。横向 root 永远显示 strip；非 root pipe 在 `children.length > 1` 时显示 strip。 |
 | **Pane** | 叶子窗格：`title`、`paneType`（宿主自定义字符串）、`size`、`crossSize`、`minWidth`/`minHeight`。 |
 | **Size** | `size` 沿父 pipe `flowAxis`：`number \| "fit" \| "fill"`；省略时使用父 pipe 的 `defaultLength`。`crossSize` 沿交叉轴：`number \| "fit" \| "fill" \| CSS 长度`（x 父默认 `100cqmin`，y 父默认 `"fill"`）。 |
@@ -175,7 +175,7 @@ scrollPlanForNode(geometry, nodeId, align, current) / dropIndexInPipe(...)
 - 焦点/尺寸：`focus-pane`、`resize-node`、`resize-nodes`、`resize-pair`、`set-node-size`（`size: null` 清除显式 size）
 - Pipe traits：`set-pipe-traits { pipeId, patches: PipeTraitPatch[] }`（多 trait 原子修改；支持 `{ trait, inherit: true }`）
 - 全局字段/整文档：`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`reset-layout`（用目标文档整份替换，可 undo/redo，恢复出厂设置走此原语）
-- 图层：`insert-layer`、`remove-layer`、`move-layer`、`focus-layer`、`set-layer-style`、`set-layer-detached`
+- 图层：`insert-layer`（可带 `index`，默认追加顶部）、`remove-layer`、`move-layer`、`focus-layer`、`set-layer-visible`、`set-layer-detached`
 - 运行时（不进 undo）：`scroll`（用 `isRuntimeCommand` 判断）
 
 `LayoutDoc` 是纯可序列化数据；滚动偏移、拖拽预览、fill/expand、settings 打开状态、宿主偏好不进文档。
@@ -199,7 +199,7 @@ mountLayout(el, {
     i18n, onDragOut,
   } | false,
   hooks: {
-    renderPane, renderPaneTitle, renderPaneActions, renderStripChip,
+    renderBackground, renderPane, renderPaneTitle, renderPaneActions, renderStripChip,
     renderPipeSettingsActions, pipeSettingsTabs, renderPipePreferences,
     paneExclusive, paneTypes, paneTypeRegistry,
   },
@@ -224,7 +224,8 @@ mountLayout(el, {
 ### 行为要点
 
 - **激活**：`handle.controls.activate(target, options)` 是统一激活原语（Pane 或 Pipe；`camera: "none" | "nearest" | "start" | "center"`，`focusDom`、`emitCommand`、`closeSettings`）。点击窗格仅聚焦激活，不自动滚动。
-- **分割条**：默认不可见但始终可交互；悬停/拖动时真实节点本地 `::after` 显示虚线/渐变高亮与连体 resize bbox（无 JS overlay）。长按松手在 `extend ↔ resize` 切换全局模式；双击在 `fit ↔ maxLength` 切换；末尾 trailing edge 仅 extend。**交叉轴边缘统一规则**：根 pipe 的每个直接子节点始终有下方（x 流）/右侧（y 流）交叉轴边缘，无论是否唯一子节点或是否满高——拖拽向内容区内侧收缩 `crossSize`、再拖回可恢复，组/解散后提升回根的 pane 也保持同一行为；嵌套子节点仅在 `crossSize` 小于父 pipe 可见交叉轴（已收缩）时显示该边缘。边缘拖拽/方向键/Home/End 调整该节点 `crossSize`（`resize-nodes` 单步 undo，带 ARIA 值）；流轴尾边与交叉轴尾边正交，分别调整 `size` 与 `crossSize`，四角对角点拖拽则同时调整两轴。
+- **Layer / 背景**：Layer 可见性是一等字段（`visible:false` 隐藏但保留 DOM/滚动/编辑器状态），显示不抢焦点，隐藏 active 层自动回退到最顶层 live 层，隐藏/解除 detached/移除最后一个 live 层被拒绝；即使 host CSS 设 `pointer-events:auto` 隐藏层也不命中。`move-layer` 保持 active pane/焦点不变，DOM 顺序与 `zIndex` 同步到 `layers` 数组（背景 `z0`，层从 `z1` 起）。宿主通过 `hooks.renderBackground(slot)` 在 `.nl-root > .nl-background` 挂壁纸/背景（不进入 `LayoutDoc`、不参与焦点/undo，清理函数在 destroy 调用）；任意窗格内容仍走 `paneType` registry/hooks，不把 `renderFactoryFunc` 放进文档。pop-out 切片强制显示其 detached 层，主文档的 `visible` 与 `detached` 正交。
+- **分割条**：默认不可见但始终可交互；悬停/拖动时真实节点本地 `::after` 显示虚线/渐变高亮与连体 resize bbox（无 JS overlay）。长按松手在 `extend ↔ resize` 切换全局模式；**双击 flow 轴边缘循环 100% → fit-content → 100%**：当前 `size` 已是数值上限（继承 `maxLength`，`null`/无限制回退父可见 100% inner 长度）时切到 `fit`，其余（默认/隐式 fit/`fit`/`fill`/其他数值）先切到该 100% 上限；交叉轴边界仍不响应双击；末尾 trailing edge 仅 extend。**交叉轴边缘统一规则**：根 pipe 的每个直接子节点始终有下方（x 流）/右侧（y 流）交叉轴边缘，无论是否唯一子节点或是否满高——拖拽向内容区内侧收缩 `crossSize`、再拖回可恢复，组/解散后提升回根的 pane 也保持同一行为；嵌套子节点仅在 `crossSize` 小于父 pipe 可见交叉轴（已收缩）时显示该边缘。边缘拖拽/方向键/Home/End 调整该节点 `crossSize`（`resize-nodes` 单步 undo，带 ARIA 值）；流轴尾边与交叉轴尾边正交，分别调整 `size` 与 `crossSize`，四角对角点拖拽则同时调整两轴。
 - **拖拽**：`label` 紧凑标题 chip 或 `element` 整棵 DOM 克隆预览；4px 阈值；拖出布局调用 `onDragOut`，默认 `"pip"` 时 demo 打开 Document PiP（不支持时回退）；`wrap-pane`/`group-panes`/`move-pane` 保持单次 undo 与尺寸记忆。当指针真正离开布局根且解析后的 `dragOutPopout !== "none"` 时，DOM 适配器内置在布局内显示高对比提示 **`.nl-popout-hint`**（主文案 `松开可独立弹窗` / `Release to pop out` + 当前方式标签，如画中画/新窗口/新标签页，带 `data-drop-kind="popout"`/`data-popout`）；`"none"` 或普通布局内目标不显示，拖回布局内或结束立即移除。该提示属于 builtin 交互能力，demo 只提供 `onDragOut` 实现。
 - **Drop 视觉**：不整块涂色；edge 插入线（4px + 端点 caps/halo）、pipe body/空目标指针旁 `.nl-drop-hint`、内层菱形/外层 X 楔形；均带 `data-drop-*` 语义属性并支持 forced-colors/reduced-motion。
 - **Strip 与设置面板**：root 设置面板是受保护的 runtime 竖向 tabs pipe，包含居中内嵌阅读列（默认 720px，可拖左右手柄调宽/双击恢复，受 root `maxLength` 上限）。**设置 pipe 的 tabs 栏跟随被设置 pipe 的解析 `stripPosition`（bottom / top / left / right）**：左右时变为竖排侧栏，内容区相应收窄；tabs 模式的方向键导航/重排/自动滚动也按轴适配。目标 `stripPosition=left` 时设置面板紧跟左侧条带（不再整体被挤到右侧），right 保持贴右。**设置 pipe 内各分区全量展示：`nl-settings-pane`、标签树、历史列表、快捷键列表等均不设 `max-height`/内部滚动**，由外层设置管道原生滚动、底部 tabs 快速跳转；在 `flow: scroll ↔ tabs` 切换时保留当前可见分区与相对滚动偏移（scroll 模式下按当前顶部锚点 pane 计算，tabs 模式下保留单 pane 内滚动位置；切回 scroll 时重定位到同一 pane 槽位 + 相对偏移），不跳到别的 pane；tabs 模式下显式点击 chip 切换到某分区时该分区回到顶部。字号与间距统一走 layout 字号/间距 token（header/body/表单/列表随密度缩放；宿主偏好和 pane 内 mock 内容同样使用 `--layout-font-size*` / `--ui-font*`，无写死 px）。root 分区：`tabs`（标签页）、`preferences`（偏好，包含原生 pipe 表单 + 宿主通过 `renderPipePreferences` 注入的偏好）、`history`（demo 历史）、`keys`、`import json`；非 root 仅 `tabs` + `preferences` 与尾部真实 `<button>` “根设置”链接。设置内重排/拖拽只在设置 pipe 内有效，不改文档。

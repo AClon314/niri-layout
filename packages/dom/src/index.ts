@@ -14,6 +14,7 @@ export type {
 export { mountLayout } from "./mount.ts";
 export type {
   AfterRenderContext,
+  BackgroundRenderContext,
   CameraCenterMode,
   MountAppearanceOptions,
   MountCallbacks,

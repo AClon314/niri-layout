@@ -27,8 +27,9 @@ bun run perf                                  # 100/500/2000 pane 基线
 - **NO PANES 提示**：提示里的“或按 …”实时读取 `add-pane`（新建标签页）的当前绑定，重绑或清除后立即更新。
 - **密度与字号**：demo chrome、mock 内建 pane、JS shell 与 settings pipe/内嵌 pane 的所有字号、间距与控件统一跟随密度 token（compact/default/touch），无固定 px 字号；settings 内各分区全量展示（不设 max-height/内部滚动），由外层设置 pipe 滚动 + tabs 跳转。
 - **设置面板对齐**：root strip 在左时根设置面板紧跟左条带；在右时贴右。设置 pipe tabs 栏跟随目标 pipe `stripPosition`（含 top/left/right）。
+- **Layer Phase 1**：overlay 隐藏改为第一等 `visible:false`（保留 DOM/状态、inert、不命中），overlay 视觉样式由 demo CSS 管理；顶层示例显示在宿主 `renderBackground` 提供的 `.demo-wallpaper` 背景槽上；图层顺序/显示与导出 JSON 同步。
 - **拖出提示（builtin）**：拖出布局且 `dragOutPopout !== "none"` 时，niri-layout 内置在布局内显示“松开可独立弹窗”高亮提示与当前弹出方式（PiP/图层/新窗口/新标签页）。
-- **边缘调整**：交叉轴小于父容器的节点在底部（横向流）或右侧（纵向流）提供交叉轴 edge 拖拽/键盘调整 `crossSize`；active 内圈边框绘制在 title bar 之上。
+- **边缘调整**：根 pipe 的每个可见直接子节点始终提供底部（横向流）或右侧（纵向流）交叉轴 edge（嵌套节点收缩后显示）；流轴尾边与交叉轴尾边正交，四角可同时调整两轴；双击 flow edge 循环 100% → fit-content → 100%。active 内圈边框绘制在 title bar 之上。
 - **Web JS Shell**：按需加载 CodeMirror 6（失败/plain 模式回退原 textarea），单全出血编辑面 + inline output，表达式优先求值，launcher API，console inspector；`niri.pane/pipe/layer/action/help`。
 - **弹出**：图层/PiP/新窗口/新标签页；拖动出布局默认 PiP（可在偏好或 LayoutDoc `dragOutPopout` 改为其他/禁用）。
 - **输入优先级**：根设置 Global 中可配置 shortcuts/gestures 的 `layout`/`host`/`pane` 排序；默认 layout 优先；`Ctrl+Shift+Enter` 切换运行时独占输入，Keys 中的“独占输入 / Exclusive input”行可重绑/清除/重置（也可 `handle.controls.setInputExclusive`）。独占时 active pane 边框改用 `--layout-exclusive-color` token 并有随相机动画开关的渐变。

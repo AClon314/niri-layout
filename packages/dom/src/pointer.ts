@@ -2796,27 +2796,28 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const geometry = host.getGeometry();
       const parentBox = geometry.byId.get(pos.parentId);
       if (!parent || parent.kind !== "pipe" || !parentBox) return;
-      if (node.size === "fit") {
-        const axis = parent.flowAxis;
-        const innerExtent = axis === "x" ? parentBox.inner.width : parentBox.inner.height;
-        const container = {
-          width: parentBox.inner.width,
-          height: parentBox.inner.height,
-        };
-        const cap = resolveMaxLengthPx(
-          resolvePipeTraits(docNow, parent.id).maxLength,
-          innerExtent,
-          geometry.options,
-          container,
-        );
-        // maxLength null (unlimited) falls back to 100% of the parent's visible content length.
-        const targetSize = Math.round(
-          Number.isFinite(cap) && cap > 0 ? cap : Math.max(1, innerExtent),
-        );
-        host.emit({ type: "set-node-size", nodeId, size: targetSize });
-      } else {
-        host.emit({ type: "set-node-size", nodeId, size: "fit" });
-      }
+      const axis = parent.flowAxis;
+      const innerExtent = axis === "x" ? parentBox.inner.width : parentBox.inner.height;
+      const container = {
+        width: parentBox.inner.width,
+        height: parentBox.inner.height,
+      };
+      const cap = resolveMaxLengthPx(
+        resolvePipeTraits(docNow, parent.id).maxLength,
+        innerExtent,
+        geometry.options,
+        container,
+      );
+      // maxLength null (unlimited) falls back to 100% of the parent's visible content length.
+      const targetSize = Math.round(
+        Number.isFinite(cap) && cap > 0 ? cap : Math.max(1, innerExtent),
+      );
+      // Cycle 100% ↔ fit-content starting with 100% from any default/fixed/
+      // fit/fill state: already at the numeric cap → fit-content, otherwise
+      // first materialize the cap (default/implicit fit included).
+      const atCap =
+        typeof node.size === "number" && Math.abs(node.size - targetSize) <= 1;
+      host.emit({ type: "set-node-size", nodeId, size: atCap ? "fit" : targetSize });
       return;
     }
     const label = target.closest<HTMLElement>(".nl-pipe-strip-label");

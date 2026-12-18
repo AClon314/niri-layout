@@ -19,6 +19,7 @@ import {
 import type {
   LayerInfo,
   LayerSearchQuery,
+  ShellLayerPatch,
   PaneInfo,
   PaneSearchQuery,
   PipeInfo,
@@ -71,6 +72,10 @@ export interface NiriShellApi {
     list(): LayerInfo[];
     get(target?: LayerSearchQuery | string | RegExp): LayerInfo | null;
     activate(target?: LayerSearchQuery | string | RegExp): LayerInfo | null;
+    set(
+      target: LayerSearchQuery | string | RegExp,
+      patch: ShellLayerPatch,
+    ): LayerInfo | null;
   };
   action: {
     list(): string[];
@@ -168,6 +173,7 @@ function layerInfo(doc: LayoutDoc, layer: Layer, index: number): LayerInfo {
     rootId: layer.rootId,
     rootTitle: root ? nodeDisplayTitle(doc, layer.rootId) : null,
     active: doc.activeLayerId === layer.id,
+    visible: layer.visible !== false,
     detached: layer.detached === true,
     activePaneId: layer.activePaneId,
     index,
@@ -265,7 +271,12 @@ function matchesTargetFields(
       if (!matchesPattern(info.kind, pattern as ShellTargetPattern, "exact")) return false;
       continue;
     }
-    if (key === "active" || key === "root" || key === "detached") {
+    if (
+      key === "active" ||
+      key === "root" ||
+      key === "visible" ||
+      key === "detached"
+    ) {
       if (Boolean(info[key]) !== Boolean(pattern)) return false;
       continue;
     }
@@ -413,6 +424,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         "  niri.pipe.get(target) / niri.pipe.activate(target) / niri.pipe.close(target) / niri.pipe.ungroup(target)",
         "  niri.pipe.add(kind?, options?) / niri.pipe.set(target, { label?, color?, gap?, flow?, stripPosition?, maxLength?, defaultLength?, minLength?, newPaneType?, size? }) / niri.pipe.closeChildren(target?)",
         "  niri.layer.search(query?) / niri.layer.list() / niri.layer.get(target) / niri.layer.activate(target)",
+        "  niri.layer.set(target, { visible?, index? })",
         "  niri.action.list() / niri.action.run(actionId)",
         "  target = id | RegExp | { id?, title?, paneType?/type?, pipeId?, layerId?, text?, active? }",
         "  kinds: " + (host?.kinds?.join(", ") || "(none)"),
@@ -601,8 +613,27 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const doc = requireDoc();
         const info = findLayer(doc, target);
         if (!info) return null;
+        if (!info.visible || info.detached) return info;
         dispatch([{ type: "focus-layer", layerId: info.id }]);
         return refreshLayer(info.id, { ...info, active: true });
+      },
+      set(target, patch) {
+        const doc = requireDoc();
+        const info = findLayer(doc, target);
+        if (!info) return null;
+        const commands: LayoutCommand[] = [];
+        if (patch.visible !== undefined && patch.visible !== info.visible) {
+          commands.push({ type: "set-layer-visible", layerId: info.id, visible: patch.visible });
+        }
+        if (patch.index !== undefined) {
+          commands.push({ type: "move-layer", layerId: info.id, index: patch.index });
+        }
+        if (commands.length > 0) dispatch(commands);
+        return refreshLayer(info.id, {
+          ...info,
+          ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
+          ...(patch.index !== undefined ? { index: patch.index } : {}),
+        });
       },
     },
     action: {

@@ -45,6 +45,7 @@ export interface ResolvedMountOptions {
   onPipeRenameRequest: MountCallbacks["onPipeRenameRequest"];
   onResetAll: MountCallbacks["onResetAll"];
   onAfterRender: MountCallbacks["onAfterRender"];
+  renderBackground: MountHooks["renderBackground"];
   renderPane: MountHooks["renderPane"];
   renderPaneTitle: MountHooks["renderPaneTitle"];
   renderPaneActions: MountHooks["renderPaneActions"];
@@ -103,6 +104,7 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
     onPipeRenameRequest: callbacks.onPipeRenameRequest,
     onResetAll: callbacks.onResetAll,
     onAfterRender: callbacks.onAfterRender,
+    renderBackground: hooks.renderBackground,
     renderPane: hooks.renderPane ?? registryHooks?.renderPane,
     renderPaneTitle: hooks.renderPaneTitle ?? registryHooks?.renderPaneTitle,
     renderPaneActions: hooks.renderPaneActions ?? registryHooks?.renderPaneActions,

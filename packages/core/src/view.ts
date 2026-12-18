@@ -9,6 +9,7 @@
  */
 import {
   activeLayer,
+  isLayerVisible,
   layerNodeIds,
   layoutIndex,
   resolvePipeTraits,
@@ -89,6 +90,7 @@ export interface ViewLayer {
   id: LayerId;
   rootId: NodeId;
   active: boolean;
+  visible: boolean;
   detached: boolean;
   activePaneId: PaneId | null;
   nodeIds: readonly NodeId[];
@@ -211,6 +213,7 @@ export function createLayoutView(
       id: layer.id,
       rootId: layer.rootId,
       active: layerActive,
+      visible: isLayerVisible(layer),
       detached: layer.detached === true,
       activePaneId: layer.activePaneId,
       nodeIds,

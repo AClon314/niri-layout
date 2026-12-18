@@ -47,6 +47,8 @@ import {
   getPipe,
   insertionCommands,
   isAncestor,
+  isLayerLive,
+  isLayerVisible,
   moveCommandFor,
   nextId,
   nodeDisplayTitle,
@@ -478,7 +480,6 @@ function overlayCommand(): LayoutCommand | null {
       id: OVERLAY_LAYER,
       rootId: layer.rootId,
       activePaneId: layer.activePaneId,
-      style: { opacity: "0.95" },
     },
     nodes: built.nodes,
   };
@@ -596,9 +597,9 @@ function paintFrame(
   doc.layers.forEach((layer, index) => {
     const layerGeometry = geometry.layerById.get(layer.id);
     if (!layerGeometry) return;
-    // Hosts hide layers with style.opacity === "0"; detached layers live in a
-    // pop-out surface and are not painted in the main TUI either.
-    if (layer.detached || layer.style?.opacity === "0") return;
+    // Hidden layers are not painted; detached layers live in a pop-out
+    // surface and are not painted in the main TUI either.
+    if (!isLayerLive(layer)) return;
     const isActive = index === activeIndex;
     const context: PaintContext = {
       doc,
@@ -1252,7 +1253,7 @@ function layersScreen(doc: LayoutDoc, cols: number, rows: number): string {
   const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
   doc.layers.forEach((layer, index) => {
     if (index + 2 >= rows) return;
-    const hidden = layer.style?.opacity === "0";
+    const hidden = !isLayerVisible(layer);
     const state = layer.detached
       ? "out"
       : index === activeIndex
@@ -1436,19 +1437,19 @@ export function createTermSession(
       note = "no overlay layer";
       return;
     }
-    const hidden = (overlay.style?.opacity ?? "1") === "0";
-    const nextStyle = { ...(overlay.style ?? {}), opacity: hidden ? "1" : "0" };
-    const focusTarget = hidden
-      ? "overlay"
-      : (doc.layers.find((layer) => layer.id !== "overlay" && !layer.detached)?.id ??
-        doc.activeLayerId);
-    applyBatch(
-      [
-        { type: "set-layer-style", layerId: "overlay", style: nextStyle },
-        { type: "focus-layer", layerId: focusTarget },
-      ],
-      hidden ? "overlay · show" : "overlay · hide",
-    );
+    const hidden = !isLayerVisible(overlay);
+    const commands: LayoutCommand[] = [
+      { type: "set-layer-visible", layerId: "overlay", visible: hidden },
+    ];
+    if (hidden) {
+      commands.push({ type: "focus-layer", layerId: "overlay" });
+    } else {
+      const fallback = doc.layers.find(
+        (layer) => layer.id !== "overlay" && isLayerLive(layer),
+      );
+      commands.push({ type: "focus-layer", layerId: fallback?.id ?? doc.activeLayerId });
+    }
+    applyBatch(commands, hidden ? "overlay · show" : "overlay · hide");
   };
 
   const press = (key: string): void => {

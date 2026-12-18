@@ -240,7 +240,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
           id: fresh("LY"),
           rootId,
           activePaneId,
-          ...(item.c % 2 === 0 ? { style: { opacity: "0.6" } } : {}),
+          ...(item.c % 2 === 0 ? { visible: false } : {}),
           ...(item.c % 4 === 0 ? { detached: true } : {}),
         },
         nodes,
@@ -253,9 +253,9 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
     case 19:
       return item.flag
         ? {
-            type: "set-layer-style",
+            type: "set-layer-visible",
             layerId: pick(layerIds, item.a) ?? "missing",
-            style: { opacity: item.c % 2 === 0 ? "0.7" : "0.3" },
+            visible: item.c % 2 === 0,
           }
         : { type: "focus-layer", layerId: pick(layerIds, item.a) ?? "missing" };
     case 20:
@@ -342,6 +342,10 @@ function assertTree(doc: LayoutDoc): void {
   expect(new Set(layerIds).size).toBe(layerIds.length);
   expect(layerIds).toContain(doc.activeLayerId);
   expect(doc.layers.length).toBeGreaterThanOrEqual(1);
+  expect(doc.layers.some((layer) => layer.visible !== false && !layer.detached)).toBe(true);
+  const activeLayer = doc.layers.find((layer) => layer.id === doc.activeLayerId);
+  expect(activeLayer?.visible).not.toBe(false);
+  expect(activeLayer?.detached).not.toBe(true);
 
   const visited = new Set<string>();
 

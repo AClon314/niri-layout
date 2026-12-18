@@ -252,6 +252,28 @@ describe("@niri-layout/shell-web runtime", () => {
     expect(api.help()).toContain("niri.pane.search");
     expect(api.action.list()).toEqual(["help", "theme"]);
     expect(api.action.run("theme")).toBe(true);
+
+    // Layer primitives expose visibility, filter by it, and support set/reorder.
+    doc = createLayout({
+      layers: [
+        { id: "bottom", root: { kind: "pipe", id: "rb", flowAxis: "x", children: [{ kind: "pane", id: "b" }] } },
+        { id: "top", root: { kind: "pipe", id: "rt", flowAxis: "x", children: [{ kind: "pane", id: "t" }] } },
+      ],
+      activeLayerId: "top",
+    });
+    expect(api.layer.list().map((layer) => [layer.id, layer.visible])).toEqual([
+      ["top", true],
+      ["bottom", true],
+    ]);
+    const hidden = api.layer.set("top", { visible: false, index: 0 });
+    expect(hidden).toMatchObject({ id: "top", visible: false, index: 0 });
+    expect(doc.activeLayerId).toBe("bottom");
+    expect(api.layer.search({ visible: false }).map((layer) => layer.id)).toEqual(["top"]);
+    // Activating a hidden layer is a no-op and does not claim active:true.
+    expect(api.layer.activate("top")).toMatchObject({ id: "top", visible: false, active: false });
+    // Showing does not steal focus.
+    expect(api.layer.set("top", { visible: true })).toMatchObject({ visible: true, active: false });
+    expect(doc.activeLayerId).toBe("bottom");
   });
 
   test("missing bridge yields actionable message; bridge errors append to output", async () => {

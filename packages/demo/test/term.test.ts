@@ -219,10 +219,10 @@ describe("TUI session parity with Web flows", () => {
     expect(session.history.doc.activeLayerId).toBe("workbench");
 
     type(session, "\u001bl");
-    expect(getLayer(session.history.doc, "overlay")?.style?.opacity).toBe("0");
+    expect(getLayer(session.history.doc, "overlay")?.visible).toBe(false);
     expect(session.history.doc.activeLayerId).toBe("workbench");
     type(session, "\u001bl");
-    expect(getLayer(session.history.doc, "overlay")?.style?.opacity).toBe("1");
+    expect(getLayer(session.history.doc, "overlay")?.visible).toBeUndefined();
 
     type(session, "\u001bL");
     expect(session.panel).toBe("layers");

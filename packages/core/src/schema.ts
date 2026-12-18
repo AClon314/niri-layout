@@ -11,7 +11,6 @@ import type {
   DragOutPopoutAction,
   InputPriority,
   Layer,
-  LayerStyle,
   LayoutNode,
   NodeId,
   Pane,
@@ -41,7 +40,7 @@ export type SchemaFieldKind =
   | "minLength"
   | "newPaneType"
   | "activePaneId"
-  | "style"
+  | "visible"
   | "detached"
   | "resizeMode"
   | "titleDoubleClick"
@@ -62,9 +61,6 @@ export function isMaxLengthValue(value: unknown): value is string {
     value,
   );
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isFiniteNonNegative = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -103,8 +99,8 @@ export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
 /** Layer fields other than the structural id/rootId traversal keys. */
 export const LAYER_FIELDS: readonly SchemaField[] = [
   { key: "activePaneId", kind: "activePaneId" },
+  { key: "visible", kind: "visible" },
   { key: "detached", kind: "detached" },
-  { key: "style", kind: "style" },
 ];
 
 /** Optional pane fields (kind + id are structural). */
@@ -214,10 +210,9 @@ export function fieldValidationError(
         : "expected a non-empty string or null";
     case "activePaneId":
       return value === null || typeof value === "string" ? null : "expected string or null";
+    case "visible":
     case "detached":
       return typeof value === "boolean" ? null : "expected boolean";
-    case "style":
-      return isRecord(value) ? null : "expected an object";
     case "resizeMode":
       return value === undefined || value === "extend" || value === "resize"
         ? null
@@ -256,13 +251,6 @@ export function fieldError(
   value: unknown,
   ctx?: { key: string; nodes?: Readonly<Record<NodeId, LayoutNode>> },
 ): string | null {
-  if (field.kind === "style") {
-    if (!isRecord(value)) return `${path}: expected an object`;
-    for (const [prop, propValue] of Object.entries(value)) {
-      if (typeof propValue !== "string") return `${path}.${prop}: expected string`;
-    }
-    return null;
-  }
   const reason = fieldValidationError(field, value, ctx);
   if (reason === null) return null;
   return `${path}: ${reason}`;
@@ -335,16 +323,10 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return isNewPaneType(value) ? value : undefined;
     case "activePaneId":
       return typeof value === "string" ? value : null;
+    case "visible":
+      return value === false ? false : undefined;
     case "detached":
       return value === true ? true : undefined;
-    case "style": {
-      if (!isRecord(value)) return undefined;
-      const out: LayerStyle = {};
-      for (const [prop, propValue] of Object.entries(value)) {
-        out[prop] = typeof propValue === "string" ? propValue : String(propValue);
-      }
-      return Object.keys(out).length > 0 ? out : undefined;
-    }
     case "resizeMode":
       return value === "resize" || value === "extend" ? value : undefined;
     case "titleDoubleClick":
@@ -445,8 +427,8 @@ export function serializeLayerRecord(layer: Layer): Record<string, unknown> {
     rootId: layer.rootId,
     activePaneId: layer.activePaneId,
   };
+  if (layer.visible === false) out.visible = false;
   if (layer.detached) out.detached = true;
-  if (layer.style) out.style = layer.style;
   return out;
 }
 
@@ -463,11 +445,11 @@ export function clonePipeRecord(pipe: Pipe): Pipe {
   };
 }
 
-/** Clone known fields of a layer (style object copied). */
+/** Clone known fields of a layer. */
 export function cloneLayerRecord(layer: Layer): Layer {
   const out: Layer = { id: layer.id, rootId: layer.rootId, activePaneId: layer.activePaneId };
+  if (layer.visible === false) out.visible = false;
   if (layer.detached) out.detached = true;
-  if (layer.style) out.style = { ...layer.style };
   return out;
 }
 

@@ -53,13 +53,26 @@ describe("createLayout details", () => {
     expect(group.children).toEqual(["a", "b"]);
   });
 
-  test("copies the layer style instead of aliasing the input", () => {
-    const style: Record<string, string> = { opacity: "0.5" };
+  test("preserves layer visibility and creates at least one live layer", () => {
     const doc = createLayout({
-      layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] }, style }],
+      layers: [
+        { id: "hidden", root: { kind: "pipe", id: "rh", flowAxis: "x", children: [] }, visible: false },
+        { id: "live", root: { kind: "pipe", id: "rl", flowAxis: "x", children: [] } },
+      ],
+      activeLayerId: "hidden",
     });
-    style.opacity = "0.1";
-    expect(doc.layers[0]!.style).toEqual({ opacity: "0.5" });
+    expect(doc.layers[0]!.visible).toBe(false);
+    expect(doc.activeLayerId).toBe("live");
+
+    const allHidden = createLayout({
+      layers: [
+        { id: "a", root: { kind: "pipe", id: "ra", flowAxis: "x", children: [] }, visible: false },
+        { id: "b", root: { kind: "pipe", id: "rb", flowAxis: "x", children: [] }, visible: false },
+      ],
+      activeLayerId: "a",
+    });
+    expect(allHidden.layers[1]!.visible).toBeUndefined();
+    expect(allHidden.activeLayerId).toBe("b");
   });
 
   test("emptyLayout gives every call a fresh root id", () => {

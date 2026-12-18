@@ -12,6 +12,7 @@
 
 - [ ] **Token / 主题**：`shell-web` 直接消费 core 语义 token（进一步删除 demo local fallback）；demo token 种子化与中性色 hue `none` 清理。
 - [ ] **可访问性深化**：settings 树披露按钮 `aria-controls`；单栏 roving 方向键/type-ahead；主窗口与 PiP 多实例 ARIA 自动化快照；更多键盘 drop 替代路径。
+- [ ] **Phase 2 浮动窗口**：建议新增可选包 `@niri-layout/floating`（纯入口 `FloatingDoc`/几何/命令，独立 `/dom` 入口原生指针控制器），状态不进入 `LayoutDoc`。候选库审计（2026-12 快照）：`@surdeddd/wmkit`（裸 `wmkit` 不存在；MIT/0.15.0，headless 状态机+DOM 控制器，但 single-maintainer/0.x、独立 undo/focus/keymap，仅作为参考或后续可选 adapter）、`deskpane`（DOM 自持/注入样式/无 headless/小社区，拒绝）、`@donneko/window-system`（alpha、iframe-only、极小社区，拒绝）、`dockview`/`dockview-core`（成熟但 docking workbench，非自由浮窗 WM，~90–110KB gzip 且接管 DOM/主题，仅产品转向停靠 IDE 时考虑）；`interact.js` 仅在触控/吸附成为瓶颈时评估。最小自研模型约 700–1200 LOC（栈/移动/8向缩放/焦点/z/minimize/maximize），单步 undo 由宿主组合撤销，popout 复用现有 `Layer.detached`/BroadcastChannel 协议；具体门禁见本次调研结论。
 - [ ] **JS shell 后续**：ShellState turns/history 视图、Up/Down 草稿历史、Alt+Enter 插入换行、窄容器查询、live 输出播报；评估何时不把 shell 控件挂进 titleSlot（宿主自定义标题布局）。
 - [ ] **拖拽/手势增强**：拖出布局默认 PiP 失败时的可配置 fallback（当前落回布局内默认行为）；触屏/触控笔真机回归；更多鼠标按键/修饰键手势评估。
 - [ ] **性能**：2000-pane 实况 profile（特别在 code-graph 真实内容下）；渲染入口懒加载建议；不预做虚拟化/重型重写。

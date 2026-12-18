@@ -107,6 +107,9 @@ export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   }
   const copy = { ...layer };
   delete copy.detached;
+  // A pop-out surface is the layer's own viewport: main-stack visibility is
+  // orthogonal and must not hide the detached content inside the pop-out.
+  delete copy.visible;
   return {
     ...globals,
     version: doc.version ?? LAYOUT_VERSION,

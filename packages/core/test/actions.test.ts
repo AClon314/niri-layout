@@ -172,6 +172,28 @@ describe("purer layout action planner", () => {
     ]);
   });
 
+
+  test("relative layer focus skips hidden and detached layers; hidden targets are rejected", () => {
+    const base = createLayout({
+      layers: [
+        { id: "bottom", root: { kind: "pipe", id: "rb", flowAxis: "x", children: [{ kind: "pane", id: "pb" }] } },
+        { id: "hidden", visible: false, root: { kind: "pipe", id: "rh", flowAxis: "x", children: [{ kind: "pane", id: "ph" }] } },
+        { id: "detached", detached: true, root: { kind: "pipe", id: "rd", flowAxis: "x", children: [{ kind: "pane", id: "pd" }] } },
+        { id: "top", root: { kind: "pipe", id: "rt", flowAxis: "x", children: [{ kind: "pane", id: "pt" }] } },
+      ],
+      activeLayerId: "bottom",
+    });
+    const geometry = computeGeometry(base, DEFAULT_LAYOUT_OPTIONS);
+    const next = planLayoutAction(base, geometry, { type: "focus-relative-layer", step: 1 });
+    expect(next.targetLayerId).toBe("top");
+    expect(next.commands).toEqual([{ type: "focus-layer", layerId: "top" }]);
+    const previous = planLayoutAction(base, geometry, { type: "focus-relative-layer", step: -1 });
+    expect(previous.commands).toEqual([]);
+    const hiddenFocus = planLayoutAction(base, geometry, { type: "focus-layer", layerId: "hidden" });
+    expect(hiddenFocus.commands).toEqual([]);
+    expect(hiddenFocus.reason).toContain("hidden or detached");
+  });
+
   test("core geometry and command bounds share defaults", () => {
     expect(DEFAULT_BOUNDS.minPipeSize).toBe(DEFAULT_LAYOUT_OPTIONS.minPipeSize);
     expect(DEFAULT_BOUNDS.maxPipeSize).toBe(DEFAULT_LAYOUT_OPTIONS.maxPipeSize);

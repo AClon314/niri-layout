@@ -2381,3 +2381,19 @@ kbd {
 .nl-root .nl-pane[data-pane-type="iframe"]:not(.is-active) .demo-iframe-frame {
   pointer-events: none;
 }
+
+/* Host-owned background slot demo (wallpaper). */
+.demo-wallpaper {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 18% 20%, color-mix(in oklab, oklch(0.72 0.12 250) 22%, transparent), transparent 46%),
+    radial-gradient(circle at 82% 78%, color-mix(in oklab, oklch(0.72 0.12 170) 18%, transparent), transparent 50%),
+    var(--layout-bg);
+}
+
+/* Demo overlay layer visual (visibility itself is first-class Layer.visible). */
+#layout .nl-layer[data-layer-id="overlay"] {
+  background: color-mix(in oklab, oklch(0.14 0.015 250) 66%, transparent);
+  backdrop-filter: blur(7px);
+}

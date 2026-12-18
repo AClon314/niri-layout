@@ -22,8 +22,10 @@ import {
   isAncestor,
   isDefaultLengthValue,
   isInputPriority,
+  isLayerLive,
   isMaxLengthValue,
   isRootPipe,
+  liveActiveLayerId,
   layerNodeIds,
   layerOfNode,
   nextPipeLabel,
@@ -47,7 +49,6 @@ import {
   type InputPriority,
   type Layer,
   type LayerId,
-  type LayerStyle,
   type MaxLength,
   type LayoutDoc,
   type LayoutNode,
@@ -141,11 +142,11 @@ export type LayoutCommand =
   | { type: "remove-pipe"; pipeId: PipeId }
   | { type: "dissolve-pipe"; pipeId: PipeId }
   | { type: "move-pipe"; pipeId: PipeId; parentId: NodeId; index?: number }
-  | { type: "insert-layer"; layer: Layer; nodes: Record<NodeId, LayoutNode> }
+  | { type: "insert-layer"; layer: Layer; nodes: Record<NodeId, LayoutNode>; index?: number }
   | { type: "remove-layer"; layerId: LayerId }
   | { type: "move-layer"; layerId: LayerId; index: number }
   | { type: "focus-layer"; layerId: LayerId }
-  | { type: "set-layer-style"; layerId: LayerId; style: LayerStyle }
+  | { type: "set-layer-visible"; layerId: LayerId; visible: boolean }
   | { type: "set-layer-detached"; layerId: LayerId; detached: boolean };
 
 /** Runtime-only scroll command, separate from the undoable document union. */
@@ -676,6 +677,15 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (doc.layers.some((layer) => layer.id === command.layer.id)) {
         return `insert-layer: duplicate layer ${command.layer.id}`;
       }
+      if (command.layer.visible !== undefined && typeof command.layer.visible !== "boolean") {
+        return "insert-layer: visible must be boolean";
+      }
+      if (command.layer.detached !== undefined && typeof command.layer.detached !== "boolean") {
+        return "insert-layer: detached must be boolean";
+      }
+      if (command.index !== undefined && !Number.isFinite(command.index)) {
+        return "insert-layer: index must be finite";
+      }
       const root = command.nodes?.[command.layer.rootId];
       if (!root || root.kind !== "pipe") return "insert-layer: layer.rootId must reference a pipe";
       for (const id of Object.keys(command.nodes)) {
@@ -690,26 +700,44 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       }
       return null;
     }
-    case "remove-layer":
-      if (!getLayer(doc, command.layerId)) return `remove-layer: unknown layer ${command.layerId}`;
+    case "remove-layer": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `remove-layer: unknown layer ${command.layerId}`;
       if (doc.layers.length <= 1) return "remove-layer: at least one layer is required";
+      const remaining = doc.layers.filter((item) => item.id !== command.layerId);
+      if (!remaining.some(isLayerLive)) {
+        return "remove-layer: would leave no visible, non-detached layer";
+      }
       return null;
+    }
     case "move-layer":
       if (!getLayer(doc, command.layerId)) return `move-layer: unknown layer ${command.layerId}`;
       if (!Number.isFinite(command.index)) return "move-layer: index must be finite";
       return null;
-    case "focus-layer":
-      return getLayer(doc, command.layerId) ? null : `focus-layer: unknown layer ${command.layerId}`;
-    case "set-layer-style":
-      if (!getLayer(doc, command.layerId)) return `set-layer-style: unknown layer ${command.layerId}`;
-      if (typeof command.style !== "object" || command.style === null) {
-        return "set-layer-style: style must be an object";
+    case "focus-layer": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `focus-layer: unknown layer ${command.layerId}`;
+      if (!isLayerLive(layer)) return `focus-layer: layer ${command.layerId} is hidden or detached`;
+      return null;
+    }
+    case "set-layer-visible": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-visible: unknown layer ${command.layerId}`;
+      if (typeof command.visible !== "boolean") return "set-layer-visible: visible must be boolean";
+      if (!command.visible && isLayerLive(layer) && !doc.layers.some((item) => item.id !== layer.id && isLayerLive(item))) {
+        return "set-layer-visible: would leave no visible, non-detached layer";
       }
       return null;
-    case "set-layer-detached":
-      if (!getLayer(doc, command.layerId)) return `set-layer-detached: unknown layer ${command.layerId}`;
+    }
+    case "set-layer-detached": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-detached: unknown layer ${command.layerId}`;
       if (typeof command.detached !== "boolean") return "set-layer-detached: detached must be boolean";
+      if (command.detached && isLayerLive(layer) && !doc.layers.some((item) => item.id !== layer.id && isLayerLive(item))) {
+        return "set-layer-detached: would leave no visible, non-detached layer";
+      }
       return null;
+    }
     default: {
       const never: never = command;
       return `unknown command ${JSON.stringify(never)}`;
@@ -785,8 +813,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `move-layer ${command.layerId}@${command.index}`;
     case "focus-layer":
       return `focus-layer ${command.layerId}`;
-    case "set-layer-style":
-      return `set-layer-style ${command.layerId}`;
+    case "set-layer-visible":
+      return `set-layer-visible ${command.layerId} ${command.visible}`;
     case "set-layer-detached":
       return `set-layer-detached ${command.layerId} ${command.detached}`;
   }
@@ -935,15 +963,15 @@ function applyCommandInternal(
     case "move-pipe":
       return movePipe(doc, command.pipeId, command.parentId, command.index, bounds);
     case "insert-layer":
-      return insertLayer(doc, command.layer, command.nodes);
+      return insertLayer(doc, command.layer, command.nodes, command.index);
     case "remove-layer":
       return removeLayer(doc, command.layerId);
     case "move-layer":
       return moveLayer(doc, command.layerId, command.index);
     case "focus-layer":
       return focusLayer(doc, command.layerId);
-    case "set-layer-style":
-      return setLayerStyle(doc, command.layerId, command.style);
+    case "set-layer-visible":
+      return setLayerVisible(doc, command.layerId, command.visible);
     case "set-layer-detached":
       return setLayerDetached(doc, command.layerId, command.detached);
     default:
@@ -1351,11 +1379,12 @@ function groupPanes(
 function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
   const layer = layerOfNode(doc, paneId);
   if (!layer) return doc;
-  // A detached layer lives in a pop-out window: its own focus updates, but the
-  // document-level activeLayerId must stay on a live (non-detached) layer.
-  const nextActiveLayerId = layer.detached
-    ? liveActiveLayerId(doc.layers, doc.activeLayerId)
-    : layer.id;
+  // A hidden or detached layer keeps its own activePaneId, but the
+  // document-level activeLayerId must stay on a live (visible, non-detached)
+  // layer and never implicitly reveal/focus the hidden tree.
+  const nextActiveLayerId = isLayerLive(layer)
+    ? layer.id
+    : liveActiveLayerId(doc.layers, doc.activeLayerId);
   if (layer.activePaneId === paneId && doc.activeLayerId === nextActiveLayerId) return doc;
   const layers = doc.layers.map((item) =>
     item.id === layer.id && item.activePaneId !== paneId ? { ...item, activePaneId: paneId } : item,
@@ -1659,6 +1688,7 @@ function insertLayer(
   doc: LayoutDoc,
   layer: Layer,
   incoming: Record<NodeId, LayoutNode>,
+  index?: number,
 ): LayoutDoc {
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   for (const [, node] of Object.entries(incoming)) {
@@ -1674,9 +1704,15 @@ function insertLayer(
     layer.activePaneId !== null && collectSubtreeIds(nodes, layer.rootId).includes(layer.activePaneId)
       ? layer.activePaneId
       : firstPaneInNodes(nodes, layer.rootId);
-  const nextLayer: Layer = { ...layer, activePaneId: activePane };
-  const layers = [...doc.layers, nextLayer];
-  return { ...doc, nodes, layers, activeLayerId: layer.id };
+  const nextLayer: Layer = { id: layer.id, rootId: layer.rootId, activePaneId: activePane };
+  if (layer.visible === false) nextLayer.visible = false;
+  if (layer.detached === true) nextLayer.detached = true;
+  const at = index === undefined ? doc.layers.length : Math.max(0, Math.min(Math.trunc(index), doc.layers.length));
+  const layers = [...doc.layers.slice(0, at), nextLayer, ...doc.layers.slice(at)];
+  const activeLayerId = isLayerLive(nextLayer)
+    ? nextLayer.id
+    : liveActiveLayerId(layers, doc.activeLayerId);
+  return { ...doc, nodes, layers, activeLayerId };
 }
 
 function removeLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
@@ -1686,8 +1722,9 @@ function removeLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   for (const id of removed) delete nodes[id];
   const layers = doc.layers.filter((item) => item.id !== layerId);
-  const activeLayerId =
-    doc.activeLayerId === layerId ? (layers.at(-1)?.id ?? doc.activeLayerId) : doc.activeLayerId;
+  if (!layers.some(isLayerLive)) return doc;
+  const preferred = doc.activeLayerId === layerId ? "" : doc.activeLayerId;
+  const activeLayerId = liveActiveLayerId(layers, preferred);
   return { ...doc, nodes, layers, activeLayerId };
 }
 
@@ -1704,23 +1741,25 @@ function moveLayer(doc: LayoutDoc, layerId: LayerId, index: number): LayoutDoc {
 function focusLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   if (doc.activeLayerId === layerId) return doc;
   const layer = getLayer(doc, layerId);
-  if (!layer || layer.detached) return doc;
+  if (!layer || !isLayerLive(layer)) return doc;
   return { ...doc, activeLayerId: layerId };
 }
 
-function setLayerStyle(doc: LayoutDoc, layerId: LayerId, style: LayerStyle): LayoutDoc {
+function setLayerVisible(doc: LayoutDoc, layerId: LayerId, visible: boolean): LayoutDoc {
   const layer = getLayer(doc, layerId);
   if (!layer) return doc;
-  const next: LayerStyle = { ...(layer.style ?? {}), ...style };
-  const current = layer.style ?? {};
-  const same =
-    Object.keys(next).length === Object.keys(current).length &&
-    Object.entries(next).every(([key, value]) => current[key] === value);
-  if (same) return doc;
-  return {
-    ...doc,
-    layers: doc.layers.map((item) => (item.id === layerId ? { ...item, style: next } : item)),
-  };
+  const currentlyVisible = layer.visible !== false;
+  if (currentlyVisible === visible) return doc;
+  const layers = doc.layers.map((item) => {
+    if (item.id !== layerId) return item;
+    const next: Layer = { ...item };
+    if (visible) delete next.visible;
+    else next.visible = false;
+    return next;
+  });
+  if (!layers.some(isLayerLive)) return doc;
+  const activeLayerId = liveActiveLayerId(layers, doc.activeLayerId);
+  return { ...doc, layers, activeLayerId };
 }
 
 function setLayerDetached(doc: LayoutDoc, layerId: LayerId, detached: boolean): LayoutDoc {
@@ -1811,14 +1850,6 @@ function forgetWorkingNode(nodes: Record<NodeId, LayoutNode>, nodeId: NodeId): v
   if (!index) return;
   index.parents.delete(nodeId);
   index.positions.delete(nodeId);
-}
-
-/** Pick a live (non-detached) active layer id, keeping the current one when valid. */
-function liveActiveLayerId(layers: readonly Layer[], preferred: LayerId): LayerId {
-  const current = layers.find((layer) => layer.id === preferred);
-  if (current && !current.detached) return preferred;
-  const fallback = layers.find((layer) => !layer.detached);
-  return fallback?.id ?? preferred;
 }
 
 function isPlacedPane(doc: LayoutDoc, paneId: PaneId | null | undefined): boolean {

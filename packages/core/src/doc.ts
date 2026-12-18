@@ -322,23 +322,72 @@ export interface Pipe {
 
 export type LayoutNode = Pipe | Pane;
 
-/** Per-layer presentation owned by the host (opacity, filter, transform…). */
-export type LayerStyle = Record<string, string>;
-
-/** One niri instance in the z stack. */
+/** One niri workspace instance in the z stack (array order = bottom → top). */
 export interface Layer {
   id: LayerId;
   /** Root pipe of this layer; always a Pipe. */
   rootId: PipeId;
   /** Focus inside this layer (may differ from other layers). */
   activePaneId: PaneId | null;
-  /** Applied to the layer element as inline style. Host-owned, serializable. */
-  style?: LayerStyle;
+  /**
+   * Whether the layer participates in the main layout stack. Omitted = true.
+   * Hidden layers stay mounted (preserving scroll/editor/iframe state) but are
+   * inert, hidden from accessibility/hit-testing and skipped by focus/nav.
+   * Orthogonal to `detached` (pop-out placement).
+   */
+  visible?: boolean;
   /**
    * True while the layer lives in a pop-out surface (window / tab / PiP).
    * The main renderer hides detached layers; the pop-out renders only its own.
    */
   detached?: boolean;
+}
+
+/** True unless a layer is explicitly hidden from the main layout stack. */
+export function isLayerVisible(layer: Layer): boolean {
+  return layer.visible !== false;
+}
+
+/** A layer that is both visible in the main stack and not detached. */
+export function isLayerLive(layer: Layer): boolean {
+  return isLayerVisible(layer) && layer.detached !== true;
+}
+
+/**
+ * Resolve a valid live active layer id: keep `preferred` when it names a live
+ * layer, otherwise pick the topmost (last) live layer, or `preferred`/last
+ * layer if no live layer exists in malformed input.
+ */
+export function liveActiveLayerId(
+  layers: readonly Layer[],
+  preferred: LayerId,
+): LayerId {
+  const current = layers.find((layer) => layer.id === preferred);
+  if (current && isLayerLive(current)) return preferred;
+  for (let index = layers.length - 1; index >= 0; index -= 1) {
+    const layer = layers[index];
+    if (layer && isLayerLive(layer)) return layer.id;
+  }
+  return preferred || layers.at(-1)?.id || "";
+}
+
+/**
+ * Make sure a document has at least one live layer. When every layer is hidden
+ * or detached, the topmost non-detached layer loses `visible:false`; if all
+ * layers are detached, the topmost one also loses `detached`. Mutates copies
+ * produced by construction/repair only.
+ */
+export function ensureLiveLayer(layers: Layer[]): void {
+  if (layers.some(isLayerLive)) return;
+  for (let index = layers.length - 1; index >= 0; index -= 1) {
+    const layer = layers[index];
+    if (!layer) continue;
+    const next: Layer = { ...layer };
+    delete next.visible;
+    delete next.detached;
+    layers[index] = next;
+    return;
+  }
 }
 
 /** The complete serializable layout state. */
@@ -413,7 +462,8 @@ export interface LayerInput {
   id?: LayerId;
   root: PipeInput;
   activePaneId?: PaneId | null;
-  style?: LayerStyle;
+  /** Omitted = true; false hides the layer in the main stack. */
+  visible?: boolean;
   detached?: boolean;
 }
 
@@ -596,7 +646,7 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
         ? requested
         : firstPaneInSubtree({ version: LAYOUT_VERSION, layers: [], nodes, activeLayerId: "" }, rootId);
     const layer: Layer = { id: layerId, rootId, activePaneId: active };
-    if (layerInput.style) layer.style = { ...layerInput.style };
+    if (layerInput.visible === false) layer.visible = false;
     if (layerInput.detached) layer.detached = true;
     layers.push(layer);
   }
@@ -614,11 +664,13 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
     if (pipe && pipe.kind === "pipe") pipe.label = nextPipeLabel(nodes);
   }
 
+  ensureLiveLayer(layers);
   const preferred = input.activeLayerId;
-  const activeLayerId =
+  const requestedActive =
     preferred && layers.some((layer) => layer.id === preferred)
       ? preferred
       : (layers.at(-1)?.id ?? "layer1");
+  const activeLayerId = liveActiveLayerId(layers, requestedActive);
 
   return {
     version: LAYOUT_VERSION,

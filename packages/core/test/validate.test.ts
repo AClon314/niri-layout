@@ -152,6 +152,9 @@ describe("validate", () => {
 
     const detached = rawDoc();
     detached.layers[0].detached = true;
+    detached.layers.push({ id: "L2", rootId: "r2", activePaneId: null });
+    detached.nodes.r2 = { kind: "pipe", id: "r2", flowAxis: "x", label: "live", children: [] };
+    detached.activeLayerId = "L2";
     expect(validate(detached).ok).toBe(true);
   });
 
@@ -190,10 +193,25 @@ describe("validate", () => {
     expect(validate(tabsKind).errors).toContain("nodes.a.kind: expected pipe | pane");
   });
 
-  test("reports layer style values that are not strings", () => {
+  test("validates layer visibility and the live active-layer invariant", () => {
     const raw = rawDoc();
-    raw.layers[0].style = { opacity: 0.5, filter: "blur(2px)" };
-    expect(validate(raw).errors).toContain("layers[0].style.opacity: expected string");
+    raw.layers[0].visible = "no";
+    expect(validate(raw).errors).toContain("layers[0].visible: expected boolean");
+
+    const hiddenActive = rawDoc();
+    hiddenActive.layers[0].visible = false;
+    const errors = validate(hiddenActive).errors;
+    expect(errors).toContain("layers: expected at least one visible, non-detached layer");
+    expect(errors).toContain("activeLayerId: L must refer to a visible, non-detached layer");
+
+    // An unknown legacy style key is rejected/repaired away by the current schema.
+    const legacy = rawDoc();
+    legacy.layers[0].style = { opacity: "0.5" };
+    legacy.layers[0].visible = false;
+    const repaired = repair(legacy);
+    expect(repaired.layers[0]!.visible).toBeUndefined();
+    expect((repaired.layers[0] as unknown as { style?: unknown }).style).toBeUndefined();
+    expect(repaired.activeLayerId).toBe("L");
   });
 
   test("flags detached panes (allowed but reported)", () => {
@@ -305,7 +323,7 @@ describe("repair current-schema input", () => {
     };
     raw.nodes.group.label = 7;
     raw.nodes.group.color = [];
-    raw.layers[0].style = { opacity: 0.5, filter: "blur(2px)" };
+    raw.layers[0].visible = "no";
     raw.layers[0].detached = true;
     const doc = repair(raw);
     isUsable(doc);
@@ -319,8 +337,8 @@ describe("repair current-schema input", () => {
     if (group?.kind !== "pipe") throw new Error("unreachable");
     expect(group.label).toBe("Group 2");
     expect(group.color).toBeUndefined();
-    expect(doc.layers[0]!.style).toEqual({ opacity: "0.5", filter: "blur(2px)" });
-    expect(doc.layers[0]!.detached).toBe(true);
+    expect(doc.layers[0]!.visible).toBeUndefined();
+    expect(doc.layers[0]!.detached).toBeUndefined();
 
     const notDetached = rawDoc();
     notDetached.layers[0].detached = "yes";
@@ -423,6 +441,7 @@ describe("serialize / deserialize", () => {
       layers: [
         {
           id: "main",
+          visible: false,
           detached: true,
           root: {
             kind: "pipe",
@@ -438,9 +457,15 @@ describe("serialize / deserialize", () => {
             }],
           },
         },
+        {
+          id: "live",
+          root: { kind: "pipe", id: "live-root", flowAxis: "x", children: [] },
+        },
       ],
+      activeLayerId: "live",
     });
     const text = serialize(doc);
+    expect(text).toContain('"visible":false');
     expect(text).toContain('"detached":true');
     expect(text).toContain('"label":"Editors"');
     expect(text).toContain('"color":"teal"');
@@ -491,18 +516,19 @@ describe("clone", () => {
     copy.nodes.a = { kind: "pane", id: "a", title: "Z" };
     expect((doc.nodes.a as { title?: string }).title).toBe("A");
 
-    copy.layers[0]!.style = { opacity: "1" };
-    expect(doc.layers[0]!.style).toBeUndefined();
+    copy.layers[0]!.visible = false;
+    expect(doc.layers[0]!.visible).toBeUndefined();
   });
 
-  test("deep-copies layer styles and preserves detached", () => {
+  test("clones visible false and detached", () => {
     const doc = goodDoc();
-    doc.layers[0]!.style = { opacity: "0.5" };
+    doc.layers[0]!.visible = false;
     doc.layers[0]!.detached = true;
     const copy = clone(doc);
+    expect(copy.layers[0]!.visible).toBe(false);
     expect(copy.layers[0]!.detached).toBe(true);
-    copy.layers[0]!.style!.opacity = "0.9";
-    expect(doc.layers[0]!.style).toEqual({ opacity: "0.5" });
+    copy.layers[0]!.visible = true;
+    expect(doc.layers[0]!.visible).toBe(false);
   });
 });
 

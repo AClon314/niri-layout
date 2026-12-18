@@ -35,6 +35,8 @@ import {
   resolveDragOutPopout,
   resolveInputPriority,
   isInputPriority,
+  isLayerLive,
+  isLayerVisible,
   resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
@@ -322,7 +324,6 @@ interface LayerRecord {
   id: LayerId;
   el: HTMLElement;
   track: HTMLElement;
-  styleKeys: string[];
   flowAxis: "x" | "y";
 }
 
@@ -416,6 +417,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   const scheduler: FrameScheduler = createFrameScheduler();
   const watcher: SizeWatcher = createSizeWatcher(scheduler);
   const layers = new Map<LayerId, LayerRecord>();
+  let backgroundCleanup: (() => void) | null = null;
   const nodes = new Map<NodeId, NodeRecord>();
   const observed = new Map<HTMLElement, PaneId>();
   const measureQueue = new Set<PaneRecord>();
@@ -441,6 +443,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   };
   applyShowSplitters(mountOptions.showSplitters === true);
   container.replaceChildren();
+  const backgroundSlot = el("div", {
+    className: "nl-background",
+    attrs: { "aria-hidden": "true", "data-nl-part": "background" },
+  });
+  container.appendChild(backgroundSlot);
+  if (mountOptions.renderBackground) {
+    const cleanup = mountOptions.renderBackground(backgroundSlot, { root: container });
+    if (typeof cleanup === "function") backgroundCleanup = cleanup;
+  }
   const liveRegion = el("div", {
     className: "nl-live-region",
     attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
@@ -678,6 +689,20 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         expandedPipeId = nextTarget;
       }
       if (expandedPipeId) {
+        const expandedLayer = layerOfNode(currentDoc, expandedPipeId);
+        if (!expandedLayer || !isLayerLive(expandedLayer)) {
+          let fallback: NodeId | null = null;
+          for (const ancestor of expandedFallbackChain) {
+            const layer = layerOfNode(currentDoc, ancestor);
+            if (currentDoc.nodes[ancestor] && layer && isLayerLive(layer)) {
+              fallback = ancestor;
+              break;
+            }
+          }
+          expandedPipeId = fallback;
+        }
+      }
+      if (expandedPipeId) {
         const plan = planPipeExpandOverrides(currentDoc, expandedPipeId, measure);
         expandedOverrides = plan;
       }
@@ -692,8 +717,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (expandedPipeId) container.dataset.expandedPipe = expandedPipeId;
     else delete container.dataset.expandedPipe;
     container.classList.toggle("is-expanded", Boolean(expandedPipeId));
-    const active = activeLayer(currentDoc);
+    const activeLayerRecord = activeLayer(currentDoc);
+    const active =
+      activeLayerRecord && isLayerLive(activeLayerRecord) ? activeLayerRecord : null;
     const liveLayers = new Set<LayerId>();
+    const orderedLayerEls: HTMLElement[] = [];
 
     for (const [index, layer] of currentDoc.layers.entries()) {
       if (layer.detached) continue; // lives in a pop-out surface
@@ -703,6 +731,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const record = ensureLayer(layer);
       applyLayer(record, layer, layerGeometry.root, active?.id === layer.id, index);
       renderNode(layerGeometry.root, { x: 0, y: 0, kind: "layer" }, record.track, layer);
+      orderedLayerEls.push(record.el);
     }
 
     for (const [id, record] of nodes) {
@@ -716,6 +745,28 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.el.remove();
       layers.delete(id);
     }
+    // Keep layer DOM order identical to doc.layers order after move-layer.
+    // Only touch nodes when their relative order actually differs: moving an
+    // already-ordered layer (e.g. on every preview render) would release
+    // pointer capture held by a splitter/drag inside it.
+    const actualLayerEls = Array.from(container.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.classList.contains("nl-layer"),
+    );
+    if (
+      actualLayerEls.length === orderedLayerEls.length &&
+      actualLayerEls.some((el, index) => el !== orderedLayerEls[index])
+    ) {
+      for (let index = 0; index < orderedLayerEls.length; index += 1) {
+        const layerEl = orderedLayerEls[index]!;
+        const from = actualLayerEls.indexOf(layerEl);
+        if (from === index) continue;
+        const reference = actualLayerEls[index] ?? null;
+        container.insertBefore(layerEl, reference);
+        actualLayerEls.splice(from, 1);
+        actualLayerEls.splice(index, 0, layerEl);
+      }
+    }
 
     // Fill overlay: render the target subtree again with synthetic viewport
     // geometry while hiding the rest of the layout via CSS. The target element
@@ -725,7 +776,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const fillTargetUsable = (id: NodeId): boolean => {
       if (!currentDoc.nodes[id]) return false;
       const layer = layerOfNode(currentDoc, id);
-      if (!layer || layer.detached) return false;
+      if (!layer || !isLayerLive(layer)) return false;
       return Boolean(nodes.get(id));
     };
     if (fillNodeId && !fillTargetUsable(fillNodeId)) {
@@ -783,7 +834,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       clearFillRect();
     }
 
-    const activePane = active && !active.detached ? (active.activePaneId ?? null) : null;
+    const activePane = active ? (active.activePaneId ?? null) : null;
     if (activePane) ensurePaneActive(activePane);
     for (const record of nodes.values()) {
       if (record.kind !== "pane") continue;
@@ -802,7 +853,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (cameraCenterMode === "continuous" && !suppressContinuousCenter) {
       // Keep the active pane centered after layout/viewport/focus changes.
       // Manual wheel scrolling is still allowed; the next change re-centers.
-      const activeCenter = active && !active.detached ? active.activePaneId : null;
+      const activeCenter = active ? active.activePaneId : null;
       if (activeCenter && geometry.byId.has(activeCenter)) {
         applyScrollPlan(
           scrollPlanForNode(geometry, activeCenter, "center", pipeScrollOffsets()),
@@ -820,7 +871,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const track = el("div", { className: "nl-layer-track" });
     layerEl.appendChild(track);
     container.appendChild(layerEl);
-    record = { id: layer.id, el: layerEl, track, styleKeys: [], flowAxis: "x" };
+    record = { id: layer.id, el: layerEl, track, flowAxis: "x" };
     layers.set(layer.id, record);
     return record;
   }
@@ -832,25 +883,23 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     isActive: boolean,
     depth: number,
   ): void {
-    record.el.style.zIndex = String(Math.max(0, depth));
+    const visible = isLayerVisible(layer);
+    const activeVisible = isActive && visible;
+    record.el.style.zIndex = String(Math.max(0, depth) + 1);
     record.flowAxis = root.flowAxis ?? "x";
     record.el.dataset.flow = record.flowAxis;
-    record.el.classList.toggle("is-active", isActive);
-    record.el.toggleAttribute("inert", !isActive);
-    record.el.setAttribute("aria-hidden", isActive ? "false" : "true");
+    record.el.classList.toggle("is-active", activeVisible);
+    record.el.classList.toggle("is-layer-hidden", !visible);
+    if (visible) delete record.el.dataset.layerHidden;
+    else record.el.dataset.layerHidden = "true";
+    record.el.toggleAttribute("inert", !activeVisible);
+    record.el.setAttribute("aria-hidden", activeVisible ? "false" : "true");
     // The layer is a fixed frame; every pipe (including the root) scrolls
     // inside its own `.nl-pipe-body`, leaving its strip outside the scroller.
     record.track.style.width = px(geometry.options.viewportWidth);
     record.track.style.height = px(geometry.options.viewportHeight);
     void root;
 
-    // Host style props (opacity, filter, transform, …) are applied inline.
-    const style = layer.style ?? {};
-    for (const key of record.styleKeys) {
-      if (!(key in style)) record.el.style.removeProperty(key);
-    }
-    for (const [key, value] of Object.entries(style)) record.el.style.setProperty(key, value);
-    record.styleKeys = Object.keys(style);
   }
 
   function renderNode(
@@ -3983,7 +4032,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       return;
     }
     const layer = activeLayer(currentDoc);
-    const activePane = layer && !layer.detached ? layer.activePaneId : null;
+    const activePane = layer && isLayerLive(layer) ? layer.activePaneId : null;
     if (activePane) centerNode(activePane, animate);
   }
 
@@ -3996,7 +4045,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const node = docNow.nodes[targetId];
     if (!node) return null;
     const layer = layerOfNode(docNow, targetId);
-    if (!layer) return null;
+    if (!layer || !isLayerLive(layer)) return null;
     const paneId =
       node.kind === "pane" ? node.id : focusTargetInSubtree(docNow, layer, targetId);
     if (!paneId || docNow.nodes[paneId]?.kind !== "pane") return null;
@@ -4048,8 +4097,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (fillNodeId !== null) fillFallbackChain = ancestorChain(previous, fillNodeId);
     if (expandedPipeId !== null) expandedFallbackChain = ancestorChain(previous, expandedPipeId);
     currentDoc = next;
-    const prevActive = activeLayer(previous)?.activePaneId ?? null;
-    const nextActive = activeLayer(next)?.activePaneId ?? null;
+    const prevLayer = activeLayer(previous);
+    const nextLayer = activeLayer(next);
+    const prevActive = prevLayer && isLayerLive(prevLayer) ? prevLayer.activePaneId : null;
+    const nextActive = nextLayer && isLayerLive(nextLayer) ? nextLayer.activePaneId : null;
     const focusChanged =
       previous.activeLayerId !== next.activeLayerId || prevActive !== nextActive;
     const focusWasInside = doc.activeElement !== null && container.contains(doc.activeElement);
@@ -4103,7 +4154,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       label.focus({ preventScroll: true });
       return;
     }
-    const activePane = activeLayer(currentDoc)?.activePaneId;
+    const activeLayerNow = activeLayer(currentDoc);
+    const activePane = activeLayerNow && isLayerLive(activeLayerNow) ? activeLayerNow.activePaneId : null;
     if (activePane) {
       const paneEl = paneElement(activePane);
       if (paneEl) paneEl.focus({ preventScroll: true });
@@ -4629,6 +4681,9 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       updateListeners.clear();
       for (const record of layers.values()) record.el.remove();
       layers.clear();
+      backgroundCleanup?.();
+      backgroundCleanup = null;
+      backgroundSlot.remove();
       if (fillEl) fillEl.classList.remove("is-fill-target");
       fillEl = null;
       fillNodeId = null;

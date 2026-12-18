@@ -85,6 +85,10 @@ async function dragEdge(page: Page, selector: string, dy: number): Promise<void>
 }
 
 async function doubleClickEdge(page: Page, selector: string): Promise<void> {
+  // A 100% child can push an interior boundary under the pipe strip; bring
+  // the edge into view like a user scrolling to it before double-clicking.
+  await page.locator(selector).first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(40);
   const { x, y } = await edgeCenter(page, selector);
   await page.mouse.dblclick(x, y);
   await page.waitForTimeout(240);
@@ -225,26 +229,38 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   const before = await edgeDoc(page, "pipe-source");
   expect(before.sizes.source).toBeUndefined();
 
-  // First double-click → fit-content.
-  await doubleClickEdge(page, SOURCE_EDGE);
-  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
-
-  // Set maxLength to null (unlimited) while source is fit; double-click still
-  // uses the 100% fallback rather than leaving the node unbounded.
-  await page.evaluate(() => {
-    const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: null }] });
-    demo.handle.layout.update(demo.history.doc);
-  });
-  await page.waitForTimeout(180);
-  await doubleClickEdge(page, SOURCE_EDGE);
-  const full = (await edgeDoc(page, "pipe-source")).sizes.source;
-  expect(typeof full).toBe("number");
   const parentLength = await page.evaluate(() => {
     const box = window.__niriDemo.handle.layout.geometry.byId.get("pipe-source")!;
     return box.inner.height;
   });
+
+  // First double-click from default/implicit fit → 100% (numeric cap).
+  await doubleClickEdge(page, SOURCE_EDGE);
+  const full = (await edgeDoc(page, "pipe-source")).sizes.source;
+  expect(typeof full).toBe("number");
   expect(full).toBeCloseTo(parentLength, 0);
+
+  // Second double-click → fit-content; third → 100% again (stable cycle).
+  await doubleClickEdge(page, SOURCE_EDGE);
+  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
+  await doubleClickEdge(page, SOURCE_EDGE);
+  expect((await edgeDoc(page, "pipe-source")).sizes.source).toBeCloseTo(parentLength, 0);
+
+  // With maxLength null (unlimited), fit-content double-click still uses the
+  // 100% fallback rather than leaving the node unbounded.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.applyBatch([
+      { type: "set-node-size", nodeId: "source", size: "fit" },
+      { type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: null }] },
+    ]);
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await page.waitForTimeout(180);
+  await doubleClickEdge(page, SOURCE_EDGE);
+  const unlimitedFull = (await edgeDoc(page, "pipe-source")).sizes.source;
+  expect(typeof unlimitedFull).toBe("number");
+  expect(unlimitedFull).toBeCloseTo(parentLength, 0);
 
   // Explicit 50% maxLength caps the max target to half the parent length.
   await page.evaluate(() => {
@@ -877,12 +893,24 @@ test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fi
   await page.waitForTimeout(220);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
 
-  // Double-tap toggles the adjusted node to fit-content (then max-length).
+  // Double-tap cycles to 100% first, then to fit-content.
   await touch("touchStart", point.x, point.y);
   await page.waitForTimeout(30);
   await touch("touchEnd", 0, 0);
   await page.waitForTimeout(50);
   await touch("touchStart", point.x, point.y);
+  await page.waitForTimeout(30);
+  await touch("touchEnd", 0, 0);
+  await page.waitForTimeout(240);
+  expect(typeof (await edgeDoc(page, "pipe-source")).sizes.source).toBe("number");
+  await page.locator(SOURCE_EDGE).first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(100);
+  const point2 = await edgeCenter(page, SOURCE_EDGE);
+  await touch("touchStart", point2.x, point2.y);
+  await page.waitForTimeout(30);
+  await touch("touchEnd", 0, 0);
+  await page.waitForTimeout(50);
+  await touch("touchStart", point2.x, point2.y);
   await page.waitForTimeout(30);
   await touch("touchEnd", 0, 0);
   await page.waitForTimeout(240);
@@ -900,12 +928,11 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
     return (doc.nodes.root as { children: string[] }).children[0]!;
   });
   const edge = `.nl-splitter[data-node-id="${paneId}"][data-trailing="true"]`;
-  // Double-click toggles fit ↔ inherited maxLength (root default 100%).
+  // Double-click cycles 100% → fit-content → 100% (root default maxLength).
   await doubleClickEdge(page, edge);
   expect(
-    await page.evaluate((id) => (window.__niriDemo.doc().nodes[id] as { size?: unknown }).size, paneId),
-  ).toBe("fit");
-  await doubleClickEdge(page, edge);
+    typeof (await page.evaluate((id) => (window.__niriDemo.doc().nodes[id] as { size?: unknown }).size, paneId)),
+  ).toBe("number");
   const result = await page.evaluate((id) => {
     const handle = window.__niriDemo.handle;
     const doc = window.__niriDemo.doc();
@@ -937,9 +964,12 @@ test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)
   // 1440px viewport: old demo cap pinned pipes/panes at 1200px; now 100% fills root.
   expect(result.width).toBeGreaterThan(1300);
 
-  // Dragging the trailing edge far past 100% must clamp at the same content
-  // length and still never overflow the root scroller.
-  await doubleClickEdge(page, edge); // maxLength -> fit
+  // Switch 100% → fit-content, then drag the trailing edge far past 100%;
+  // it must clamp at the same content length and never overflow root.
+  await doubleClickEdge(page, edge); // 100% -> fit
+  expect(
+    await page.evaluate((id) => (window.__niriDemo.doc().nodes[id] as { size?: unknown }).size, paneId),
+  ).toBe("fit");
   const fitEdge = await edgeCenter(page, edge);
   const viewport = page.viewportSize()!;
   await page.mouse.move(fitEdge.x, fitEdge.y);

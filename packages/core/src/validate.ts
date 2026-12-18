@@ -11,6 +11,8 @@ import {
   collectSubtreePaneIds,
   createPipe,
   emptyLayout,
+  ensureLiveLayer,
+  liveActiveLayerId,
   nextId,
   nextPipeLabel,
   nextRootPipeLabel,
@@ -168,12 +170,26 @@ export function validate(doc: unknown): ValidationResult {
       };
       if (typeof layer.rootId === "string") visit(layer.rootId);
     }
+    const liveLayers = new Set<string>();
+    for (const value of doc.layers) {
+      if (!isRecord(value) || typeof value.id !== "string") continue;
+      if (value.visible !== false && value.detached !== true) liveLayers.add(value.id);
+    }
+    if (doc.layers.length > 0 && liveLayers.size === 0) {
+      errors.push("layers: expected at least one visible, non-detached layer");
+    }
     if (
       doc.activeLayerId !== undefined &&
       typeof doc.activeLayerId === "string" &&
       !layerIds.has(doc.activeLayerId)
     ) {
       errors.push(`activeLayerId: ${doc.activeLayerId} is not a layer`);
+    } else if (
+      typeof doc.activeLayerId === "string" &&
+      layerIds.has(doc.activeLayerId) &&
+      !liveLayers.has(doc.activeLayerId)
+    ) {
+      errors.push(`activeLayerId: ${doc.activeLayerId} must refer to a visible, non-detached layer`);
     }
   }
 
@@ -274,11 +290,11 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
     const active = typeof layerValue.activePaneId === "string" ? layerValue.activePaneId : null;
     const layer: Layer = { id: layerId, rootId, activePaneId: active };
-    const style = sanitizeFieldValue(
-      LAYER_FIELDS.find((field) => field.kind === "style")!,
-      layerValue.style,
-    ) as Record<string, string> | undefined;
-    if (style !== undefined) layer.style = style;
+    const visible = sanitizeFieldValue(
+      LAYER_FIELDS.find((field) => field.kind === "visible")!,
+      layerValue.visible,
+    );
+    if (visible === false) layer.visible = false;
     if (layerValue.detached === true) layer.detached = true;
     layers.push(layer);
   }
@@ -326,10 +342,12 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     if (layer.activePaneId && !panes.includes(layer.activePaneId)) layer.activePaneId = null;
     if (!layer.activePaneId) layer.activePaneId = panes[0] ?? null;
   }
+  ensureLiveLayer(layers);
   const rawActiveLayer = typeof raw.activeLayerId === "string" ? raw.activeLayerId : "";
-  const activeLayerId = layers.some((layer) => layer.id === rawActiveLayer)
+  const preferred = layers.some((layer) => layer.id === rawActiveLayer)
     ? rawActiveLayer
     : layers.at(-1)!.id;
+  const activeLayerId = liveActiveLayerId(layers, preferred);
 
   return {
     version: LAYOUT_VERSION,

@@ -11,6 +11,31 @@ audits and research notes live in [`UX.md`](./UX.md).
   plus ordered `layers` and `activeLayerId`. There is no persisted `parentId` or
   index; tree position is derived by `LayoutIndex` (`layoutIndex(doc)`, cached
   per immutable doc with a `WeakMap`).
+- A `Layer` is one full-viewport niri workspace:
+  `{ id, rootId, activePaneId, visible?, detached? }` (array order = bottom→top
+  z; no `Layer.style`/CSS semantics in the doc). `visible:false` hides the layer
+  while keeping its mounted DOM and state; `detached:true` means it lives in a
+  pop-out surface. Live = `visible !== false && !detached`; `activeLayerId`
+  always names a live layer and documents always retain at least one live layer
+  (construction/repair normalize; hide/detach/remove of the last live layer is
+  rejected; hiding active falls back to the topmost live layer; showing never
+  focuses). `focus-layer` rejects hidden/detached; `focus-pane` updates the
+  owning layer's `activePaneId` but never points `activeLayerId` at a hidden or
+  detached layer. `insert-layer` accepts an optional `index` (default append);
+  hidden inserts do not steal the active layer. Hidden layers stay mounted with
+  `data-layer-hidden="true"`/`.is-layer-hidden`, `inert`, `aria-hidden="true"`,
+  `visibility:hidden`, `opacity:0`, `pointer-events:none` so scroll/editor/
+  iframe state survives hide/show. `move-layer` changes z/order only; DOM layer
+  order and `zIndex` (array index + 1, background slot z0) follow `layers` and
+  DOM nodes are only moved when the order actually differs (moving an ordered
+  layer would release pointer capture). `filterDocForLayer` strips `visible`
+  so a detached pop-out renders its own layer independently of main visibility.
+  Hosts attach wallpaper/background via `hooks.renderBackground(slot, { root })`
+  in the `.nl-background` slot beneath every layer; it never enters `LayoutDoc`,
+  focus, or undo. `Layer` has no custom renderer/factory closure: arbitrary
+  content uses `paneType` registries/hooks or host slots. `ViewLayer.visible`,
+  shell `LayerInfo.visible` + `layer.set(...)`, and TUI hidden skipping stay in
+  sync.
 - `Pipe` is both a tab group and a scroll tunnel. `flowAxis` is the flowing axis;
   `flow: "scroll" | "tabs"` controls whether children stack/scroll or only the
   active tab is presented. Nested pipes are nested groups; there is no `Tabs`
@@ -95,9 +120,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   exports. Pane factories use `createPaneTypeRegistry(definitions, options)`.
   Pane type definitions are host factories returning cleanup; instances never
   enter `LayoutDoc`.
-- DOM public hooks: `renderPane`, `renderPaneTitle`, `renderPaneActions`,
-  `renderStripChip`, `renderPipeSettingsActions`, `pipeSettingsTabs`,
-  `renderPipePreferences`, `paneExclusive`, `paneTypes`, `paneTypeRegistry`.
+- DOM public hooks: `renderBackground`, `renderPane`, `renderPaneTitle`,
+  `renderPaneActions`, `renderStripChip`, `renderPipeSettingsActions`,
+  `pipeSettingsTabs`, `renderPipePreferences`, `paneExclusive`, `paneTypes`,
+  `paneTypeRegistry`. `renderBackground(slot, { root })` mounts host-owned
+  wallpaper/background in `.nl-root > .nl-background` (z0, pointer-events
+  none); its cleanup runs on destroy.
   Custom DOM slots are exposed through `getPaneParts/getPipeParts` and stable
   `data-nl-part` markers. Title slots are drag handles (`data-drag-handle`);
   interactive controls stay native.
@@ -140,8 +168,13 @@ audits and research notes live in [`UX.md`](./UX.md).
   Root panes therefore consistently expose orthogonal flow trailing edge
   (`size`) and cross trailing edge (`crossSize`). Pointer/keyboard drags emit a
   single `resize-nodes` crossSize command; double-click does not touch
-  flow-axis sizes. The active pane paints its 1px inner accent frame on
-  `::before` above children/header so the title bar cannot cover the active
+  flow-axis sizes. Flow-axis edge double-click cycles 100% → fit-content → 100%:
+  if the node's explicit numeric `size` is within 1px of the resolved
+  `maxLength` target (`null`/unlimited falls back to 100% of parent inner flow
+  extent) it switches to `"fit"`; otherwise it writes that numeric 100% target
+  first (default/implicit fit/fit/fill/other numeric widths all start at 100%,
+  never fit-content first). The active pane paints its 1px inner accent frame
+  on `::before` above children/header so the title bar cannot cover the active
   border.
 - With a left strip, an open settings panel is anchored immediately after the
   strip (`justify-content:flex-start`) rather than packed against the right edge.
