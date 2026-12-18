@@ -534,7 +534,10 @@ interface LayerRecord {
 
 const ROOT_CLASS = "nl-root";
 
+let mountInstanceCount = 0;
+
 export function mountLayout(container: HTMLElement, mountOptions: MountOptions): LayoutHandle {
+  const instanceId = ++mountInstanceCount;
   const doc = container.ownerDocument;
   const win = doc.defaultView ?? window;
   if (mountOptions.injectStyles !== false) {
@@ -554,6 +557,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   const settingsActiveTab = new Map<NodeId, string>();
   const settingsTreeCollapsed = new Set<NodeId>();
   const singleTabsCollapsed = new Set<NodeId>();
+  let pendingSingleTabsToggle: { pipeId: NodeId; collapsed: boolean } | null = null;
+  let singleBarGroupSeq = 0;
   const settingsPaneOrder = new Map<NodeId, string[]>();
   const settingsPaneSizes = new Map<string, number>();
   const settingsPaneWidths = new Map<NodeId, number>(); // px; default 720 capped by root maxLength
@@ -826,7 +831,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
 
   function render(): void {
     if (destroyed) return;
-    if (!resolveSingleTabsBar(currentDoc)) singleTabsCollapsed.clear();
+    if (!resolveSingleTabsBar(currentDoc)) {
+      singleTabsCollapsed.clear();
+      pendingSingleTabsToggle = null;
+    }
     if (ownsContainerLabel) container.setAttribute("aria-label", t("dom.root.ariaLabel"));
     measure = measureOptions(container, userOptions);
     let expandedOverrides: { sizes?: Record<NodeId, number>; crossSizes?: Record<NodeId, number> } | null = null;
@@ -1169,24 +1177,28 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     return nodeDisplayTitle(currentDoc, childId);
   }
 
-  const SINGLE_BAR_GROUP_PALETTE = [
-    "#4aa8ff",
-    "#5eead4",
-    "#c39dff",
-    "#f0b072",
-    "#8fd47a",
-    "#f472b6",
-    "#facc15",
-    "#38bdf8",
-  ] as const;
-
-  function singleBarGroupColor(pipe: Pipe): string {
-    if (pipe.color) return cssColor(pipe.color);
-    let hash = 0;
+  /**
+   * Stable OKLCH hue seed for the global single tabs bar. `pipe.id` is the
+   * immutable identity of a pipe; label/color/children/size can change without
+   * the group hue jumping around. Explicit Pipe.color still wins as an override.
+   */
+  function singleBarGroupHue(pipe: Pipe): number {
+    let hash = 2166136261;
     for (let index = 0; index < pipe.id.length; index += 1) {
-      hash = (Math.imul(hash, 31) + pipe.id.charCodeAt(index)) >>> 0;
+      hash ^= pipe.id.charCodeAt(index);
+      hash = Math.imul(hash, 16777619) >>> 0;
     }
-    return SINGLE_BAR_GROUP_PALETTE[hash % SINGLE_BAR_GROUP_PALETTE.length]!;
+    return Math.round((hash % 3600) / 10);
+  }
+
+  function applySingleBarGroupColor(element: HTMLElement, pipe: Pipe): void {
+    if (pipe.color) {
+      element.style.setProperty("--nl-group-color", cssColor(pipe.color));
+      element.style.removeProperty("--nl-group-hue");
+    } else {
+      element.style.removeProperty("--nl-group-color");
+      element.style.setProperty("--nl-group-hue", String(singleBarGroupHue(pipe)));
+    }
   }
 
   function singleBarPaneCount(pipeId: NodeId, memo: Map<NodeId, number>): number {
@@ -1243,6 +1255,27 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const vertical = stripAxis(record.el.dataset.stripPosition) === "y";
     const scrollLeft = prevTabs ? (vertical ? prevTabs.scrollTop : prevTabs.scrollLeft) : 0;
     const prevActive = record.stripActive;
+    // Preserve keyboard focus across a strip rebuild (activation/toggle/drag).
+    const prevFocus = doc.activeElement;
+    let focusDescriptor: { kind: "group" | "leaf" | "settings"; id: string; pipeId?: string; proxy?: boolean } | null = null;
+    if (prevFocus instanceof HTMLElement && record.strip.contains(prevFocus)) {
+      if (prevFocus.classList.contains("nl-single-tab-group-header")) {
+        const id = prevFocus.dataset.singleTabGroup;
+        if (id) focusDescriptor = { kind: "group", id };
+      } else if (prevFocus.classList.contains("nl-single-tab-leaf")) {
+        const id = prevFocus.dataset.childId;
+        if (id) {
+          focusDescriptor = {
+            kind: "leaf",
+            id,
+            pipeId: prevFocus.dataset.pipeId ?? "",
+            proxy: prevFocus.classList.contains("nl-single-tab-proxy"),
+          };
+        }
+      } else if (prevFocus.classList.contains("nl-pipe-strip-label")) {
+        focusDescriptor = { kind: "settings", id: prevFocus.dataset.pipeId ?? "" };
+      }
+    }
     record.stripKey = key;
     record.stripActive = activePane;
     record.strip.setAttribute("role", "navigation");
@@ -1310,13 +1343,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       } else {
         leaf.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: title }));
       }
-      if (proxy) {
-        leaf.style.setProperty("--group-color", singleBarGroupColor(
-          currentDoc.nodes[parentPipeId]?.kind === "pipe"
-            ? (currentDoc.nodes[parentPipeId] as Pipe)
-            : pipe,
-        ));
-      }
       leafCache.set(cacheKey, leaf);
       return leaf;
     };
@@ -1336,21 +1362,26 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         activePath ? "dom.strip.group.ariaLabelActive" : "dom.strip.group.ariaLabel",
         { label: groupLabel, count },
       );
+      const groupDomId = `nl-single-group-${instanceId}-${++singleBarGroupSeq}`;
       const group = el("div", {
         className:
           "nl-single-tab-group" +
           (collapsed ? " is-collapsed" : " is-expanded") +
           (activePath ? " is-active-path" : ""),
         attrs: {
+          id: groupDomId,
           role: "group",
           "data-single-tab-group-wrap": groupPipeId,
           "data-depth": String(depth),
           "data-collapsed": collapsed ? "true" : "false",
           "data-active-path": activePath ? "true" : "false",
           "aria-label": headLabel,
+          ...(pendingSingleTabsToggle?.pipeId === groupPipeId
+            ? { "data-single-tab-animate": pendingSingleTabsToggle.collapsed ? "collapse" : "expand" }
+            : {}),
         },
       });
-      group.style.setProperty("--nl-group-color", singleBarGroupColor(groupPipe));
+      applySingleBarGroupColor(group, groupPipe);
       const header = el("button", {
         className:
           "nl-pipe-strip-tab nl-single-tab-group-header" +
@@ -1358,6 +1389,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         attrs: {
           type: "button",
           "aria-expanded": collapsed ? "false" : "true",
+          "aria-controls": groupDomId,
           "aria-label": headLabel,
           title: t(collapsed ? "dom.strip.group.expandTitle" : "dom.strip.group.collapseTitle", {
             label: groupLabel,
@@ -1420,6 +1452,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         if (leaf) tabs.appendChild(leaf);
       }
     }
+    pendingSingleTabsToggle = null;
 
     const add = el("button", {
       className: "nl-pipe-strip-add",
@@ -1435,6 +1468,30 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (scrollLeft > 0) {
       if (vertical) tabs.scrollTop = scrollLeft;
       else tabs.scrollLeft = scrollLeft;
+    }
+    if (focusDescriptor) {
+      let el: HTMLElement | null = null;
+      if (focusDescriptor.kind === "group") {
+        el = Array.from(
+          record.strip.querySelectorAll<HTMLElement>("[data-single-tab-group]"),
+        ).find((item) => item.dataset.singleTabGroup === focusDescriptor!.id) ?? null;
+      } else if (focusDescriptor.kind === "leaf") {
+        el = Array.from(
+          record.strip.querySelectorAll<HTMLElement>(".nl-single-tab-leaf"),
+        ).find(
+          (item) =>
+            item.dataset.childId === focusDescriptor!.id &&
+            item.dataset.pipeId === focusDescriptor!.pipeId &&
+            (focusDescriptor!.proxy
+              ? item.classList.contains("nl-single-tab-proxy")
+              : !item.classList.contains("nl-single-tab-proxy")),
+        ) ?? null;
+      } else {
+        el = Array.from(
+          record.strip.querySelectorAll<HTMLElement>(".nl-pipe-strip-label"),
+        ).find((item) => item.dataset.pipeId === focusDescriptor!.id) ?? null;
+      }
+      el?.focus({ preventScroll: true });
     }
     if (activePane && (prevActive !== activePane || prevTabs === null)) {
       scheduleReveal(record.id);
@@ -3371,6 +3428,34 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const savedTabsScrollLeft = prevSettingsTabs ? prevSettingsTabs.scrollLeft : 0;
     const prevSettingsTree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
     const savedTreeScroll = prevSettingsTree ? prevSettingsTree.scrollTop : 0;
+    // Preserve keyboard focus + text selection across field/tree/form updates
+    // instead of dropping focus to body (and letting applyDoc steal it back).
+    const activeBefore = doc.activeElement;
+    let savedFocus: {
+      path: number[];
+      selectionStart?: number | null;
+      selectionEnd?: number | null;
+    } | null = null;
+    if (activeBefore instanceof HTMLElement && panel.contains(activeBefore) && activeBefore !== panel) {
+      const path: number[] = [];
+      let cursor: HTMLElement | null = activeBefore;
+      while (cursor && cursor !== panel) {
+        const parent: HTMLElement | null = cursor.parentElement;
+        if (!parent) break;
+        path.unshift(Array.prototype.indexOf.call(parent.children, cursor));
+        cursor = parent;
+      }
+      const isText = activeBefore instanceof HTMLInputElement || activeBefore instanceof HTMLTextAreaElement;
+      savedFocus = {
+        path,
+        ...(isText
+          ? {
+              selectionStart: (activeBefore as HTMLInputElement | HTMLTextAreaElement).selectionStart,
+              selectionEnd: (activeBefore as HTMLInputElement | HTMLTextAreaElement).selectionEnd,
+            }
+          : {}),
+      };
+    }
     record.settingsKey = key;
     for (const cleanup of record.settingsCleanups) cleanup();
     record.settingsCleanups = [];
@@ -3488,11 +3573,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const layer = layerOfNode(currentDoc, record.id);
       const rootId = layer?.rootId ?? null;
       if (rootId) {
-        const rootLink = el("a", {
+        const rootLink = el("button", {
           className: "nl-settings-root-link",
           text: t("dom.settings.fields.rootLink"),
           attrs: {
-            href: "#",
+            type: "button",
             "data-settings-root-link": rootId,
             "data-no-drag": "true",
             "aria-label": t("dom.settings.rootLinkAria"),
@@ -3775,6 +3860,27 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (nextSettingsTabs && savedTabsScrollLeft > 0) nextSettingsTabs.scrollLeft = savedTabsScrollLeft;
     const nextSettingsTree = panel.querySelector<HTMLElement>(".nl-pipe-settings-tree");
     if (nextSettingsTree && savedTreeScroll > 0) nextSettingsTree.scrollTop = savedTreeScroll;
+    if (savedFocus) {
+      let node: Element | null = panel;
+      for (const index of savedFocus.path) {
+        node = node?.children[index] ?? null;
+        if (!node) break;
+      }
+      if (node instanceof HTMLElement && node !== panel && panel.contains(node)) {
+        node.focus({ preventScroll: true });
+        if (
+          (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&
+          savedFocus.selectionStart !== undefined &&
+          savedFocus.selectionStart !== null
+        ) {
+          try {
+            node.setSelectionRange(savedFocus.selectionStart, savedFocus.selectionEnd ?? savedFocus.selectionStart);
+          } catch {
+            // input type may not support selection ranges (e.g. number/checkbox)
+          }
+        }
+      }
+    }
   }
 
   function scheduleReveal(pipeId: NodeId): void {
@@ -4400,12 +4506,54 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     for (const listener of updateListeners) listener(next);
   }
 
+  function focusOpenSettings(pipeId: NodeId): void {
+    const record = nodes.get(pipeId);
+    const panel = record?.kind === "pipe" ? record.settings : null;
+    if (!panel) return;
+    const active = panel.querySelector<HTMLElement>(
+      '.nl-pipe-settings-embed-tab.is-active, [data-settings-embed-tab][aria-selected="true"]',
+    );
+    (active ?? panel).focus({ preventScroll: true });
+  }
+
+  function restoreSettingsFocus(closedPipeId: NodeId): void {
+    const groupHeader = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-single-tab-group]"),
+    ).find((item) => item.dataset.singleTabGroup === closedPipeId);
+    if (groupHeader) {
+      groupHeader.focus({ preventScroll: true });
+      return;
+    }
+    const label = Array.from(
+      container.querySelectorAll<HTMLElement>(".nl-pipe-strip-label"),
+    ).find((item) => item.dataset.pipeId === closedPipeId);
+    if (label) {
+      label.focus({ preventScroll: true });
+      return;
+    }
+    const activePane = activeLayer(currentDoc)?.activePaneId;
+    if (activePane) {
+      const paneEl = paneElement(activePane);
+      if (paneEl) paneEl.focus({ preventScroll: true });
+    }
+  }
+
+  function settingsContainsFocus(): boolean {
+    const active = doc.activeElement;
+    return active instanceof HTMLElement && active.closest(".nl-pipe-settings") !== null;
+  }
+
   function togglePipeSettings(pipeId: NodeId): void {
     const node = currentDoc.nodes[pipeId];
     if (!node || node.kind !== "pipe") return;
-    settingsPipeId = settingsPipeId === pipeId ? null : pipeId;
+    const closing = settingsPipeId === pipeId;
+    const focusWasInside = settingsContainsFocus();
+    const prev = settingsPipeId;
+    settingsPipeId = closing ? null : pipeId;
     settingsSelection.clear();
     render();
+    if (!closing) focusOpenSettings(pipeId);
+    else if (focusWasInside && prev !== null) restoreSettingsFocus(prev);
   }
 
   function setPipeSettings(pipeId: NodeId | null): void {
@@ -4417,8 +4565,12 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       settingsSelection.clear();
     }
     if (settingsPipeId === pipeId) return;
+    const prev = settingsPipeId;
+    const focusWasInside = settingsContainsFocus();
     settingsPipeId = pipeId;
     render();
+    if (pipeId !== null) focusOpenSettings(pipeId);
+    else if (focusWasInside && prev !== null) restoreSettingsFocus(prev);
   }
 
   function closeSettingsForViewAction(): void {
@@ -4500,6 +4652,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (!node || node.kind !== "pipe" || isRootPipe(currentDoc, pipeId)) return;
     if (singleTabsCollapsed.has(pipeId)) singleTabsCollapsed.delete(pipeId);
     else singleTabsCollapsed.add(pipeId);
+    pendingSingleTabsToggle = { pipeId, collapsed: singleTabsCollapsed.has(pipeId) };
     render();
     win.requestAnimationFrame(() => {
       if (destroyed) return;
@@ -4852,6 +5005,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      pendingSingleTabsToggle = null;
       interactions && interactions.destroy();
       win.removeEventListener("resize", onFillViewportChange);
       win.removeEventListener("scroll", onFillViewportChange, true);

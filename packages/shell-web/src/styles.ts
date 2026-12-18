@@ -7,23 +7,23 @@
 export const SHELL_STYLES = /* css */ `
 .nl-shell,
 .nl-shell-bar {
-  --_nl-shell-bg: var(--nl-shell-bg, var(--layout-pane-bg, #ffffff));
-  --_nl-shell-fg: var(--nl-shell-fg, var(--layout-fg, #1f2933));
-  --_nl-shell-muted: var(--nl-shell-muted, color-mix(in srgb, var(--_nl-shell-fg) 62%, transparent));
-  --_nl-shell-border: var(--nl-shell-border, var(--layout-pane-border, #c9c9c9));
-  --_nl-shell-soft-border: var(--nl-shell-soft-border, color-mix(in srgb, var(--_nl-shell-border) 62%, transparent));
-  --_nl-shell-accent: var(--nl-shell-accent, var(--layout-accent, #2563eb));
+  --_nl-shell-bg: var(--nl-shell-bg, var(--layout-pane-bg, oklch(1 0 0)));
+  --_nl-shell-fg: var(--nl-shell-fg, var(--layout-fg, oklch(0.276 0.0233 248.68)));
+  --_nl-shell-muted: var(--nl-shell-muted, color-mix(in oklab, var(--_nl-shell-fg) 62%, transparent));
+  --_nl-shell-border: var(--nl-shell-border, var(--layout-pane-border, oklch(0.8359 0 0)));
+  --_nl-shell-soft-border: var(--nl-shell-soft-border, color-mix(in oklab, var(--_nl-shell-border) 62%, transparent));
+  --_nl-shell-accent: var(--nl-shell-accent, var(--layout-accent, oklch(0.5461 0.2152 262.88)));
   --_nl-shell-code-bg: var(--nl-shell-code-bg, var(--_nl-shell-bg));
-  --_nl-shell-output-bg: var(--nl-shell-output-bg, color-mix(in srgb, var(--_nl-shell-fg) 6%, var(--_nl-shell-bg)));
+  --_nl-shell-output-bg: var(--nl-shell-output-bg, color-mix(in oklab, var(--_nl-shell-fg) 6%, var(--_nl-shell-bg)));
   --_nl-shell-button-bg: var(--nl-shell-button-bg, var(--_nl-shell-bg));
   --_nl-shell-button-fg: var(--nl-shell-button-fg, var(--_nl-shell-fg));
   --_nl-shell-font: var(--nl-shell-font, var(--layout-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
   --_nl-shell-mono: var(--nl-shell-mono, var(--_nl-shell-font));
   --_nl-shell-syntax-keyword: var(--nl-shell-syntax-keyword, var(--_nl-shell-accent));
-  --_nl-shell-syntax-string: var(--nl-shell-syntax-string, color-mix(in srgb, var(--_nl-shell-accent) 32%, var(--_nl-shell-fg)));
-  --_nl-shell-syntax-number: var(--nl-shell-syntax-number, color-mix(in srgb, var(--_nl-shell-accent) 52%, var(--_nl-shell-fg)));
-  --_nl-shell-syntax-comment: var(--nl-shell-syntax-comment, color-mix(in srgb, var(--_nl-shell-fg) 52%, transparent));
-  --_nl-shell-syntax-invalid: var(--nl-shell-syntax-invalid, #d14343);
+  --_nl-shell-syntax-string: var(--nl-shell-syntax-string, color-mix(in oklab, var(--_nl-shell-accent) 32%, var(--_nl-shell-fg)));
+  --_nl-shell-syntax-number: var(--nl-shell-syntax-number, color-mix(in oklab, var(--_nl-shell-accent) 52%, var(--_nl-shell-fg)));
+  --_nl-shell-syntax-comment: var(--nl-shell-syntax-comment, color-mix(in oklab, var(--_nl-shell-fg) 52%, transparent));
+  --_nl-shell-syntax-invalid: var(--nl-shell-syntax-invalid, oklch(0.5858 0.1788 24.53));
 }
 
 .nl-shell {
@@ -248,7 +248,7 @@ export const SHELL_STYLES = /* css */ `
   max-height: 45%;
   overflow: auto;
   border-top: 1px solid var(--_nl-shell-soft-border);
-  background: color-mix(in srgb, var(--_nl-shell-fg) 3%, transparent);
+  background: color-mix(in oklab, var(--_nl-shell-fg) 3%, transparent);
 }
 .nl-shell-output[data-empty="true"] { display: none; }
 .nl-shell-line {
@@ -257,8 +257,8 @@ export const SHELL_STYLES = /* css */ `
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.nl-shell-line[data-kind="error"] { color: var(--_nl-shell-syntax-invalid, #d14343); }
-.nl-shell-line[data-kind="warn"] { color: var(--_nl-shell-syntax-number, #9a6700); }
+.nl-shell-line[data-kind="error"] { color: var(--_nl-shell-syntax-invalid, oklch(0.5858 0.1788 24.53)); }
+.nl-shell-line[data-kind="warn"] { color: var(--_nl-shell-syntax-number, oklch(0.5542 0.1169 75.01)); }
 .nl-shell-line[data-kind="text"] { opacity: .7; }
 .nl-shell-line-kind {
   display: inline-block;
@@ -311,7 +311,7 @@ export const SHELL_STYLES = /* css */ `
   cursor: help;
 }
 .nl-shell-note { opacity: .6; font-style: italic; }
-.nl-shell-note.is-error { color: var(--_nl-shell-syntax-invalid, #d14343); opacity: 1; }
+.nl-shell-note.is-error { color: var(--_nl-shell-syntax-invalid, oklch(0.5858 0.1788 24.53)); opacity: 1; }
 .nl-shell-inspect-bar {
   position: sticky;
   bottom: 2px;
@@ -326,7 +326,7 @@ export const SHELL_STYLES = /* css */ `
   border-radius: 5px;
   background: var(--_nl-shell-output-bg);
   border: 1px solid var(--_nl-shell-soft-border);
-  box-shadow: 0 3px 10px rgb(0 0 0 / .18);
+  box-shadow: 0 3px 10px oklch(0 0 0 / 0.18);
   color: var(--_nl-shell-muted);
   font-size: 9.5px;
 }

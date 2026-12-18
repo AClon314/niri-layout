@@ -130,7 +130,18 @@ type PaneDropZone = "inner" | "outer";
 
 type DropTarget =
   | { kind: "pipe"; parentId: NodeId; index: number }
-  | { kind: "strip"; parentId: NodeId; index: number }
+  | {
+      kind: "strip";
+      parentId: NodeId;
+      index: number;
+      /** Global single tabs bar: target may be a nested group inside root strip. */
+      singleBar?: true;
+      rootPipeId?: NodeId;
+      anchorId?: NodeId | null;
+      after?: boolean;
+      /** Visual fallback anchor when the logical anchor is collapsed/hidden. */
+      visualAnchorEl?: HTMLElement;
+    }
   | { kind: "detach" }
   | {
       kind: "pane";
@@ -165,7 +176,12 @@ interface NodeDragState {
   scrollEl: HTMLElement | null;
   scrollAxis: "x" | "y";
   startScroll: number;
+  startedAt: number;
   longPressTimer: number | null;
+  /** Touch/pen pending mode entered drag because the long-press timer fired. */
+  longPressDragStarted: boolean;
+  /** Pointer actually moved after the gesture began (cancels long-press-to-settings). */
+  movedAfterDragStart: boolean;
   ghost: HTMLElement | null;
   ghostOffsetX: number;
   ghostOffsetY: number;
@@ -905,8 +921,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const chip = target.closest<HTMLElement>(CHIPS);
     if (chip) {
       suppressClick = false;
-      // Single-bar nested group headers are disclosure buttons, not drag chips.
-      if (chip.classList.contains("nl-single-tab-group-header")) return;
       // Embedded settings-panel tabs are protected runtime tabs, never doc chips.
       if (chip.closest(".nl-pipe-settings") || chip.closest(".nl-settings-panel")) return;
       // Custom chip content may embed its own control/opt-out region; keep
@@ -924,15 +938,19 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const pointerType = event.pointerType || "mouse";
       const node = host.getDoc().nodes[childId];
       const scrollAxis = stripScrollAxis(tabs);
+      const isGroupHeader = chip.classList.contains("nl-single-tab-group-header");
+      const isPipe = isGroupHeader || node?.kind === "pipe";
       createNodeDragState({
         pointerId: event.pointerId,
         pointerType,
         source: "chip",
         nodeId: childId,
-        isPipe: node?.kind === "pipe",
+        isPipe,
         sourcePipeId: pipeId,
         grabEl: chip,
-        label: chip.textContent ?? childId,
+        label: isGroupHeader && node?.kind === "pipe"
+          ? (node.label ?? node.id)
+          : (chip.textContent ?? childId),
         startClientX: event.clientX,
         startClientY: event.clientY,
         mode: pointerType === "mouse" ? "mouse" : "pending",
@@ -1078,6 +1096,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         return;
       }
       if (state.mode === "drag" && state.started) {
+        if (Math.hypot(dx, dy) >= threshold) state.movedAfterDragStart = true;
         event.preventDefault();
         scheduleFrame();
         return;
@@ -1132,7 +1151,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       lastClientX: input.startClientX,
       lastClientY: input.startClientY,
       started: false,
+      startedAt: performance.now(),
       longPressTimer: null,
+      longPressDragStarted: false,
+      movedAfterDragStart: false,
       ghost: null,
       ghostOffsetX: 24,
       ghostOffsetY: 16,
@@ -1154,6 +1176,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           state.mode = "ignore";
           return;
         }
+        state.longPressDragStarted = true;
         beginNodeDrag(state);
       }, longPressMsFor("chip"));
     }
@@ -1223,6 +1246,257 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     return chips.length;
   }
 
+  /** Direct child representative elements of targetPipeId inside the global single tabs bar. */
+  function singleBarDirectItems(
+    docNow: LayoutDoc,
+    tabs: HTMLElement,
+    rootPipeId: NodeId,
+    targetPipeId: NodeId,
+  ): HTMLElement[] {
+    const targetPipe = docNow.nodes[targetPipeId];
+    if (!targetPipe || targetPipe.kind !== "pipe") return [];
+    let items: HTMLElement[];
+    if (targetPipeId === rootPipeId) {
+      items = Array.from(tabs.children).filter((child): child is HTMLElement => {
+        if (!(child instanceof HTMLElement)) return false;
+        if (child.classList.contains("nl-pipe-strip-label")) return false;
+        if (child.classList.contains("nl-drop-line")) return false;
+        if (child.classList.contains("nl-drop-indicator")) return false;
+        return (
+          child.matches("[data-single-tab-group-wrap]") ||
+          child.matches(".nl-single-tab-leaf")
+        );
+      });
+    } else {
+      const wrap = Array.from(
+        tabs.querySelectorAll<HTMLElement>("[data-single-tab-group-wrap]"),
+      ).find((item) => item.dataset.singleTabGroupWrap === targetPipeId);
+      const members = wrap?.querySelector<HTMLElement>(":scope > .nl-single-tab-group-members");
+      if (!members) return [];
+      items = Array.from(members.children).filter((child): child is HTMLElement => {
+        if (!(child instanceof HTMLElement)) return false;
+        return (
+          child.matches("[data-single-tab-group-wrap]") ||
+          child.matches(".nl-single-tab-leaf")
+        );
+      });
+    }
+    const childIds = new Set(targetPipe.children);
+    return items.filter((item) => {
+      const id = item.matches("[data-single-tab-group-wrap]")
+        ? item.dataset.singleTabGroupWrap
+        : item.dataset.childId;
+      return id !== undefined && childIds.has(id);
+    });
+  }
+
+  function singleBarItemId(item: HTMLElement): NodeId | undefined {
+    return item.matches("[data-single-tab-group-wrap]")
+      ? item.dataset.singleTabGroupWrap
+      : item.dataset.childId;
+  }
+
+  function singleBarInsertionIndexFromAnchor(
+    pipe: Pipe,
+    draggedId: NodeId,
+    anchorId: NodeId | null,
+    after: boolean,
+  ): number {
+    const rest = pipe.children.filter((id) => id !== draggedId);
+    if (anchorId === null) return rest.length;
+    if (anchorId === draggedId) {
+      const original = pipe.children.indexOf(draggedId);
+      return original < 0 ? rest.length : Math.min(original, rest.length);
+    }
+    const at = rest.indexOf(anchorId);
+    return at < 0 ? rest.length : at + (after ? 1 : 0);
+  }
+
+  function singleBarDirectItemElement(
+    docNow: LayoutDoc,
+    tabs: HTMLElement,
+    rootPipeId: NodeId,
+    targetPipeId: NodeId,
+    childId: NodeId,
+  ): HTMLElement | null {
+    return (
+      singleBarDirectItems(docNow, tabs, rootPipeId, targetPipeId).find(
+        (item) => singleBarItemId(item) === childId,
+      ) ?? null
+    );
+  }
+
+  function resolveSingleBarStripTarget(
+    docNow: LayoutDoc,
+    tabs: HTMLElement,
+    rootPipeId: NodeId,
+    under: Element,
+    state: NodeDragState,
+    clientX: number,
+    clientY: number,
+  ): Extract<DropTarget, { kind: "strip" }> | null {
+    const axis = stripScrollAxis(tabs);
+    const pointAfter = (el: HTMLElement): boolean => {
+      const rect = el.getBoundingClientRect();
+      const midpoint = axis === "y" ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
+      return (axis === "y" ? clientY : clientX) >= midpoint;
+    };
+    const makeTarget = (
+      parentId: NodeId,
+      anchorId: NodeId | null,
+      after: boolean,
+      visualAnchorEl?: HTMLElement,
+    ): Extract<DropTarget, { kind: "strip" }> | null => {
+      if (!dragValidParent(docNow, parentId, state.nodeId, state.isPipe)) return null;
+      const parentPipe = docNow.nodes[parentId];
+      if (!parentPipe || parentPipe.kind !== "pipe") return null;
+      return {
+        kind: "strip",
+        parentId,
+        index: singleBarInsertionIndexFromAnchor(
+          parentPipe,
+          state.nodeId,
+          anchorId,
+          after,
+        ),
+        singleBar: true,
+        rootPipeId,
+        anchorId,
+        after,
+        ...(visualAnchorEl ? { visualAnchorEl } : {}),
+      };
+    };
+    const nearestItem = (items: HTMLElement[]): HTMLElement | null => {
+      if (items.length === 0) return null;
+      for (const item of items) {
+        const rect = item.getBoundingClientRect();
+        const midpoint = axis === "y" ? rect.top + rect.height / 2 : rect.left + rect.width / 2;
+        if ((axis === "y" ? clientY : clientX) < midpoint) return item;
+      }
+      return items.at(-1)!;
+    };
+
+    const header = under.closest<HTMLElement>(".nl-single-tab-group-header");
+    if (header?.dataset.singleTabGroup && header.dataset.pipeId) {
+      const groupId = header.dataset.singleTabGroup;
+      const parentPipeId = header.dataset.pipeId;
+      const wrap = header.closest<HTMLElement>("[data-single-tab-group-wrap]") ?? header;
+      if (state.isPipe) {
+        // Reorder/move the dragged pipe relative to the hovered group header.
+        return makeTarget(parentPipeId, groupId, pointAfter(header), wrap);
+      }
+      // Pane dropped on a group header joins that group's children; put the
+      // insertion line at the rendered group edge or its first/last member.
+      const groupPipe = docNow.nodes[groupId];
+      if (!groupPipe || groupPipe.kind !== "pipe") return null;
+      const rest = groupPipe.children.filter((id) => id !== state.nodeId);
+      if (rest.length === 0) return makeTarget(groupId, null, true, header);
+      const after = pointAfter(header);
+      const anchorId = after ? rest.at(-1)! : rest[0]!;
+      const anchorEl =
+        singleBarDirectItemElement(docNow, tabs, rootPipeId, groupId, anchorId) ??
+        header;
+      return makeTarget(groupId, anchorId, after, anchorEl);
+    }
+
+    const leaf = under.closest<HTMLElement>(".nl-single-tab-leaf, .nl-single-tab-proxy");
+    if (leaf?.dataset.childId && leaf.dataset.pipeId) {
+      // Includes collapsed proxies: `data-pipe-id` is the active pane's real
+      // parent pipe, not the visually enclosing collapsed wrapper.
+      return makeTarget(
+        leaf.dataset.pipeId,
+        leaf.dataset.childId,
+        pointAfter(leaf),
+        leaf,
+      );
+    }
+
+    const members = under.closest<HTMLElement>(".nl-single-tab-group-members");
+    if (members) {
+      const ownerWrap = members.closest<HTMLElement>("[data-single-tab-group-wrap]");
+      const ownerId = ownerWrap?.dataset.singleTabGroupWrap;
+      if (!ownerId) return null;
+      const items = singleBarDirectItems(docNow, tabs, rootPipeId, ownerId);
+      const hit = nearestItem(items);
+      if (hit) {
+        return makeTarget(
+          ownerId,
+          singleBarItemId(hit) ?? null,
+          pointAfter(hit),
+          hit,
+        );
+      }
+      return makeTarget(ownerId, null, true, ownerWrap ?? members);
+    }
+
+    const wrap = under.closest<HTMLElement>("[data-single-tab-group-wrap]");
+    if (wrap?.dataset.singleTabGroupWrap) {
+      const parentId =
+        wrap.parentElement?.closest<HTMLElement>("[data-single-tab-group-wrap]")?.dataset
+          .singleTabGroupWrap ?? rootPipeId;
+      return makeTarget(
+        parentId,
+        wrap.dataset.singleTabGroupWrap,
+        pointAfter(wrap),
+        wrap,
+      );
+    }
+
+    const items = singleBarDirectItems(docNow, tabs, rootPipeId, rootPipeId);
+    const hit = nearestItem(items);
+    if (hit) {
+      return makeTarget(
+        rootPipeId,
+        singleBarItemId(hit) ?? null,
+        pointAfter(hit),
+        hit,
+      );
+    }
+    return makeTarget(rootPipeId, null, true, tabs);
+  }
+
+  function positionSingleBarDropLine(
+    line: HTMLElement,
+    tabs: HTMLElement,
+    target: Extract<DropTarget, { kind: "strip" }>,
+    docNow: LayoutDoc,
+  ): void {
+    const rootPipeId = target.rootPipeId ?? target.parentId;
+    let anchorEl = target.visualAnchorEl ?? null;
+    if (target.anchorId) {
+      const direct = singleBarDirectItemElement(
+        docNow,
+        tabs,
+        rootPipeId,
+        target.parentId,
+        target.anchorId,
+      );
+      if (direct) anchorEl = direct;
+    }
+    if (anchorEl === tabs || anchorEl === null) {
+      line.dataset.dropScope = "single";
+      line.style.transform = stripScrollAxis(tabs) === "y" ? "translateY(2px)" : "translateX(2px)";
+      return;
+    }
+    const vertical = stripScrollAxis(tabs) === "y";
+    const tabsRect = tabs.getBoundingClientRect();
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const after = target.after ?? false;
+    line.dataset.dropScope = "single";
+    let offset: number;
+    if (vertical) {
+      offset = after
+        ? anchorRect.bottom - tabsRect.top + tabs.scrollTop + 1
+        : anchorRect.top - tabsRect.top + tabs.scrollTop - 1;
+      line.style.transform = `translateY(${offset}px)`;
+    } else {
+      offset = after
+        ? anchorRect.right - tabsRect.left + tabs.scrollLeft + 1
+        : anchorRect.left - tabsRect.left + tabs.scrollLeft - 1;
+      line.style.transform = `translateX(${offset}px)`;
+    }
+  }
+
   function setDragGhostDetach(state: NodeDragState, detach: boolean): void {
     const ghost = state.ghost;
     if (!ghost) return;
@@ -1237,6 +1511,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     state.dropLine?.remove();
     const line = doc.createElement("div");
     line.className = "nl-drop-line";
+    line.setAttribute("aria-hidden", "true");
     tabs.appendChild(line);
     state.dropLine = line;
     state.dropLineParent = tabs;
@@ -1267,7 +1542,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   function removeDragDropLine(state: NodeDragState): void {
-    state.dropLine?.remove();
+    if (state.dropLine) {
+      delete state.dropLine.dataset.dropKind;
+      delete state.dropLine.dataset.dropPipeId;
+      delete state.dropLine.dataset.dropIndex;
+      delete state.dropLine.dataset.dropScope;
+      delete state.dropLine.dataset.dropAnchorId;
+      delete state.dropLine.dataset.dropAfter;
+      state.dropLine.remove();
+    }
     state.dropLine = null;
     state.dropLineParent = null;
   }
@@ -1277,6 +1560,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     state.indicator?.remove();
     const indicator = doc.createElement("div");
     indicator.className = "nl-drop-indicator";
+    indicator.setAttribute("aria-hidden", "true");
     track.appendChild(indicator);
     state.indicator = indicator;
     state.indicatorParent = track;
@@ -1300,7 +1584,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     state.highlighted?.classList.remove("is-drop-target");
     if (state.highlighted) delete state.highlighted.dataset.dropTargetKind;
-    if (state.highlighted) delete state.highlighted.dataset.dropTargetKind;
     if (element) {
       element.classList.add("is-drop-target");
       element.dataset.dropTargetKind = kind;
@@ -1321,6 +1604,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!state.hint) {
       const hint = doc.createElement("div");
       hint.className = "nl-drop-hint";
+      hint.setAttribute("aria-hidden", "true");
       if (host.root.dataset.theme) hint.dataset.theme = host.root.dataset.theme;
       if (host.root.dataset.density) hint.dataset.density = host.root.dataset.density;
       copyRootVars(hint);
@@ -1519,8 +1803,23 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const stripEl = under.closest<HTMLElement>(".nl-pipe-strip");
     if (stripEl) {
       const pipeId = stripEl.dataset.pipeId;
-      if (!pipeId || !dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
+      if (!pipeId) return null;
       const tabs = stripEl.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
+      if (tabs?.classList.contains("nl-single-tabs-track")) {
+        // Global single tabs bar projects the whole pipe tree into the root
+        // strip. Resolve the semantic target pipe + anchor from the hit element
+        // so small moves inside a nested group never ungroup to root.
+        return resolveSingleBarStripTarget(
+          docNow,
+          tabs,
+          pipeId,
+          under,
+          state,
+          clientX,
+          clientY,
+        );
+      }
+      if (!dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
       return {
         kind: "strip",
         parentId: pipeId,
@@ -1665,6 +1964,27 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const docNow = host.getDoc();
 
     if (target.kind === "strip") {
+      if (target.singleBar) {
+        const rootPipeId = target.rootPipeId ?? target.parentId;
+        const rootPipeEl = host.getNodeElement(rootPipeId);
+        const stripEl = rootPipeEl?.querySelector<HTMLElement>(":scope > .nl-pipe-strip") ?? null;
+        const tabs = stripEl?.querySelector<HTMLElement>(".nl-single-tabs-track") ?? null;
+        if (!stripEl || !tabs) return;
+        highlightDrag(state, stripEl, "strip");
+        keepLine = true;
+        const line = ensureDragDropLine(state, tabs);
+        positionSingleBarDropLine(line, tabs, target, docNow);
+        line.dataset.dropKind = "strip";
+        line.dataset.dropPipeId = target.parentId;
+        line.dataset.dropIndex = String(target.index);
+        if (target.anchorId) line.dataset.dropAnchorId = target.anchorId;
+        else delete line.dataset.dropAnchorId;
+        if (target.after !== undefined) line.dataset.dropAfter = target.after ? "true" : "false";
+        else delete line.dataset.dropAfter;
+        trimVisuals();
+        autoScrollInto([tabs]);
+        return;
+      }
       const pipeEl = host.getNodeElement(target.parentId);
       const stripEl = pipeEl?.querySelector<HTMLElement>(":scope > .nl-pipe-strip") ?? null;
       const tabs = stripEl?.querySelector<HTMLElement>(".nl-pipe-strip-tabs") ?? null;
@@ -1899,12 +2219,21 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
     if (state.isPipe) {
+      const sourcePos = findNodePosition(host.getDoc(), state.nodeId);
+      if (sourcePos?.parentId === target.parentId && sourcePos.index === target.index) {
+        return;
+      }
       host.emit({
         type: "move-pipe",
         pipeId: state.nodeId,
         parentId: target.parentId,
         index: target.index,
       });
+      return;
+    }
+    const sourcePos = findNodePosition(host.getDoc(), state.nodeId);
+    if (sourcePos?.parentId === target.parentId && sourcePos.index === target.index) {
+      activateAfterDrag(state.nodeId);
       return;
     }
     host.emit({
@@ -2099,14 +2428,33 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         activeResize.nextNodeId !== null &&
         performance.now() - activeResize.startedAt >= longPressMsFor("splitter"),
     );
+    // Long-press a pipe chip / group header (or pipe label) without moving to
+    // enter its settings panel. Works for mouse (no pre-drag) and touch/pen
+    // after the long-press drag timer: moving after the timer still drags.
+    const pipeLongPress = Boolean(
+      activeDrag &&
+        activeDrag.isPipe &&
+        !activeDrag.movedAfterDragStart &&
+        (!activeDrag.started || activeDrag.longPressDragStarted) &&
+        performance.now() - activeDrag.startedAt >= longPressMsFor("chip"),
+    );
     const wasGesture = Boolean(
-      activeDrag?.started ||
+      pipeLongPress ||
+        activeDrag?.started ||
         activeDrag?.mode === "scroll" ||
         activeResize?.moved ||
         activeCorner?.moved ||
         activeSwipe?.moved ||
         longPressToggle,
     );
+    if (pipeLongPress && activeDrag) {
+      const pipeId = activeDrag.nodeId;
+      finishDrag(false);
+      suppressNextClick();
+      host.setPipeSettings(pipeId);
+      notePointerUpForDoubleClick(event, true);
+      return;
+    }
     if (activeDrag) finishDrag(true);
     else if (activeCorner) finishCornerResize(true);
     else if (activeSwipe) stripSwipe = null;

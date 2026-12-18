@@ -474,7 +474,7 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "rgb(227, 227, 227)", color: "rgb(17, 17, 17)" });
+  ).toEqual({ bg: "oklch(0.9158 0 0)", color: "oklch(0.1776 0 0)" });
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
 
@@ -492,7 +492,7 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "rgb(230, 208, 164)", color: "rgb(59, 51, 34)" });
+  ).toEqual({ bg: "oklch(0.865 0.0628 84.45)", color: "oklch(0.3246 0.0302 85.53)" });
   await page.keyboard.press("Escape");
 });
 
@@ -518,7 +518,7 @@ test("drag hint follows the current theme instead of a fixed dark badge", async 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "rgb(227, 227, 227)", color: "rgb(17, 17, 17)" });
+  ).toEqual({ bg: "oklch(0.9158 0 0)", color: "oklch(0.1776 0 0)" });
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
 
@@ -535,7 +535,7 @@ test("drag hint follows the current theme instead of a fixed dark badge", async 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "rgb(230, 208, 164)", color: "rgb(59, 51, 34)" });
+  ).toEqual({ bg: "oklch(0.865 0.0628 84.45)", color: "oklch(0.3246 0.0302 85.53)" });
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
 });

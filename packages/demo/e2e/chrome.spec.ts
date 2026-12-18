@@ -131,6 +131,8 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
       paneVisible: getComputedStyle(pane).display !== "none",
       applyColor: style.color,
       applyBg: style.backgroundColor,
+      applyTokenFg: style.getPropertyValue("--btn-primary-fg").trim(),
+      applyTokenBg: style.getPropertyValue("--btn-primary-bg").trim(),
       headerText: pane.querySelector(".nl-pane-header .nl-pane-title")?.textContent,
     };
   });
@@ -139,8 +141,9 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   expect(importFit.paneHeight).toBeLessThan(importFit.bodyHeight + 1);
   expect(importFit.paneVisible).toBe(true);
   expect(importFit.headerText).toBe("import json");
-  expect(importFit.applyColor).toBe("rgb(255, 255, 255)");
-  expect(importFit.applyBg).toBe("rgb(17, 17, 17)");
+  expect(importFit.applyTokenFg).toMatch(/^(oklch|lab)\(/);
+  expect(importFit.applyTokenBg).toMatch(/^(oklch|lab)\(/);
+  expect(importFit.applyColor).not.toBe(importFit.applyBg);
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
@@ -924,6 +927,23 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   const link = settings.locator("[data-settings-root-link]");
   await expect(link).toBeVisible();
   await expect(link).toHaveText("Root settings");
+  const linkStyle = await link.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      tag: el.tagName,
+      textDecoration: style.textDecorationLine,
+      cursor: style.cursor,
+      minHeight: Number.parseFloat(style.minHeight),
+      borderRadius: Number.parseFloat(style.borderRadius),
+      borderWidth: Number.parseFloat(style.borderTopWidth),
+    };
+  });
+  expect(linkStyle.tag).toBe("BUTTON");
+  expect(linkStyle.textDecoration).toBe("none");
+  expect(linkStyle.cursor).toBe("pointer");
+  expect(linkStyle.minHeight).toBeGreaterThanOrEqual(24);
+  expect(linkStyle.borderRadius).toBeGreaterThanOrEqual(6);
+  expect(linkStyle.borderWidth).toBeGreaterThanOrEqual(1);
 
   await settings.locator('[data-settings-embed-tab="fields"]').click();
   const form = settings.locator(".nl-pipe-settings-form");
@@ -1189,6 +1209,227 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   expect(
     await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip').count(),
   ).toBe(1);
+});
+
+test("single tabs bar uses seeded OKLCH group hues and nested leaf drags stay in their pipe", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await settings
+    .locator('input[type="radio"][data-settings-field="singleTabsBar"][value="true"]')
+    .check();
+  await page.waitForTimeout(120);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  const singleBar = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip');
+  // Fallback groups get a deterministic hue from the stable pipe.id seed;
+  // explicit Pipe.color keeps overriding --nl-group-color.
+  const hueState = await page.evaluate(() => {
+    const read = (id: string) => {
+      const wrap = document.querySelector<HTMLElement>(
+        `[data-single-tab-group-wrap="${id}"]`,
+      )!;
+      return {
+        hue: wrap.style.getPropertyValue("--nl-group-hue").trim(),
+        color: wrap.style.getPropertyValue("--nl-group-color").trim(),
+      };
+    };
+    return { column: read("pipe-column"), notes: read("pipe-notes"), editors: read("editors") };
+  });
+  expect(hueState.column.hue).toMatch(/^\d+(\.\d+)?$/);
+  expect(Number(hueState.column.hue)).toBeGreaterThanOrEqual(0);
+  expect(Number(hueState.column.hue)).toBeLessThan(360);
+  expect(hueState.notes.hue).toMatch(/^\d+(\.\d+)?$/);
+  expect(hueState.column.hue).not.toBe(hueState.notes.hue);
+  expect(hueState.editors.color).toBe("#4aa8ff");
+  expect(hueState.editors.hue).toBe("");
+
+  const before = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    const pipeCount = Object.values(doc.nodes).filter((node) => node.kind === "pipe").length;
+    return { rootChildren: [...root.children], pipeCount };
+  });
+  const leaf = singleBar.locator('.nl-single-tab-leaf[data-child-id="editor-model"]');
+  await leaf.scrollIntoViewIfNeeded();
+  const box = (await leaf.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, { steps: 4 });
+  await page.waitForTimeout(80);
+  await expect(page.locator('.nl-drop-line[data-drop-scope="single"]')).toHaveCount(1);
+  await page.mouse.up();
+  await page.waitForTimeout(140);
+  const afterNested = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const editors = doc.nodes.editors as { children: string[] };
+    const positions = {} as Record<string, string | undefined>;
+    const walk = (id: string, parent?: string) => {
+      positions[id] = parent;
+      const node = doc.nodes[id];
+      if (node?.kind === "pipe") for (const child of node.children) walk(child, id);
+    };
+    const root = doc.nodes.root as { children: string[] };
+    for (const child of root.children) walk(child, "root");
+    const pipeCount = Object.values(doc.nodes).filter((node) => node.kind === "pipe").length;
+    return {
+      rootChildren: [...root.children],
+      editorsChildren: [...editors.children],
+      parent: positions["editor-model"],
+      pipeCount,
+    };
+  });
+  expect(afterNested.parent).toBe("editors");
+  expect(afterNested.rootChildren).toEqual(before.rootChildren);
+  expect(afterNested.editorsChildren).toEqual(["editor-inspect", "editor-model", "editor-tests"]);
+  expect(afterNested.pipeCount).toBe(before.pipeCount);
+  // The hue for an uncoloured group survives strip rebuilds.
+  await singleBar.locator('[data-single-tab-group="pipe-notes"]').click();
+  await page.waitForTimeout(120);
+  const hueAfter = await page
+    .locator('[data-single-tab-group-wrap="pipe-notes"]')
+    .evaluate((wrap) => (wrap as HTMLElement).style.getPropertyValue("--nl-group-hue").trim());
+  expect(hueAfter).toBe(hueState.notes.hue);
+});
+
+test("single tabs bar drags pipe headers, long-presses pipe settings, and animates collapse with camera motion", async ({
+  page,
+}) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await settings
+    .locator('input[type="radio"][data-settings-field="singleTabsBar"][value="true"]')
+    .check();
+  await page.waitForTimeout(120);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  const singleBar = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip');
+  const sourceHeader = singleBar.locator('[data-single-tab-group="pipe-source"]');
+  const graphHeader = singleBar.locator('[data-single-tab-group="pipe-graph"]');
+  await graphHeader.scrollIntoViewIfNeeded();
+  const sourceBox = (await sourceHeader.boundingBox())!;
+  const graphBox = (await graphHeader.boundingBox())!;
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceBox.x + sourceBox.width / 2 - 10, sourceBox.y + sourceBox.height / 2, {
+    steps: 3,
+  });
+  await page.mouse.move(graphBox.x + 6, graphBox.y + graphBox.height / 2, {
+    steps: 10,
+  });
+  await page.waitForTimeout(80);
+  await expect(page.locator('.nl-drop-line[data-drop-scope="single"]')).toHaveCount(1);
+  const dropLine = await page.locator('.nl-drop-line[data-drop-scope="single"]').evaluate((line) => {
+    const el = line as HTMLElement;
+    return {
+      kind: el.dataset.dropKind,
+      pipe: el.dataset.dropPipeId,
+      index: el.dataset.dropIndex,
+    };
+  });
+  expect(dropLine.kind).toBe("strip");
+  expect(dropLine.pipe).toBe("root");
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+  expect(await page.evaluate(() => {
+    const root = window.__niriDemo.doc().nodes.root as { children: string[] };
+    return root.children.slice(0, 2);
+  })).toEqual(["pipe-source", "pipe-graph"]);
+
+  // Long-press (hold without moving) on a group header enters that pipe's
+  // runtime settings panel; it does not collapse the group or edit the doc.
+  const docBefore = await page.evaluate(() => JSON.stringify(window.__niriDemo.doc()));
+  await graphHeader.scrollIntoViewIfNeeded();
+  const lpBox = (await graphHeader.boundingBox())!;
+  await page.mouse.move(lpBox.x + lpBox.width / 2, lpBox.y + lpBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(620);
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+  const graphSettings = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings');
+  await expect(graphSettings).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(window.__niriDemo.doc()))).toBe(docBefore);
+  await expect(
+    singleBar.locator('[data-single-tab-group-wrap="pipe-graph"]'),
+  ).toHaveAttribute("data-collapsed", "false");
+  await expect(graphSettings.locator('[data-settings-embed-tab].is-active')).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(120);
+  await expect(singleBar.locator('[data-single-tab-group="pipe-graph"]')).toBeFocused();
+
+  // Collapse animation applies only to the toggled group, and follows the
+  // existing camera-motion switch (data-camera-motion=off disables it).
+  await singleBar.locator('[data-single-tab-group="pipe-graph"]').click();
+  await page.waitForTimeout(30);
+  const animOn = await page.evaluate(() => {
+    const wrap = document.querySelector<HTMLElement>(
+      '[data-single-tab-group-wrap="pipe-graph"]',
+    )!;
+    const proxy = wrap.querySelector<HTMLElement>(".nl-single-tab-proxy")!;
+    return {
+      animate: wrap.dataset.singleTabAnimate,
+      proxyAnimation: getComputedStyle(proxy).animationName,
+    };
+  });
+  expect(animOn.animate).toBe("collapse");
+  expect(animOn.proxyAnimation).toContain("nl-single-tab-collapse");
+  expect(await page.evaluate(() => document.querySelector<HTMLElement>(".nl-root")!.dataset.cameraMotion)).toBe("on");
+  await page.evaluate(() => window.__niriDemo.handle.setCameraAnimation(false));
+  const animOff = await page.evaluate(() => {
+    const proxy = document.querySelector<HTMLElement>(
+      '[data-single-tab-group-wrap="pipe-graph"] .nl-single-tab-proxy',
+    )!;
+    const chevron = document.querySelector<HTMLElement>(
+      '[data-single-tab-group-wrap="pipe-graph"] .nl-single-tab-group-chevron',
+    )!;
+    return {
+      proxyAnimation: getComputedStyle(proxy).animationName,
+      chevronAnimation: getComputedStyle(chevron).animationName,
+      motion: document.querySelector<HTMLElement>(".nl-root")!.dataset.cameraMotion,
+    };
+  });
+  expect(animOff.motion).toBe("off");
+  expect(animOff.proxyAnimation).toBe("none");
+  expect(animOff.chevronAnimation).toBe("none");
+});
+
+test("settings rebuilds preserve focus for field changes and tree disclosures", async ({ page }) => {
+  await open(page);
+  const settings = await openRootSettings(page);
+  await expect(settings.locator('[data-settings-embed-tab].is-active')).toBeFocused();
+  const fieldsTab = settings.locator('[data-settings-embed-tab="fields"]');
+  await fieldsTab.click();
+  await expect(fieldsTab).toBeFocused();
+  const flowRadio = settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]');
+  await flowRadio.check();
+  await page.waitForTimeout(80);
+  await expect(flowRadio).toBeChecked();
+  await expect
+    .poll(() => page.evaluate(() => {
+      const active = document.activeElement as HTMLElement | null;
+      return {
+        field: active?.dataset.settingsField ?? null,
+        value: (active as HTMLInputElement | null)?.value ?? null,
+      };
+    }))
+    .toEqual({ field: "flow", value: "tabs" });
+
+  const tabsTab = settings.locator('[data-settings-embed-tab="tabs"]');
+  await tabsTab.click();
+  const treeToggle = settings.locator('[data-settings-tree-toggle="pipe-column"]');
+  await treeToggle.click();
+  await page.waitForTimeout(80);
+  await expect(treeToggle).toHaveAttribute("aria-expanded", "false");
+  await expect
+    .poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.settingsTreeToggle ?? null))
+    .toBe("pipe-column");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(80);
+  await expect(settings).toHaveCount(0);
+  await expect(
+    page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label'),
+  ).toBeFocused();
 });
 
 test("global timing fields: detectors sync values and govern double-click and long-press", async ({

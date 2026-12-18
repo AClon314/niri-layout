@@ -43,9 +43,9 @@ test("default auto switches between Day ink and Night OLED with prefers-color-sc
   expect(state.htmlMode).toBe("auto");
   expect(state.rootTheme).toBe("day");
   expect(state.rootMode).toBe("auto");
-  expect(state.rootBg).toBe("rgb(255, 255, 255)");
-  expect(state.paneBg).toBe("rgb(255, 255, 255)");
-  expect(state.rootFg).toBe("rgb(17, 17, 17)");
+  expect(state.rootBg).toBe("oklch(1 0 0)");
+  expect(state.paneBg).toBe("oklch(1 0 0)");
+  expect(state.rootFg).toBe("oklch(0.1776 0 0)");
   expect(state.button).toBe("Theme: Auto · Day");
 
   // Live media change flips auto to night without reloading.
@@ -54,9 +54,9 @@ test("default auto switches between Day ink and Night OLED with prefers-color-sc
   state = await themeState(page);
   expect(state.htmlTheme).toBe("night");
   expect(state.rootMode).toBe("auto");
-  expect(state.rootBg).toBe("rgb(0, 0, 0)");
-  expect(state.paneBg).toBe("rgb(0, 0, 0)");
-  expect(state.rootFg).toBe("rgb(242, 245, 248)");
+  expect(state.rootBg).toBe("oklch(0 0 0)");
+  expect(state.paneBg).toBe("oklch(0 0 0)");
+  expect(state.rootFg).toBe("oklch(0.9687 0.0051 247.88)");
   expect(state.button).toBe("Theme: Auto · Night");
 
   await page.emulateMedia({ colorScheme: "light" });
@@ -75,7 +75,7 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   let state = await themeState(page);
   expect(state.rootMode).toBe("day");
   expect(state.rootTheme).toBe("day");
-  expect(state.rootBg).toBe("rgb(255, 255, 255)");
+  expect(state.rootBg).toBe("oklch(1 0 0)");
   expect(state.stored).toBe("day");
 
   // day → night OLED
@@ -84,10 +84,10 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   state = await themeState(page);
   expect(state.rootMode).toBe("night");
   expect(state.rootTheme).toBe("night");
-  expect(state.rootBg).toBe("rgb(0, 0, 0)");
-  expect(state.paneBg).toBe("rgb(0, 0, 0)");
-  await expect.poll(async () => (await themeState(page)).paneBorder).toBe("rgb(38, 38, 38)");
-  expect(state.accent).toBe("#63b3ff");
+  expect(state.rootBg).toBe("oklch(0 0 0)");
+  expect(state.paneBg).toBe("oklch(0 0 0)");
+  await expect.poll(async () => (await themeState(page)).paneBorder).toBe("oklch(0.2686 0 0)");
+  expect(state.accent).toBe("oklch(0.7478 0.1357 248.99)");
   expect(state.stored).toBe("night");
 
   // night → warm eye-care
@@ -96,11 +96,11 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   state = await themeState(page);
   expect(state.rootMode).toBe("warm");
   expect(state.rootTheme).toBe("warm");
-  expect(state.rootBg).toBe("rgb(245, 237, 217)");
-  expect(state.paneBg).toBe("rgb(251, 245, 231)");
-  await expect.poll(async () => (await themeState(page)).paneBorder).toBe("rgb(216, 200, 166)");
-  expect(state.rootFg).toBe("rgb(59, 51, 34)");
-  expect(state.accent).toBe("#9a651f");
+  expect(state.rootBg).toBe("oklch(0.947 0.0278 88.75)");
+  expect(state.paneBg).toBe("oklch(0.971 0.0196 87.51)");
+  await expect.poll(async () => (await themeState(page)).paneBorder).toBe("oklch(0.8373 0.0489 85.77)");
+  expect(state.rootFg).toBe("oklch(0.3246 0.0302 85.53)");
+  expect(state.accent).toBe("oklch(0.5516 0.1068 68.89)");
   expect(state.stored).toBe("warm");
 
   // Explicit warm survives reload even when the page is light/dark.
@@ -111,7 +111,7 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   state = await themeState(page);
   expect(state.rootTheme).toBe("warm");
   expect(state.rootMode).toBe("warm");
-  expect(state.rootBg).toBe("rgb(245, 237, 217)");
+  expect(state.rootBg).toBe("oklch(0.947 0.0278 88.75)");
 
   // warm → auto (now follows the dark media emulation)
   await button.click();
@@ -119,7 +119,7 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   state = await themeState(page);
   expect(state.rootMode).toBe("auto");
   expect(state.rootTheme).toBe("night");
-  expect(state.rootBg).toBe("rgb(0, 0, 0)");
+  expect(state.rootBg).toBe("oklch(0 0 0)");
   expect(state.stored).toBe("auto");
 });
 

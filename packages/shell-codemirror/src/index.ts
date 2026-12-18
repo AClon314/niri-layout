@@ -122,36 +122,36 @@ export async function createCodeMirrorEditor(
   const { javascript, javascriptLanguage } = jsMod;
   const { tags } = highlightMod;
 
-  const accent = "var(--nl-shell-accent, var(--layout-accent, #2563eb))";
-  const fg = "var(--nl-shell-fg, var(--layout-fg, #1f2933))";
-  const codeBg = "var(--nl-shell-code-bg, var(--layout-pane-bg, #ffffff))";
-  const border = "var(--nl-shell-border, var(--layout-pane-border, #c9c9c9))";
+  const accent = "var(--nl-shell-accent, var(--layout-accent, oklch(0.5461 0.2152 262.88)))";
+  const fg = "var(--nl-shell-fg, var(--layout-fg, oklch(0.276 0.0233 248.68)))";
+  const codeBg = "var(--nl-shell-code-bg, var(--layout-pane-bg, oklch(1 0 0)))";
+  const border = "var(--nl-shell-border, var(--layout-pane-border, oklch(0.8359 0 0)))";
   const muted =
-    "var(--nl-shell-muted, color-mix(in srgb, var(--nl-shell-fg, var(--layout-fg, #1f2933)) 62%, transparent))";
+    "var(--nl-shell-muted, color-mix(in oklab, var(--nl-shell-fg, var(--layout-fg, oklch(0.276 0.0233 248.68))) 62%, transparent))";
   const mono =
     "var(--nl-shell-mono, var(--nl-shell-font, var(--layout-font-family, ui-monospace, SFMono-Regular, Menlo, monospace)))";
 
   const highlightStyle = HighlightStyle.define([
     {
       tag: [tags.keyword, tags.controlKeyword, tags.definitionKeyword, tags.operatorKeyword, tags.modifier],
-      color: "var(--nl-shell-syntax-keyword, var(--_nl-shell-syntax-keyword, #2563eb))",
+      color: "var(--nl-shell-syntax-keyword, var(--_nl-shell-syntax-keyword, oklch(0.5461 0.2152 262.88)))",
     },
     {
       tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment, tags.meta],
-      color: "var(--nl-shell-syntax-comment, var(--_nl-shell-syntax-comment, #7b8794))",
+      color: "var(--nl-shell-syntax-comment, var(--_nl-shell-syntax-comment, oklch(0.618 0.0242 250.35)))",
       fontStyle: "italic",
     },
     {
       tag: [tags.string, tags.character, tags.attributeValue, tags.regexp, tags.escape, tags.special(tags.string)],
-      color: "var(--nl-shell-syntax-string, var(--_nl-shell-syntax-string, #3f7f5f))",
+      color: "var(--nl-shell-syntax-string, var(--_nl-shell-syntax-string, oklch(0.5445 0.0838 160.02)))",
     },
     {
       tag: [tags.number, tags.integer, tags.float, tags.bool, tags.null, tags.atom],
-      color: "var(--nl-shell-syntax-number, var(--_nl-shell-syntax-number, #9a6700))",
+      color: "var(--nl-shell-syntax-number, var(--_nl-shell-syntax-number, oklch(0.5542 0.1169 75.01)))",
     },
     {
       tag: [tags.typeName, tags.className, tags.namespace],
-      color: "var(--nl-shell-syntax-number, var(--_nl-shell-syntax-number, #9a6700))",
+      color: "var(--nl-shell-syntax-number, var(--_nl-shell-syntax-number, oklch(0.5542 0.1169 75.01)))",
     },
     {
       tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName],
@@ -172,7 +172,7 @@ export async function createCodeMirrorEditor(
     },
     {
       tag: tags.invalid,
-      color: "var(--nl-shell-syntax-invalid, #d14343)",
+      color: "var(--nl-shell-syntax-invalid, oklch(0.5858 0.1788 24.53))",
       textDecoration: "underline wavy",
     },
   ]);
@@ -200,7 +200,7 @@ export async function createCodeMirrorEditor(
         borderLeftColor: accent,
       },
       ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": {
-        backgroundColor: `color-mix(in srgb, ${accent} 30%, transparent)`,
+        backgroundColor: `color-mix(in oklab, ${accent} 30%, transparent)`,
       },
       ".cm-tooltip": {
         backgroundColor: codeBg,

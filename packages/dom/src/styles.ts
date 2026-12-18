@@ -47,40 +47,44 @@ export function resolveDensity(
 
 const NIGHT_THEME = `
   color-scheme: dark;
-  --layout-bg: #000000;
-  --layout-fg: #f2f5f8;
+  --layout-bg: oklch(0 0 0);
+  --layout-fg: oklch(0.9687 0.0051 247.88);
   --layout-layer-bg: transparent;
-  --layout-pipe-bg: #000000;
-  --layout-pane-bg: #000000;
-  --layout-pane-border: #262626;
-  --layout-pane-header-bg: #050505;
-  --layout-pane-header-fg: #aab3bf;
-  --layout-tab-bg: #080808;
-  --layout-tab-active: color-mix(in srgb, var(--layout-accent) 26%, #000000);
-  --layout-settings-tab-active-bg: color-mix(in srgb, var(--layout-accent) 26%, #000000);
-  --layout-accent: #63b3ff;
-  --layout-splitter-color: color-mix(in srgb, currentColor 22%, transparent);
-  --layout-splitter-active-color: color-mix(in srgb, var(--layout-accent) 70%, transparent);
-  --layout-resize-border-color: color-mix(in srgb, var(--layout-accent) 72%, var(--layout-pane-border));
+  --layout-pipe-bg: oklch(0 0 0);
+  --layout-pane-bg: oklch(0 0 0);
+  --layout-pane-border: oklch(0.2686 0 0);
+  --layout-pane-header-bg: oklch(0.1149 0 0);
+  --layout-pane-header-fg: oklch(0.7634 0.0199 255.56);
+  --layout-tab-bg: oklch(0.1344 0 0);
+  --layout-tab-active: color-mix(in oklab, var(--layout-accent) 26%, oklch(0 0 0));
+  --layout-settings-tab-active-bg: color-mix(in oklab, var(--layout-accent) 26%, oklch(0 0 0));
+  --_nl-group-l: 0.76;
+  --_nl-group-c: 0.145;
+  --layout-accent: oklch(0.7478 0.1357 248.99);
+  --layout-splitter-color: color-mix(in oklab, currentColor 22%, transparent);
+  --layout-splitter-active-color: color-mix(in oklab, var(--layout-accent) 70%, transparent);
+  --layout-resize-border-color: color-mix(in oklab, var(--layout-accent) 72%, var(--layout-pane-border));
 `;
 
 const WARM_THEME = `
   color-scheme: light;
-  --layout-bg: #f5edd9;
-  --layout-fg: #3b3322;
+  --layout-bg: oklch(0.947 0.0278 88.75);
+  --layout-fg: oklch(0.3246 0.0302 85.53);
   --layout-layer-bg: transparent;
-  --layout-pipe-bg: #f8f0dd;
-  --layout-pane-bg: #fbf5e7;
-  --layout-pane-border: #d8c8a6;
-  --layout-pane-header-bg: #f1e7ce;
-  --layout-pane-header-fg: #78694f;
-  --layout-tab-bg: #eee1c5;
-  --layout-tab-active: #e6d0a4;
-  --layout-settings-tab-active-bg: #ddc186;
-  --layout-accent: #9a651f;
-  --layout-splitter-color: color-mix(in srgb, #9a651f 24%, transparent);
-  --layout-splitter-active-color: color-mix(in srgb, #9a651f 70%, transparent);
-  --layout-resize-border-color: color-mix(in srgb, var(--layout-accent) 72%, var(--layout-pane-border));
+  --layout-pipe-bg: oklch(0.9563 0.0265 87.85);
+  --layout-pane-bg: oklch(0.971 0.0196 87.51);
+  --layout-pane-border: oklch(0.8373 0.0489 85.77);
+  --layout-pane-header-bg: oklch(0.9293 0.0348 88.78);
+  --layout-pane-header-fg: oklch(0.528 0.0428 81.18);
+  --layout-tab-bg: oklch(0.9129 0.0397 86.06);
+  --layout-tab-active: oklch(0.865 0.0628 84.45);
+  --layout-settings-tab-active-bg: oklch(0.8212 0.0827 85.27);
+  --_nl-group-l: 0.57;
+  --_nl-group-c: 0.125;
+  --layout-accent: oklch(0.5516 0.1068 68.89);
+  --layout-splitter-color: color-mix(in oklab, oklch(0.5516 0.1068 68.89) 24%, transparent);
+  --layout-splitter-active-color: color-mix(in oklab, oklch(0.5516 0.1068 68.89) 70%, transparent);
+  --layout-resize-border-color: color-mix(in oklab, var(--layout-accent) 72%, var(--layout-pane-border));
 `;
 
 export const LAYOUT_STYLES = `
@@ -131,21 +135,23 @@ export const LAYOUT_STYLES = `
 
   /* Theme: day = ink-screen pure white (default/light). */
   color-scheme: light;
-  --layout-bg: #ffffff;
-  --layout-fg: #111111;
+  --layout-bg: oklch(1 0 0);
+  --layout-fg: oklch(0.1776 0 0);
   --layout-layer-bg: transparent;
-  --layout-pipe-bg: #ffffff;
-  --layout-pane-bg: #ffffff;
-  --layout-pane-border: #c8c8c8;
-  --layout-pane-header-bg: #f5f5f5;
-  --layout-pane-header-fg: #444444;
-  --layout-tab-bg: #eeeeee;
-  --layout-tab-active: #e3e3e3;
-  --layout-settings-tab-active-bg: #d7d7d7;
-  --layout-accent: #111111;
-  --layout-splitter-color: color-mix(in srgb, #111111 22%, transparent);
-  --layout-splitter-active-color: #111111;
-  --layout-resize-border-color: #111111;
+  --layout-pipe-bg: oklch(1 0 0);
+  --layout-pane-bg: oklch(1 0 0);
+  --layout-pane-border: oklch(0.8328 0 0);
+  --layout-pane-header-bg: oklch(0.9702 0 0);
+  --layout-pane-header-fg: oklch(0.3867 0 0);
+  --layout-tab-bg: oklch(0.9491 0 0);
+  --layout-tab-active: oklch(0.9158 0 0);
+  --layout-settings-tab-active-bg: oklch(0.8792 0 0);
+  --_nl-group-l: 0.57;
+  --_nl-group-c: 0.15;
+  --layout-accent: oklch(0.1776 0 0);
+  --layout-splitter-color: color-mix(in oklab, oklch(0.1776 0 0) 22%, transparent);
+  --layout-splitter-active-color: oklch(0.1776 0 0);
+  --layout-resize-border-color: oklch(0.1776 0 0);
 }
 .nl-root {
   position: relative;
@@ -228,7 +234,7 @@ export const LAYOUT_STYLES = `
    zones and pointer-anchored hint communicate the resolved drop action without
    looking like selection or group tint. The is-drop-target class stays as a
    stable semantic hook (plus data-drop-target-kind) for hosts and automation. */
-.nl-root .nl-pipe.is-expanded { outline: 2px dashed color-mix(in srgb, var(--layout-accent) 55%, transparent); outline-offset: -2px; }
+.nl-root .nl-pipe.is-expanded { outline: 2px dashed color-mix(in oklab, var(--layout-accent) 55%, transparent); outline-offset: -2px; }
 
 .nl-root .is-tab-hidden { display: none !important; }
 .nl-root .nl-pipe-body {
@@ -323,7 +329,7 @@ export const LAYOUT_STYLES = `
   writing-mode: vertical-rl;
   text-orientation: mixed;
   letter-spacing: .03em;
-  box-shadow: 0 4px 8px -6px rgb(0 0 0 / .55);
+  box-shadow: 0 4px 8px -6px oklch(0 0 0 / 0.55);
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-label.is-active,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-label.is-active {
@@ -360,7 +366,7 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip[data-tabs-overflow="true"] > .nl-pipe-strip-add,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip[data-tabs-overflow="true"] > .nl-pipe-strip-add {
-  box-shadow: 0 -8px 10px -7px rgb(0 0 0 / .55);
+  box-shadow: 0 -8px 10px -7px oklch(0 0 0 / 0.55);
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-drop-line,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-drop-line {
@@ -407,7 +413,7 @@ export const LAYOUT_STYLES = `
   opacity: 1;
   background: var(--layout-tab-active);
   border-bottom-color: var(--group-color, var(--layout-accent));
-  box-shadow: 4px 0 8px -6px rgb(0 0 0 / .55);
+  box-shadow: 4px 0 8px -6px oklch(0 0 0 / 0.55);
 }
 /* The settings tab floats above scrolling chips, so its active pill must be
    opaque (otherwise underlying labels bleed through). */
@@ -493,7 +499,7 @@ export const LAYOUT_STYLES = `
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
 }
 .nl-root .nl-pipe-strip[data-tabs-overflow="true"] > .nl-pipe-strip-add {
-  box-shadow: -8px 0 10px -7px rgb(0 0 0 / .55);
+  box-shadow: -8px 0 10px -7px oklch(0 0 0 / 0.55);
 }
 .nl-root .nl-pipe-strip-add:hover,
 .nl-root .nl-pipe-strip-add:focus-visible {
@@ -508,6 +514,9 @@ export const LAYOUT_STYLES = `
   align-items: stretch;
 }
 .nl-root .nl-single-tab-group {
+  /* Fallback group color is an OKLCH hue derived from the stable pipe.id
+     seed; explicit Pipe.color overrides --nl-group-color inline. */
+  --nl-group-color: oklch(var(--_nl-group-l, 0.57) var(--_nl-group-c, 0.15) var(--nl-group-hue, 250));
   flex: 0 0 auto;
   display: inline-flex;
   align-items: stretch;
@@ -516,14 +525,22 @@ export const LAYOUT_STYLES = `
   padding: 0 4px 0 3px;
   border-bottom: 2px solid var(--nl-group-color, var(--layout-accent));
   border-radius: calc(var(--layout-radius) * .8) calc(var(--layout-radius) * .8) 2px 2px;
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 7%, transparent);
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 7%, transparent);
 }
 .nl-root .nl-single-tab-group-members {
+  position: relative;
   flex: 0 0 auto;
   display: inline-flex;
   align-items: stretch;
   gap: 2px;
   min-width: 0;
+}
+.nl-root .nl-pipe[data-strip-position="left"] .nl-single-tab-group,
+.nl-root .nl-pipe[data-strip-position="right"] .nl-single-tab-group,
+.nl-root .nl-pipe[data-strip-position="left"] .nl-single-tab-group-members,
+.nl-root .nl-pipe[data-strip-position="right"] .nl-single-tab-group-members {
+  flex-direction: column;
+  align-items: stretch;
 }
 .nl-root .nl-single-tab-group-header {
   appearance: none;
@@ -537,9 +554,9 @@ export const LAYOUT_STYLES = `
   max-width: 184px;
   min-width: 0;
   padding: 0 calc(var(--layout-ui-gap) + 2px);
-  border: 1px solid color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 58%, var(--layout-pane-border));
+  border: 1px solid color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 58%, var(--layout-pane-border));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 24%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 24%, var(--layout-tab-bg));
   color: var(--layout-fg, inherit);
   font: 600 var(--layout-font-size-xs)/1.35 var(--layout-font-family);
   letter-spacing: .02em;
@@ -553,11 +570,11 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-single-tab-group-header:hover {
   opacity: 1;
   border-color: var(--nl-group-color, var(--layout-accent));
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 32%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 32%, var(--layout-tab-bg));
 }
 .nl-root .nl-single-tab-group.is-active-path > .nl-single-tab-group-header {
   border-color: var(--nl-group-color, var(--layout-accent));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 70%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 70%, transparent);
 }
 .nl-root .nl-single-tab-group-header:focus-visible {
   outline: 2px solid var(--layout-accent);
@@ -569,7 +586,7 @@ export const LAYOUT_STYLES = `
   height: 8px;
   border-radius: 50%;
   background: var(--nl-group-color, var(--layout-accent));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 45%, var(--layout-pane-border));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 45%, var(--layout-pane-border));
 }
 .nl-root .nl-single-tab-group-label {
   min-width: 0;
@@ -584,7 +601,7 @@ export const LAYOUT_STYLES = `
   min-width: 16px;
   padding: 0 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 18%, transparent);
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 18%, transparent);
   font-size: var(--layout-font-size-xs);
   font-weight: 500;
   line-height: 1.35;
@@ -607,6 +624,35 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-single-tab-group[data-collapsed="true"] > .nl-single-tab-group-header .nl-single-tab-group-chevron {
   transform: rotate(-90deg);
 }
+@keyframes nl-single-tab-expand {
+  from { opacity: .55; transform: translateY(-2px) scaleX(.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nl-single-tab-collapse {
+  from { opacity: .65; transform: scaleX(.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes nl-single-tab-chevron-down {
+  from { transform: rotate(90deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes nl-single-tab-chevron-up {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-90deg); }
+}
+.nl-root .nl-single-tab-group[data-single-tab-animate="expand"] > .nl-single-tab-group-members {
+  transform-origin: left center;
+  animation: nl-single-tab-expand 150ms var(--layout-camera-easing, ease-out);
+}
+.nl-root .nl-single-tab-group[data-single-tab-animate="collapse"] > .nl-single-tab-proxy {
+  animation: nl-single-tab-collapse 140ms var(--layout-camera-easing, ease-out);
+}
+.nl-root .nl-single-tab-group[data-single-tab-animate="expand"] > .nl-single-tab-group-header .nl-single-tab-group-chevron {
+  animation: nl-single-tab-chevron-down 140ms var(--layout-camera-easing, ease-out);
+}
+.nl-root .nl-single-tab-group[data-single-tab-animate="collapse"] > .nl-single-tab-group-header .nl-single-tab-group-chevron {
+  animation: nl-single-tab-chevron-up 140ms var(--layout-camera-easing, ease-out);
+}
 .nl-root .nl-single-tab-group .nl-pipe-strip-tab:not(.nl-single-tab-group-header) {
   --group-color: var(--nl-group-color, var(--layout-accent));
   align-self: center;
@@ -614,24 +660,24 @@ export const LAYOUT_STYLES = `
   max-width: 144px;
   padding: 0 calc(var(--layout-ui-gap) + 2px);
   border-radius: calc(var(--layout-radius) * .55);
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 8%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 8%, var(--layout-tab-bg));
   font-size: var(--layout-font-size-xs);
   opacity: .78;
 }
 .nl-root .nl-single-tab-group .nl-pipe-strip-tab:not(.nl-single-tab-group-header):hover {
   opacity: 1;
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 16%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 16%, var(--layout-tab-bg));
 }
 .nl-root .nl-single-tab-group .nl-pipe-strip-tab:not(.nl-single-tab-group-header).is-active {
   opacity: 1;
   color: var(--layout-fg, inherit);
   font-weight: 600;
   border-bottom-color: var(--nl-group-color, var(--layout-accent));
-  background: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 22%, var(--layout-tab-active));
+  background: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 22%, var(--layout-tab-active));
 }
 .nl-root .nl-single-tab-group .nl-single-tab-proxy {
   border-style: dashed;
-  border-color: color-mix(in srgb, var(--nl-group-color, var(--layout-accent)) 55%, var(--layout-pane-border));
+  border-color: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 55%, var(--layout-pane-border));
 }
 .nl-root .nl-single-tab-leaf.is-active {
   --group-color: var(--layout-accent);
@@ -681,7 +727,7 @@ export const LAYOUT_STYLES = `
   width: 2px;
   border-radius: var(--layout-radius);
   background: var(--layout-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--layout-accent) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--layout-accent) 22%, transparent);
   pointer-events: none;
   z-index: 4;
   transition: transform 80ms ease-out;
@@ -743,28 +789,28 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pane.is-edge-target.is-edge-fade::after,
 .nl-root .nl-pipe.is-edge-target.is-edge-fade::after {
-  border-color: color-mix(in srgb, var(--layout-accent) 72%, transparent);
+  border-color: color-mix(in oklab, var(--layout-accent) 72%, transparent);
   opacity: .5;
 }
 .nl-root .nl-pane.is-edge-target[data-edge-dir="right"]::after,
 .nl-root .nl-pipe.is-edge-target[data-edge-dir="right"]::after {
-  -webkit-mask-image: linear-gradient(to right, transparent 0 50%, #000 100%);
-  mask-image: linear-gradient(to right, transparent 0 50%, #000 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0 50%, oklch(0 0 0) 100%);
+  mask-image: linear-gradient(to right, transparent 0 50%, oklch(0 0 0) 100%);
 }
 .nl-root .nl-pane.is-edge-target[data-edge-dir="left"]::after,
 .nl-root .nl-pipe.is-edge-target[data-edge-dir="left"]::after {
-  -webkit-mask-image: linear-gradient(to left, transparent 0 50%, #000 100%);
-  mask-image: linear-gradient(to left, transparent 0 50%, #000 100%);
+  -webkit-mask-image: linear-gradient(to left, transparent 0 50%, oklch(0 0 0) 100%);
+  mask-image: linear-gradient(to left, transparent 0 50%, oklch(0 0 0) 100%);
 }
 .nl-root .nl-pane.is-edge-target[data-edge-dir="down"]::after,
 .nl-root .nl-pipe.is-edge-target[data-edge-dir="down"]::after {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0 50%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0 50%, #000 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0 50%, oklch(0 0 0) 100%);
+  mask-image: linear-gradient(to bottom, transparent 0 50%, oklch(0 0 0) 100%);
 }
 .nl-root .nl-pane.is-edge-target[data-edge-dir="up"]::after,
 .nl-root .nl-pipe.is-edge-target[data-edge-dir="up"]::after {
-  -webkit-mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
-  mask-image: linear-gradient(to top, transparent 0 50%, #000 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0 50%, oklch(0 0 0) 100%);
+  mask-image: linear-gradient(to top, transparent 0 50%, oklch(0 0 0) 100%);
 }
 
 /* Connected resize-pair bbox: the two adjacent nodes join into one outer
@@ -960,7 +1006,7 @@ export const LAYOUT_STYLES = `
 }
 /* Resize mode: both neighbours change; accent bar marks the mode when shown. */
 .nl-root .nl-splitter[data-resize-mode="resize"]::after {
-  background: color-mix(in srgb, var(--layout-accent) 55%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 55%, transparent);
 }
 .nl-root .nl-splitter.is-resizing::after,
 .nl-root .nl-splitter:hover::after {
@@ -1198,11 +1244,10 @@ export const LAYOUT_STYLES = `
   box-sizing: border-box;
   padding: calc(var(--layout-ui-gap) + 2px);
 }
-.nl-root .nl-pipe-settings-embed > .nl-pipe-strip {
-  flex: 0 0 auto;
-}
 .nl-root .nl-settings-embed-tab { cursor: pointer; }
-.nl-root .nl-pipe-settings-embed > .nl-pipe-strip .nl-settings-root-link {
+/* Non-root settings jump-to-root button: compact outline button matching the
+   JS shell Clear button (no UA link blue/underline even before CSS loads). */
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-root-link {
   appearance: none;
   flex: 0 0 auto;
   align-self: center;
@@ -1211,22 +1256,23 @@ export const LAYOUT_STYLES = `
   justify-content: center;
   min-height: calc(var(--layout-control-size) - 8px);
   margin: 0 4px 0 auto;
-  padding: 0 calc(var(--layout-ui-gap) + 2px);
+  padding: 0 7px;
   border: 1px solid var(--layout-pane-border);
   border-radius: var(--layout-radius);
   background: var(--layout-tab-bg);
   color: var(--layout-fg);
-  font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
+  font: 500 var(--layout-font-size-xs)/1 var(--layout-font-family);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: border-color 120ms ease;
 }
-.nl-root .nl-pipe-settings-embed > .nl-pipe-strip .nl-settings-root-link:hover,
-.nl-root .nl-pipe-settings-embed > .nl-pipe-strip .nl-settings-root-link:focus-visible {
-  outline: none;
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-root-link:hover {
   border-color: var(--layout-accent);
-  background: var(--layout-tab-active);
+}
+.nl-root .nl-pipe-settings-pipe > .nl-pipe-strip > .nl-settings-root-link:focus-visible {
+  outline: 2px solid var(--layout-accent);
+  outline-offset: 1px;
 }
 .nl-root .nl-pipe-settings-fieldset {
   display: flex;
@@ -1293,12 +1339,12 @@ export const LAYOUT_STYLES = `
   transition: border-color 120ms ease, background 120ms ease;
 }
 .nl-root .nl-pipe-settings-radio:hover {
-  border-color: color-mix(in srgb, var(--layout-accent) 55%, var(--layout-pane-border));
+  border-color: color-mix(in oklab, var(--layout-accent) 55%, var(--layout-pane-border));
   background: var(--layout-tab-active);
 }
 .nl-root .nl-pipe-settings-radio:has(.nl-pipe-settings-radio-input:checked) {
   border-color: var(--layout-accent);
-  background: color-mix(in srgb, var(--layout-accent) 14%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--layout-accent) 14%, var(--layout-tab-bg));
   color: var(--layout-accent);
 }
 .nl-root .nl-pipe-settings-radio:has(.nl-pipe-settings-radio-input:focus-visible) {
@@ -1352,11 +1398,11 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-detector:hover,
 .nl-root .nl-settings-detector:focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
+  border-color: color-mix(in oklab, var(--layout-accent) 60%, var(--layout-pane-border));
 }
 .nl-root .nl-settings-detector.is-recorded {
   border-color: var(--layout-accent);
-  background: color-mix(in srgb, var(--layout-accent) 12%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--layout-accent) 12%, var(--layout-tab-bg));
 }
 .nl-root .nl-settings-detector-label {
   max-width: 100%;
@@ -1409,7 +1455,7 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe-settings-select:hover,
 .nl-root .nl-pipe-settings-select:focus-visible {
-  border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
+  border-color: color-mix(in oklab, var(--layout-accent) 60%, var(--layout-pane-border));
   background: var(--layout-tab-active);
   outline: none;
 }
@@ -1462,12 +1508,12 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-btn:hover:not(:disabled),
 .nl-root .nl-pipe-settings-focus:hover,
 .nl-root .nl-pipe-settings-close:hover {
-  border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
+  border-color: color-mix(in oklab, var(--layout-accent) 60%, var(--layout-pane-border));
   background: var(--layout-tab-active);
 }
 .nl-root .nl-pipe-settings-btn[aria-pressed="true"] {
   border-color: var(--layout-accent);
-  background: color-mix(in srgb, var(--layout-accent) 14%, var(--layout-tab-bg));
+  background: color-mix(in oklab, var(--layout-accent) 14%, var(--layout-tab-bg));
 }
 .nl-root .nl-pipe-settings-btn:disabled { opacity: .35; cursor: default; }
 .nl-root .nl-pipe-settings-list {
@@ -1487,16 +1533,16 @@ export const LAYOUT_STYLES = `
   gap: var(--layout-ui-gap);
   padding: 0 calc(var(--layout-ui-gap) * .75);
   border-radius: var(--layout-radius);
-  background: color-mix(in srgb, currentColor 4%, transparent);
+  background: color-mix(in oklab, currentColor 4%, transparent);
   border: 1px solid transparent;
 }
 .nl-root .nl-pipe-settings-row.is-active {
-  border-color: color-mix(in srgb, var(--layout-accent) 45%, transparent);
-  background: color-mix(in srgb, var(--layout-accent) 10%, transparent);
+  border-color: color-mix(in oklab, var(--layout-accent) 45%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 10%, transparent);
 }
 .nl-root .nl-pipe-settings-row.is-active {
-  border-color: color-mix(in srgb, var(--layout-accent) 45%, transparent);
-  background: color-mix(in srgb, var(--layout-accent) 10%, transparent);
+  border-color: color-mix(in oklab, var(--layout-accent) 45%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 10%, transparent);
 }
 .nl-root .nl-pipe-settings-tree-row {
   padding-left: calc(
@@ -1505,7 +1551,7 @@ export const LAYOUT_STYLES = `
   );
 }
 .nl-root .nl-pipe-settings-tree-row.is-active-path {
-  border-left-color: color-mix(in srgb, var(--layout-accent) 60%, transparent);
+  border-left-color: color-mix(in oklab, var(--layout-accent) 60%, transparent);
 }
 .nl-root .nl-pipe-settings-tree-toggle,
 .nl-root .nl-pipe-settings-open-pipe {
@@ -1531,7 +1577,7 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe-settings-tree-toggle:hover,
 .nl-root .nl-pipe-settings-open-pipe:hover {
-  border-color: color-mix(in srgb, var(--layout-accent) 60%, var(--layout-pane-border));
+  border-color: color-mix(in oklab, var(--layout-accent) 60%, var(--layout-pane-border));
   background: var(--layout-tab-active);
 }
 .nl-root .nl-pipe-settings-tree-spacer {
@@ -1640,6 +1686,9 @@ export const LAYOUT_STYLES = `
 .nl-root[data-camera-motion="off"] .nl-layer,
 .nl-root[data-camera-motion="off"] .nl-drop-indicator,
 .nl-root[data-camera-motion="off"] .nl-drop-line { transition: none !important; }
+.nl-root[data-camera-motion="off"] .nl-single-tab-group-members,
+.nl-root[data-camera-motion="off"] .nl-single-tab-proxy,
+.nl-root[data-camera-motion="off"] .nl-single-tab-group-chevron { animation: none !important; transition: none !important; }
 
 .nl-root .nl-drop-indicator {
   position: absolute;
@@ -1650,7 +1699,7 @@ export const LAYOUT_STYLES = `
   background: var(--layout-accent);
   box-shadow:
     0 0 0 1px var(--layout-pane-bg, transparent),
-    0 0 0 4px color-mix(in srgb, var(--layout-accent) 26%, transparent);
+    0 0 0 4px color-mix(in oklab, var(--layout-accent) 26%, transparent);
   pointer-events: none;
   transition: transform 80ms ease-out;
 }
@@ -1704,7 +1753,7 @@ export const LAYOUT_STYLES = `
   display: none;
   opacity: 0;
   pointer-events: none;
-  background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 36%, transparent);
 }
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone.is-top {
   clip-path: polygon(0 0, 100% 0, 50% 50%);
@@ -1737,7 +1786,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--layout-accent) 14%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 14%, transparent);
   opacity: .25;
   transition: opacity 70ms ease-out, background 70ms ease-out;
 }
@@ -1758,7 +1807,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="bottom"] .nl-pane-drop-diamond-part.is-bottom,
 .nl-root .nl-drop-indicator.is-pane-zone[data-highlight="kite"][data-direction="left"] .nl-pane-drop-diamond-part.is-left {
   opacity: 1;
-  background: color-mix(in srgb, var(--layout-accent) 36%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 36%, transparent);
 }
 
 /* Operation badge attached to the dragged ghost (body-level, like ghost). */
@@ -1770,12 +1819,12 @@ export const LAYOUT_STYLES = `
   pointer-events: none;
   padding: 4px 8px;
   border-radius: var(--layout-radius);
-  border: 1px solid color-mix(in srgb, var(--layout-accent, #111111) 55%, transparent);
-  background: var(--layout-tab-active, #e3e3e3);
-  color: var(--layout-fg, #111111);
+  border: 1px solid color-mix(in oklab, var(--layout-accent, oklch(0.1776 0 0)) 55%, transparent);
+  background: var(--layout-tab-active, oklch(0.9158 0 0));
+  color: var(--layout-fg, oklch(0.1776 0 0));
   font: 500 10px/1.25 var(--layout-font-family, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   white-space: nowrap;
-  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--layout-fg, #111111) 35%, transparent);
+  box-shadow: 0 6px 18px -8px color-mix(in oklab, var(--layout-fg, oklch(0.1776 0 0)) 35%, transparent);
 }
 
 /* Ghost lives on <body>, but pointer copies the active root's --layout-*
@@ -1794,16 +1843,16 @@ export const LAYOUT_STYLES = `
   height: 32px;
   padding: 0 12px;
   border-radius: var(--layout-radius, 10px);
-  border: 1px solid color-mix(in srgb, var(--layout-accent, #111111) 70%, transparent);
-  background: var(--layout-tab-active, #e3e3e3);
-  color: var(--layout-fg, #111111);
+  border: 1px solid color-mix(in oklab, var(--layout-accent, oklch(0.1776 0 0)) 70%, transparent);
+  background: var(--layout-tab-active, oklch(0.9158 0 0));
+  color: var(--layout-fg, oklch(0.1776 0 0));
   font: 500 var(--layout-font-size-sm, 11px)/1.3 var(--layout-font-family, ui-monospace, Menlo, monospace);
   text-transform: uppercase;
   letter-spacing: .04em;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--layout-fg, #111111) 35%, transparent);
+  box-shadow: 0 8px 24px -8px color-mix(in oklab, var(--layout-fg, oklch(0.1776 0 0)) 35%, transparent);
   opacity: .95;
 }
 .nl-drag-ghost.is-element {
@@ -1823,19 +1872,19 @@ export const LAYOUT_STYLES = `
   overflow: visible;
   opacity: .78;
   box-shadow: none;
-  filter: drop-shadow(0 14px 26px rgb(0 0 0 / .32));
+  filter: drop-shadow(0 14px 26px oklch(0 0 0 / 0.32));
   isolation: auto;
 }
 .nl-drag-ghost.is-element > .nl-pane,
 .nl-drag-ghost.is-element > .nl-pipe {
-  box-shadow: 0 14px 32px rgb(0 0 0 / .32);
+  box-shadow: 0 14px 32px oklch(0 0 0 / 0.32);
   pointer-events: none;
 }
 .nl-drag-ghost.is-detach {
   border-style: dashed;
-  border-color: var(--layout-accent, #111111);
-  background: color-mix(in srgb, var(--layout-accent, #111111) 18%, var(--layout-tab-active, #e3e3e3));
-  color: var(--layout-fg, #111111);
+  border-color: var(--layout-accent, oklch(0.1776 0 0));
+  background: color-mix(in oklab, var(--layout-accent, oklch(0.1776 0 0)) 18%, var(--layout-tab-active, oklch(0.9158 0 0)));
+  color: var(--layout-fg, oklch(0.1776 0 0));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1847,8 +1896,13 @@ export const LAYOUT_STYLES = `
   .nl-root .nl-pipe-strip-tab,
   .nl-root .nl-pipe-strip-add,
   .nl-root .nl-single-tab-group-chevron,
+  .nl-root .nl-single-tab-group-members,
+  .nl-root .nl-single-tab-proxy,
   .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-zone,
-  .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part { transition: none !important; }
+  .nl-root .nl-drop-indicator.is-pane-zone .nl-pane-drop-diamond-part {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 `;
 

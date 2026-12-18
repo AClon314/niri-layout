@@ -83,9 +83,9 @@
 
 当 `LayoutDoc.singleTabsBar=true`，嵌套 group pipe 的独立 strip 全部隐藏，只保留 root strip；此时 root strip 不是扁平 chip 列表，而是一棵**运行时可展开的嵌套分组树**（状态只在 mount runtime 的 `singleTabsCollapsed`，不改 doc、不进 undo）：
 
-- **分组视觉**：每个 pipe 一个彩色 `.nl-single-tab-group` 容器（`pipe.color` 优先，否则按 pipe id 稳定映射到调色板），带圆角色点 + 着色下划线/容器底色 + 胶囊分组头（标签、成员 pane 数 badge、展开箭头 `▾`）；展开后成员叶子沿用组色下划线，active 叶子加强底色/字重/`aria-current`/`is-active`，不只靠颜色表达。
-- **交互**：点击分组头**只切换展开/折叠**（不激活、不关闭设置、不改布局），折叠且包含 active pane 时显示 Firefox 式 `.nl-single-tab-proxy` active leaf；点击叶子沿用通用 strip 激活路径（focus + camera nearest + 关设置）；双击标题仍按 `titleDoubleClick`；分组头不触发中键关闭整组、不参与拖拽，避免误删空间 pipe。嵌套层级可独立展开/收起；全部展开时仍是一条可横向滚动的单行条带（strip 高度/几何不变）。
-- **可访问性**：分组头是原生 `<button aria-expanded aria-label="<label>, group, N panes[, contains active pane]">`，叶子 `role=tab` + `aria-selected`，唯一栏容器 `role=navigation` + aria-label；`forced-colors` 下保留下划线与 focus 轮廓；`prefers-reduced-motion` 关闭 chevron transition。完整 roving-focus/树语义留作后续增强。
+- **分组视觉**：每个 pipe 一个彩色 `.nl-single-tab-group` 容器（`pipe.color` 优先；否则以稳定 `pipe.id` 做 FNV-1a 种子生成 0–360 **OKLCH hue**，按主题亮度/彩度 `--_nl-group-l`/`--_nl-group-c` 生成 `oklch(L C H)`，不再映射固定 8 色调色板；hue 在重命名/激活/折叠重建后保持不变），带圆角色点 + 着色下划线/容器底色 + 胶囊分组头（标签、成员 pane 数 badge、展开箭头 `▾`）；展开后成员叶子沿用组色下划线，active 叶子加强底色/字重/`aria-current`/`is-active`，不只靠颜色表达。
+- **交互**：点击分组头切换展开/折叠（不激活布局），折叠且包含 active pane 时显示 Firefox 式 `.nl-single-tab-proxy` active leaf；点击叶子沿用通用 strip 激活路径（focus + camera nearest + 关设置）；双击标题仍按 `titleDoubleClick`；分组头不触发中键关闭整组。**拖拽**：分组头可作为 pipe 拖拽（按分组头左右侧锚定重排兄弟，拖到其他组成员上成为其子 pipe）；嵌套叶子按最近真实父 pipe + 叶子锚点解析（折叠 proxy 用其真实 `data-pipe-id`，不与外层 wrapper 混淆），微小拖动保持同父同序不会 ungroup 到 root；同槽位落点直接 no-op 不发命令。**长按**：在 pipe chip / 分组头 / pipeName 上按住不移动并松手（≥`longPressDuration`）打开对应 `.nl-pipe-settings`，不修改文档也不切换折叠；触摸长按后继续移动仍进入拖拽。**展开/折叠动画**：只给刚切换的 group 加 `data-single-tab-animate="expand|collapse"`，成员/proxy 使用 140–150ms opacity + 轻缩放/位移，chevron 旋转；遵循 `data-camera-motion="off"`（`setCameraAnimation(false)`）与 `prefers-reduced-motion`，不动 width/height、不影响滚动条。嵌套层级可独立展开/收起；全部展开时仍是一条可横向滚动的单行条带（strip 高度/几何不变）。
+- **可访问性（已落地部分）**：分组头是原生 `<button aria-expanded aria-controls=... aria-label="<label>, group, N panes[, contains active pane]">`，分组 wrapper 每次 mount 生成唯一 id（支持多实例/PiP 不冲突）；设置重建保存结构路径 + 文本选区恢复焦点，打开设置聚焦当前 embed tab，Esc/关闭把焦点还给对应分组头或 pipe 标签；同步 strip 重建时按 group/leaf/settings 描述符恢复焦点；drop line/indicator/hint 设 `aria-hidden`。已知遗留：单栏叶子仍 `role=tab` 嵌套在 `navigation` 而非合法 tablist/tree 复合模式，settings 嵌管 `scroll` 流仍用 tablist 语义，tabs 树/分隔条缺完整键盘与 roving 语义，拖拽无 live-region 播报——见下方 v0.2 可访问性审计。
 - **设置树分工**：唯一栏负责「导航/展开」；settings 的 `tabs` tree 负责「批量管理（勾选 Close selected、打开任意 group 设置、重命名等）」。
 
 ### 参考规范（官方/开发者资料）
@@ -124,7 +124,7 @@
 | 严重度 | 冲突（主 vs 从） | 现状/决定 |
 | --- | --- | --- |
 | 高 | 激活 pane 与 resize bbox 难以区分 | 已按 niri 核心回归：激活=accent 粗外 border；resize peer=虚线 bbox，active 侧保持实线；extend 对非 active 调整节点用朝向 active 的虚线渐变 |
-| 高 | 拖拽目标 pipe 背景涂在外层盒，含 strip 且超出滚动区 | 已修：`is-drop-target` 只作用 `.nl-pipe-body`（滚动视口）；demo 重复规则同样收窄 |
+| 高 | 拖拽目标 pipe 背景透明矩形 / body tint 语义含混 | 已再修：移除整块 `.nl-pipe-body` 9–10% tint；改用加粗 edge 插入线（caps+halo）+ X 菱形/楔形 + gap/空 pipe 指针旁文本 hint + `data-drop-*` 语义属性；forced-colors/reduced-motion 补齐 |
 | 高 | X 三层语义过于复杂，同轴/异轴只能靠猜 | 已收敛为两层：outer X 匹配父轴时用 edge 插入线重排/join（无额外 hint/overlay），不匹配时与 inner 菱形 union 新建嵌套 group pipe；高亮按同向 action 是否相同——相同（都 new pipe）亮整块 X 楔形，不同（内 new pipe/外 reorder）只亮内菱形 kite 小段（统一 accent 色，删除 green/purple drop tokens） |
 | 中 | 组合/解体重算宽度不记忆，横竖轴 token 互相误读 | 已统一：anchor 槽位 size 传播 + cross-axis clear + Ungroup 传播 pipe size |
 | 中 | 条带只能在底部，不能纵向靠左/右或横向靠顶 | 已加 `stripPosition`（继承/null 重置）+ inner rect 几何 + 管理器 `Strip:` 循环切换；splitter/indicator/drop 均用 `inner` |
@@ -224,3 +224,44 @@ flowchart LR
   B -->|Undo| A
   C -->|Undo| B
 ```
+
+
+## OKLCH / OKLab 色彩 token 体系（0.2 方向）
+
+- **实现现状**：DOM 三主题、shell-web、shell-codemirror、demo shell + blender mock + perf.html 的 CSS 颜色字面量已全部转为 **`oklch()` 作者色**，所有混合改为 **`color-mix(in oklab, ...)`**；扫描 `packages/{dom,shell-web,shell-codemirror,demo}/src` 与 `packages/demo/*.html` 的样式无 hex/rgb/hsl/`in srgb` 残留（demo mock 数据的 SVG fill 与 `layoutDoc.ts` 内嵌 srcdoc 内容数据除外）。`themes.spec.ts` 改为断言 OKLCH 序列化值，并允许 Chrome 将部分颜色序列化为 `lab(...)`。
+- **为什么用 oklch 作者 + oklab 混合**：OKLab 是感知均匀的笛卡尔空间，适合混合/透明过渡；OKLCH 是其柱坐标形式，固定 L/C 只转 hue 即可得到稳定、可读的随机组色。Tailwind CSS 在 v4 将所有 `color-mix()` 与 gradient 从 `in oklch` 改为 `in oklab`（<https://github.com/tailwindlabs/tailwindcss/pull/15201>），因为低彩度 neutral 在 oklch 下 hue 可能被视作 powerless 后与有色端混合产生 hue 漂移（Chromium issue <https://issues.chromium.org/issues/565837690>；Tailwind neutral hue `none` 讨论 <https://github.com/tailwindlabs/tailwindcss/issues/19830>）。
+- **浏览器 baseline**：oklch/oklab/color-mix/light-dark 为 Baseline 可用；相对颜色语法 `oklch(from var(--x) ...)` 自 2024-09 Baseline；本库按用户要求只考虑现代浏览器，不保留 hex/`@supports` 回退。
+- **组色随机种**：使用 `pipe.id`（稳定身份，label/color/顺序/尺寸变化都不改 id）做 FNV-1a 32-bit，取 `(hash % 3600) / 10` → 0–360° hue；主题定义 `--_nl-group-l`/`--_nl-group-c`，CSS `--nl-group-color: oklch(var(--_nl-group-l) var(--_nl-group-c) var(--nl-group-hue))`。显式 `Pipe.color` 仍以 `--nl-group-color` 内联覆盖；不持久化任何字段到 LayoutDoc。
+- **后续可继续**：三主题可再收窄为“种子色 + 派生私有 token”（减少重复的 tab-active/settings-active/splitter/resize-border 手写值）；neutral token hue 可用 `none` 替代 `0`；`@property` 不要把主题 token 注册为 `<color> + inherits:true`（`light-dark()` 在 computed-value 时解析会破坏局部主题）；如需 P3 宽色域，按 sRGB-safe token 基础再 `@media (color-gamut: p3)` 覆写，并显式 clamp chroma。
+- **参考**：web.dev “Color themes with Baseline CSS features” (<https://web.dev/articles/baseline-in-action-color-theme>)、CSS Color 5 (<https://www.w3.org/TR/css-color-5/>)、Tailwind PR #15201 (<https://github.com/tailwindlabs/tailwindcss/pull/15201>)、Chromium issue #565837690。
+
+## v0.2 可访问性审计（WAI-ARIA APG 对抗检索）
+
+**关键约束（APG/ARIA 1.2）**：
+- `role=tab` 的 children 是 presentational（子元素被扁平为文本），tab 内不能再放按钮/嵌套 tablist；`role=tablist` 的 required owned elements 只能是 tab，`+` 按钮/设置按钮混在 tablist 内不合法。
+- 嵌套 tablist 合法但强烈不建议；需要任意深度层级时应用 `tree`/`group`/`treeitem`（treeitem 不能包多个可交互按钮）或嵌套 disclosure（`button[aria-expanded][aria-controls]` + region）。settings `tabs tree` 行内同时有 checkbox/gear/focus/close 多个控件，更接近 `list`/`listitem` 或 treegrid，不能简单标成 treeitem。
+- 复合控件（tablist/tree/grid）需自己管理 roving tabindex 与方向键，每层独立命名（`aria-label`/`aria-labelledby`），非激活面板用 `hidden` 而非仅 opacity/visibility；不要用 `role=application`/焦点陷阱，也不要把可见的非激活 pane 对读屏隐藏。
+- 来源：WAI-ARIA APG Tabs (<https://www.w3.org/WAI/ARIA/apg/patterns/tabs/>)、Tree View (<https://www.w3.org/WAI/ARIA/apg/patterns/treeview/>)、Disclosure (<https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/>)、Chrome Modern Web Guidance Tabs (<https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs>)；ARIA 1.2 children presentational/required owned 规则。
+
+**本次已修**：
+- 设置面板重建（字段 radio/input、树折叠、复选、滚动/节拍器）保存 DOM 结构路径 + 文本选区，重建后恢复焦点；打开设置聚焦 active embed tab；Esc/关闭在焦点原本位于 settings 内时还给对应分组头/pipe 标签/active pane；`applyDoc` 不再在焦点已恢复于 settings 内时抢回 pane。
+- 单栏 strip 重建按分组头/叶子/proxy/settings label 描述符恢复焦点；分组头加唯一 mount-local id + `aria-controls`；同一 Lang 清除待动画标记；drop visuals `aria-hidden`。
+- 根设置链接改为真正 `<button type=button>`（非 `<a href="#">`），避免 UA link 蓝/下划线语义。
+
+**v0.2.0 建议优先补**：
+1. **单栏语义二选一**：推荐「递归 disclosure 分组 + 叶子按钮 `aria-current="true"`（或 `aria-pressed`），容器 nav/group 命名」；若坚持 tab 模型，需实现 APG tabs（每层独立 tablist/label、roving tabindex、Arrow/Home/End、`aria-controls` 双向 `id`、非激活 `hidden`/`tabpanel`），并且分组头不能放在 tablist 内。当前 `role=tab` 叶子 + `role=navigation` 是无效结构。
+2. **设置嵌管 flow 双模式**：`flow=scroll` 用 navigation 列表/按钮 + `aria-current`（这些是滚动锚点不是互斥 tab），`flow=tabs` 才用 APG tablist/tab/tabpanel + roving focus + hidden；为每个 tab/panel 生成唯一 id 并关联 `aria-controls`/`aria-labelledby`。settings `tabs tree` 改用 `list/listitem`（或 treegrid 若保留多控件）并给展开按钮 `aria-controls`、每组补完整标签。
+3. **分隔条键盘**：settings/document splitters 目前 `role=separator` 但不可键盘操作；按 APG Window Splitter 加 `tabindex=0`、`aria-orientation`、`aria-valuenow/min/max`（或 valuetext）、Arrow 调整/Home/End、恢复焦点，或提供等价键盘按钮并降级 role。
+4. **面板/根命名**：pane 用 `aria-labelledby` 绑定可见 `.nl-pane-title`/title slot id（多实例唯一前缀），root pipe 不要用内部 layer id 作 aria-label；strip 按 flow 选择 tablist 或普通导航按钮；pane 激活状态用 `data-pane-active` + `aria-current` 仅用于导航语义。
+5. **拖拽可访问性**：拖拽时更新一个 polite `role=status` live region 播报解析后的动作/目标/插入位置；为键盘提供 group/join/detach/hoist 明确动作与说明（已有 Alt+Shift 移动与 Alt resize）；drop hint 保持 `aria-hidden`。
+6. **测试**：增加 Playwright ariaSnapshot/DOM 语义测试，覆盖 id/aria-controls 解析、键盘 roving、焦点保持/恢复、多实例（主窗 + PiP）id 唯一、forced-colors/reduced-motion；不引入重依赖（可选 dev-only axe，但非必须）。
+
+## v0.2 架构对抗评审摘要（flat model / renderer / API）
+
+- 多 agent 审查结论：**持久化模型保持现状（flat `nodes` map + `Pipe.children: NodeId[]` 有序边）即可，不要持久化 `parentId`/`index`**（会造成每次移动重写兄弟 index 的 diff 膨胀与双写不变量）；真正需要平铺的是**派生层**：
+  - 导出 core 缓存的 `LayoutIndex`（现私有 `TreeIndex` 能力公开：parent/index/layerOf/preorder/subtree/panes/pipes），让 TUI、shell API、navigate/operations 共用，不再各自递归。
+  - Geometry 的 `NodeBox` 改子节点存 id + 每层一个 flat `boxes: Record<NodeId, NodeBox>`（当前 `root/children` 递归 + `LayerGeometry.boxes/panes` 双份），渲染器用 preorder 列表迭代而不是递归。
+  - 新增 renderer-neutral 的 `LayoutView`/`ViewNode[]` 扁平语义快照（`id, kind, parentId, depth, box, visible, active, title, role, state, slots`）与 `ViewState` reducer（scroll offsets/settings/fill/expand/collapsed 等 runtime）；DOM 适配器映射到元素并继续保留现有丰富 DOM slots/hooks，TUI 用同一 `ViewNode[]` 渲染字符/面板。共享 **语义/identity/命令/keymap/action plan/几何意图**，不强行共享像素布局、主题选择、hit-test、编辑器/IME；TUI 用字符单元 + 简化视觉，DOM 保留完整 ARIA/富控件能力。
+  - 公共 API 收窄：core 去重导出（`scrollPlanForPane` 别名、导出内部 reducer helpers、`planPipeExpand` 双版本、`set-pipe-*` 7 组歧义 null/inherit 语义可合并为 tagged trait patch、`insert-nodes` raw escape hatch 内部化、runtime `scroll` 与 undoable command 分界）；DOM 把 `MountOptions` 拆渲染 chrome/runtime/interaction，去掉 `PaneHeaderContext` 别名、把内部 scheduler/scroller/interactions 从包根移除，提供稳定 `data-nl-part` 选择器与更窄 hook context（`renderStripChip` 给内部 content slot 而非整个 button），`paneClass` 改为自动 `data-pane-type`；shell API 删除 legacy 别名/统一 target grammar/结构化错误并由 core projections 提供数据。
+  - 代码简化优先：`mount.ts` ~4900 行拆 settings/fields/strip/focus/overlay 模块并 data-driven field table + 局部重建；`pointer.ts` ~2900 行拆 drag/resize/keyboard/wheel/touch 并把 settings 内重复 drag/drop/double-click/autoscroll 与文档手势共享；~75 token × 3 主题字典改种子+派生私有 token，移除 `copyRootVars`/`copySettingsGhostVars` 全量 computed style 拷贝（通过统一 token scope 继承，统一 `--nl-group-color` 去掉 `--group-color` 别名与 `cssColor` 魔改）。
+  - 平台能力抽象：capabilities（pointer/richTitle/images/nativeFullscreen/measurement）单点解析；DOM 专属 fill-web/settings/iframe/shell inspector 走 capability gate，不强迫 TUI 假装实现；新功能先在 TUI 语义层/无头 snapshot 测试跑通再让 DOM 丰富呈现。
