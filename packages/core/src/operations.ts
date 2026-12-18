@@ -92,10 +92,8 @@ export function rootBranchInsertIndex(
 export interface PaneInsertionPlan {
   /** Pipe whose inherited `newPaneType` trait selects the default pane kind. */
   traitPipeId: NodeId;
-  /** Pipe receiving `insert-pane`, or the root receiving the wrapper pipe. */
+  /** Pipe receiving `insert-pane` (direct root insertion — no wrapper pipe). */
   parentId: NodeId;
-  /** True when a fresh vertical wrapper pipe is needed around the new pane. */
-  wrapNewPipe: boolean;
   index: number;
 }
 
@@ -103,8 +101,9 @@ export interface PaneInsertionPlan {
  * Pure insertion planning shared by Web main, pop-out windows and TUI:
  * - explicit target pipe → append directly into that pipe;
  * - active pane inside a nested pipe → insert after it;
- * - active pane directly in root / no pane → wrap in a fresh vertical pipe
- *   under root (after the active root branch when present).
+ * - active pane directly in root / no pane → insert a direct pane into root
+ *   (after the active root slot when present). New panes no longer need a
+ *   wrapper pipe; cross-axis size lets every root child resize its own height.
  */
 export function planPaneInsertion(
   doc: LayoutDoc,
@@ -118,7 +117,6 @@ export function planPaneInsertion(
     return {
       traitPipeId: target.id,
       parentId: target.id,
-      wrapNewPipe: false,
       index: target.children.length,
     };
   }
@@ -136,14 +134,12 @@ export function planPaneInsertion(
     return {
       traitPipeId: root.id,
       parentId: root.id,
-      wrapNewPipe: true,
       index,
     };
   }
   return {
     traitPipeId: owner.id,
     parentId: owner.id,
-    wrapNewPipe: false,
     index: position ? position.index + 1 : owner.children.length,
   };
 }
@@ -166,7 +162,6 @@ export function insertionCommands(
       { type: "focus-pane", paneId: pane.id },
     ];
   }
-  if (plan.wrapNewPipe) return [];
   return [
     { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
     { type: "focus-pane", paneId: pane.id },

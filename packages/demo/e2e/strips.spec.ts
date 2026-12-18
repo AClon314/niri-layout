@@ -265,7 +265,7 @@ test("strip + separator shadow appears only when the tabs actually overflow", as
   await clearLayout(page);
   await page.keyboard.press("Alt+t");
   await page.keyboard.press("Alt+t");
-  const pipe = page.locator(".nl-layer.is-active .nl-pipe:not(.is-root)").first();
+  const pipe = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
   const strip = pipe.locator(":scope > .nl-pipe-strip");
   const add = strip.locator(".nl-pipe-strip-add");
   await expect(strip).toBeVisible();
@@ -363,22 +363,35 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
       };
     });
 
-  // First pane: a single half-width column, no strip / tabs.
+  // First pane: a direct root pane (no wrapper pipe), half-width column and
+  // full 100cqmin height in the landscape viewport.
   await page.keyboard.press("Alt+t");
   await page.waitForTimeout(120);
   const one = await inspect();
   expect(one.rootChildren).toHaveLength(1);
-  expect(one.pipes).toHaveLength(1);
-  expect(one.pipes[0]!.flowAxis).toBe("y");
-  expect(one.pipes[0]!.children).toHaveLength(1);
-  expect(one.pipes[0]!.strips).toBe(0);
-  expect(one.pipes[0]!.chips).toBe(0);
-  // Default width ≈ half the horizontal root viewport; pane fills the group.
-  const ratio = one.pipes[0]!.width / one.layerWidth;
+  expect(one.rootKinds).toEqual(["pane"]);
+  expect(one.pipes).toHaveLength(0);
+  const ratio = one.paneWidth / one.layerWidth;
   expect(ratio).toBeGreaterThan(0.45);
   expect(ratio).toBeLessThan(0.52);
-  const scrollPad = await page.evaluate(() => window.__niriDemo.handle.options.scrollPadding);
-  expect(one.paneWidth).toBeCloseTo(one.pipes[0]!.width - scrollPad * 2, 0);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const paneId = (doc.nodes.root as { children: string[] }).children[0]!;
+      const paneBox = window.__niriDemo.handle.geometry.byId.get(paneId)!;
+      const rootBox = window.__niriDemo.handle.geometry.byId.get("root")!;
+      return { paneHeight: paneBox.height, innerHeight: rootBox.inner.height };
+    }),
+  ).toEqual({ paneHeight: expect.any(Number), innerHeight: expect.any(Number) });
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const paneId = (doc.nodes.root as { children: string[] }).children[0]!;
+      const paneBox = window.__niriDemo.handle.geometry.byId.get(paneId)!;
+      const rootBox = window.__niriDemo.handle.geometry.byId.get("root")!;
+      return Math.abs(paneBox.height - rootBox.inner.height) < 1;
+    }),
+  ).toBe(true);
   // Width is stable: no content-measurement shrink loop.
   await page.waitForTimeout(550);
   const laterWidth = await page.evaluate(
@@ -389,21 +402,14 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   );
   expect(laterWidth).toBeCloseTo(one.paneWidth, 1);
 
-  // Second pane joins the same column → now it is a tab group with a strip.
+  // Second pane also appends directly into root — no wrapper pipe or strip.
   await page.keyboard.press("Alt+t");
   await page.waitForTimeout(150);
   const two = await inspect();
-  expect(two.pipes).toHaveLength(1);
-  expect(two.pipes[0]!.children).toHaveLength(2);
-  expect(two.pipes[0]!.strips).toBe(1);
-  expect(two.pipes[0]!.chips).toBe(2);
-  expect(two.pipes[0]!.label).toMatch(/^Group \d+$/);
-  await expect(
-    page.locator(`.nl-pipe[data-node-id="${two.pipes[0]!.id}"] > .nl-pipe-strip .nl-pipe-strip-label`),
-  ).toHaveText(two.pipes[0]!.label!);
+  expect(two.rootChildren).toHaveLength(2);
+  expect(two.rootKinds).toEqual(["pane", "pane"]);
+  expect(two.pipes).toHaveLength(0);
 
-  // Removing one pane back to a singleton auto-ungroups the surviving pane
-  // directly into the root (no wrapper pipe / tabs remain).
   await page.keyboard.press("Alt+q");
   await page.waitForTimeout(150);
   const backToOne = await inspect();
@@ -411,11 +417,11 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   expect(backToOne.rootKinds).toEqual(["pane"]);
   expect(backToOne.pipes).toHaveLength(0);
 
-  // Fresh clear: Pipe + adds a vertical singleton group (no strip), ~half width;
+  // Fresh clear: Pipe + still creates an explicit vertical singleton group;
   // adding another pipe gives two independent groups side by side in root.
   await clearLayout(page);
   await page.waitForTimeout(150);
-  await page.keyboard.press("Alt+t");
+  await page.keyboard.press("Alt+Shift+t");
   await page.waitForTimeout(150);
   await page.keyboard.press("Alt+Shift+t");
   await page.waitForTimeout(300);
@@ -488,6 +494,50 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
     }),
   ).toEqual({ bg: "rgb(230, 208, 164)", color: "rgb(59, 51, 34)" });
   await page.keyboard.press("Escape");
+});
+
+test("drag hint follows the current theme instead of a fixed dark badge", async ({ page }) => {
+  await open(page);
+  const root = page.locator(".nl-root");
+  await expect(root).toHaveAttribute("data-theme", "day");
+  const sourceHeader = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  const target = (await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox())!;
+  const dragToGroup = async () => {
+    await page.mouse.move(sourceHeader.x + 20, sourceHeader.y + sourceHeader.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sourceHeader.x + 36, sourceHeader.y + sourceHeader.height / 2 + 6, { steps: 3 });
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.78, { steps: 12 });
+    const hint = page.locator(".nl-drop-hint");
+    await expect(hint).toHaveCount(1);
+    return hint;
+  };
+  const dayHint = await dragToGroup();
+  expect(await dayHint.getAttribute("data-theme")).toBe("day");
+  expect(
+    await dayHint.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { bg: style.backgroundColor, color: style.color };
+    }),
+  ).toEqual({ bg: "rgb(227, 227, 227)", color: "rgb(17, 17, 17)" });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
+
+  const themeButton = page.locator('#actions button[data-action="theme"]');
+  for (let i = 0; i < 6 && (await root.getAttribute("data-theme")) !== "warm"; i += 1) {
+    await themeButton.click();
+    await page.waitForTimeout(140);
+  }
+  await expect(root).toHaveAttribute("data-theme", "warm");
+  const warmHint = await dragToGroup();
+  expect(await warmHint.getAttribute("data-theme")).toBe("warm");
+  expect(
+    await warmHint.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { bg: style.backgroundColor, color: style.color };
+    }),
+  ).toEqual({ bg: "rgb(230, 208, 164)", color: "rgb(59, 51, 34)" });
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
 });
 
 test("touch: tap, swipe, long-press drag, pane header drag and splitter resize", async ({

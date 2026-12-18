@@ -106,6 +106,13 @@ describe("max-length inherited trait", () => {
     expect(resolveMaxLengthPx("100vw", 360, OPTIONS)).toBe(800);
     expect(resolveMaxLengthPx("50vh", 360, OPTIONS)).toBe(300);
     expect(resolveMaxLengthPx("320px", 360, OPTIONS)).toBe(320);
+    expect(
+      resolveMaxLengthPx("100cqmin", 360, OPTIONS, { width: 800, height: 600 }),
+    ).toBe(600);
+    expect(
+      resolveMaxLengthPx("100cqmax", 360, OPTIONS, { width: 800, height: 600 }),
+    ).toBe(800);
+    expect(resolveMaxLengthPx("50cqmin", 360, OPTIONS, { width: 500, height: 300 })).toBe(150);
     expect(resolveMaxLengthPx(null, 360, OPTIONS)).toBe(Number.POSITIVE_INFINITY);
     expect(resolveMaxLengthPx(undefined, 360, OPTIONS)).toBe(360);
   });
@@ -123,6 +130,11 @@ describe("max-length inherited trait", () => {
 
     const unlimited = computeGeometry(docWith(null, 2000), OPTIONS);
     expect(unlimited.byId.get("col")!.width).toBe(2000);
+
+    // Container units resolve against the parent visible box (800×580 after
+    // the root strip): cqmin caps by height, cqmax by width.
+    expect(computeGeometry(docWith("100cqmin", 2000), OPTIONS).byId.get("col")!.width).toBe(580);
+    expect(computeGeometry(docWith("100cqmax", 2000), OPTIONS).byId.get("col")!.width).toBe(800);
   });
 
   test("percentage is relative to each parent's current inner length", () => {
@@ -171,6 +183,12 @@ describe("max-length inherited trait", () => {
     expect(
       validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "none" as never }),
     ).toContain("CSS length");
+    expect(
+      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "100cqmin" }),
+    ).toBeNull();
+    expect(
+      validateCommand(doc, { type: "set-pipe-max-length", pipeId: "root", maxLength: "100cqmax" }),
+    ).toBeNull();
     const unlimited = applyCommand(doc, {
       type: "set-pipe-max-length",
       pipeId: "root",

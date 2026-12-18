@@ -648,10 +648,77 @@ describe("pipe group strips", () => {
     expect(g.contentHeight).toBe(640);
     expect(g.overflowX).toBe(false);
     expect(g.overflowY).toBe(false);
-    expect(a).toMatchObject({ x: 10, y: 10, width: 155, height: 640 });
-    expect(b).toMatchObject({ x: 175, y: 10, width: 155, height: 640 });
+    // Unsized panes default to 100cqmin of this 320×640 inner box → 320 tall.
+    expect(a).toMatchObject({ x: 10, y: 10, width: 155, height: 320 });
+    expect(b).toMatchObject({ x: 175, y: 10, width: 155, height: 320 });
   });
 });
+
+
+  test("cross-axis size is independent: 100cqmin default, numeric, CSS and fill", () => {
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            { kind: "pane", id: "dflt" },
+            { kind: "pane", id: "num", crossSize: 220 },
+            { kind: "pane", id: "pct", crossSize: "50%" },
+            { kind: "pane", id: "fill", crossSize: "fill" },
+            {
+              kind: "pipe",
+              id: "col",
+              flowAxis: "y",
+              size: 300,
+              children: [{ kind: "pane", id: "inner" }],
+            },
+          ],
+        },
+      }],
+    });
+    const geometry = computeGeometry(doc, OPTIONS);
+    const root = geometry.byId.get("root")!;
+    const rootCross = root.inner.height; // 660
+    // Landscape root: 100cqmin of the visible inner box = full height.
+    expect(geometry.byId.get("dflt")!.height).toBe(rootCross);
+    expect(geometry.byId.get("num")!.height).toBe(220);
+    expect(geometry.byId.get("pct")!.height).toBe(rootCross * 0.5);
+    expect(geometry.byId.get("fill")!.height).toBe(rootCross);
+    // Vertical pipe keeps full-width cross-axis default for its panes.
+    expect(geometry.byId.get("col")!.width).toBe(300);
+    expect(geometry.byId.get("inner")!.width).toBe(300);
+    // Cross-axis shrink leaves the box aligned at the top/start, not stretched.
+    expect(geometry.byId.get("num")!.y).toBe(root.inner.y);
+    expect(geometry.byId.get("num")!.y + geometry.byId.get("num")!.height).toBeLessThan(
+      root.inner.y + rootCross,
+    );
+
+    // Narrow horizontal pipe: 100cqmin caps by width, not height.
+    const narrow = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [{
+            kind: "pipe",
+            id: "row",
+            flowAxis: "x",
+            size: 320,
+            children: [{ kind: "pane", id: "a" }, { kind: "pane", id: "b", crossSize: 180 }],
+          }],
+        },
+      }],
+    });
+    const narrowGeo = computeGeometry(narrow, OPTIONS);
+    expect(narrowGeo.byId.get("a")!.height).toBe(320);
+    expect(narrowGeo.byId.get("b")!.height).toBe(180);
+    expect(narrowGeo.byId.get("row")!.contentHeight).toBe(640);
+  });
 
 describe("nested pipes", () => {
   test("an inner pipe fills the cross axis of its parent and accounts for its own strip", () => {

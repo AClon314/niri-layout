@@ -6,6 +6,7 @@
  * Zero runtime dependencies, no DOM access, runs in Node / Bun / workers.
  */
 export {
+  DEFAULT_CROSS_SIZE,
   DEFAULT_MAX_LENGTH,
   DEFAULT_NEW_PANE_TYPE,
   DEFAULT_RESIZE_MODE,
@@ -58,6 +59,7 @@ export {
   type LayerStyle,
   type LayoutDoc,
   type LayoutNode,
+  type CrossSize,
   type MaxLength,
   type NodeId,
   type NodeInput,
@@ -110,6 +112,7 @@ export {
   pipeSizeOf,
   resolveMaxLengthPx,
   planPipeExpand,
+  planPipeExpandOverrides,
   scrollPlanForNode,
   scrollPlanForPane,
   slotOffsetInPipe,

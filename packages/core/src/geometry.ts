@@ -26,6 +26,7 @@
  * laid out inside the remaining box.
  */
 import {
+  DEFAULT_CROSS_SIZE,
   DEFAULT_MAX_LENGTH,
   getLayer,
   getNode,
@@ -82,7 +83,8 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOptions = {
 /**
  * Resolve a `maxLength` token to pixels along a parent's visible flow-axis
  * extent. `null` means unlimited and returns `Infinity`; percentages use
- * `parentExtent`; viewport units use the layout viewport size. Unknown/omitted
+ * `parentExtent`; cqmin/cqmax use optional container box (parent visible box);
+ * viewport units use the layout viewport size. Unknown/omitted
  * values (including `undefined` = inherit) fall back to the schema default
  * (`100%`).
  */
@@ -90,10 +92,13 @@ export function resolveMaxLengthPx(
   value: MaxLength | null | undefined,
   parentExtent: number,
   optionsInput: Partial<LayoutOptions> = {},
+  container?: { width: number; height: number },
 ): number {
   if (value === null) return Number.POSITIVE_INFINITY;
   const token = typeof value === "string" && isMaxLengthValue(value) ? value : DEFAULT_MAX_LENGTH;
   const options = defaultLayoutOptions(optionsInput);
+  const cqWidth = Math.max(0, container?.width ?? parentExtent);
+  const cqHeight = Math.max(0, container?.height ?? parentExtent);
   if (token === "0") return 0;
   const match = /^(\d+(?:\.\d+)?|\.\d+)([a-z%]+)$/.exec(token);
   if (!match) return Math.max(0, parentExtent);
@@ -109,6 +114,8 @@ export function resolveMaxLengthPx(
   }
   if (unit === "vmin") return (Math.min(options.viewportWidth, options.viewportHeight) * amount) / 100;
   if (unit === "vmax") return (Math.max(options.viewportWidth, options.viewportHeight) * amount) / 100;
+  if (unit === "cqmin") return (Math.min(cqWidth, cqHeight) * amount) / 100;
+  if (unit === "cqmax") return (Math.max(cqWidth, cqHeight) * amount) / 100;
   return Math.max(0, parentExtent);
 }
 
@@ -220,6 +227,8 @@ export interface GeometryOverrides {
    * min/max clamps and `size` resolution; used by temporary expansion.
    */
   sizes?: Record<NodeId, number>;
+  /** Exact extents (px) perpendicular to each node's parent flow axis. */
+  crossSizes?: Record<NodeId, number>;
 }
 
 export function computeGeometry(
@@ -568,15 +577,24 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       const child = doc.nodes[childId];
       if (!child) continue;
       if (childId === activeId) {
-        const maxExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options);
+        const maxExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, visible);
         const extent =
           Number.isFinite(maxExtent) && maxExtent < innerFlow
             ? Math.max(minExtent(child, axis, options), maxExtent)
             : innerFlow;
-        const activeBox =
+        const activeCross = resolveNodeCrossExtent(
+          doc,
+          child,
+          axis,
+          inner,
+          options,
+          measurement,
+          overrides,
+        );
+        const activeBox: Rect =
           axis === "x"
-            ? { ...inner, width: extent }
-            : { ...inner, height: extent };
+            ? { x: inner.x, y: inner.y, width: extent, height: activeCross }
+            : { x: inner.x, y: inner.y, width: activeCross, height: extent };
         const rendered = layoutNode({
           doc,
           node: child,
@@ -610,6 +628,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     return nodeBox;
   }
 
+  const maxChildExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options, visible);
   type Entry = { node: LayoutNode; mode: SizeMode; fixed: number; intrinsic: number; extent: number };
   const entries: Entry[] = [];
   for (const childId of pipe.children) {
@@ -625,7 +644,15 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       fixed = Math.max(0, forced);
     } else {
       mode = resolveSizeMode(node);
-      fixed = mode === "fixed" ? clampSize(typeof node.size === "number" ? node.size : 0, node, options) : 0;
+      fixed =
+        mode === "fixed"
+          ? clampFlowSize(
+              typeof node.size === "number" ? node.size : 0,
+              node,
+              options,
+              Number.isFinite(maxChildExtent) ? Math.max(options.maxPipeSize, maxChildExtent) : undefined,
+            )
+          : 0;
       if (node.size === undefined && axis === "x") {
         // niri-style default column width: ~50% of the parent viewport, so two
         // columns + one gap fill the view exactly and more columns scroll.
@@ -647,7 +674,6 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const available = innerFlow - gapTotal - fixedAndFit;
   const fillExtent = fillCount > 0 ? Math.max(0, available / fillCount) : 0;
 
-  const maxChildExtent = resolveMaxLengthPx(traits.maxLength, maxLengthReference, options);
   for (const entry of entries) {
     if (entry.mode === "fixed") entry.extent = entry.fixed;
     else if (entry.mode === "fit") entry.extent = entry.intrinsic;
@@ -698,13 +724,21 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   };
   byId.set(pipe.id, nodeBox);
 
-  const crossSize = axis === "x" ? inner.height : inner.width;
   let cursor = 0;
   for (const entry of entries) {
+    const childHeightOrWidth = resolveNodeCrossExtent(
+      doc,
+      entry.node,
+      axis,
+      inner,
+      options,
+      measurement,
+      overrides,
+    );
     const childBox: Rect =
       axis === "x"
-        ? { x: inner.x + cursor, y: inner.y, width: entry.extent, height: crossSize }
-        : { x: inner.x, y: inner.y + cursor, width: crossSize, height: entry.extent };
+        ? { x: inner.x + cursor, y: inner.y, width: entry.extent, height: childHeightOrWidth }
+        : { x: inner.x, y: inner.y + cursor, width: childHeightOrWidth, height: entry.extent };
     const child = layoutNode({
       doc,
       node: entry.node,
@@ -821,10 +855,58 @@ function resolveSizeMode(node: LayoutNode): SizeMode {
   return "fit";
 }
 
-function clampSize(value: number, node: LayoutNode, options: LayoutOptions): number {
-  const min = node.kind === "pipe" ? (node.minSize ?? options.minPipeSize) : options.minPaneHeight;
-  const max = node.kind === "pipe" ? options.maxPipeSize : Number.POSITIVE_INFINITY;
+function clampFlowSize(
+  value: number,
+  node: LayoutNode,
+  options: LayoutOptions,
+  maxOverride?: number,
+): number {
+  const min =
+    node.kind === "pipe" ? (node.minSize ?? options.minPipeSize) : options.minPaneHeight;
+  const max = maxOverride ?? (node.kind === "pipe" ? options.maxPipeSize : Number.POSITIVE_INFINITY);
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Resolve a child's cross-axis extent (perpendicular to its parent's flow).
+ * Defaults: horizontal parent → `100cqmin` of the parent visible box (full
+ * height in landscape, min-dimension in portrait); vertical parent → `fill`
+ * (full width). Explicit values override; numeric/cq tokens let individual
+ * root children resize their height without wrapping in a nested pipe.
+ */
+function resolveNodeCrossExtent(
+  doc: LayoutDoc,
+  node: LayoutNode,
+  parentAxis: Axis,
+  parentVisible: Rect,
+  options: LayoutOptions,
+  measurement: Measurement,
+  overrides: GeometryOverrides,
+): number {
+  const crossAxis: Axis = parentAxis === "x" ? "y" : "x";
+  const parentCross = crossAxis === "x" ? parentVisible.width : parentVisible.height;
+  const forced = overrides.crossSizes?.[node.id];
+  const min = Math.min(minExtent(node, crossAxis, options), parentCross);
+  if (typeof forced === "number" && Number.isFinite(forced)) {
+    return Math.max(0, forced);
+  }
+  const raw = node.crossSize;
+  let value: number;
+  if (raw === undefined) {
+    value =
+      parentAxis === "x"
+        ? resolveMaxLengthPx(DEFAULT_CROSS_SIZE, parentCross, options, parentVisible)
+        : parentCross;
+  } else if (typeof raw === "number") {
+    value = raw;
+  } else if (raw === "fill") {
+    value = parentCross;
+  } else if (raw === "fit") {
+    value = intrinsicExtent(doc, node, crossAxis, options, measurement);
+  } else {
+    value = resolveMaxLengthPx(raw, parentCross, options, parentVisible);
+  }
+  return Math.min(parentCross, Math.max(min, Math.max(0, value)));
 }
 
 /** Extent a node needs along `axis` when it is `"fit"`. */
@@ -914,11 +996,11 @@ function minExtent(node: LayoutNode, axis: Axis, options: LayoutOptions): number
  * the document is never mutated — geometry consumes the returned overrides via
  * `computeGeometry(doc, options, measurement, { sizes })`.
  */
-export function planPipeExpand(
+export function planPipeExpandOverrides(
   doc: LayoutDoc,
   targetId: NodeId,
   optionsInput: Partial<LayoutOptions> = {},
-): Record<NodeId, number> {
+): GeometryOverrides {
   const target = doc.nodes[targetId];
   if (!target || target.kind !== "pipe") return {};
   const path = pathOf(doc, targetId);
@@ -930,6 +1012,7 @@ export function planPipeExpand(
   const options = defaultLayoutOptions(optionsInput);
   const header = options.headerSize;
   const sizes: Record<NodeId, number> = {};
+  const crossSizes: Record<NodeId, number> = {};
   const rootBox = {
     width: Math.max(0, options.viewportWidth - options.padding * 2),
     height: Math.max(0, options.viewportHeight - options.padding * 2),
@@ -964,6 +1047,7 @@ export function planPipeExpand(
     const extent = parent.flowAxis === "x" ? inner.width : inner.height;
     const childId = path[index]!;
     sizes[childId] = extent;
+    crossSizes[childId] = parent.flowAxis === "x" ? inner.height : inner.width;
     const childBox =
       parent.flowAxis === "x"
         ? { width: extent, height: inner.height }
@@ -981,7 +1065,7 @@ export function planPipeExpand(
     }
   }
   const targetRecord = boxes.get(targetId);
-  if (!targetRecord) return sizes;
+  if (!targetRecord) return { sizes, crossSizes };
 
   // Recurse inside the target: every descendant edge fills its own parent.
   type Visit = { pipe: Pipe; record: BoxRecord; seen: Set<NodeId> };
@@ -997,6 +1081,7 @@ export function planPipeExpand(
       const child = doc.nodes[childId];
       if (!child) continue;
       sizes[childId] = extent;
+      crossSizes[childId] = current.pipe.flowAxis === "x" ? inner.height : inner.width;
       if (child.kind === "pipe") {
         const childBox =
           current.pipe.flowAxis === "x"
@@ -1014,7 +1099,16 @@ export function planPipeExpand(
       }
     }
   }
-  return sizes;
+  return { sizes, crossSizes };
+}
+
+/** Flow-axis-only expand plan (kept for callers that only need `sizes`). */
+export function planPipeExpand(
+  doc: LayoutDoc,
+  targetId: NodeId,
+  optionsInput: Partial<LayoutOptions> = {},
+): Record<NodeId, number> {
+  return planPipeExpandOverrides(doc, targetId, optionsInput).sizes ?? {};
 }
 
 /** Extent a node currently occupies along its parent's flow axis. */

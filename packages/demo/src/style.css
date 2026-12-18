@@ -675,7 +675,6 @@ body {
   --layout-min-pane-width: 150px;
   --layout-min-pane-height: 110px;
   --layout-min-pipe-size: 200px;
-  --layout-max-pipe-size: 1200px;
 }
 
 #layout {

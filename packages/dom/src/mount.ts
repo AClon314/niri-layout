@@ -23,7 +23,7 @@ import {
   isRootPipe,
   layerOfNode,
   layerOfRootPipe,
-  planPipeExpand,
+  planPipeExpandOverrides,
   nodeDisplayTitle,
   resolveMaxLengthPx,
   resolvePipeTraits,
@@ -531,7 +531,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   let cameraAnimFrame = 0;
   let cameraTracks: { scroller: HTMLElement; fromLeft: number; fromTop: number; toLeft: number; toTop: number }[] = [];
 
-  let preview: Record<NodeId, number> | null = null;
+  let preview: {
+    sizes: Record<NodeId, number>;
+    crossSizes: Record<NodeId, number>;
+  } | null = null;
   let measure = measureOptions(container, userOptions);
   let geometry = computeGeometry(currentDoc, measure, measurement);
   let destroyed = false;
@@ -660,10 +663,16 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (!preview) return currentDoc;
     let changed = false;
     const nodes: Record<NodeId, LayoutDoc["nodes"][NodeId]> = { ...currentDoc.nodes };
-    for (const [id, size] of Object.entries(preview)) {
+    const ids = new Set([...Object.keys(preview.sizes), ...Object.keys(preview.crossSizes)]);
+    for (const id of ids) {
       const node = currentDoc.nodes[id];
       if (!node) continue;
-      nodes[id] = { ...node, size };
+      const next = { ...node } as LayoutDoc["nodes"][NodeId];
+      const size = preview.sizes[id];
+      const crossSize = preview.crossSizes[id];
+      if (size !== undefined) next.size = size;
+      if (crossSize !== undefined) next.crossSize = crossSize;
+      nodes[id] = next;
       changed = true;
     }
     return changed ? { ...currentDoc, nodes } : currentDoc;
@@ -727,7 +736,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       children: [nodeId],
     };
     const nodesCopy: Record<NodeId, LayoutDoc["nodes"][NodeId]> = { ...currentDoc.nodes };
-    nodesCopy[nodeId] = { ...node, size: viewportHeight };
+    nodesCopy[nodeId] = { ...node, size: viewportHeight, crossSize: "fill" };
     nodesCopy[wrapperId] = wrapper;
     const layer = layerOfNode(currentDoc, nodeId);
     const fsDoc: LayoutDoc = {
@@ -763,22 +772,22 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (destroyed) return;
     if (ownsContainerLabel) container.setAttribute("aria-label", t("dom.root.ariaLabel"));
     measure = measureOptions(container, userOptions);
-    let expandedSizes: Record<NodeId, number> | null = null;
+    let expandedOverrides: { sizes?: Record<NodeId, number>; crossSizes?: Record<NodeId, number> } | null = null;
     if (expandedPipeId) {
       const node = currentDoc.nodes[expandedPipeId];
       if (!node || node.kind !== "pipe" || isRootPipe(currentDoc, expandedPipeId)) {
         expandedPipeId = null;
       } else {
-        const plan = planPipeExpand(currentDoc, expandedPipeId, measure);
-        if (Object.keys(plan).length === 0) expandedPipeId = null;
-        else expandedSizes = plan;
+        const plan = planPipeExpandOverrides(currentDoc, expandedPipeId, measure);
+        if (!plan.sizes || Object.keys(plan.sizes).length === 0) expandedPipeId = null;
+        else expandedOverrides = plan;
       }
     }
     geometry = computeGeometry(
       docForGeometry(),
       measure,
       measurement,
-      expandedSizes ? { sizes: expandedSizes } : undefined,
+      expandedOverrides ?? undefined,
     );
     if (expandedPipeId) container.dataset.expandedPipe = expandedPipeId;
     else delete container.dataset.expandedPipe;
@@ -1609,7 +1618,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       rootBox ? rootBox.inner.width + geometry.options.scrollPadding * 2 : fallbackWidth,
     );
     const maxLength = resolvePipeTraits(currentDoc, rootId).maxLength;
-    const cap = resolveMaxLengthPx(maxLength, panelWidth, geometry.options);
+    const rootVisibleHeight = rootBox
+      ? rootBox.inner.height + geometry.options.scrollPadding * 2
+      : geometry.options.viewportHeight;
+    const cap = resolveMaxLengthPx(maxLength, panelWidth, geometry.options, {
+      width: panelWidth,
+      height: rootVisibleHeight,
+    });
     const maxWidth = Math.max(0, Math.min(panelWidth, Number.isFinite(cap) ? cap : panelWidth));
     return { panelWidth, maxWidth };
   }
@@ -2151,7 +2166,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const maxLengthWrap = fieldRow("maxLength", t("dom.settings.fields.maxLength"), maxLengthInput);
     const datalist = document.createElement("datalist");
     datalist.id = maxLengthListId;
-    for (const value of ["100%", "100vw", "100vh", "100vmin", "100vmax"]) {
+    for (const value of ["100%", "100cqmin", "100cqmax"]) {
       const option = document.createElement("option");
       option.value = value;
       datalist.appendChild(option);
@@ -3383,9 +3398,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
               if (entries === null || entries.length === 0) {
                 preview = null;
               } else {
-                const next: Record<NodeId, number> = {};
-                for (const entry of entries) next[entry.nodeId] = entry.size;
-                preview = next;
+                const sizes: Record<NodeId, number> = {};
+                const crossSizes: Record<NodeId, number> = {};
+                for (const entry of entries) {
+                  if (entry.size !== undefined) sizes[entry.nodeId] = entry.size;
+                  if (entry.crossSize !== undefined) crossSizes[entry.nodeId] = entry.crossSize;
+                }
+                preview = { sizes, crossSizes };
               }
               render();
             },

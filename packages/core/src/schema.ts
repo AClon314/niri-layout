@@ -6,6 +6,7 @@
  * added once (plus its TypeScript type) instead of in five whitelists.
  */
 import type {
+  CrossSize,
   Layer,
   LayerStyle,
   LayoutNode,
@@ -23,6 +24,7 @@ export type SchemaFieldKind =
   | "paneType"
   | "nonNegative"
   | "size"
+  | "crossSize"
   | "flowAxis"
   | "children"
   | "flow"
@@ -46,7 +48,7 @@ export interface SchemaField {
 /** True for a valid `maxLength` CSS length token (never `"none"`/`""`). */
 export function isMaxLengthValue(value: unknown): value is string {
   if (typeof value !== "string") return false;
-  return /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|vw|vh|vmin|vmax|dvw|dvh|svw|svh|lvw|lvh))$/.test(
+  return /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|vw|vh|vmin|vmax|cqmin|cqmax|dvw|dvh|svw|svh|lvw|lvh))$/.test(
     value,
   );
 }
@@ -59,6 +61,9 @@ const isFiniteNonNegative = (value: unknown): value is number =>
 
 const isValidSize = (value: unknown): value is Size =>
   value === "fit" || value === "fill" || isFiniteNonNegative(value);
+
+const isValidCrossSize = (value: unknown): value is CrossSize =>
+  isValidSize(value) || isMaxLengthValue(value);
 
 const isStripPosition = (value: unknown): value is StripPosition =>
   value === "bottom" || value === "top" || value === "left" || value === "right";
@@ -89,6 +94,7 @@ export const PANE_FIELDS: readonly SchemaField[] = [
   { key: "minWidth", kind: "nonNegative" },
   { key: "minHeight", kind: "nonNegative" },
   { key: "size", kind: "size" },
+  { key: "crossSize", kind: "crossSize" },
 ];
 
 /** Structural pipe fields validated in addition to PIPE_FIELDS. */
@@ -101,6 +107,7 @@ export const PIPE_STRUCTURAL_FIELDS: readonly SchemaField[] = [
 export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "flow", kind: "flow" },
   { key: "size", kind: "size" },
+  { key: "crossSize", kind: "crossSize" },
   { key: "minSize", kind: "nonNegative" },
   { key: "label", kind: "label" },
   { key: "color", kind: "color" },
@@ -128,6 +135,10 @@ export function fieldValidationError(
       return isFiniteNonNegative(value) ? null : "expected a non-negative finite number";
     case "size":
       return isValidSize(value) ? null : 'expected a number | "fit" | "fill"';
+    case "crossSize":
+      return isValidCrossSize(value)
+        ? null
+        : 'expected a number | "fit" | "fill" | CSS length';
     case "flowAxis":
       return value === "x" || value === "y" ? null : 'expected "x" | "y"';
     case "children": {
@@ -158,7 +169,7 @@ export function fieldValidationError(
     case "maxLength":
       return value === undefined || value === null || isMaxLengthValue(value)
         ? null
-        : 'expected a CSS length (e.g. "100%" | "100vw") | null (unlimited)';
+        : 'expected a CSS length (e.g. "100%" | "100cqmin") | null (unlimited)';
     case "newPaneType":
       return value === undefined || isNewPaneType(value)
         ? null
@@ -240,6 +251,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return isFiniteNonNegative(value) ? value : undefined;
     case "size":
       return isValidSize(value) ? value : undefined;
+    case "crossSize":
+      return isValidCrossSize(value) ? value : undefined;
     case "flowAxis":
       return value === "y" ? "y" : "x";
     case "children":

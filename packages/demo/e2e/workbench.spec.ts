@@ -221,17 +221,13 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
   await page.keyboard.press("Alt+Shift+E");
   await expect(page.locator(".nl-pane .nl-shell-editor .cm-editor")).toHaveCount(1);
   const shellPane = page.locator(".nl-pane.pane-kind-shell").last();
-  const shellId = await shellPane.getAttribute("data-pane-id");
-  const pipeId = await page.evaluate((id) => {
-    const handle = window.__niriDemo.handle;
-    return handle.geometry.byId.get(id!)!.parentId!;
-  }, shellId);
+  const shellId = (await shellPane.getAttribute("data-pane-id"))!;
   const setWidth = async (width: number) => {
     await page.evaluate(({ id, w }) => {
       const demo = window.__niriDemo;
       demo.history.apply({ type: "set-node-size", nodeId: id, size: w });
       demo.handle.update(demo.history.doc);
-    }, { id: pipeId, w: width });
+    }, { id: shellId, w: width });
     await page.waitForTimeout(120);
   };
   const boxes = async () => {
@@ -1213,7 +1209,7 @@ test("Shift + X wedge hoists into the nearest matching-axis ancestor pipe", asyn
 });
 
 
-test("empty layout shell stays inside its vertical pipe when dragged onto the root blank area", async ({
+test("new empty-layout shell is a direct root pane with 100cqmin height and corner-resizable cross axis", async ({
   page,
 }) => {
   await open(page);
@@ -1227,26 +1223,79 @@ test("empty layout shell stays inside its vertical pipe when dragged onto the ro
   const before = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
     const root = doc.nodes.root as { children: string[] };
-    const pipeId = root.children[0]!;
-    const pipe = doc.nodes[pipeId] as { kind: string; flowAxis: string; children: string[]; size?: unknown };
-    const paneId = pipe.children[0]!;
+    const paneId = root.children[0]!;
+    const pane = doc.nodes[paneId];
     const box = window.__niriDemo.handle.geometry.byId.get(paneId)!;
     const rootBox = window.__niriDemo.handle.geometry.byId.get("root")!;
+    const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
+    const activeIds: string[] = [];
+    const walk = (id: string): void => {
+      activeIds.push(id);
+      const node = doc.nodes[id];
+      if (node?.kind === "pipe") for (const child of node.children) walk(child);
+    };
+    walk(layer.rootId);
     return {
       rootChildren: [...root.children],
-      pipeId,
-      pipeFlow: pipe.flowAxis,
       paneId,
+      paneKind: pane?.kind,
+      paneCount: activeIds.filter((id) => doc.nodes[id]?.kind === "pane").length,
+      pipeCount: activeIds.filter((id) => doc.nodes[id]?.kind === "pipe").length,
+      paneWidth: box.width,
       paneHeight: box.height,
-      pipeInnerHeight: rootBox.inner.height,
+      rootInnerWidth: rootBox.inner.width,
+      rootInnerHeight: rootBox.inner.height,
+      crossSize: (pane as { crossSize?: unknown } | undefined)?.crossSize ?? null,
     };
   });
   expect(before.rootChildren).toHaveLength(1);
-  expect(before.pipeFlow).toBe("y");
-  // The fit shell pane is much shorter than its vertical column (not stretched full height).
-  expect(before.paneHeight).toBeLessThan(before.pipeInnerHeight - 150);
+  expect(before.paneKind).toBe("pane");
+  expect(before.paneCount).toBe(1);
+  expect(before.pipeCount).toBe(1); // root only — no wrapper pipe
+  expect(before.crossSize).toBeNull(); // default 100cqmin, not materialized
+  // Landscape root: 100cqmin of the visible inner box equals full height.
+  expect(before.paneHeight).toBeCloseTo(before.rootInnerHeight, 0);
+  // Unsized x child keeps niri's ~half-width default column.
+  expect(before.paneWidth).toBeLessThan(before.rootInnerWidth * 0.55);
+  expect(before.paneWidth).toBeGreaterThan(before.rootInnerWidth * 0.45);
 
-  // Drag the pane header onto the empty right half of the horizontal root.
+  // Drag the top-right corner downward: cross-axis height shrinks and commits
+  // one resize-nodes undo step without a nested pipe.
+  const paneBox = (await shellPane.boundingBox())!;
+  const cornerX = paneBox.x + paneBox.width - 4;
+  const cornerY = paneBox.y + 4;
+  await page.mouse.move(cornerX, cornerY);
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-corner-cursor", "nesw");
+  await page.mouse.down();
+  await page.mouse.move(cornerX, cornerY + 150, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const resized = await page.evaluate((paneId) => {
+    const doc = window.__niriDemo.doc();
+    const pane = doc.nodes[paneId] as { crossSize?: unknown };
+    const box = window.__niriDemo.handle.geometry.byId.get(paneId)!;
+    return { crossSize: pane.crossSize, height: box.height };
+  }, before.paneId);
+  expect(typeof resized.crossSize).toBe("number");
+  expect(resized.height).toBeLessThan(before.paneHeight - 80);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
+      let pipes = 0;
+      const walk = (id: string): void => {
+        const node = doc.nodes[id];
+        if (node?.kind === "pipe") {
+          pipes += 1;
+          for (const child of node.children) walk(child);
+        }
+      };
+      walk(layer.rootId);
+      return pipes;
+    }),
+  ).toBe(1);
+
+  // Dragging the pane onto the root blank area never wraps it into a pipe.
   const header = (await shellPane.locator(".nl-pane-header").boundingBox())!;
   const rootBody = (await page.locator(".nl-pipe[data-node-id='root'] > .nl-pipe-body").boundingBox())!;
   await page.mouse.move(header.x + 40, header.y + header.height / 2);
@@ -1254,31 +1303,30 @@ test("empty layout shell stays inside its vertical pipe when dragged onto the ro
   await page.mouse.move(header.x + 56, header.y + header.height / 2 + 6, { steps: 3 });
   await page.mouse.move(rootBody.x + rootBody.width - 30, rootBody.y + rootBody.height / 2, { steps: 12 });
   await page.mouse.up();
-  await page.waitForTimeout(420);
+  await page.waitForTimeout(260);
   const after = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
     const root = doc.nodes.root as { children: string[] };
-    const pipeId = root.children[0]!;
-    const pipe = doc.nodes[pipeId] as { kind: string; flowAxis: string; children: string[] };
-    const paneId = pipe.children[0]!;
-    const box = window.__niriDemo.handle.geometry.byId.get(paneId)!;
+    const pane = doc.nodes[root.children[0]!] as { kind: string; crossSize?: unknown };
+    const layer = doc.layers.find((item) => item.id === doc.activeLayerId)!;
+    let pipes = 0;
+    const walk = (id: string): void => {
+      const node = doc.nodes[id];
+      if (node?.kind === "pipe") {
+        pipes += 1;
+        for (const child of node.children) walk(child);
+      }
+    };
+    walk(layer.rootId);
     return {
       rootChildren: [...root.children],
-      pipeId,
-      pipeFlow: pipe.flowAxis,
-      paneId,
-      paneHeight: box.height,
-      paneParent: Object.entries(doc.nodes).find(
-        ([, node]) => node.kind === "pipe" && (node as { children: string[] }).children.includes(paneId),
-      )?.[0],
+      kind: pane.kind,
+      crossSize: pane.crossSize,
+      pipeCount: pipes,
     };
   });
-  // Still the same vertical pipe wrapping the same fit-height shell pane.
   expect(after.rootChildren).toEqual(before.rootChildren);
-  expect(after.pipeId).toBe(before.pipeId);
-  expect(after.pipeFlow).toBe("y");
-  expect(after.paneId).toBe(before.paneId);
-  expect(after.paneParent).toBe(before.pipeId);
-  expect(after.paneHeight).toBeCloseTo(before.paneHeight, 0);
-  await expect(shellPane).toBeVisible();
+  expect(after.kind).toBe("pane");
+  expect(after.pipeCount).toBe(1);
+  expect(after.crossSize).toBe(resized.crossSize);
 });

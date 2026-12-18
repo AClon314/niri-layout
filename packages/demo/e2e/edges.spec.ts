@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { clearLayout } from "./helpers.ts";
 
 /**
  * Edge (splitter) interactions:
@@ -887,4 +888,39 @@ test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fi
   await page.waitForTimeout(240);
   expect((await edgeDoc(page, "pipe-source")).sizes.source).toBe("fit");
   await context.close();
+});
+
+test("maxLength 100% fills the full horizontal root width (no demo max-pipe cap)", async ({ page }) => {
+  await open(page);
+  await clearLayout(page);
+  await page.keyboard.press("Alt+t");
+  await expect(page.locator(".nl-pane[data-pane-id^='shell-']")).toBeVisible();
+  const paneId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes.root as { children: string[] }).children[0]!;
+  });
+  const edge = `.nl-splitter[data-node-id="${paneId}"][data-trailing="true"]`;
+  // Double-click toggles fit ↔ inherited maxLength (root default 100%).
+  await doubleClickEdge(page, edge);
+  expect(
+    await page.evaluate((id) => (window.__niriDemo.doc().nodes[id] as { size?: unknown }).size, paneId),
+  ).toBe("fit");
+  await doubleClickEdge(page, edge);
+  const result = await page.evaluate((id) => {
+    const handle = window.__niriDemo.handle;
+    const doc = window.__niriDemo.doc();
+    const node = doc.nodes[id] as { size?: unknown };
+    const paneBox = handle.geometry.byId.get(id)!;
+    const rootBox = handle.geometry.byId.get("root")!;
+    return {
+      size: node.size,
+      width: paneBox.width,
+      visibleWidth: rootBox.inner.width + handle.geometry.options.scrollPadding * 2,
+    };
+  }, paneId);
+  expect(typeof result.size).toBe("number");
+  expect(result.width).toBeCloseTo(result.size as number, 0);
+  expect(result.width).toBeCloseTo(result.visibleWidth, 0);
+  // 1440px viewport: old demo cap pinned pipes/panes at 1200px; now 100% fills root.
+  expect(result.width).toBeGreaterThan(1300);
 });

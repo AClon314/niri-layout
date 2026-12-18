@@ -167,15 +167,7 @@ function addPaneFromShell(kind: string | undefined, options?: { id?: string; tit
   const resolvedKind = kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = nextPane(resolvedKind as PaneKind, options);
   if (!pane) return null;
-  const pipe = plan.wrapNewPipe
-    ? createPipe({
-        id: uniquePopPipeId(doc),
-        flowAxis: "y",
-        color: "#4aa8ff",
-        children: [pane.id],
-      })
-    : undefined;
-  postCommands(insertionCommands(plan, pane, pipe));
+  postCommands(insertionCommands(plan, pane));
   return pane.id;
 }
 
@@ -200,7 +192,6 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
       {
         traitPipeId: info.root.id,
         parentId: info.root.id,
-        wrapNewPipe: false,
         index,
       },
       pane,

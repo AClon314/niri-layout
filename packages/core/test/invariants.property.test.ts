@@ -511,8 +511,15 @@ function assertGeometry(doc: LayoutDoc): void {
             expect(child.height).toBe(0);
             continue;
           }
-          expect(child.width).toBeCloseTo(innerWidth, 6);
-          expect(child.height).toBeCloseTo(innerHeight, 6);
+          if (axis === "x") {
+            expect(child.width).toBeCloseTo(innerWidth, 6);
+            expect(child.height).toBeGreaterThan(0);
+            expect(child.height).toBeLessThanOrEqual(innerHeight + 1e-6);
+          } else {
+            expect(child.height).toBeCloseTo(innerHeight, 6);
+            expect(child.width).toBeGreaterThan(0);
+            expect(child.width).toBeLessThanOrEqual(innerWidth + 1e-6);
+          }
           expect(child.x).toBeCloseTo(box.x, 6);
           expect(child.y).toBeCloseTo(box.y, 6);
         }
@@ -530,14 +537,16 @@ function assertGeometry(doc: LayoutDoc): void {
         expect(start + extent).toBeLessThanOrEqual(content + 1e-6);
         previousEnd = start + extent;
 
-        // The perpendicular axis fills the strip-reduced cross axis, and
-        // children stay inside that box.
+        // The perpendicular axis is independently sizable (default 100cqmin /
+        // fill), never forced to stretch full, and stays inside the box.
         if (axis === "x") {
-          expect(child.height).toBeCloseTo(innerHeight, 6);
+          expect(child.height).toBeGreaterThan(0);
+          expect(child.height).toBeLessThanOrEqual(innerHeight + 1e-6);
           expect(child.y).toBeGreaterThanOrEqual(box.y - 1e-6);
           expect(child.y + child.height).toBeLessThanOrEqual(box.y + innerHeight + 1e-6);
         } else {
-          expect(child.width).toBeCloseTo(innerWidth, 6);
+          expect(child.width).toBeGreaterThan(0);
+          expect(child.width).toBeLessThanOrEqual(innerWidth + 1e-6);
           expect(child.x).toBeGreaterThanOrEqual(box.x - 1e-6);
           expect(child.x + child.width).toBeLessThanOrEqual(box.x + innerWidth + 1e-6);
         }

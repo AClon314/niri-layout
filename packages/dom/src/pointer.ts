@@ -64,7 +64,9 @@ export interface InteractionHost {
   activate(nodeId: NodeId, options?: ActivateOptions): PaneId | null;
   setDragging(dragging: boolean): void;
   setResizing(resizing: boolean): void;
-  previewSizes(entries: ReadonlyArray<{ nodeId: NodeId; size: number }> | null): void;
+  previewSizes(
+    entries: ReadonlyArray<{ nodeId: NodeId; size?: number; crossSize?: number }> | null,
+  ): void;
   addPaneToPipe(pipeId: NodeId): void;
   /** Group strip name tab (`pipeName`) was activated. */
   pipeLabelClick(pipeId: NodeId): void;
@@ -198,6 +200,7 @@ interface ResizeState {
 interface CornerAxisTarget {
   nodeId: NodeId;
   axis: "x" | "y";
+  field: "size" | "crossSize";
   startExtent: number;
   sign: 1 | -1;
   min: number;
@@ -692,10 +695,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const geometry = host.getGeometry();
     const bounds = host.getBounds();
     const targets: CornerAxisTarget[] = [];
+    const originalBox = geometry.byId.get(nodeId);
     for (const axis of ["x", "y"] as const) {
-      let box = geometry.byId.get(nodeId);
+      let box = originalBox;
       let targetBox: NodeBox | undefined;
       let parentBox: NodeBox | undefined;
+      let field: "size" | "crossSize" = "size";
       while (box?.parentId) {
         const parent = geometry.byId.get(box.parentId);
         if (!parent || parent.flowAxis === null) break;
@@ -705,6 +710,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           break;
         }
         box = parent;
+      }
+      // No ancestor pipe flows on this axis: resize the node's own cross-axis
+      // extent (e.g. direct pane in a horizontal root adjusting its height
+      // without a nested wrapper pipe).
+      if ((!targetBox || !parentBox) && originalBox?.parentId) {
+        const parent = geometry.byId.get(originalBox.parentId);
+        if (parent && parent.flowAxis !== axis) {
+          targetBox = originalBox;
+          parentBox = parent;
+          field = "crossSize";
+        }
       }
       if (!targetBox || !parentBox) continue;
       const node = docNow.nodes[targetBox.id];
@@ -718,13 +734,19 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         : true;
       const limits = nodeSizeLimits(node, axis, bounds);
       const startExtent = axis === "x" ? targetBox.width : targetBox.height;
+      let max = limits.max;
+      if (field === "crossSize" && parentBox.kind === "pipe") {
+        const parentCross = axis === "x" ? parentBox.inner.width : parentBox.inner.height;
+        max = Math.min(max, Math.max(limits.min, parentCross));
+      }
       targets.push({
         nodeId: targetBox.id,
         axis,
+        field,
         startExtent,
         sign: trailing ? 1 : -1,
         min: limits.min,
-        max: limits.max,
+        max,
         size: startExtent,
       });
     }
@@ -755,14 +777,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!state?.moved) return;
     const dx = state.lastClientX - state.startClientX;
     const dy = state.lastClientY - state.startClientY;
-    const preview: Array<{ nodeId: NodeId; size: number }> = [];
+    const merged = new Map<NodeId, { nodeId: NodeId; size?: number; crossSize?: number }>();
     for (const target of state.targets) {
       const delta = target.axis === "x" ? dx : dy;
       const desired = Math.round(target.startExtent + target.sign * delta);
       target.size = Math.max(target.min, Math.min(target.max, desired));
-      preview.push({ nodeId: target.nodeId, size: target.size });
+      const entry = merged.get(target.nodeId) ?? { nodeId: target.nodeId };
+      if (target.field === "crossSize") entry.crossSize = target.size;
+      else entry.size = target.size;
+      merged.set(target.nodeId, entry);
     }
-    host.previewSizes(preview);
+    host.previewSizes([...merged.values()]);
   }
 
   function finishCornerResize(commit: boolean): void {
@@ -783,9 +808,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     host.setResizing(false);
     setCornerCursor(null);
     if (!commit || !state.moved) return;
-    const sizes = state.targets
-      .filter((target) => Math.abs(target.size - target.startExtent) >= 0.5)
-      .map((target) => ({ nodeId: target.nodeId, size: Math.round(target.size) }));
+    const merged = new Map<NodeId, { nodeId: NodeId; size?: number; crossSize?: number }>();
+    for (const target of state.targets) {
+      if (Math.abs(target.size - target.startExtent) < 0.5) continue;
+      const entry = merged.get(target.nodeId) ?? { nodeId: target.nodeId };
+      if (target.field === "crossSize") entry.crossSize = Math.round(target.size);
+      else entry.size = Math.round(target.size);
+      merged.set(target.nodeId, entry);
+    }
+    const sizes = [...merged.values()];
     if (sizes.length > 0) host.emit({ type: "resize-nodes", sizes });
   }
 
@@ -1253,6 +1284,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!state.hint) {
       const hint = doc.createElement("div");
       hint.className = "nl-drop-hint";
+      if (host.root.dataset.theme) hint.dataset.theme = host.root.dataset.theme;
+      if (host.root.dataset.density) hint.dataset.density = host.root.dataset.density;
+      copyRootVars(hint);
       doc.body.appendChild(hint);
       state.hint = hint;
     }
@@ -1778,33 +1812,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       });
       return;
     }
-    // A pane that is the only child of a non-root pipe keeps its wrapper when
-    // dropped onto a cross-axis pipe background (e.g. a vertical JS shell
-    // column dragged onto the horizontal root). Emitting move-pane here would
-    // flatten the singleton wrapper and leave a direct root pane stretched to
-    // full height with no way to resize its vertical extent.
-    const docNow = host.getDoc();
-    const panePos = findNodePosition(docNow, state.nodeId);
-    const sourcePipe = panePos ? docNow.nodes[panePos.parentId] : null;
-    const targetPipe = docNow.nodes[target.parentId];
-    if (
-      target.kind === "pipe" &&
-      sourcePipe?.kind === "pipe" &&
-      targetPipe?.kind === "pipe" &&
-      sourcePipe.id !== targetPipe.id &&
-      sourcePipe.children.length === 1 &&
-      sourcePipe.flowAxis !== targetPipe.flowAxis &&
-      !isAncestor(docNow, sourcePipe.id, targetPipe.id)
-    ) {
-      host.emit({
-        type: "move-pipe",
-        pipeId: sourcePipe.id,
-        parentId: target.parentId,
-        index: target.index,
-      });
-      activateAfterDrag(state.nodeId);
-      return;
-    }
     host.emit({
       type: "move-pane",
       paneId: state.nodeId,
@@ -2295,10 +2302,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         const innerExtent =
           (axis === "x" ? parentBox.inner.width : parentBox.inner.height) +
           geometry.options.scrollPadding * 2;
+        const container = {
+          width: parentBox.inner.width + geometry.options.scrollPadding * 2,
+          height: parentBox.inner.height + geometry.options.scrollPadding * 2,
+        };
         const cap = resolveMaxLengthPx(
           resolvePipeTraits(docNow, parent.id).maxLength,
           innerExtent,
           geometry.options,
+          container,
         );
         // maxLength null (unlimited) falls back to 100% of the parent's visible length.
         const targetSize = Math.round(

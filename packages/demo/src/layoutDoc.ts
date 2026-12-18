@@ -29,7 +29,6 @@ export const STORAGE_KEY = `niri-layout-demo/v${LAYOUT_VERSION}`;
 /** Shared command bounds (mirrors the CSS `--layout-*-size` variables). */
 export const DEMO_BOUNDS: Partial<CommandBounds> = {
   minPipeSize: 200,
-  maxPipeSize: 1200,
   defaultPipeSize: 420,
 };
 

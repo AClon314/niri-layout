@@ -1392,15 +1392,14 @@ export const LAYOUT_STYLES = `
   left: 0;
   z-index: 10000;
   pointer-events: none;
-  --_nl-hint-color: #4aa8ff;
   padding: 4px 8px;
   border-radius: var(--layout-radius);
-  border: 1px solid color-mix(in srgb, var(--_nl-hint-color) 55%, transparent);
-  background: color-mix(in srgb, var(--_nl-hint-color) 18%, #0b1117);
-  color: #eaf5ff;
-  font: 500 10px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  border: 1px solid color-mix(in srgb, var(--layout-accent, #111111) 55%, transparent);
+  background: var(--layout-tab-active, #e3e3e3);
+  color: var(--layout-fg, #111111);
+  font: 500 10px/1.25 var(--layout-font-family, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
   white-space: nowrap;
-  box-shadow: 0 6px 18px -8px rgb(0 0 0 / .55);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--layout-fg, #111111) 35%, transparent);
 }
 
 /* Ghost lives on <body>, but pointer copies the active root's --layout-*

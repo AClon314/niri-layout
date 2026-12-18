@@ -38,9 +38,9 @@ export type StripPosition = "bottom" | "top" | "left" | "right";
 
 /**
  * Cap on a child's extent along its parent pipe's flow axis. A CSS length
- * (`"100%"`, `"100vw"`, `"100vh"`, `"320px"`, …). `"100%"` is relative to the
- * parent pipe's visible flow-axis extent; viewport units use
- * `LayoutOptions.viewportWidth/Height`.
+ * (`"100%"`, `"100cqmin"`, `"100cqmax"`, `"320px"`, …). `"100%"` is relative to the
+ * parent pipe's visible flow-axis extent; container units use the parent box;
+ * viewport units (vw/vh/vmin/vmax) remain accepted.
  *
  * Empty/no-limit state is `null` on the optional pipe field (never `"none"` or
  * `""`): omitted/undefined inherits from the parent, `null` means unlimited,
@@ -70,6 +70,20 @@ export const DEFAULT_NEW_PANE_TYPE = "shell";
  */
 export type Size = number | "fit" | "fill";
 
+/**
+ * Size on the axis perpendicular to the parent pipe's `flowAxis`.
+ * - `number`: fixed pixels
+ * - `"fit"`: intrinsic extent (pane measurement / pipe children)
+ * - `"fill"`: fill the parent's visible cross extent
+ * - CSS length (`"100cqmin"`, `"100%"`, `"240px"`, …): resolved against the
+ *   parent pipe's visible box (`%` = parent cross extent).
+ * Omitted panes default to `"100cqmin"` under horizontal pipes (full height in
+ * normal landscape layouts, min-dimension in portrait) and `"fill"` under
+ * vertical pipes; omitted pipes default to `"100cqmin"`.
+ */
+export type CrossSize = Size | MaxLength;
+export const DEFAULT_CROSS_SIZE = "100cqmin";
+
 /** A tile / tab. `size` applies along the owner pipe's flow axis. */
 export interface Pane {
   kind: "pane";
@@ -83,6 +97,8 @@ export interface Pane {
   minWidth?: number;
   minHeight?: number;
   size?: Size;
+  /** Extent perpendicular to the parent pipe's flow axis (`undefined` = default `"100cqmin"`/`"fill"`). */
+  crossSize?: CrossSize;
 }
 
 /**
@@ -101,6 +117,8 @@ export interface Pipe {
   children: NodeId[];
   /** Extent along the *parent* pipe's flow axis. */
   size?: Size;
+  /** Extent perpendicular to the parent pipe's flow axis (default axis-derived). */
+  crossSize?: CrossSize;
   /**
    * Inherited pipe trait. Omitted = inherit from the nearest ancestor pipe
    * (`"scroll"` at a layer root); `null` = reset to the schema default
@@ -134,7 +152,7 @@ export interface Pipe {
   /**
    * Maximum extent (along this pipe's `flowAxis`) that each child may claim,
    * expressed as a CSS length (`"100%"` relative to this pipe's visible inner
-   * flow extent, or viewport units like `"100vw"`).
+   * flow extent, container units like `"100cqmin"`, or viewport units like `"100vw"`).
    * Inherited pipe trait: omitted = inherit, `null` = no limit (unlimited),
    * explicit CSS length = override (use `"100%"` to reset to the default cap).
    */
@@ -203,6 +221,7 @@ export interface PaneInput {
   minWidth?: number;
   minHeight?: number;
   size?: Size;
+  crossSize?: CrossSize;
 }
 
 export interface PipeInput {
@@ -211,6 +230,7 @@ export interface PipeInput {
   flowAxis: Axis;
   flow?: "scroll" | "tabs" | null;
   size?: Size;
+  crossSize?: CrossSize;
   minSize?: number;
   label?: string;
   color?: string;
@@ -266,6 +286,7 @@ export function createPipe(input: {
   flowAxis: Axis;
   flow?: "scroll" | "tabs" | null;
   size?: Size;
+  crossSize?: CrossSize;
   minSize?: number;
   label?: string;
   color?: string;

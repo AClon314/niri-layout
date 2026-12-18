@@ -354,35 +354,30 @@ describe("inherited pipe traits", () => {
     expect(nested).toEqual({
       traitPipeId: "singleton",
       parentId: "singleton",
-      wrapNewPipe: false,
       index: 1,
     });
     const explicit = planPaneInsertion(doc, { targetPipeId: "a" });
     expect(explicit).toEqual({
       traitPipeId: "a",
       parentId: "a",
-      wrapNewPipe: false,
       index: 1,
     });
     const nestedInsert = planPaneInsertion(doc, { activePaneId: "a1" });
     expect(nestedInsert).toEqual({
       traitPipeId: "a",
       parentId: "a",
-      wrapNewPipe: false,
       index: 1,
     });
     const rootActive = planPaneInsertion(doc, { activePaneId: "direct" });
     expect(rootActive).toEqual({
       traitPipeId: "root",
       parentId: "root",
-      wrapNewPipe: true,
       index: 3,
     });
     const empty = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
     expect(planPaneInsertion(empty)).toEqual({
       traitPipeId: "root",
       parentId: "root",
-      wrapNewPipe: true,
       index: 0,
     });
     expect(planPaneInsertion(doc, { targetPipeId: "missing" })).toBeNull();

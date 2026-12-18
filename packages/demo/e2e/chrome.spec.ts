@@ -547,7 +547,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   const listOptions = await settings.locator("datalist option").evaluateAll((options) =>
     options.map((option) => (option as HTMLOptionElement).value),
   );
-  expect(listOptions).toEqual(["100%", "100vw", "100vh", "100vmin", "100vmax"]);
+  expect(listOptions).toEqual(["100%", "100cqmin", "100cqmax"]);
 
   // Invalid maxLength is rejected by native validation and leaves the doc intact.
   await maxInput.fill("50ch");

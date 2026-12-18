@@ -1332,17 +1332,8 @@ export function createTermSession(
       title: `${paneType} · term ${doc.layers.length}`,
       paneType,
     });
-    const pipe = plan.wrapNewPipe
-      ? createPipe({
-          id: uniqueId("pipe"),
-          flowAxis: "y",
-          label: nextPipeLabel(doc.nodes),
-          color: "#4aa8ff",
-          children: [pane.id],
-        })
-      : undefined;
-    const commands = insertionCommands(plan, pane, pipe);
-    const label = pipe ? `insert-pipe ${pipe.id} (pane ${pane.id})` : `insert-pane ${pane.id}`;
+    const commands = insertionCommands(plan, pane);
+    const label = `insert-pane ${pane.id}`;
     if (applyBatch(commands, label)) revealActive("nearest");
   };
 
@@ -1368,7 +1359,6 @@ export function createTermSession(
       {
         traitPipeId: root.id,
         parentId: root.id,
-        wrapNewPipe: false,
         index: rootBranchInsertIndex(doc, root.id, layer.activePaneId),
       },
       pane,

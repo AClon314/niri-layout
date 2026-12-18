@@ -78,7 +78,10 @@ export type LayoutCommand =
     }
   | { type: "focus-pane"; paneId: PaneId }
   | { type: "resize-node"; nodeId: NodeId; size: number }
-  | { type: "resize-nodes"; sizes: Array<{ nodeId: NodeId; size: number }> }
+  | {
+      type: "resize-nodes";
+      sizes: Array<{ nodeId: NodeId; size?: number; crossSize?: number }>;
+    }
   | {
       type: "resize-pair";
       firstId: NodeId;
@@ -390,7 +393,15 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         if (!parentPipeOf(doc, entry.nodeId)) {
           return `resize-nodes: ${entry.nodeId} is not sized by a parent pipe`;
         }
-        if (!Number.isFinite(entry.size)) return "resize-nodes: size must be finite";
+        if (entry.size === undefined && entry.crossSize === undefined) {
+          return "resize-nodes: size must be finite";
+        }
+        if (entry.size !== undefined && !Number.isFinite(entry.size)) {
+          return "resize-nodes: size must be finite";
+        }
+        if (entry.crossSize !== undefined && !Number.isFinite(entry.crossSize)) {
+          return "resize-nodes: crossSize must be finite";
+        }
       }
       return null;
     }
@@ -470,7 +481,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         return `set-pipe-max-length: unknown pipe ${command.pipeId}`;
       }
       if (command.maxLength !== null && !isMaxLengthValue(command.maxLength)) {
-        return 'set-pipe-max-length: maxLength must be a CSS length (e.g. "100%" | "100vw") or null (unlimited)';
+        return 'set-pipe-max-length: maxLength must be a CSS length (e.g. "100%" | "100cqmin") or null (unlimited)';
       }
       return null;
     }
@@ -628,7 +639,14 @@ export function describeCommand(command: LayoutCommand): string {
     case "resize-node":
       return `resize-node ${command.nodeId} ${Math.round(command.size)}px`;
     case "resize-nodes":
-      return `resize-nodes ${command.sizes.map((entry) => `${entry.nodeId}:${Math.round(entry.size)}px`).join(" ")}`;
+      return `resize-nodes ${command.sizes
+        .map((entry) => {
+          const parts: string[] = [];
+          if (entry.size !== undefined) parts.push(`${Math.round(entry.size)}px`);
+          if (entry.crossSize !== undefined) parts.push(`cross ${Math.round(entry.crossSize)}px`);
+          return `${entry.nodeId}:${parts.join("/")}`;
+        })
+        .join(" ")}`;
     case "resize-pair":
       return `resize-pair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
     case "set-node-size":
@@ -739,11 +757,22 @@ function applyCommandInternal(
         const node = next.nodes[entry.nodeId];
         const parent = parentPipeOf(next, entry.nodeId);
         if (!node || !parent) continue;
-        next = setNodeSize(
-          next,
-          entry.nodeId,
-          clampNodeSize(node, parent.flowAxis, entry.size, bounds),
-        );
+        if (entry.size !== undefined) {
+          next = setNodeSize(
+            next,
+            entry.nodeId,
+            clampNodeSize(node, parent.flowAxis, entry.size, bounds),
+          );
+        }
+        if (entry.crossSize !== undefined) {
+          const current = next.nodes[entry.nodeId]!;
+          const crossAxis: Axis = parent.flowAxis === "x" ? "y" : "x";
+          next = setNodeCrossSize(
+            next,
+            entry.nodeId,
+            clampNodeSize(current, crossAxis, entry.crossSize, bounds),
+          );
+        }
       }
       return next;
     }
@@ -889,6 +918,7 @@ function clearSizeIfCrossAxis(node: LayoutNode, oldAxis: Axis, newAxis: Axis): L
   if (oldAxis === newAxis) return node;
   const next = { ...node } as LayoutNode;
   delete next.size;
+  delete next.crossSize;
   return next;
 }
 
@@ -928,6 +958,8 @@ function promotePipeIntoParent(
       const next = { ...child } as LayoutNode;
       if (pipe.size !== undefined) next.size = pipe.size;
       else delete next.size;
+      if (pipe.crossSize !== undefined) next.crossSize = pipe.crossSize;
+      else delete next.crossSize;
       nodes[childId] = next;
     }
   }
@@ -1227,6 +1259,13 @@ function setNodeSize(doc: LayoutDoc, nodeId: NodeId, size: Size | null): LayoutD
     return { ...doc, nodes: { ...doc.nodes, [nodeId]: next } };
   }
   const next = { ...node, size } as LayoutNode;
+  return { ...doc, nodes: { ...doc.nodes, [nodeId]: next } };
+}
+
+function setNodeCrossSize(doc: LayoutDoc, nodeId: NodeId, crossSize: number): LayoutDoc {
+  const node = doc.nodes[nodeId];
+  if (!node || node.crossSize === crossSize) return doc;
+  const next = { ...node, crossSize } as LayoutNode;
   return { ...doc, nodes: { ...doc.nodes, [nodeId]: next } };
 }
 

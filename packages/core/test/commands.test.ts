@@ -12,7 +12,10 @@ import {
   layerRootPipe,
   resolveBounds,
   sameDoc,
+  repair,
   resolvePipeTraits,
+  serialize,
+  validate,
   validateCommand,
   type CommandBounds,
   type Layer,
@@ -1344,5 +1347,70 @@ describe("group-panes collapsing a singleton target pipe", () => {
     expect(next.nodes.split).toBeTruthy();
     expect((next.nodes.root as Pipe).children).toEqual(["b", "split", "g1"]);
     expect((next.nodes.split as Pipe).children).toEqual(["c", "a"]);
+  });
+});
+
+describe("cross-axis size commands and serialization", () => {
+  test("resize-nodes sets flow + cross extents in one undoable command; cross-axis moves clear stale tokens", () => {
+    const base = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            { kind: "pane", id: "a" },
+            {
+              kind: "pipe",
+              id: "side",
+              flowAxis: "y",
+              children: [{ kind: "pane", id: "b" }],
+            },
+          ],
+        },
+      }],
+    });
+    const resized = applyCommand(base, {
+      type: "resize-nodes",
+      sizes: [{ nodeId: "a", size: 420, crossSize: 240 }],
+    });
+    expect(resized.nodes.a).toMatchObject({ size: 420, crossSize: 240 });
+    expect(serialize(resized)).toContain('"crossSize":240');
+    expect(validate(resized).ok).toBe(true);
+    const repaired = repair(JSON.parse(serialize(resized)));
+    expect(repaired.nodes.a).toMatchObject({ size: 420, crossSize: 240 });
+    expect(
+      validateCommand(base, {
+        type: "resize-nodes",
+        sizes: [{ nodeId: "a", crossSize: Number.NaN }],
+      }),
+    ).toBe("resize-nodes: crossSize must be finite");
+    expect(
+      validateCommand(base, {
+        type: "resize-nodes",
+        sizes: [{ nodeId: "a", size: Number.NaN }],
+      }),
+    ).toBe("resize-nodes: size must be finite");
+    expect(
+      validate(base).ok &&
+        validate({
+          version: "0.1.0",
+          layers: [{ id: "L", rootId: "r", activePaneId: null }],
+          nodes: { r: { kind: "pipe", id: "r", flowAxis: "x", label: "niri", children: [] } },
+          activeLayerId: "L",
+        }).ok,
+    ).toBe(true);
+
+    // Moving a pane across axes clears both stale flow/cross numeric tokens.
+    const crossMoved = applyCommand(resized, {
+      type: "move-pane",
+      paneId: "a",
+      parentId: "side",
+      index: 1,
+    });
+    const movedPane = crossMoved.nodes.a as Pane;
+    expect(movedPane.size).toBeUndefined();
+    expect(movedPane.crossSize).toBeUndefined();
   });
 });

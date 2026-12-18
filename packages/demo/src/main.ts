@@ -702,16 +702,8 @@ function insertNewPane(request: InsertPaneRequest = {}): string | null {
   }
   const kind = request.kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = launchedPane(kind, request.options ?? {});
-  const pipe = plan.wrapNewPipe
-    ? createPipe({
-        id: uniqueNodeId("pipe"),
-        flowAxis: "y",
-        color: "#4aa8ff",
-        children: [pane.id],
-      })
-    : undefined;
-  const commands = insertionCommands(plan, pane, pipe);
-  const label = pipe ? `insert-pipe ${pipe.id} (pane ${pane.id})` : `insert-pane ${pane.id}`;
+  const commands = insertionCommands(plan, pane);
+  const label = `insert-pane ${pane.id}`;
   const changed = commit(label, commands);
   return changed ? pane.id : null;
 }
@@ -753,7 +745,6 @@ function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneL
     {
       traitPipeId: root.id,
       parentId: root.id,
-      wrapNewPipe: false,
       index: rootBranchInsertIndex(doc, root.id),
     },
     pane,

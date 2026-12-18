@@ -138,7 +138,6 @@ describe("purer layout action planner", () => {
   test("insertionCommands returns a pane insert or pipe wrapper batch", () => {
     const base = doc();
     const plan = planPaneInsertion(base, { activePaneId: "b" })!;
-    expect(plan.wrapNewPipe).toBe(false);
     const pane = createPane({ id: "new-pane" });
     expect(insertionCommands(plan, pane).map((c) => c.type)).toEqual([
       "insert-pane",
