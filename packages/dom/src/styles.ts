@@ -56,14 +56,14 @@ const NIGHT_THEME = `
   --layout-pane-header-bg: oklch(0.1149 0 0);
   --layout-pane-header-fg: oklch(0.7634 0.0199 255.56);
   --layout-tab-bg: oklch(0.1344 0 0);
-  --layout-tab-active: color-mix(in oklab, var(--layout-accent) 26%, oklch(0 0 0));
-  --layout-settings-tab-active-bg: color-mix(in oklab, var(--layout-accent) 26%, oklch(0 0 0));
+  --layout-accent: oklch(0.7478 0.1357 248.99);
+  --_nl-tab-active-mix: 26%;
+  --_nl-settings-active-mix: 26%;
+  --_nl-splitter-mix: 22%;
+  --_nl-splitter-active-mix: 70%;
+  --_nl-resize-border-mix: 72%;
   --_nl-group-l: 0.76;
   --_nl-group-c: 0.145;
-  --layout-accent: oklch(0.7478 0.1357 248.99);
-  --layout-splitter-color: color-mix(in oklab, currentColor 22%, transparent);
-  --layout-splitter-active-color: color-mix(in oklab, var(--layout-accent) 70%, transparent);
-  --layout-resize-border-color: color-mix(in oklab, var(--layout-accent) 72%, var(--layout-pane-border));
 `;
 
 const WARM_THEME = `
@@ -77,21 +77,21 @@ const WARM_THEME = `
   --layout-pane-header-bg: oklch(0.9293 0.0348 88.78);
   --layout-pane-header-fg: oklch(0.528 0.0428 81.18);
   --layout-tab-bg: oklch(0.9129 0.0397 86.06);
-  --layout-tab-active: oklch(0.865 0.0628 84.45);
-  --layout-settings-tab-active-bg: oklch(0.8212 0.0827 85.27);
+  --layout-accent: oklch(0.5516 0.1068 68.89);
+  --_nl-tab-active-mix: 13%;
+  --_nl-settings-active-mix: 25%;
+  --_nl-splitter-mix: 24%;
+  --_nl-splitter-active-mix: 70%;
+  --_nl-resize-border-mix: 72%;
   --_nl-group-l: 0.57;
   --_nl-group-c: 0.125;
-  --layout-accent: oklch(0.5516 0.1068 68.89);
-  --layout-splitter-color: color-mix(in oklab, oklch(0.5516 0.1068 68.89) 24%, transparent);
-  --layout-splitter-active-color: color-mix(in oklab, oklch(0.5516 0.1068 68.89) 70%, transparent);
-  --layout-resize-border-color: color-mix(in oklab, var(--layout-accent) 72%, var(--layout-pane-border));
 `;
 
 export const LAYOUT_STYLES = `
 /* Low-specificity variable block: a host rule on .nl-root loaded before mount
    still overrides defaults, while density/theme selectors keep their higher
    specificity. */
-:where(.nl-root) {
+:where(.nl-root, .nl-drag-ghost, .nl-drop-hint) {
   /* Density = one knob that fans out into typography + spacing + controls.
      Each public variable can still be overridden independently. */
   --_nl-density-font: 12px;
@@ -133,7 +133,8 @@ export const LAYOUT_STYLES = `
   --layout-splitter-opacity: 0;
   --layout-active-border-width: 3px;
 
-  /* Theme: day = ink-screen pure white (default/light). */
+  /* Theme tier 1: three themes only override semantic seed colors below.
+     Day = ink-screen pure white (default/light). */
   color-scheme: light;
   --layout-bg: oklch(1 0 0);
   --layout-fg: oklch(0.1776 0 0);
@@ -144,14 +145,22 @@ export const LAYOUT_STYLES = `
   --layout-pane-header-bg: oklch(0.9702 0 0);
   --layout-pane-header-fg: oklch(0.3867 0 0);
   --layout-tab-bg: oklch(0.9491 0 0);
-  --layout-tab-active: oklch(0.9158 0 0);
-  --layout-settings-tab-active-bg: oklch(0.8792 0 0);
+  --layout-accent: oklch(0.1776 0 0);
+
+  /* Theme tier 2: derived tokens are computed once from those seeds (or from
+     host overrides of the public seeds) in the same OKLab family. */
+  --_nl-tab-active-mix: 4%;
+  --_nl-settings-active-mix: 9%;
+  --_nl-splitter-mix: 22%;
+  --_nl-splitter-active-mix: 100%;
+  --_nl-resize-border-mix: 100%;
   --_nl-group-l: 0.57;
   --_nl-group-c: 0.15;
-  --layout-accent: oklch(0.1776 0 0);
-  --layout-splitter-color: color-mix(in oklab, oklch(0.1776 0 0) 22%, transparent);
-  --layout-splitter-active-color: oklch(0.1776 0 0);
-  --layout-resize-border-color: oklch(0.1776 0 0);
+  --layout-tab-active: color-mix(in oklab, var(--layout-accent) var(--_nl-tab-active-mix), var(--layout-tab-bg));
+  --layout-settings-tab-active-bg: color-mix(in oklab, var(--layout-accent) var(--_nl-settings-active-mix), var(--layout-tab-bg));
+  --layout-splitter-color: color-mix(in oklab, var(--layout-accent) var(--_nl-splitter-mix), transparent);
+  --layout-splitter-active-color: color-mix(in oklab, var(--layout-accent) var(--_nl-splitter-active-mix), transparent);
+  --layout-resize-border-color: color-mix(in oklab, var(--layout-accent) var(--_nl-resize-border-mix), var(--layout-pane-border));
 }
 .nl-root {
   position: relative;
@@ -164,7 +173,9 @@ export const LAYOUT_STYLES = `
   color: var(--layout-fg);
   isolation: isolate;
 }
-.nl-root[data-density="compact"] {
+.nl-root[data-density="compact"],
+.nl-drag-ghost[data-density="compact"],
+.nl-drop-hint[data-density="compact"] {
   --_nl-density-font: 11px;
   --_nl-density-font-sm: 10px;
   --_nl-density-font-xs: 9px;
@@ -174,7 +185,9 @@ export const LAYOUT_STYLES = `
   --_nl-density-header: 28px;
   --_nl-density-control: 26px;
 }
-.nl-root[data-density="touch"] {
+.nl-root[data-density="touch"],
+.nl-drag-ghost[data-density="touch"],
+.nl-drop-hint[data-density="touch"] {
   --_nl-density-font: 14px;
   --_nl-density-font-sm: 13px;
   --_nl-density-font-xs: 12px;
@@ -184,12 +197,31 @@ export const LAYOUT_STYLES = `
   --_nl-density-header: 46px;
   --_nl-density-control: 44px;
 }
-.nl-root[data-theme="night"] {${NIGHT_THEME}}
-.nl-root[data-theme="warm"] {${WARM_THEME}}
+.nl-root[data-theme="night"],
+.nl-drag-ghost[data-theme="night"],
+.nl-drop-hint[data-theme="night"] {${NIGHT_THEME}}
+.nl-root[data-theme="warm"],
+.nl-drag-ghost[data-theme="warm"],
+.nl-drop-hint[data-theme="warm"] {${WARM_THEME}}
 @media (prefers-color-scheme: dark) {
-  .nl-root:not([data-theme]) {${NIGHT_THEME}}
+  .nl-root:not([data-theme]),
+  .nl-drag-ghost:not([data-theme]),
+  .nl-drop-hint:not([data-theme]) {${NIGHT_THEME}}
 }
 
+.nl-root .nl-live-region {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
 .nl-root:focus-visible { outline: 2px solid var(--layout-accent); outline-offset: -2px; }
 .nl-root[data-splitters="visible"] { --layout-splitter-opacity: .55; }
 
@@ -333,7 +365,7 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-label.is-active,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-label.is-active {
-  border-left-color: var(--group-color, var(--layout-accent));
+  border-left-color: var(--nl-group-color, var(--layout-accent));
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-tab,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-tab {
@@ -353,7 +385,7 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-tab.is-active,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-tab.is-active {
-  border-left-color: var(--group-color, var(--layout-accent));
+  border-left-color: var(--nl-group-color, var(--layout-accent));
 }
 .nl-root .nl-pipe[data-strip-position="left"] .nl-pipe-strip-add,
 .nl-root .nl-pipe[data-strip-position="right"] .nl-pipe-strip-add {
@@ -400,7 +432,7 @@ export const LAYOUT_STYLES = `
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  color: var(--group-color, var(--layout-accent));
+  color: var(--nl-group-color, var(--layout-accent));
   opacity: .9;
   touch-action: none;
   transition: background 120ms ease, opacity 120ms ease, box-shadow 120ms ease;
@@ -412,7 +444,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-strip-label.is-active {
   opacity: 1;
   background: var(--layout-tab-active);
-  border-bottom-color: var(--group-color, var(--layout-accent));
+  border-bottom-color: var(--nl-group-color, var(--layout-accent));
   box-shadow: 4px 0 8px -6px oklch(0 0 0 / 0.55);
 }
 /* The settings tab floats above scrolling chips, so its active pill must be
@@ -475,7 +507,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-strip-tab.is-active {
   opacity: 1;
   color: var(--layout-pane-header-fg, inherit);
-  border-bottom-color: var(--group-color, var(--layout-accent));
+  border-bottom-color: var(--nl-group-color, var(--layout-accent));
   background: var(--layout-tab-active);
 }
 .nl-root .nl-pipe-strip-tab.is-drag-source { opacity: .32; }
@@ -654,7 +686,6 @@ export const LAYOUT_STYLES = `
   animation: nl-single-tab-chevron-up 140ms var(--layout-camera-easing, ease-out);
 }
 .nl-root .nl-single-tab-group .nl-pipe-strip-tab:not(.nl-single-tab-group-header) {
-  --group-color: var(--nl-group-color, var(--layout-accent));
   align-self: center;
   height: calc(100% - 4px);
   max-width: 144px;
@@ -680,7 +711,6 @@ export const LAYOUT_STYLES = `
   border-color: color-mix(in oklab, var(--nl-group-color, var(--layout-accent)) 55%, var(--layout-pane-border));
 }
 .nl-root .nl-single-tab-leaf.is-active {
-  --group-color: var(--layout-accent);
   opacity: 1;
   color: var(--layout-pane-header-fg, inherit);
   border-bottom-color: var(--layout-accent);
@@ -1470,7 +1500,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-title {
   font-size: var(--layout-font-size);
   letter-spacing: .02em;
-  color: var(--group-color, var(--layout-accent));
+  color: var(--nl-group-color, var(--layout-accent));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -7,59 +7,104 @@
   "license": "MIT",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./mount": {
-      "types": "./src/mount.ts",
-      "default": "./src/mount.ts"
+      "types": "./dist/mount.d.ts",
+      "bun": "./src/mount.ts",
+      "development": "./src/mount.ts",
+      "import": "./dist/mount.js",
+      "default": "./dist/mount.js"
     },
     "./styles": {
-      "types": "./src/styles.ts",
-      "default": "./src/styles.ts"
+      "types": "./dist/styles.d.ts",
+      "bun": "./src/styles.ts",
+      "development": "./src/styles.ts",
+      "import": "./dist/styles.js",
+      "default": "./dist/styles.js"
     },
     "./surface": {
-      "types": "./src/surface.ts",
-      "default": "./src/surface.ts"
+      "types": "./dist/surface.d.ts",
+      "bun": "./src/surface.ts",
+      "development": "./src/surface.ts",
+      "import": "./dist/surface.js",
+      "default": "./dist/surface.js"
     },
     "./pointer": {
-      "types": "./src/pointer.ts",
-      "default": "./src/pointer.ts"
+      "types": "./dist/pointer.d.ts",
+      "bun": "./src/pointer.ts",
+      "development": "./src/pointer.ts",
+      "import": "./dist/pointer.js",
+      "default": "./dist/pointer.js"
     },
     "./activation": {
-      "types": "./src/activation.ts",
-      "default": "./src/activation.ts"
+      "types": "./dist/activation.d.ts",
+      "bun": "./src/activation.ts",
+      "development": "./src/activation.ts",
+      "import": "./dist/activation.js",
+      "default": "./dist/activation.js"
     },
     "./easing": {
-      "types": "./src/easing.ts",
-      "default": "./src/easing.ts"
+      "types": "./dist/easing.d.ts",
+      "bun": "./src/easing.ts",
+      "development": "./src/easing.ts",
+      "import": "./dist/easing.js",
+      "default": "./dist/easing.js"
     },
     "./scroll": {
-      "types": "./src/scroll.ts",
-      "default": "./src/scroll.ts"
+      "types": "./dist/scroll.d.ts",
+      "bun": "./src/scroll.ts",
+      "development": "./src/scroll.ts",
+      "import": "./dist/scroll.js",
+      "default": "./dist/scroll.js"
     },
     "./resize": {
-      "types": "./src/resize.ts",
-      "default": "./src/resize.ts"
+      "types": "./dist/resize.d.ts",
+      "bun": "./src/resize.ts",
+      "development": "./src/resize.ts",
+      "import": "./dist/resize.js",
+      "default": "./dist/resize.js"
     },
     "./dom": {
-      "types": "./src/dom.ts",
-      "default": "./src/dom.ts"
+      "types": "./dist/dom.d.ts",
+      "bun": "./src/dom.ts",
+      "development": "./src/dom.ts",
+      "import": "./dist/dom.js",
+      "default": "./dist/dom.js"
     }
   },
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
     "dist",
     "src"
   ],
   "scripts": {
-    "typecheck": "tsc -p ../../tsconfig.json"
+    "typecheck": "tsc -p ../../tsconfig.json",
+    "build": "tsc -p tsconfig.json"
   },
   "peerDependencies": {
     "@niri-layout/core": "0.1.0"
   },
   "dependencies": {
     "@niri-layout/i18n": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AClon314/niri-layout.git"
+  },
+  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "bugs": {
+    "url": "https://github.com/AClon314/niri-layout/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

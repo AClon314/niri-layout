@@ -48,31 +48,12 @@ chip 轨道可横向滚动。
 
 ## 安装
 
-当前**未发 npm**，以 monorepo 内部包源码直出（`exports` → `src/index.ts`），由 Vite / Bun / 任何
-能编译 TS 的打包器消费：
+当前**未发 npm**（保持 `0.1.0` 源码/构建布局，本轮不执行发布），以 monorepo 内部包消费；仓库已具备 M8 打包产物：
 
-```jsonc
-// 消费方 package.json
-{
-  "dependencies": {
-    "@niri-layout/core": "workspace:*",   // 或 file:../niri-layout/packages/core
-    "@niri-layout/dom": "workspace:*",
-
-    // 可选：Web JS shell / i18n（按需）
-    "@niri-layout/shell-web": "workspace:*",       // 零外部运行时依赖 + textarea fallback
-    "@niri-layout/shell-codemirror": "workspace:*", // CodeMirror 6 适配层
-    "@niri-layout/i18n": "workspace:*"             // 纯 JSON en_US / zh_CN 词典 + 零依赖小 helper
-  }
-}
-```
-
-`@niri-layout/shell-codemirror` 把直接 import 的 CodeMirror 6 模块声明为 **`peerDependencies`**（不是内置副本）：
-宿主项目若已用 CodeMirror 6，只需保证同一套兼容版本，包管理器会解析成**唯一实例**，避免重复 `@codemirror/state`
-导致 `Facet`/`Extension` 身份冲突；未使用 CodeMirror 的宿主：
-`bun add @niri-layout/shell-codemirror @codemirror/state @codemirror/view @codemirror/language @codemirror/commands @codemirror/autocomplete @codemirror/lang-javascript @lezer/highlight`
-（npm 7+/pnpm/Bun 通常自动安装缺失 peer）。`@niri-layout/shell-web` 可单独用于 textarea/自定义编辑器，不需要 CodeMirror。
-
-`core` / `dom` / `shell-web` 的依赖清单不包含 CodeMirror；`shell-codemirror` 是可选叶子包，且其内部对 CodeMirror 模块使用动态 `import()`，demo 在挂载 shell pane 时才请求对应 async chunk。样式由 `mountLayout` 自动注入一份 `<style>`（shell 另有 `ensureShellStyles()` 懒注入）；严格 CSP 见「宿主集成」。
+- `bun run build` 依次用 `tsc` 构建 `@niri-layout/core`、`@niri-layout/i18n`、`@niri-layout/dom`、`@niri-layout/shell-web`、`@niri-layout/shell-codemirror` 到各自 `dist/`，产出 ESM `.js`、`.d.ts`、`.js.map` 与 `.d.ts.map`。
+- 各包 `exports` 的 `types/import/default` 指向 `dist/`，同时保留 `bun`/`development` 条件指向 `src/`，所以 workspace 单测/类型检查/dev 仍直接消费 TS 源码，不会读到旧产物；`bun run demo:build` 会先执行 `bun run build` 再 Vite 打包 demo（Vite 生产构建走 `import` → `dist`）。
+- 包元数据补了 `repository` / `homepage` / `bugs` / `engines` / `publishConfig.access = public` / `files`（i18n 含 `locales` + `dist`）；真正 `npm publish` 留给后续发布窗口。
+- i18n 的 `dist/index.js` 仍引用包根 `../locales/*.json`，所以 `files` 同时携带 `locales/`；`package.json` 与 `LAYOUT_VERSION` 仍为 `0.1.0`。
 
 ## 快速开始
 
@@ -755,7 +736,7 @@ mountPopoutPage(document.getElementById("popout")!, {
 | 日间水墨屏纯白 | `day` | 背景/pane `oklch(1 0 0)`，墨黑文字 `oklch(0.1776 0 0)`，灰阶边框与灰阶 accent（接近墨水屏/纸面） |
 | 淡黄色护眼 | `warm` | 米黄纸面 `oklch(0.947 0.0278 88.75)` / `oklch(0.971 0.0196 87.51)`，暖棕文字与琥珀 accent `oklch(0.5516 0.1068 68.89)`（降低蓝光） |
 
-- **色彩 token 只用 OKLab 家族**（不考虑老浏览器）：内置 DOM 主题、shell-web、shell-codemirror 与 demo/perf 的 CSS 颜色字面量全部用 `oklch(...)` 作者色，派生/透明混合统一 `color-mix(in oklab, ...)`，不再保留 hex/rgb/hsl/`in srgb` 或旧浏览器 fallback。默认分组色由 `pipe.id` 种子哈希生成 hue（`--nl-group-hue`），按主题取 `--_nl-group-l`/`--_nl-group-c` 生成 `oklch(L C H)`，不再是固定 8 色调色板；显式 `pipe.color` 仍内联覆盖 `--nl-group-color`。
+- **色彩 token 只用 OKLab 家族**（不考虑老浏览器）：内置 DOM 主题、shell-web、shell-codemirror 与 demo/perf 的 CSS 颜色字面量全部用 `oklch(...)` 作者色，派生/透明混合统一 `color-mix(in oklab, ...)`，不再保留 hex/rgb/hsl/`in srgb` 或旧浏览器 fallback。DOM 三主题现在只覆写种子色（bg/fg/pipe-bg/pane-bg/border/header/tab-bg/accent + 私有数值 mix 参数/group L,C），`--layout-tab-active`、`--layout-settings-tab-active-bg`、`--layout-splitter-color`、`--layout-resize-border-color` 在共享 token 块一次派生；ghost/hint 通过 `.nl-drag-ghost`/`.nl-drop-hint` 的同一 token scope + `data-theme`/`data-density` 继承，不再做每次手势 computed style 全量拷贝。`--group-color` 别名已移除，统一为 `--nl-group-color`（普通 strip 无显式 color 时回退 accent；单栏默认由 `pipe.id` 种子生成 hue `--nl-group-hue`，显式 `pipe.color` 内联覆盖，`cssColor` 裸词 `var(--name-color)` 魔改已删除并改为 `CSS.supports("color")` 校验）。
 - 默认 `theme: "auto"`：`prefers-color-scheme: dark` → `night`，light → `day`；监听媒体查询实时切换。
 - `mountLayout(el, { theme: "auto" | "night" | "day" | "warm" })` 设置初始主题；之后 `handle.setTheme(mode)`；
   `handle.theme` 返回解析后的 `night|day|warm`，`handle.themeMode` 返回原始模式；`onThemeChange` 通知宿主壳。

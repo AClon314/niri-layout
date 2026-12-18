@@ -467,6 +467,19 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
     await expect(ghost).toHaveCount(1);
     return ghost;
   };
+  const readThemeProbe = async (theme: string) => {
+    await expect(root).toHaveAttribute("data-theme", theme);
+    return page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.cssText =
+        "position:absolute;left:-9999px;background:var(--layout-tab-active);color:var(--layout-fg)";
+      document.querySelector(".nl-root")!.appendChild(probe);
+      const style = getComputedStyle(probe);
+      const result = { bg: style.backgroundColor, color: style.color };
+      probe.remove();
+      return result;
+    });
+  };
   const dayGhost = await startGhost();
   expect(await dayGhost.getAttribute("data-theme")).toBe("day");
   expect(
@@ -474,7 +487,7 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "oklch(0.9158 0 0)", color: "oklch(0.1776 0 0)" });
+  ).toEqual(await readThemeProbe("day"));
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
 
@@ -484,7 +497,6 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
     await themeButton.click();
     await page.waitForTimeout(140);
   }
-  await expect(root).toHaveAttribute("data-theme", "warm");
   const warmGhost = await startGhost();
   expect(await warmGhost.getAttribute("data-theme")).toBe("warm");
   expect(
@@ -492,7 +504,7 @@ test("drag label ghost follows the current theme instead of a fixed dark chip", 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "oklch(0.865 0.0628 84.45)", color: "oklch(0.3246 0.0302 85.53)" });
+  ).toEqual(await readThemeProbe("warm"));
   await page.keyboard.press("Escape");
 });
 
@@ -511,6 +523,19 @@ test("drag hint follows the current theme instead of a fixed dark badge", async 
     await expect(hint).toHaveCount(1);
     return hint;
   };
+  const readHintThemeProbe = async (theme: string) => {
+    await expect(root).toHaveAttribute("data-theme", theme);
+    return page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.cssText =
+        "position:absolute;left:-9999px;background:var(--layout-tab-active);color:var(--layout-fg)";
+      document.querySelector(".nl-root")!.appendChild(probe);
+      const style = getComputedStyle(probe);
+      const result = { bg: style.backgroundColor, color: style.color };
+      probe.remove();
+      return result;
+    });
+  };
   const dayHint = await dragToGroup();
   expect(await dayHint.getAttribute("data-theme")).toBe("day");
   expect(
@@ -518,7 +543,7 @@ test("drag hint follows the current theme instead of a fixed dark badge", async 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "oklch(0.9158 0 0)", color: "oklch(0.1776 0 0)" });
+  ).toEqual(await readHintThemeProbe("day"));
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
 
@@ -527,7 +552,6 @@ test("drag hint follows the current theme instead of a fixed dark badge", async 
     await themeButton.click();
     await page.waitForTimeout(140);
   }
-  await expect(root).toHaveAttribute("data-theme", "warm");
   const warmHint = await dragToGroup();
   expect(await warmHint.getAttribute("data-theme")).toBe("warm");
   expect(
@@ -535,7 +559,7 @@ test("drag hint follows the current theme instead of a fixed dark badge", async 
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };
     }),
-  ).toEqual({ bg: "oklch(0.865 0.0628 84.45)", color: "oklch(0.3246 0.0302 85.53)" });
+  ).toEqual(await readHintThemeProbe("warm"));
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-drop-hint")).toHaveCount(0);
 });
@@ -728,7 +752,7 @@ test("active tab switch updates strip chips in place without rebuilding them", a
           return {
             preserved: (first as (HTMLElement & { __chipProbe?: boolean }) | null)?.__chipProbe === true,
             firstActive: first?.classList.contains("is-active") ?? null,
-            firstSelected: first?.getAttribute("aria-selected") ?? null,
+            firstCurrent: first?.getAttribute("aria-current") ?? null,
             secondActive: second?.classList.contains("is-active") ?? null,
           };
         },
@@ -738,7 +762,7 @@ test("active tab switch updates strip chips in place without rebuilding them", a
     .toEqual({
       preserved: true,
       firstActive: false,
-      firstSelected: "false",
+      firstCurrent: null,
       secondActive: true,
     });
 });

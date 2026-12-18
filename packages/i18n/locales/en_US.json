@@ -32,7 +32,8 @@
         "ariaLabelActive": "{label}, group, {count} panes, contains active pane",
         "expandTitle": "Expand group {label} ({count} panes)",
         "collapseTitle": "Collapse group {label} ({count} panes)"
-      }
+      },
+      "ariaLabel": "{label} tabs"
     },
     "splitter": {
       "tooltip": {
@@ -194,7 +195,8 @@
         },
         "rootLinkAria": "Jump to the root niri pipe settings panel"
       },
-      "rootLinkAria": "Jump to the root niri pipe settings panel"
+      "rootLinkAria": "Jump to the root niri pipe settings panel",
+      "treeAriaLabel": "Pipe tabs and groups"
     },
     "drop": {
       "hoist": "Hoist into {pipe}",

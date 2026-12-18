@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
-// Workspace packages (`@niri-layout/core`, `@niri-layout/dom`) resolve through
-// the bun workspace symlinks and export their TypeScript sources, so no alias
-// and no pre-build step is needed.
+// Workspace packages resolve through bun workspace symlinks. Production builds
+// use package exports `import` -> dist (root `demo:build` runs `bun run build`
+// first); Vite dev uses the `development` condition -> TypeScript sources.
 // `DEMO_BASE` lets GitHub Pages build for `/niri-layout/` without changing
 // local dev/preview (which stay at `/`).
 const base = process.env.DEMO_BASE || "/";

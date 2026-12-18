@@ -6,7 +6,8 @@
     "lib": [
       "ES2023"
     ],
-    "types": []
+    "types": [],
+    "paths": {}
   },
   "include": [
     "src/**/*.ts"

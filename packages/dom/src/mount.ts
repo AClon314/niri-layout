@@ -25,6 +25,7 @@ import {
   layerOfNode,
   layerOfRootPipe,
   planPipeExpandOverrides,
+  nodeSizeLimits,
   nodeDisplayTitle,
   parentOf,
   resolveMaxLengthPx,
@@ -539,6 +540,11 @@ let mountInstanceCount = 0;
 export function mountLayout(container: HTMLElement, mountOptions: MountOptions): LayoutHandle {
   const instanceId = ++mountInstanceCount;
   const doc = container.ownerDocument;
+  const domId = (kind: string, key: string): string => {
+    const safe = key.replace(/[^A-Za-z0-9_-]/g, (ch) => `_${ch.codePointAt(0)!.toString(36)}_`);
+    return `nl-${kind}-${instanceId}-${safe}`;
+  };
+  const settingsDomId = (pipeId: NodeId): string => domId("settings", pipeId);
   const win = doc.defaultView ?? window;
   if (mountOptions.injectStyles !== false) {
     ensureStyles(doc, mountOptions.styleNonce ? { nonce: mountOptions.styleNonce } : {});
@@ -628,6 +634,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   };
   applyShowSplitters(mountOptions.showSplitters === true);
   container.replaceChildren();
+  const liveRegion = el("div", {
+    className: "nl-live-region",
+    attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
+  });
+  container.appendChild(liveRegion);
 
   function applyTheme(notify = true): void {
     resolvedTheme = resolveTheme(themeMode, win);
@@ -967,7 +978,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       const isActive = activePane === record.id;
       if (record.el.classList.contains("is-active") !== isActive) {
         record.el.classList.toggle("is-active", isActive);
-        record.el.setAttribute("aria-current", isActive ? "true" : "false");
+        if (isActive) record.el.dataset.paneActive = "true";
+        else delete record.el.dataset.paneActive;
       }
       const tabIndex = isActive ? 0 : -1;
       if (record.el.tabIndex !== tabIndex) record.el.tabIndex = tabIndex;
@@ -1056,7 +1068,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
     const isRoot = parent.kind === "layer";
     record.el.classList.toggle("is-root", isRoot);
-    if (isRoot) record.el.setAttribute("aria-label", t("dom.layer.ariaLabel", { id: layer.id }));
+    const pipeAccessibleName = nodeDisplayTitle(currentDoc, box.id);
+    record.el.setAttribute(
+      "aria-label",
+      isRoot ? t("dom.layer.ariaLabel", { id: pipeAccessibleName }) : pipeAccessibleName,
+    );
     record.flowAxis = box.flowAxis ?? "x";
     record.el.dataset.flow = record.flowAxis;
     record.body.dataset.flow = record.flowAxis;
@@ -1104,6 +1120,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       record.track.dataset.scrollPad = String(scrollPad);
     }
     record.el.classList.toggle("is-overflowing", box.overflowX || box.overflowY);
+    const resolvedGroupColor = box.color ? validCssColor(box.color) : null;
+    if (resolvedGroupColor) record.el.style.setProperty("--nl-group-color", resolvedGroupColor);
+    else record.el.style.removeProperty("--nl-group-color");
 
     // The group strip is only present when the pipe has one; keep the same
     // label DOM when only its edge changes so dblclick keeps working.
@@ -1111,12 +1130,15 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       if (!record.strip) {
         record.strip = el("div", {
           className: "nl-pipe-strip",
-          attrs: { role: "tablist", "data-pipe-id": box.id },
+          attrs: {
+            role: "navigation",
+            "data-pipe-id": box.id,
+            "aria-label": t("dom.strip.ariaLabel", { label: node.label ?? box.id }),
+          },
         });
         record.el.appendChild(record.strip);
       }
       record.strip.dataset.stripPosition = stripPosition;
-      record.strip.style.setProperty("--group-color", box.color ? cssColor(box.color) : "var(--layout-accent)");
     } else if (record.strip) {
       for (const cleanup of record.stripCleanups) cleanup();
       record.stripCleanups = [];
@@ -1192,8 +1214,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
   }
 
   function applySingleBarGroupColor(element: HTMLElement, pipe: Pipe): void {
-    if (pipe.color) {
-      element.style.setProperty("--nl-group-color", cssColor(pipe.color));
+    const explicit = pipe.color ? validCssColor(pipe.color) : null;
+    if (explicit) {
+      element.style.setProperty("--nl-group-color", explicit);
       element.style.removeProperty("--nl-group-hue");
     } else {
       element.style.removeProperty("--nl-group-color");
@@ -1291,8 +1314,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       text: labelText,
       attrs: {
         type: "button",
-        role: "tab",
-        "aria-selected": settingsOpen ? "true" : "false",
+        "aria-expanded": settingsOpen ? "true" : "false",
+        ...(settingsOpen ? { "aria-controls": settingsDomId(record.id) } : {}),
         title: t("dom.strip.settingsTab.title", { label: labelText }),
         "data-pipe-id": record.id,
         "data-settings-tab": "true",
@@ -1321,8 +1344,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           (active ? " is-active" : ""),
         attrs: {
           type: "button",
-          role: "tab",
-          "aria-selected": active ? "true" : "false",
+          ...(active ? { "aria-current": "true" } : {}),
           "data-child-id": childId,
           "data-child-kind": childNode.kind,
           "data-pipe-id": parentPipeId,
@@ -1517,8 +1539,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       syncSingleTabsBar(record, pipe, activePane, settingsOpen);
       return;
     }
-    record.strip.setAttribute("role", "tablist");
-    record.strip.removeAttribute("aria-label");
+    record.strip.setAttribute("role", "navigation");
+    record.strip.setAttribute(
+      "aria-label",
+      t("dom.strip.ariaLabel", { label: pipe.label ?? record.id }),
+    );
     const entries = pipe.children.map((childId) => {
       const child = currentDoc.nodes[childId];
       const title = nodeTitle(childId);
@@ -1545,12 +1570,17 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         for (const tab of tabs.querySelectorAll<HTMLElement>(".nl-pipe-strip-tab")) {
           const active = tab.dataset.childId === activeChild;
           tab.classList.toggle("is-active", active);
-          tab.setAttribute("aria-selected", active ? "true" : "false");
+          tab.removeAttribute("aria-selected");
+          if (active) tab.setAttribute("aria-current", "true");
+          else tab.removeAttribute("aria-current");
         }
         const label = tabs.querySelector<HTMLElement>(".nl-pipe-strip-label");
         if (label) {
           label.classList.toggle("is-active", settingsOpen);
-          label.setAttribute("aria-selected", settingsOpen ? "true" : "false");
+          label.removeAttribute("aria-selected");
+          label.setAttribute("aria-expanded", settingsOpen ? "true" : "false");
+          if (settingsOpen) label.setAttribute("aria-controls", settingsDomId(record.id));
+          else label.removeAttribute("aria-controls");
         }
       }
       if (activeChild && prevActive !== activeChild) scheduleReveal(record.id);
@@ -1573,8 +1603,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       text: labelText,
       attrs: {
         type: "button",
-        role: "tab",
-        "aria-selected": settingsOpen ? "true" : "false",
+        "aria-expanded": settingsOpen ? "true" : "false",
+        ...(settingsOpen ? { "aria-controls": settingsDomId(record.id) } : {}),
         title: t("dom.strip.settingsTab.title", { label: labelText }),
         "data-pipe-id": record.id,
         "data-settings-tab": "true",
@@ -1587,8 +1617,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         className: "nl-pipe-strip-tab" + (entry.active ? " is-active" : ""),
         attrs: {
           type: "button",
-          role: "tab",
-          "aria-selected": entry.active ? "true" : "false",
+          ...(entry.active ? { "aria-current": "true" } : {}),
           "data-child-id": entry.childId,
           "data-child-kind": entry.kind,
           "data-pipe-id": record.id,
@@ -1724,7 +1753,18 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     for (const chip of panel.querySelectorAll<HTMLElement>("[data-settings-embed-tab]")) {
       const active = chip.dataset.settingsEmbedTab === tabId;
       chip.classList.toggle("is-active", active);
-      chip.setAttribute("aria-selected", active ? "true" : "false");
+      if (flowMode === "tabs") {
+        chip.setAttribute("role", "tab");
+        chip.setAttribute("aria-selected", active ? "true" : "false");
+        chip.removeAttribute("aria-current");
+        chip.tabIndex = active ? 0 : -1;
+      } else {
+        chip.removeAttribute("role");
+        chip.removeAttribute("aria-selected");
+        chip.removeAttribute("tabindex");
+        if (active) chip.setAttribute("aria-current", "true");
+        else chip.removeAttribute("aria-current");
+      }
     }
     for (const pane of panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]")) {
       const active = pane.dataset.settingsPanel === tabId;
@@ -2137,7 +2177,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const settingsLabel = record.strip?.querySelector<HTMLElement>(".nl-pipe-strip-label");
     if (settingsLabel) {
       settingsLabel.classList.toggle("is-active", open);
-      settingsLabel.setAttribute("aria-selected", open ? "true" : "false");
+      settingsLabel.removeAttribute("aria-selected");
+      settingsLabel.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) settingsLabel.setAttribute("aria-controls", settingsDomId(record.id));
+      else settingsLabel.removeAttribute("aria-controls");
     }
     if (!open) {
       settingsActiveTab.delete(record.id);
@@ -2156,7 +2199,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (record.settings) return;
     const panel = el("div", {
       className: "nl-pipe-settings",
-      attrs: { role: "region", "data-pipe-id": record.id, "aria-label": t("dom.settings.ariaLabel") },
+      attrs: {
+        id: settingsDomId(record.id),
+        role: "region",
+        tabindex: "-1",
+        "data-pipe-id": record.id,
+        "aria-label": t("dom.settings.ariaLabel"),
+      },
     });
     panel.addEventListener("click", (event) => onSettingsClick(event as MouseEvent, record.id));
     panel.addEventListener("change", (event) => onSettingsChange(event, record.id));
@@ -2204,15 +2253,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const stored = settingsPaneWidths.get(recordId);
     const width = Math.max(0, Math.min(stored ?? DEFAULT_SETTINGS_WIDTH, maxWidth, panelWidth));
     panel.style.setProperty("--nl-settings-width", px(width));
-  }
-
-  function copySettingsGhostVars(ghost: HTMLElement): void {
-    if (!win.getComputedStyle) return;
-    const computed = win.getComputedStyle(container);
-    for (let index = 0; index < computed.length; index += 1) {
-      const prop = computed[index]!;
-      if (!prop.startsWith("--layout-") && !prop.startsWith("--_nl-")) continue;
-      ghost.style.setProperty(prop, computed.getPropertyValue(prop));
+    for (const handle of panel.querySelectorAll<HTMLElement>("[data-settings-width-handle]")) {
+      handle.setAttribute("aria-valuemin", String(Math.round(Math.min(240, maxWidth))));
+      handle.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
+      handle.setAttribute("aria-valuenow", String(Math.round(width)));
+      handle.setAttribute("aria-valuetext", `${Math.round(width)}px`);
     }
   }
 
@@ -2222,7 +2267,6 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     ghost.textContent = label;
     if (container.dataset.theme) ghost.dataset.theme = container.dataset.theme;
     if (container.dataset.density) ghost.dataset.density = container.dataset.density;
-    copySettingsGhostVars(ghost);
     setTranslate(ghost, x - 24, y - 16);
     doc.body.appendChild(ghost);
     return ghost;
@@ -2289,6 +2333,89 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         }
       });
     };
+    const updateSettingsSplitterAria = (splitter: HTMLElement, pane: HTMLElement): void => {
+      const h = Math.round(pane.getBoundingClientRect().height || 48);
+      splitter.setAttribute("aria-valuemin", "48");
+      splitter.setAttribute("aria-valuemax", "2000");
+      splitter.setAttribute("aria-valuenow", String(h));
+      splitter.setAttribute("aria-valuetext", `${h}px`);
+    };
+    for (const entry of settingsPanes.values()) {
+      updateSettingsSplitterAria(entry.splitter, entry.pane);
+    }
+    const onPanelKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const tabChip = target.closest<HTMLElement>("[data-settings-embed-tab]");
+      if (tabChip && settingsFlowMode(panel) === "tabs") {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        const chips = Array.from(
+          embedTabs.querySelectorAll<HTMLElement>("[data-settings-embed-tab]"),
+        );
+        if (chips.length === 0) return;
+        event.preventDefault();
+        const current = chips.indexOf(tabChip);
+        let next = current;
+        if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = chips.length - 1;
+        else if (event.key === "ArrowRight") next = (current + 1) % chips.length;
+        else next = (current - 1 + chips.length) % chips.length;
+        const chip = chips[next]!;
+        chip.focus({ preventScroll: true });
+        chip.click();
+        return;
+      }
+      const splitter = target.closest<HTMLElement>(".nl-settings-splitter");
+      if (splitter?.dataset.settingsSplitter) {
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        const tabId = splitter.dataset.settingsSplitter;
+        const entry = settingsPanes.get(tabId);
+        if (!entry) return;
+        event.preventDefault();
+        const key = `${record.id}:${tabId}`;
+        if (event.key === "Home") {
+          entry.pane.style.removeProperty("height");
+          delete entry.pane.dataset.settingsResized;
+          settingsPaneSizes.delete(key);
+        } else if (event.key === "End") {
+          entry.pane.style.height = px(2000);
+          entry.pane.dataset.settingsResized = "true";
+          settingsPaneSizes.set(key, 2000);
+        } else {
+          const delta = event.key === "ArrowDown" ? 16 : -16;
+          const current = Math.max(48, Math.round(entry.pane.getBoundingClientRect().height || 48));
+          const next = Math.max(48, Math.min(2000, current + delta));
+          entry.pane.style.height = px(next);
+          entry.pane.dataset.settingsResized = "true";
+          settingsPaneSizes.set(key, next);
+        }
+        updateSettingsSplitterAria(splitter, entry.pane);
+        return;
+      }
+      const widthHandle = target.closest<HTMLElement>("[data-settings-width-handle]");
+      if (widthHandle) {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const limits = settingsWidthLimits(record.id);
+        const minWidth = Math.min(240, limits.maxWidth);
+        if (event.key === "Home") {
+          settingsPaneWidths.delete(record.id);
+        } else if (event.key === "End") {
+          settingsPaneWidths.set(record.id, limits.maxWidth);
+        } else {
+          const currentWidth = panel.querySelector<HTMLElement>(".nl-pipe-settings-pipe")
+            ?.getBoundingClientRect().width ?? minWidth;
+          const delta = event.key === "ArrowRight" ? 16 : -16;
+          settingsPaneWidths.set(
+            record.id,
+            Math.max(minWidth, Math.min(limits.maxWidth, currentWidth + delta)),
+          );
+        }
+        syncSettingsWidth(panel, record.id);
+        return;
+      }
+    };
+    panel.addEventListener("keydown", onPanelKeyDown);
     const cleanup = (): void => {
       detachActive?.();
       detachActive = null;
@@ -2297,6 +2424,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       settingsScrollBody?.removeEventListener("scroll", onSettingsScroll);
       settingsScrollBody = null;
       panel.removeEventListener("pointerdown", onPointerDown);
+      panel.removeEventListener("keydown", onPanelKeyDown);
     };
     record.settingsCleanups.push(cleanup);
     settingsScrollBody = panel.querySelector<HTMLElement>(
@@ -2448,6 +2576,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           entry.pane.style.height = px(next);
           entry.pane.dataset.settingsResized = "true";
           settingsPaneSizes.set(key, next);
+          updateSettingsSplitterAria(entry.splitter, entry.pane);
         };
         const detach = (): void => {
           win.removeEventListener("pointermove", move);
@@ -3501,19 +3630,24 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     });
     const embedTrackInner = el("div", { className: "nl-pipe-track nl-settings-track" });
     const settingsPanes = new Map<string, SettingsPaneEntry>();
+    const settingsTabsMode = settingsFlow === "tabs";
     for (const tab of orderedTabs) {
       const selected = tab.id === activeTab;
-      const hidden = settingsFlow === "tabs" && !selected;
+      const hidden = settingsTabsMode && !selected;
+      const tabDomId = domId("settings-tab", `${record.id}::${tab.id}`);
+      const panelDomId = domId("settings-panel", `${record.id}::${tab.id}`);
       const pane = el("div", {
         className:
           "nl-pane nl-settings-pane" +
           (selected ? " is-settings-focus" : "") +
           (hidden ? " is-tab-hidden" : ""),
         attrs: {
-          role: "region",
+          id: panelDomId,
+          ...(settingsTabsMode
+            ? { role: "tabpanel", "aria-labelledby": tabDomId }
+            : { role: "region", "aria-label": tab.label }),
           "data-settings-panel": tab.id,
           "data-protected": "true",
-          "aria-label": tab.label,
           "aria-hidden": hidden ? "true" : "false",
         },
       });
@@ -3534,8 +3668,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         attrs: {
           role: "separator",
           "aria-orientation": "horizontal",
+          tabindex: "0",
           "data-settings-splitter": tab.id,
           title: t("dom.splitter.tooltip.extend"),
+          "aria-label": t("dom.splitter.tooltip.extend"),
         },
       });
       embedTrackInner.append(pane, splitter);
@@ -3546,7 +3682,8 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const embedStrip = el("div", {
       className: "nl-pipe-strip",
       attrs: {
-        role: "tablist",
+        role: settingsTabsMode ? "tablist" : "navigation",
+        ...(settingsTabsMode ? { "aria-orientation": "horizontal" } : {}),
         "data-strip-position": "bottom",
         "aria-label": t("dom.settings.tabsAriaLabel"),
       },
@@ -3554,12 +3691,24 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const embedTabs = el("div", { className: "nl-pipe-strip-tabs" });
     for (const tab of orderedTabs) {
       const selected = tab.id === activeTab;
+      const tabDomId = domId("settings-tab", `${record.id}::${tab.id}`);
+      const panelDomId = domId("settings-panel", `${record.id}::${tab.id}`);
       const button = el("button", {
         className: "nl-pipe-strip-tab nl-settings-embed-tab" + (selected ? " is-active" : ""),
         attrs: {
           type: "button",
-          role: "tab",
-          "aria-selected": selected ? "true" : "false",
+          id: tabDomId,
+          ...(settingsTabsMode
+            ? {
+                role: "tab",
+                "aria-selected": selected ? "true" : "false",
+                "aria-controls": panelDomId,
+                tabindex: selected ? "0" : "-1",
+              }
+            : {
+                ...(selected ? { "aria-current": "true" } : {}),
+                "aria-controls": panelDomId,
+              }),
           "data-settings-embed-tab": tab.id,
           "data-protected": "true",
           title: tab.label,
@@ -3595,6 +3744,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           attrs: {
             role: "separator",
             "aria-orientation": "vertical",
+            tabindex: "0",
             "data-settings-width-handle": side,
             "aria-label": t("dom.settings.widthHandle.ariaLabel"),
             title: t("dom.settings.widthHandle.title"),
@@ -3705,7 +3855,10 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (typeof hostCleanup === "function") record.settingsCleanups.push(hostCleanup);
     content.appendChild(actions);
 
-    const list = el("div", { className: "nl-pipe-settings-list nl-pipe-settings-tree" });
+    const list = el("div", {
+      className: "nl-pipe-settings-list nl-pipe-settings-tree",
+      attrs: { role: "list", "aria-label": t("dom.settings.treeAriaLabel") },
+    });
     if (treeRows.length === 0) {
       list.appendChild(
         el("div", {
@@ -3724,6 +3877,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
           (childId === activeChild ? " is-active" : "") +
           (node.kind === "pipe" ? " is-pipe" : ""),
         attrs: {
+          role: "listitem",
           "data-child-id": childId,
           "data-child-kind": node.kind,
           "data-child-depth": String(treeRow.depth),
@@ -3986,12 +4140,13 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       handle.remove();
       record.splitters.delete(id);
     }
+    const boundsForA11y = currentBounds();
     for (const [childId, placement] of wanted) {
       let handle = record.splitters.get(childId);
       if (!handle) {
         handle = el("div", {
           className: "nl-splitter",
-          attrs: { "data-node-id": childId, "data-axis": axis },
+          attrs: { "data-node-id": childId, "data-axis": axis, tabindex: "0" },
         });
         record.track.appendChild(handle);
         record.splitters.set(childId, handle);
@@ -4002,13 +4157,26 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
       else delete handle.dataset.trailing;
       handle.setAttribute("role", "separator");
       handle.setAttribute("aria-orientation", axis === "x" ? "vertical" : "horizontal");
-      handle.title = t(
+      handle.tabIndex = 0;
+      const splitterNode = currentDoc.nodes[childId];
+      const splitterBox = splitterNode ? geometry.byId.get(childId) : undefined;
+      if (splitterNode && splitterBox) {
+        const currentExtent = axis === "x" ? splitterBox.width : splitterBox.height;
+        const limits = nodeSizeLimits(splitterNode, axis, boundsForA11y);
+        handle.setAttribute("aria-valuemin", String(Math.round(limits.min)));
+        handle.setAttribute("aria-valuemax", String(Math.round(limits.max)));
+        handle.setAttribute("aria-valuenow", String(Math.round(currentExtent)));
+        handle.setAttribute("aria-valuetext", `${Math.round(currentExtent)}px`);
+      }
+      const splitterTitle = t(
         placement.trailing
           ? "dom.splitter.tooltip.trailing"
           : placement.mode === "resize"
             ? "dom.splitter.tooltip.resize"
             : "dom.splitter.tooltip.extend",
       );
+      handle.title = splitterTitle;
+      handle.setAttribute("aria-label", splitterTitle);
       // The hit-box thickness itself is CSS (--layout-edge-hit-size calc by
       // density); JS only places the boundary and centers/anchors the box.
       if (axis === "x") {
@@ -4073,7 +4241,14 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     if (!record.customTitle && record.titleText.textContent !== label) {
       record.titleText.textContent = label;
     }
-    if (record.el.getAttribute("aria-label") !== label) record.el.setAttribute("aria-label", label);
+    const labelledBy =
+      record.titleSlot.childElementCount > 0
+        ? record.titleSlot.id
+        : record.titleText.id;
+    if (record.el.getAttribute("aria-labelledby") !== labelledBy) {
+      record.el.setAttribute("aria-labelledby", labelledBy);
+    }
+    record.el.removeAttribute("aria-label");
     const tailText = box.autoSize
       ? t("dom.pane.fitSize", { height: Math.round(box.height) })
       : t("dom.pane.dimensions", { width: Math.round(box.width), height: Math.round(box.height) });
@@ -4125,6 +4300,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
         "data-pane-id": id,
         role: "group",
         "aria-roledescription": t("dom.pane.roleDescription"),
+        "aria-labelledby": domId("pane-title-text", id),
         tabindex: "-1",
       },
     });
@@ -4135,11 +4311,11 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const title = el("span", { className: "nl-pane-title" });
     const titleText = el("span", {
       className: "nl-pane-title-text",
-      attrs: { "data-drag-handle": "true" },
+      attrs: { id: domId("pane-title-text", id), "data-drag-handle": "true" },
     });
     const titleSlot = el("span", {
       className: "nl-pane-title-slot",
-      attrs: { "data-drag-handle": "true" },
+      attrs: { id: domId("pane-title-slot", id), "data-drag-handle": "true" },
     });
     title.append(titleText, titleSlot);
     const actions = el("span", { className: "nl-pane-header-actions" });
@@ -4305,7 +4481,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const record = nodes.get(paneId);
     if (record?.kind !== "pane") return;
     record.el.classList.add("is-active");
-    record.el.setAttribute("aria-current", "true");
+    record.el.dataset.paneActive = "true";
     record.el.tabIndex = 0;
   }
 
@@ -4511,7 +4687,7 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
     const panel = record?.kind === "pipe" ? record.settings : null;
     if (!panel) return;
     const active = panel.querySelector<HTMLElement>(
-      '.nl-pipe-settings-embed-tab.is-active, [data-settings-embed-tab][aria-selected="true"]',
+      '.nl-settings-embed-tab.is-active, [data-settings-embed-tab][aria-current="true"], [data-settings-embed-tab][aria-selected="true"]',
     );
     (active ?? panel).focus({ preventScroll: true });
   }
@@ -4732,6 +4908,9 @@ export function mountLayout(container: HTMLElement, mountOptions: MountOptions):
             getDoc: () => currentDoc,
             getGeometry: () => geometry,
             getBounds: currentBounds,
+            announce: (message: string) => {
+              if (liveRegion.textContent !== message) liveRegion.textContent = message;
+            },
             getNodeElement: (nodeId) => nodes.get(nodeId)?.el ?? null,
             getPaneElement: paneElement,
             getScrollElement: scrollerOf,
@@ -5083,6 +5262,13 @@ function measureDefaults(): LayoutOptions {
   return { ...DEFAULT_LAYOUT_OPTIONS, scrollPadding: 4 };
 }
 
-function cssColor(value: string): string {
-  return /^[a-zA-Z]+$/.test(value) ? `var(--${value}-color, ${value})` : value;
+/** Accept any valid CSS color (named/hex/oklch/var()/…); invalid tokens fall back to accent. */
+function validCssColor(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const css = typeof CSS !== "undefined" ? CSS : undefined;
+  if (css && typeof css.supports === "function") {
+    return css.supports("color", trimmed) ? trimmed : null;
+  }
+  return trimmed;
 }

@@ -570,7 +570,7 @@ export interface PipeTraits {
   newPaneType: string;
 }
 
-interface TreeIndex {
+export interface LayoutIndex {
   parents: Map<NodeId, NodeId>;
   positions: Map<NodeId, { parentId: NodeId; index: number }>;
   layerOf: Map<NodeId, Layer>;
@@ -585,7 +585,7 @@ interface TraitCache {
   resolved: Map<NodeId, PipeTraits>;
 }
 
-const treeIndexes = new WeakMap<LayoutDoc, TreeIndex>();
+const treeIndexes = new WeakMap<LayoutDoc, LayoutIndex>();
 const traitCaches = new WeakMap<LayoutDoc, TraitCache>();
 const DEFAULT_PIPE_TRAITS: PipeTraits = {
   flow: "scroll",
@@ -656,7 +656,7 @@ export function resolveNewPaneType(doc: LayoutDoc, pipeId: NodeId): string {
  * from each layer root. A new doc reference gets a fresh index; reducers never
  * mutate an indexed document.
  */
-function treeIndexFor(doc: LayoutDoc): TreeIndex {
+function treeIndexFor(doc: LayoutDoc): LayoutIndex {
   const cached = treeIndexes.get(doc);
   if (cached) return cached;
   const parents = new Map<NodeId, NodeId>();
@@ -708,7 +708,7 @@ function treeIndexFor(doc: LayoutDoc): TreeIndex {
     layerNodes.set(layer.id, ids);
     layerPanes.set(layer.id, panes);
   }
-  const index: TreeIndex = {
+  const index: LayoutIndex = {
     parents,
     positions,
     layerOf,
@@ -720,6 +720,16 @@ function treeIndexFor(doc: LayoutDoc): TreeIndex {
   };
   treeIndexes.set(doc, index);
   return index;
+}
+
+/**
+ * Cached read-only tree index for an immutable LayoutDoc. Contains parent /
+ * position maps, layer ownership, per-layer preorder node arrays, first-pane
+ * lookups and DFS tin/tout intervals. A new document reference gets a fresh
+ * index; treat the returned maps/arrays as read-only.
+ */
+export function layoutIndex(doc: LayoutDoc): LayoutIndex {
+  return treeIndexFor(doc);
 }
 
 function traitCacheFor(doc: LayoutDoc): TraitCache {

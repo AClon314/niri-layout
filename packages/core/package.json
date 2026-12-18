@@ -7,41 +7,77 @@
   "license": "MIT",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./doc": {
-      "types": "./src/doc.ts",
-      "default": "./src/doc.ts"
+      "types": "./dist/doc.d.ts",
+      "bun": "./src/doc.ts",
+      "development": "./src/doc.ts",
+      "import": "./dist/doc.js",
+      "default": "./dist/doc.js"
     },
     "./commands": {
-      "types": "./src/commands.ts",
-      "default": "./src/commands.ts"
+      "types": "./dist/commands.d.ts",
+      "bun": "./src/commands.ts",
+      "development": "./src/commands.ts",
+      "import": "./dist/commands.js",
+      "default": "./dist/commands.js"
     },
     "./geometry": {
-      "types": "./src/geometry.ts",
-      "default": "./src/geometry.ts"
+      "types": "./dist/geometry.d.ts",
+      "bun": "./src/geometry.ts",
+      "development": "./src/geometry.ts",
+      "import": "./dist/geometry.js",
+      "default": "./dist/geometry.js"
     },
     "./navigate": {
-      "types": "./src/navigate.ts",
-      "default": "./src/navigate.ts"
+      "types": "./dist/navigate.d.ts",
+      "bun": "./src/navigate.ts",
+      "development": "./src/navigate.ts",
+      "import": "./dist/navigate.js",
+      "default": "./dist/navigate.js"
     },
     "./validate": {
-      "types": "./src/validate.ts",
-      "default": "./src/validate.ts"
+      "types": "./dist/validate.d.ts",
+      "bun": "./src/validate.ts",
+      "development": "./src/validate.ts",
+      "import": "./dist/validate.js",
+      "default": "./dist/validate.js"
     },
     "./history": {
-      "types": "./src/history.ts",
-      "default": "./src/history.ts"
+      "types": "./dist/history.d.ts",
+      "bun": "./src/history.ts",
+      "development": "./src/history.ts",
+      "import": "./dist/history.js",
+      "default": "./dist/history.js"
     }
   },
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
     "dist",
     "src"
   ],
   "scripts": {
-    "typecheck": "tsc -p ../../tsconfig.json"
+    "typecheck": "tsc -p ../../tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AClon314/niri-layout.git"
+  },
+  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "bugs": {
+    "url": "https://github.com/AClon314/niri-layout/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -55,6 +55,8 @@ export interface InteractionHost {
   getDoc(): LayoutDoc;
   getGeometry(): LayoutGeometry;
   getBounds(): CommandBounds;
+  /** Polite live-region announcement for drag/drop and keyboard context. */
+  announce(message: string): void;
   getNodeElement(nodeId: NodeId): HTMLElement | null;
   getPaneElement(paneId: PaneId): HTMLElement | null;
   /** Scroll container of a pipe (the layer element for root pipes). */
@@ -307,6 +309,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   let suppressClick = false;
   let suppressTimer: number | null = null;
   let lastLayoutDoubleClick: { key: string; time: number; x: number; y: number } | null = null;
+  let lastAnnouncement = "";
   let frameQueued = false;
   let hoveredEdge: HTMLElement | null = null;
   let edgeHighlightTargets: HTMLElement[] = [];
@@ -318,19 +321,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   } | null = null;
 
   // --- drag preview helpers ------------------------------------------------
-  // The preview lives on <body> (never clipped by the layout root). For the
-  // whole-DOM preview we wrap the clone in an .nl-root shell and copy the
-  // host's resolved CSS variables so all layout/theme/density styles still apply.
-  function copyRootVars(target: HTMLElement): void {
-    if (!win.getComputedStyle) return;
-    const computed = win.getComputedStyle(host.root);
-    for (let index = 0; index < computed.length; index += 1) {
-      const prop = computed[index]!;
-      if (!prop.startsWith("--layout-") && !prop.startsWith("--_nl-")) continue;
-      target.style.setProperty(prop, computed.getPropertyValue(prop));
-    }
-  }
-
+  // The preview lives on <body> (never clipped by the layout root). Ghost and
+  // hint elements carry data-theme/data-density and share the layout token
+  // scope from LAYOUT_STYLES, so no per-gesture computed-style copying is needed.
   function stripCloneIdentity(root: HTMLElement): void {
     const elements = [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))];
     for (const item of elements) {
@@ -359,7 +352,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       ghost.textContent = label;
       if (host.root.dataset.theme) ghost.dataset.theme = host.root.dataset.theme;
       if (host.root.dataset.density) ghost.dataset.density = host.root.dataset.density;
-      copyRootVars(ghost);
       doc.body.appendChild(ghost);
       return { ghost, offsetX: 24, offsetY: 16 };
     }
@@ -370,7 +362,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (host.root.dataset.theme) ghost.dataset.theme = host.root.dataset.theme;
     if (host.root.dataset.density) ghost.dataset.density = host.root.dataset.density;
     if (host.root.dataset.splitters) ghost.dataset.splitters = host.root.dataset.splitters;
-    copyRootVars(ghost);
     const clone = source.cloneNode(true) as HTMLElement;
     stripCloneIdentity(clone);
     clone.removeAttribute("aria-hidden");
@@ -434,6 +425,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   function stopAutoScroll(): void {
     for (const scroller of scrollers.values()) scroller.stop();
+  }
+
+  function announce(message: string): void {
+    if (message === lastAnnouncement) return;
+    lastAnnouncement = message;
+    host.announce(message);
   }
 
   function suppressNextClick(): void {
@@ -828,6 +825,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     scheduler.cancel();
     frameQueued = false;
     stopAutoScroll();
+    announce("");
     try {
       if (state.grabEl.hasPointerCapture(state.pointerId)) {
         state.grabEl.releasePointerCapture(state.pointerId);
@@ -1607,7 +1605,6 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       hint.setAttribute("aria-hidden", "true");
       if (host.root.dataset.theme) hint.dataset.theme = host.root.dataset.theme;
       if (host.root.dataset.density) hint.dataset.density = host.root.dataset.density;
-      copyRootVars(hint);
       doc.body.appendChild(hint);
       state.hint = hint;
     }
@@ -1632,6 +1629,31 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     hint.textContent = t("dom.drop.intoPipe", { pipe: pipeName });
   }
 
+  function paneDropText(
+    state: NodeDragState,
+    target: Extract<DropTarget, { kind: "pane" }>,
+    docNow: LayoutDoc,
+  ): string {
+    const targetPipe = docNow.nodes[target.parentId];
+    const pipeName =
+      targetPipe?.kind === "pipe" ? (targetPipe.label ?? targetPipe.id) : target.parentId;
+    const sourcePos = findNodePosition(docNow, state.nodeId);
+    const sameParent = sourcePos?.parentId === target.parentId;
+    if (target.hoist) return t("dom.drop.hoist", { pipe: pipeName });
+    if (target.mode === "group") {
+      const vertical = target.direction === "top" || target.direction === "bottom";
+      return t("dom.drop.newPipe", {
+        orientation: t(vertical ? "dom.drop.orientations.vertical" : "dom.drop.orientations.horizontal"),
+        pipe: pipeName,
+      });
+    }
+    const before = target.direction === "top" || target.direction === "left";
+    const position = t(before ? "dom.drop.positions.before" : "dom.drop.positions.after");
+    return sameParent
+      ? t("dom.drop.reorder", { pipe: pipeName, position })
+      : t("dom.drop.join", { pipe: pipeName, position });
+  }
+
   function showDragHint(
     state: NodeDragState,
     target: Extract<DropTarget, { kind: "pane" }>,
@@ -1642,28 +1664,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const hint = ensureDragHint(state, pointerX, pointerY);
     hint.dataset.zone = target.zone;
     hint.dataset.kind = target.hoist ? "hoist" : target.mode;
-    const targetPipe = docNow.nodes[target.parentId];
-    const pipeName =
-      targetPipe?.kind === "pipe" ? (targetPipe.label ?? targetPipe.id) : target.parentId;
-    const sourcePos = findNodePosition(docNow, state.nodeId);
-    const sameParent = sourcePos?.parentId === target.parentId;
-    let text: string;
-    if (target.hoist) {
-      text = t("dom.drop.hoist", { pipe: pipeName });
-    } else if (target.mode === "group") {
-      const vertical = target.direction === "top" || target.direction === "bottom";
-      text = t("dom.drop.newPipe", {
-        orientation: t(vertical ? "dom.drop.orientations.vertical" : "dom.drop.orientations.horizontal"),
-        pipe: pipeName,
-      });
-    } else {
-      const before = target.direction === "top" || target.direction === "left";
-      const position = t(before ? "dom.drop.positions.before" : "dom.drop.positions.after");
-      text = sameParent
-        ? t("dom.drop.reorder", { pipe: pipeName, position })
-        : t("dom.drop.join", { pipe: pipeName, position });
-    }
-    hint.textContent = text;
+    hint.textContent = paneDropText(state, target, docNow);
   }
 
   function resetIndicator(indicator: HTMLElement): void {
@@ -1932,6 +1933,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
     const target = resolveDragTarget(state, pointerX, pointerY);
     state.target = target;
+    if (!target) announce("");
+    else if (target.kind === "detach") announce(t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane"));
+    else if (target.kind === "strip" || target.kind === "pipe") {
+      const pipe = host.getDoc().nodes[target.parentId];
+      const pipeName = pipe?.kind === "pipe" ? (pipe.label ?? pipe.id) : target.parentId;
+      announce(t("dom.drop.intoPipe", { pipe: pipeName }));
+    } else announce(paneDropText(state, target, host.getDoc()));
     host.root.classList.remove("is-detaching");
     setDragGhostDetach(state, false);
     // Keep indicator/line/hint elements alive across frames; only remove the
@@ -2147,6 +2155,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     scheduler.cancel();
     frameQueued = false;
     stopAutoScroll();
+    announce("");
     try {
       if (state.grabEl.hasPointerCapture(state.pointerId)) {
         state.grabEl.releasePointerCapture(state.pointerId);
@@ -2662,6 +2671,67 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   // --- keyboard -----------------------------------------------------------
 
+  function handleSplitterKeyboard(event: KeyboardEvent): boolean {
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const splitter = target.closest<HTMLElement>(".nl-splitter");
+    if (!splitter || event.altKey || event.ctrlKey || event.metaKey) return false;
+    const axis = splitter.dataset.axis === "y" ? "y" : "x";
+    const keys = axis === "y" ? ["ArrowUp", "ArrowDown", "Home", "End"] : ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(event.key)) return false;
+    const nodeId = splitter.dataset.nodeId;
+    if (!nodeId) return false;
+    const docNow = host.getDoc();
+    const node = docNow.nodes[nodeId];
+    const pos = findNodePosition(docNow, nodeId);
+    if (!node || !pos) return false;
+    const parent = docNow.nodes[pos.parentId];
+    if (!parent || parent.kind !== "pipe") return false;
+    const box = host.getGeometry().byId.get(nodeId);
+    if (!box) return false;
+    const bounds = host.getBounds();
+    const current = axis === "x" ? box.width : box.height;
+    const limitsA = nodeSizeLimits(node, axis, bounds);
+    const step = Math.max(1, config.resizeStep ?? 16);
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? step
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -step
+          : 0;
+    let desired =
+      event.key === "Home" ? limitsA.min : event.key === "End" ? limitsA.max : current + delta;
+    const nextId =
+      splitter.dataset.resizeMode === "resize" && splitter.dataset.trailing !== "true"
+        ? parent.children[pos.index + 1]
+        : undefined;
+    const nextNode = nextId ? docNow.nodes[nextId] : undefined;
+    event.preventDefault();
+    if (nextNode) {
+      const nextBox = host.getGeometry().byId.get(nextId!);
+      const limitsB = nodeSizeLimits(nextNode, axis, bounds);
+      const nextCurrent = nextBox ? (axis === "x" ? nextBox.width : nextBox.height) : 0;
+      const total = current + nextCurrent;
+      const lo = Math.max(limitsA.min, total - limitsB.max);
+      const hi = Math.min(limitsA.max, total - limitsB.min);
+      desired = Math.round(hi >= lo ? Math.min(hi, Math.max(lo, desired)) : desired);
+      const second = Math.round(
+        Math.max(limitsB.min, Math.min(limitsB.max, total - desired)),
+      );
+      host.emit({
+        type: "resize-pair",
+        firstId: nodeId,
+        firstSize: desired,
+        secondId: nextNode.id,
+        secondSize: second,
+      });
+      return true;
+    }
+    desired = Math.round(Math.max(limitsA.min, Math.min(limitsA.max, desired)));
+    host.emit({ type: "resize-node", nodeId, size: desired });
+    return true;
+  }
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
       if (drag?.started || resize || drag || cornerResize) {
@@ -2686,6 +2756,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
     if (!keyboardEnabled) return;
+    if (!event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (handleSplitterKeyboard(event)) return;
+    }
     if (isInteractiveTarget(event.target)) return;
     if (!event.altKey || event.metaKey) return;
     const docNow = host.getDoc();

@@ -6,6 +6,7 @@ import {
   createLayout,
   findNodePosition,
   findNodePositionInNodes,
+  layoutIndex,
   firstPaneInNodes,
   getNode,
   getPipe,
@@ -91,5 +92,14 @@ describe("tree index + shared mutable helpers", () => {
     expect(firstPaneInNodes(nodes, "nested")).toBe("c");
     expect(getNode(doc, "c")?.kind).toBe("pane");
     expect(getPipe(doc, "col")?.flowAxis).toBe("y");
+  });
+
+  test("public layoutIndex returns the cached read-only index", () => {
+    const doc = sample();
+    const first = layoutIndex(doc);
+    expect(layoutIndex(doc)).toBe(first);
+    expect(first.positions.get("c")).toEqual({ parentId: "nested", index: 0 });
+    expect(first.layerNodes.get("L1")).toEqual(["root", "a", "col", "b", "nested", "c", "d"]);
+    expect(first.firstPane.get("nested")).toBe("c");
   });
 });

@@ -6,18 +6,39 @@
   "description": "Zero-dependency message catalogs and tiny runtime for niri-layout UI chrome.",
   "license": "MIT",
   "exports": {
-    ".": "./src/index.ts",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
     "./en_US": "./locales/en_US.json",
     "./zh_CN": "./locales/zh_CN.json",
     "./package.json": "./package.json"
   },
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
-    "src",
+    "dist",
     "locales"
   ],
   "scripts": {
-    "typecheck": "tsc -p ../../tsconfig.json"
+    "typecheck": "tsc -p ../../tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AClon314/niri-layout.git"
+  },
+  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "bugs": {
+    "url": "https://github.com/AClon314/niri-layout/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

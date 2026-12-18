@@ -32,7 +32,8 @@
         "ariaLabelActive": "{label}，分组，{count} 个窗格，包含当前窗格",
         "expandTitle": "展开分组 {label}（{count} 个窗格）",
         "collapseTitle": "收起分组 {label}（{count} 个窗格）"
-      }
+      },
+      "ariaLabel": "{label} 标签"
     },
     "splitter": {
       "tooltip": {
@@ -194,7 +195,8 @@
         },
         "rootLinkAria": "跳转到 root niri 管道设置面板"
       },
-      "rootLinkAria": "跳转到 root niri 管道设置面板"
+      "rootLinkAria": "跳转到 root niri 管道设置面板",
+      "treeAriaLabel": "管道标签与分组"
     },
     "drop": {
       "hoist": "提升到 {pipe}",

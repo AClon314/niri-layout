@@ -7,18 +7,22 @@
   "license": "MIT",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "files": [
     "dist",
     "src"
   ],
   "scripts": {
-    "typecheck": "tsc -p ../../tsconfig.json"
+    "typecheck": "tsc -p ../../tsconfig.json",
+    "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@niri-layout/shell-web": "0.1.0",
@@ -41,5 +45,19 @@
     "@codemirror/state": "^6.0.0",
     "@codemirror/view": "^6.0.0",
     "@lezer/highlight": "^1.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AClon314/niri-layout.git"
+  },
+  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "bugs": {
+    "url": "https://github.com/AClon314/niri-layout/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

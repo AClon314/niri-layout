@@ -1117,6 +1117,21 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await expect(singleBar.locator('.nl-single-tab-leaf[data-child-id="graph"]')).toHaveClass(/is-active/);
   const groupGraphHeader = singleBar.locator('[data-single-tab-group="pipe-graph"]');
   await expect(groupGraphHeader).toHaveAttribute("aria-expanded", "true");
+  const controlsId = await groupGraphHeader.getAttribute("aria-controls");
+  expect(controlsId).toBeTruthy();
+  await expect(page.locator(`#${controlsId}`)).toHaveAttribute(
+    "data-single-tab-group-wrap",
+    "pipe-graph",
+  );
+  await expect(singleBar.locator(".nl-single-tab-leaf").first()).not.toHaveAttribute("role", "tab");
+  await expect(singleBar.locator('.nl-single-tab-leaf[data-child-id="graph"]')).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await expect(singleBar.locator('.nl-pipe-strip-label[data-pipe-id="root"]')).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   // Collapsing a group keeps the active tab visible as a Firefox-style proxy,
   // without changing the active pane or closing settings.
   await groupGraphHeader.click();
@@ -1209,6 +1224,108 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   expect(
     await page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip').count(),
   ).toBe(1);
+});
+
+test("APG semantics: navigation strips, aria relationships, tree list, splitter keyboard and live drop announcements", async ({
+  page,
+}) => {
+  await open(page);
+  const root = page.locator('.nl-layer.is-active .nl-pipe[data-node-id="root"]');
+  await expect(root).toHaveAttribute("aria-label", /niri/);
+  const rootStrip = root.locator(":scope > .nl-pipe-strip");
+  await expect(rootStrip).toHaveAttribute("role", "navigation");
+  await expect(rootStrip).toHaveAttribute("aria-label", /niri/);
+  const rootLabel = rootStrip.locator(".nl-pipe-strip-label");
+  await expect(rootLabel).toHaveAttribute("aria-expanded", "false");
+  const rootChip = rootStrip.locator(".nl-pipe-strip-tab[data-child-id]").first();
+  await expect(rootChip).not.toHaveAttribute("role", "tab");
+  await expect(rootChip).toHaveAttribute("aria-current", "true");
+
+  // Document splitter keyboard resize in the active root.
+  const docSplitter = root.locator(":scope > .nl-pipe-body > .nl-pipe-track > .nl-splitter").first();
+  await expect(docSplitter).toHaveAttribute("tabindex", "0");
+  const beforeDoc = Number(await docSplitter.getAttribute("aria-valuenow"));
+  await docSplitter.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect
+    .poll(async () => Number(await docSplitter.getAttribute("aria-valuenow")))
+    .not.toBe(beforeDoc);
+
+  const settings = await openRootSettings(page);
+  await expect(rootLabel).toHaveAttribute("aria-expanded", "true");
+  const settingsId = await rootLabel.getAttribute("aria-controls");
+  expect(settingsId).toBeTruthy();
+  await expect(page.locator(`#${settingsId}`)).toHaveClass("nl-pipe-settings");
+  const embedStrip = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-strip");
+  await expect(embedStrip).toHaveAttribute("role", "navigation");
+  const activeEmbedTab = embedStrip.locator('[data-settings-embed-tab].is-active');
+  await expect(activeEmbedTab).toHaveAttribute("aria-current", "true");
+  await expect(activeEmbedTab).not.toHaveAttribute("role", "tab");
+  const panelId = await activeEmbedTab.getAttribute("aria-controls");
+  expect(panelId).toBeTruthy();
+  const activePanel = page.locator(`#${panelId}`);
+  await expect(activePanel).toHaveAttribute("role", "region");
+  await expect(settings.locator(".nl-pipe-settings-tree")).toHaveAttribute("role", "list");
+  await expect(settings.locator(".nl-pipe-settings-tree-row").first()).toHaveAttribute("role", "listitem");
+
+  // Every pane is labelled by its visible title node, not an internal id.
+  const sourcePane = page.locator('.nl-pane[data-pane-id="source"]');
+  const labelledBy = await sourcePane.getAttribute("aria-labelledby");
+  expect(labelledBy).toBeTruthy();
+  await expect(page.locator(`#${labelledBy}`)).toHaveClass("nl-pane-title-text");
+
+  // Settings splitter is focusable and adjusts pane height with ArrowDown/Home.
+  const settingsSplitter = settings.locator(".nl-settings-splitter").first();
+  await expect(settingsSplitter).toHaveAttribute("role", "separator");
+  await expect(settingsSplitter).toHaveAttribute("tabindex", "0");
+  const beforeSplit = Number(await settingsSplitter.getAttribute("aria-valuenow"));
+  await settingsSplitter.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect
+    .poll(async () => Number(await settingsSplitter.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(beforeSplit);
+  await page.keyboard.press("Home");
+  await expect(
+    settings.locator('.nl-settings-pane[data-settings-panel="tabs"]'),
+  ).not.toHaveAttribute("data-settings-resized", "true");
+
+  // Switch root pipe to flow:tabs -> settings embed exposes real tablist/tab/tabpanel semantics.
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  await settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]').check();
+  await page.waitForTimeout(140);
+  const tabsStrip = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-strip");
+  await expect(tabsStrip).toHaveAttribute("role", "tablist");
+  const selectedTab = tabsStrip.locator('[role="tab"][aria-selected="true"]');
+  await expect(selectedTab).toHaveAttribute("tabindex", "0");
+  const selectedControls = await selectedTab.getAttribute("aria-controls");
+  expect(selectedControls).toBeTruthy();
+  await expect(page.locator(`#${selectedControls}`)).toHaveAttribute("role", "tabpanel");
+  await expect(page.locator(`#${selectedControls}`)).toHaveAttribute(
+    "aria-labelledby",
+    (await selectedTab.getAttribute("id"))!,
+  );
+  await selectedTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(80);
+  await expect(tabsStrip.locator('[role="tab"][aria-selected="true"]')).toBeFocused();
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  await settings.locator('input[type="radio"][data-settings-field="flow"][value="scroll"]').check();
+  await page.waitForTimeout(120);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(80);
+
+  // Dragging announces target/action in the polite live region; Escape clears it.
+  const sourceHeader = (await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').boundingBox())!;
+  const symbols = (await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox())!;
+  await page.mouse.move(sourceHeader.x + 20, sourceHeader.y + sourceHeader.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sourceHeader.x + 36, sourceHeader.y + sourceHeader.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(symbols.x + symbols.width / 2, symbols.y + symbols.height * 0.78, { steps: 10 });
+  await expect
+    .poll(() => page.locator(".nl-live-region").textContent())
+    .toMatch(/pipe|分组|group/i);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-live-region")).toHaveText("");
 });
 
 test("single tabs bar uses seeded OKLCH group hues and nested leaf drags stay in their pipe", async ({

@@ -4,6 +4,7 @@ import {
   findNodePosition,
   firstPaneInSubtree,
   isRootPipe,
+  layerNodeIds,
   layerOfNode,
   nodeDisplayTitle,
   parentOf,
@@ -177,15 +178,12 @@ function allPanes(doc: LayoutDoc): PaneInfo[] {
   );
   const seen = new Set<string>();
   for (const layer of orderedLayers) {
-    const walk = (id: string): void => {
-      if (seen.has(id)) return;
-      const node = doc.nodes[id];
-      if (!node) return;
+    for (const id of layerNodeIds(doc, layer.id)) {
+      if (seen.has(id)) continue;
       seen.add(id);
-      if (node.kind === "pane") infos.push(paneInfo(doc, node));
-      else for (const child of node.children) walk(child);
-    };
-    walk(layer.rootId);
+      const node = doc.nodes[id];
+      if (node?.kind === "pane") infos.push(paneInfo(doc, node));
+    }
   }
   for (const node of Object.values(doc.nodes)) {
     if (node.kind === "pane" && !seen.has(node.id)) infos.push(paneInfo(doc, node));
@@ -201,17 +199,12 @@ function allPipes(doc: LayoutDoc): PipeInfo[] {
   );
   const seen = new Set<string>();
   for (const layer of orderedLayers) {
-    const walk = (id: string): void => {
-      if (seen.has(id)) return;
-      const node = doc.nodes[id];
-      if (!node) return;
+    for (const id of layerNodeIds(doc, layer.id)) {
+      if (seen.has(id)) continue;
       seen.add(id);
-      if (node.kind === "pipe") {
-        infos.push(pipeInfo(doc, node));
-        for (const child of node.children) walk(child);
-      }
-    };
-    walk(layer.rootId);
+      const node = doc.nodes[id];
+      if (node?.kind === "pipe") infos.push(pipeInfo(doc, node));
+    }
   }
   for (const node of Object.values(doc.nodes)) {
     if (node.kind === "pipe" && !seen.has(node.id)) infos.push(pipeInfo(doc, node));

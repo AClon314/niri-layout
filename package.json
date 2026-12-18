@@ -10,10 +10,11 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test packages/core/test packages/i18n/test packages/shell-web/test packages/shell-codemirror/test packages/demo/test",
     "demo": "bun run --cwd packages/demo dev",
-    "demo:build": "bun run --cwd packages/demo build",
+    "demo:build": "bun run build && bun run --cwd packages/demo build",
     "term": "bun run packages/demo/src/term.ts",
     "e2e": "bun run --cwd packages/demo e2e",
-    "perf": "bun run --cwd packages/demo perf"
+    "perf": "bun run --cwd packages/demo perf",
+    "build": "bun run --cwd packages/core build && bun run --cwd packages/i18n build && bun run --cwd packages/dom build && bun run --cwd packages/shell-web build && bun run --cwd packages/shell-codemirror build"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",
