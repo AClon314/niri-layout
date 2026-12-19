@@ -268,11 +268,12 @@ mountLayout(el, {
   - 标题栏（拖动、双击最大化/还原、按钮最小化/最大化/关闭，可选 popout/dockBack）、8 方向缩放把手、边缘吸附虚线预览、最小化窗口底部 dock（点击还原并聚焦）、键盘 `方向键` 移动 / `Ctrl+方向键` 缩放（`Shift` 1px 步进）/ `Esc` 取消手势。Pointer Events + `setPointerCapture`；拖动/缩放预览 rAF 合帧，`pointerup` 只提交一条命令；最小化保留窗口 DOM 与 iframe/编辑器状态（`hidden`/`inert`/`aria-hidden`）。
   - 样式 `FLOATING_STYLES` / `ensureFloatingStyles`：挂载在 `.nl-root` 内自动继承主题/密度与 `--layout-*`；独立挂载可用 `theme`/`density` option 或 `setTheme`/`setDensity`（OKLCH token，`data-floating-theme`/`data-floating-density`）。标题栏操作按钮位于 resize 命中带之上避免误触；无强制动画，遵守 reduced-motion 环境默认无过渡。
   - `createFloatingFocusArbiter({ setLayoutInputExclusive, onChange? })`：`focusFloating(id)` 进入浮动焦点并把布局切到 runtime exclusive input（`handle.controls.setInputExclusive(true)`，阻止布局快捷键/手势），`focusLayout()`/`focusFloating(null)` 释放；宿主点击布局区域时调用 `blurWindow`/`focusLayout` 即可完成互斥焦点。
+- **布局 pane/pipe ↔ 浮动窗口层切换（`Alt+V`）**：demo 的 `toggle-floating` 动作（默认 `Alt+V`，可在 Keys 重绑）把当前活动 pane 或通过 `window.__niriDemo.toggleFloating(nodeId)` 指定的任意 pane/pipe，在默认 niri-layout 滚动层与浮动窗口层之间切换；浮动窗口若来自布局树，`paneRef.layerId` 指向 `LayoutDoc` 中一个 `detached: true` 的 carrier layer/root pipe，内容通过隔离的 `mountLayout` 真实渲染为迷你 niri 布局（焦点/键盘/缩放/设置仍同步回主文档与历史）。浮出时 `move-pane`/`move-pipe` 带 `keepSourcePipe: true` 保留源容器（避免自动 ungroup 破坏原分组），切回时按运行时 origin + fallback anchor 还原原父管道/槽位尺寸/焦点并移除 carrier 层；两种变更与浮动窗口 `add/remove-window` 合为**一步组合 undo/redo**。浮动 overlay 在浮出时自动打开；浮动焦点时动作豁免布局 `inputExclusive` 仍可用，输入法/编辑器内按既有 typing guard 让键；关闭来自布局的浮动窗口会同时移除 carrier 层（可撤销）；重载后按 carrier root 内容回退停靠到当前活动布局。
 - demo 工具栏 **Floating / 悬浮窗** 按钮切换 overlay demo（默认隐藏，状态独立持久化到 `niri-layout-demo/v0.1.0/floating`）：两个示例窗口、拖动/缩放/吸附/最大化/键盘、最小化 dock 与 DOM 保留、停靠回布局（布局+浮动单步组合 undo）、`Copy/Export JSON` 的顶层 `floating` 字段可导入导出。
 
 ## Demo 快捷键（默认，Alt ≈ niri Super）
 
-demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror）内自动让键；动作可在根设置 `快捷键` 面板重新绑定/清除/恢复，覆盖存 `localStorage["niri-layout-demo/shortcuts"]`。
+demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror）内自动让键；动作可在根设置 `快捷键` 面板重新绑定/清除/恢复，覆盖存 `localStorage["niri-layout-demo/shortcuts"]`。顶栏的 **GitHub 图标**与 **`?`（F1 帮助）按钮**现在位于可横向滚动的 `#actions` state 组内（`Flow` 之前），不再固定在右上角。
 
 | 动作 | 默认键 |
 | --- | --- |
@@ -287,6 +288,7 @@ demo 的快捷键在输入框/textarea/select/contenteditable（含 CodeMirror�
 | 叠层显示/隐藏 | `Alt+L` |
 | 图层 z 栈面板 | `Alt+Shift+L` |
 | 浮出图层弹出（拖动出布局默认 PiP） | `Alt+P` |
+| 浮动 / 取消浮动当前 pane 或 pipe（浮动窗口层 ↔ 默认 niri-layout 滚动图层） | `Alt+V` |
 | 独占输入（运行时输入独占） | `Ctrl+Shift+Enter`（可在 Keys 重绑；绑定失效时仍可用 `handle.controls.toggleInputExclusive()`） |
 | 复制 JSON / 导入 JSON / 主题 / 密度 | 未分配（仅这 4 个未分配动作显示在 Keys；工具栏按钮仍可点击） |
 | 快捷键设置 / 帮助 | `Alt+/` / `F1` |

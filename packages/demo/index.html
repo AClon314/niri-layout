@@ -15,9 +15,6 @@
     <div id="app">
       <header class="toolbar">
         <div id="actions" class="actions" role="toolbar" aria-label="Layout actions"></div>
-        <button id="help-button" class="btn btn-icon" type="button" title="Keyboard help (?)" aria-label="Keyboard help">
-          ?
-        </button>
       </header>
 
       <div id="chip" class="chip" hidden>
@@ -79,12 +76,12 @@
               <dd>Resize the slot that owns the active pane (Alt+Minus shrink, Alt+Equal grow)</dd>
               <dt><kbd>Esc</kbd></dt>
               <dd>Cancel a drag / resize, close a sheet</dd>
-              <dt><kbd>Alt</kbd>+<kbd>T</kbd> · <kbd>Alt</kbd>+<kbd>Q</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>Q</kbd> · <kbd>Alt</kbd>+<kbd>R</kbd></dt>
-              <dd>Add pane / new tab · close pane · close pipe · new tab (JS shell pane; CodeMirror 6 when available, lazily loaded). New pipes get an id-seeded OKLCH hue + localized color pipeName (Red/Orange/…; collision walks the palette then appends 1, 2, …).</dd>
+              <dt><kbd>Alt</kbd>+<kbd>T</kbd> · <kbd>Alt</kbd>+<kbd>Q</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>Q</kbd> · <kbd>Alt</kbd>+<kbd>R</kbd> · <kbd>Alt</kbd>+<kbd>V</kbd></dt>
+              <dd>Add pane / new tab · close pane · close pipe · new tab (JS shell pane; CodeMirror 6 when available, lazily loaded) · float / unfloat the active pane or pipe between the floating window layer and the default niri-layout scrolling layer (Alt+V; a real mounted floating niri layout backed by a detached carrier layer, restored with one combined undo step). New pipes get an id-seeded OKLCH hue + localized color pipeName (Red/Orange/…; collision walks the palette then appends 1, 2, …).</dd>
               <dt><kbd>Alt</kbd>+<kbd>W</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>R</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>T</kbd></dt>
               <dd>Toggle flow scroll/tabs · randomize group label/color (set-pipe-meta + OKLCH hue) · cycle strip edge bottom → top → left → right</dd>
               <dt><kbd>Alt</kbd>+<kbd>L</kbd> · <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>L</kbd> · <kbd>Alt</kbd>+<kbd>PageUp</kbd>/<kbd>PageDown</kbd> · <kbd>Alt</kbd>+<kbd>P</kbd></dt>
-              <dd>Overlay layer · layer z-stack panel · focus previous/next layer · pop out active root branch (drag-out defaults to PiP)</dd>
+              <dd>Overlay layer · layer z-stack panel · focus previous/next layer · pop out active root branch (drag-out defaults to PiP). The <strong>Floating</strong> toolbar button opens dedicated floating windows; the topbar GitHub icon and ? (F1) help button scroll with the state group before Flow.</dd>
               <dt><kbd>Alt</kbd>+<kbd>H</kbd> · <kbd>Alt</kbd>+<kbd>Z</kbd> / <kbd>Alt</kbd><kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>Alt</kbd>+<kbd>/</kbd> · <kbd>F1</kbd></dt>
               <dd>Open history in root settings · undo / redo (restore factory is a normal undoable step) · shortcut settings · this help. <kbd>Ctrl/Cmd+Enter</kbd> runs CodeMirror code, <kbd>Shift+Backspace</kbd> deletes its current line, <kbd>Alt+Space</kbd> opens completions. Theme/density/drag preview are toolbar buttons (unassigned by default).</dd>
               <dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></dt>

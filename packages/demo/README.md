@@ -27,6 +27,8 @@ bun run perf                                  # 100/500/2000 pane 基线
 - **NO PANES 提示**：提示里的“或按 …”实时读取 `add-pane`（新建标签页）的当前绑定，重绑或清除后立即更新。
 - **密度与字号**：demo chrome、mock 内建 pane、JS shell 与 settings pipe/内嵌 pane 的所有字号、间距与控件统一跟随密度 token（compact/default/touch），无固定 px 字号；settings 内各分区全量展示（不设 max-height/内部滚动），由外层设置 pipe 滚动 + tabs 跳转。
 - **设置面板对齐**：root strip 在左时根设置面板紧跟左条带；在右时贴右。设置 pipe tabs 栏跟随目标 pipe `stripPosition`（含 top/left/right）。
+- **pane/pipe 浮动切换**：`Alt+V`（Keys 动作 **Float / unfloat**，可重绑）把活动 pane 在默认 niri-layout 滚动层与浮动窗口层之间切换；浮动窗口承载真实迷你 niri 布局（detached carrier layer + 隔离 `mountLayout`，命令同步主历史），再次 `Alt+V` 或点击 Dock back 还原原父槽位/尺寸/焦点并移除 carrier；布局+浮动是单步组合 undo/redo。`window.__niriDemo.toggleFloating(nodeId)` 可切换任意 pane 或 pipe；关闭布局来源的浮动窗口同时移除其 carrier。源容器通过 `keepSourcePipe` 保留，避免分组被自动 ungroup。
+- **顶栏**：GitHub 图标与 `?`（F1 帮助）按钮位于可滚动的 `#actions` state 组中、Flow 之前；不再有固定右上角 `?`。
 - **Floating Phase 2**：工具栏 **Floating / 悬浮窗** 打开可选 `@niri-layout/floating` 覆盖层（两个示例窗口，独立 `niri-layout-demo/v0.1.0/floating` 存储）：拖动/8 向缩放/吸附/标题栏双击最大化/键盘移动缩放、最小化保留 DOM + 底部 dock 还原、焦点仲裁切换 `.nl-root` runtime 独占输入；**Dock back** 按钮把浮动窗口作为布局 pane 插回并把布局+浮动作为单步组合 undo；`Copy/Export JSON` 顶层 `floating` 字段往返导入导出。
 - **Layer Phase 1**：overlay 隐藏改为第一等 `visible:false`（保留 DOM/状态、inert、不命中），overlay 视觉样式由 demo CSS 管理；顶层示例显示在宿主 `renderBackground` 提供的 `.demo-wallpaper` 背景槽上；图层顺序/显示与导出 JSON 同步。
 - **拖出提示（builtin）**：拖出布局且 `dragOutPopout !== "none"` 时，niri-layout 内置在布局内显示“松开可独立弹窗”高亮提示与当前弹出方式（PiP/图层/新窗口/新标签页）。

@@ -91,7 +91,14 @@ export type PipeTraitPatch =
 export type LayoutCommand =
   | { type: "insert-pane"; pane: Pane; parentId: NodeId; index?: number }
   | { type: "remove-pane"; paneId: PaneId }
-  | { type: "move-pane"; paneId: PaneId; parentId: NodeId; index?: number }
+  | {
+      type: "move-pane";
+      paneId: PaneId;
+      parentId: NodeId;
+      index?: number;
+      /** Keep a source pipe alive even if it becomes a singleton (no auto-ungroup). */
+      keepSourcePipe?: boolean;
+    }
   | {
       type: "wrap-pane";
       paneId: PaneId;
@@ -141,7 +148,14 @@ export type LayoutCommand =
   | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
   | { type: "remove-pipe"; pipeId: PipeId }
   | { type: "dissolve-pipe"; pipeId: PipeId }
-  | { type: "move-pipe"; pipeId: PipeId; parentId: NodeId; index?: number }
+  | {
+      type: "move-pipe";
+      pipeId: PipeId;
+      parentId: NodeId;
+      index?: number;
+      /** Keep a source pipe alive even if it becomes a singleton (no auto-ungroup). */
+      keepSourcePipe?: boolean;
+    }
   | { type: "insert-layer"; layer: Layer; nodes: Record<NodeId, LayoutNode>; index?: number }
   | { type: "remove-layer"; layerId: LayerId }
   | { type: "move-layer"; layerId: LayerId; index: number }
@@ -301,6 +315,9 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (parent.kind !== "pipe") return "move-pane: parent must be a pipe";
       if (command.parentId === command.paneId || isAncestor(doc, command.paneId, command.parentId)) {
         return "move-pane: cannot move a node into itself";
+      }
+      if (command.keepSourcePipe !== undefined && typeof command.keepSourcePipe !== "boolean") {
+        return "move-pane: keepSourcePipe must be boolean";
       }
       return null;
     }
@@ -670,6 +687,9 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (isAncestor(doc, command.pipeId, command.parentId) || command.pipeId === command.parentId) {
         return "move-pipe: cannot move a pipe into itself";
       }
+      if (command.keepSourcePipe !== undefined && typeof command.keepSourcePipe !== "boolean") {
+        return "move-pipe: keepSourcePipe must be boolean";
+      }
       return null;
     }
     case "insert-layer": {
@@ -849,7 +869,14 @@ function applyCommandInternal(
     case "remove-pane":
       return removePane(doc, command.paneId, bounds);
     case "move-pane":
-      return movePane(doc, command.paneId, command.parentId, command.index, bounds);
+      return movePane(
+        doc,
+        command.paneId,
+        command.parentId,
+        command.index,
+        bounds,
+        command.keepSourcePipe === true,
+      );
     case "wrap-pane":
       return wrapPane(
         doc,
@@ -961,7 +988,14 @@ function applyCommandInternal(
     case "dissolve-pipe":
       return dissolvePipe(doc, command.pipeId, bounds);
     case "move-pipe":
-      return movePipe(doc, command.pipeId, command.parentId, command.index, bounds);
+      return movePipe(
+        doc,
+        command.pipeId,
+        command.parentId,
+        command.index,
+        bounds,
+        command.keepSourcePipe === true,
+      );
     case "insert-layer":
       return insertLayer(doc, command.layer, command.nodes, command.index);
     case "remove-layer":
@@ -1161,6 +1195,7 @@ function movePane(
   parentId: NodeId,
   index: number | undefined,
   bounds: CommandBounds,
+  keepSourcePipe = false,
 ): LayoutDoc {
   const position = findNodePosition(doc, paneId);
   const target = getPipe(doc, parentId);
@@ -1185,7 +1220,7 @@ function movePane(
     }
     const at = clampIndex(index, targetAfter.children.length);
     replacePipeChildren(nodes, parentId, withInserted(targetAfter.children, at, paneId));
-    normalizeTouchedPipes(nodes, [source.id], doc, bounds);
+    if (!keepSourcePipe) normalizeTouchedPipes(nodes, [source.id], doc, bounds);
   }
   const layer = layerOfNode(doc, parentId);
   const focused = doc.layers.map((item) =>
@@ -1657,6 +1692,7 @@ function movePipe(
   parentId: NodeId,
   index: number | undefined,
   bounds: CommandBounds,
+  keepSourcePipe = false,
 ): LayoutDoc {
   const position = findNodePosition(doc, pipeId);
   const target = getPipe(doc, parentId);
@@ -1678,7 +1714,7 @@ function movePipe(
     }
     const at = clampIndex(index, parentAfter.children.length);
     replacePipeChildren(nodes, parentId, withInserted(parentAfter.children, at, pipeId));
-    normalizeTouchedPipes(nodes, [source.id], doc, bounds);
+    if (!keepSourcePipe) normalizeTouchedPipes(nodes, [source.id], doc, bounds);
   }
   const layers = repairLayerFocus(doc.layers, nodes);
   return { ...doc, nodes, layers };

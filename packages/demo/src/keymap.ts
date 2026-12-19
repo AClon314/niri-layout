@@ -22,6 +22,7 @@ export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = 
   "pipe-flow": ["Alt+W"],
   "group-meta": ["Alt+Shift+R"],
   "strip-cycle": ["Alt+Shift+T"],
+  "toggle-floating": ["Alt+V"],
   "input-exclusive": ["Control+Shift+Enter"],
   "layer-prev": ["Alt+PageDown"],
   "layer-next": ["Alt+PageUp"],

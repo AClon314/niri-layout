@@ -25,7 +25,10 @@ import {
   getPane,
   getPipe,
   insertionCommands,
+  isLayerLive,
+  layerOfNode,
   nextId,
+  nodeDisplayTitle,
   nodeExtent,
   paneCount,
   parentPipeOf,
@@ -49,6 +52,7 @@ import {
   type Size,
 } from "@niri-layout/core";
 import {
+  filterDocForLayer,
   mountLayout,
   openSurface,
   type DensityMode,
@@ -94,6 +98,7 @@ import {
   repairFloatingDoc,
   serializeFloatingDoc,
   validateFloatingDoc,
+  nextFloatingWindowId,
   type FloatingCommand,
   type FloatingDoc,
   type FloatingWindow,
@@ -348,7 +353,8 @@ const layerListEl = need("#layer-list");
 const overlayToggleEl = need<HTMLButtonElement>("#overlay-toggle");
 
 const helpEl = need("#help");
-const helpButton = need<HTMLButtonElement>("#help-button");
+let helpButton: HTMLButtonElement | null = null;
+let githubLink: HTMLAnchorElement | null = null;
 const helpCloseEl = need<HTMLButtonElement>("#help-close");
 
 let importDraft = "";
@@ -409,8 +415,16 @@ function refreshI18nChrome(): void {
   actionsEl.setAttribute("aria-label", t("demo.app.toolbarAria"));
   layoutEl.setAttribute("aria-label", t("demo.app.layoutAria"));
   chipDismissEl.setAttribute("aria-label", t("demo.app.chip.dismissAria"));
-  helpButton.title = t("demo.app.helpButton.title");
-  helpButton.setAttribute("aria-label", t("demo.app.helpButton.ariaLabel"));
+  if (helpButton) {
+    helpButton.textContent = t("demo.app.helpButton.label");
+    helpButton.title = t("demo.app.helpButton.title");
+    helpButton.setAttribute("aria-label", t("demo.app.helpButton.ariaLabel"));
+  }
+  if (githubLink) {
+    const label = t("demo.app.githubLink.ariaLabel");
+    githubLink.title = t("demo.app.githubLink.title");
+    githubLink.setAttribute("aria-label", label);
+  }
 
   refreshEmptyHint();
 
@@ -507,6 +521,8 @@ function applyResolvedLocale(next: AppLocale): boolean {
   syncDocumentLocale(i18n);
   refreshI18nChrome();
   handle?.layout.invalidate();
+  floatingHandle?.setI18n(i18n);
+  for (const entry of floatingMiniLayouts.values()) entry.handle.layout.invalidate();
   renderStatus();
   renderLayers();
   window.dispatchEvent(new Event(DEMO_HISTORY_EVENT));
@@ -707,18 +723,29 @@ const describe = describeCommand;
 
 /** Push the committed doc through history → renderer → chrome → storage. */
 function afterChange(label: string): void {
+  refreshFromHistory(label);
+}
+
+function refreshFromHistory(label: string, focusFloatingWindowId?: string): void {
   syncingDom = true;
   try {
     handle.layout.update(history.doc);
     floatingHandle?.update(history.floating);
     if (floatingHandle && floatingOpen) floatingHandle.element.hidden = false;
+    syncFloatingMiniLayouts();
     lastCommand = label;
     renderStatus();
     renderLayers();
     scheduleSave();
     if (floatingOpen && history.floating.focusedId !== null) {
-      const windowEl = floatingHandle?.getWindowElement(history.floating.focusedId);
-      if (windowEl && !windowEl.hidden) windowEl.focus({ preventScroll: true });
+      const active = document.activeElement;
+      const activeInsideFloating =
+        active instanceof Node && Boolean(floatingHandle?.element.contains(active));
+      const targetId = focusFloatingWindowId ?? history.floating.focusedId;
+      if (focusFloatingWindowId !== undefined || !activeInsideFloating) {
+        const windowEl = floatingHandle?.getWindowElement(targetId);
+        if (windowEl && !windowEl.hidden) windowEl.focus({ preventScroll: true });
+      }
       floatingArbiter?.focusFloating(history.floating.focusedId);
     } else {
       focusActivePane();
@@ -780,6 +807,85 @@ function focusActivePane(): void {
 
 // --- floating windows (Phase 2 optional package demo) --------------------
 
+interface FloatingLayoutOrigin {
+  windowId: string;
+  layerId: LayerId;
+  rootId: NodeId;
+  sourceLayerId: LayerId;
+  sourceRootId: NodeId;
+  sourceParentId: NodeId;
+  sourceParentFlowAxis: Pipe["flowAxis"];
+  sourceIndex: number;
+  branchId: NodeId;
+  branchIsPane: boolean;
+  branchSize: Size | undefined;
+  branchPaneId: PaneId | null;
+  fallbackAnchors: Array<{ pipeId: NodeId; index: number }>;
+}
+
+interface FloatingMiniLayout {
+  layerId: LayerId;
+  handle: LayoutHandle;
+  host: HTMLElement;
+}
+
+const floatingLayoutOrigins = new Map<string, FloatingLayoutOrigin>();
+const floatingMiniLayouts = new Map<string, FloatingMiniLayout>();
+
+function floatingLayerDoc(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
+  const slice = filterDocForLayer(doc, layerId);
+  // The carrier root is an implementation viewport, not a user workspace:
+  // avoid single-tabs-bar rendering a root strip inside the floating window.
+  delete slice.singleTabsBar;
+  return slice;
+}
+
+function renderFloatingWindowContent(
+  windowId: string,
+  slot: HTMLElement,
+  window: FloatingWindow,
+): void | (() => void) {
+  const carrierLayerId = window.paneRef?.layerId;
+  const layer = carrierLayerId ? getLayer(history.doc, carrierLayerId) : null;
+  if (carrierLayerId && layer) {
+    const base = popoutMountOptions();
+    const baseCallbacks = base.callbacks ?? {};
+    const host = document.createElement("div");
+    host.className = "nl-floating-layout-host";
+    slot.replaceChildren(host);
+    const inner = mountLayout(host, {
+      ...base,
+      doc: floatingLayerDoc(history.doc, carrierLayerId),
+      callbacks: {
+        ...baseCallbacks,
+        onCommand(command) {
+          onFloatingLayoutCommand(command);
+        },
+      },
+    });
+    floatingMiniLayouts.set(windowId, { layerId: carrierLayerId, handle: inner, host });
+    return () => {
+      floatingMiniLayouts.delete(windowId);
+      inner.destroy();
+      host.remove();
+    };
+  }
+  return renderFloatingDemoWindow(windowId, slot, window);
+}
+
+function onFloatingLayoutCommand(command: LayoutCommand): void {
+  const label = describeCommand(command);
+  if (!history.apply(command, label)) return;
+  refreshFromHistory(label);
+}
+
+function syncFloatingMiniLayouts(): void {
+  for (const entry of floatingMiniLayouts.values()) {
+    if (!getLayer(history.doc, entry.layerId)) continue;
+    entry.handle.layout.update(floatingLayerDoc(history.doc, entry.layerId));
+  }
+}
+
 function applyFloatingButtonState(): void {
   const button = actionButtons.get("floating-windows") ?? null;
   if (!button) return;
@@ -820,7 +926,7 @@ function ensureFloatingMounted(): FloatingHandle | null {
   floatingHandle = mountFloating({
     root: handle.element,
     doc: history.floating,
-    renderWindow: renderFloatingDemoWindow,
+    renderWindow: renderFloatingWindowContent,
     onCommand: onFloatingCommand,
     i18n,
     minimizedDock: true,
@@ -837,32 +943,43 @@ function ensureFloatingMounted(): FloatingHandle | null {
         }
       }
     },
+    onRequestClose(window) {
+      closeFloatingWindow(window);
+    },
     onRequestDockBack(window) {
-      dockBackFloatingWindow(window);
+      handleFloatingDockBack(window);
     },
   });
   return floatingHandle;
 }
 
+function openFloatingOverlay(focusWindowId?: string): FloatingHandle | null {
+  floatingOpen = true;
+  const mounted = ensureFloatingMounted();
+  if (!mounted) {
+    floatingOpen = false;
+    return null;
+  }
+  mounted.element.hidden = false;
+  const focused =
+    focusWindowId ??
+    history.floating.focusedId ??
+    [...history.floating.windows].reverse().find((window) => window.state !== "minimized")?.id ??
+    null;
+  if (focused && getFloatingWindow(history.floating, focused)) {
+    mounted.focusWindow(focused);
+    floatingArbiter?.focusFloating(history.floating.focusedId ?? focused);
+  } else {
+    floatingArbiter?.focusLayout();
+  }
+  applyFloatingButtonState();
+  return mounted;
+}
+
 function toggleFloatingDemo(): void {
   if (!handle) return;
   if (!floatingOpen) {
-    floatingOpen = true;
-    const mounted = ensureFloatingMounted();
-    if (mounted) {
-      mounted.element.hidden = false;
-      const focused =
-        history.floating.focusedId ??
-        [...history.floating.windows].reverse().find((window) => window.state !== "minimized")?.id ??
-        null;
-      if (focused && getFloatingWindow(history.floating, focused)) {
-        mounted.focusWindow(focused);
-        floatingArbiter?.focusFloating(history.floating.focusedId ?? focused);
-      } else {
-        floatingArbiter?.focusLayout();
-      }
-    }
-    lastCommand = "floating · open";
+    if (openFloatingOverlay()) lastCommand = "floating · open";
   } else {
     floatingOpen = false;
     floatingHandle?.blurWindow();
@@ -875,7 +992,317 @@ function toggleFloatingDemo(): void {
   renderStatus();
 }
 
-function dockBackFloatingWindow(window: FloatingWindow): void {
+function syncFloatingLayoutMutation(label: string, focusWindowId?: string): void {
+  if (floatingOpen) {
+    refreshFromHistory(label, focusWindowId);
+    return;
+  }
+  syncingDom = true;
+  try {
+    handle.layout.update(history.doc);
+    floatingHandle?.update(history.floating);
+    syncFloatingMiniLayouts();
+    lastCommand = label;
+    renderStatus();
+    renderLayers();
+    scheduleSave();
+  } finally {
+    syncingDom = false;
+  }
+  if (focusWindowId) openFloatingOverlay(focusWindowId);
+  lastCommand = label;
+  renderStatus();
+}
+
+function initialFloatingBounds(nodeId: NodeId): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const viewportWidth = Math.max(1, handle.element.clientWidth || 1200);
+  const viewportHeight = Math.max(1, handle.element.clientHeight || 800);
+  const box = handle.layout.geometry.byId.get(nodeId);
+  const width = Math.max(
+    120,
+    Math.min(Math.round(box?.width ?? Math.min(380, viewportWidth * 0.5)), 640, Math.max(120, viewportWidth - 48)),
+  );
+  const height = Math.max(
+    120,
+    Math.min(Math.round(box?.height ?? Math.min(260, viewportHeight * 0.5)), 480, Math.max(120, viewportHeight - 48)),
+  );
+  const maxX = Math.max(24, viewportWidth - width - 24);
+  const maxY = Math.max(24, viewportHeight - height - 24);
+  const rawX = box ? box.x + 24 : (viewportWidth - width) / 2;
+  const rawY = box ? box.y + 24 : (viewportHeight - height) / 2;
+  return {
+    x: Math.round(Math.max(24, Math.min(maxX, rawX))),
+    y: Math.round(Math.max(24, Math.min(maxY, rawY))),
+    width,
+    height,
+  };
+}
+
+function floatNodeFromLayout(nodeId: NodeId): boolean {
+  if (!handle) return false;
+  const doc = history.doc;
+  const node = getNode(doc, nodeId);
+  if (!node) return false;
+  const position = findNodePosition(doc, nodeId);
+  if (!position) return false;
+  const sourceLayer = layerOfNode(doc, nodeId);
+  if (!sourceLayer || !isLayerLive(sourceLayer)) return false;
+  const parent = getPipe(doc, position.parentId);
+  if (!parent) return false;
+  const branchPaneId =
+    node.kind === "pane"
+      ? node.id
+      : (firstPaneInSubtree(doc, nodeId) ?? sourceLayer.activePaneId);
+  if (!branchPaneId) return false;
+
+  let carrierSeq = 1;
+  let carrierLayerId = "";
+  let carrierRootId = "";
+  do {
+    carrierLayerId = `float-layer-${carrierSeq}`;
+    carrierRootId = `float-root-${carrierSeq}`;
+    carrierSeq += 1;
+  } while (getLayer(doc, carrierLayerId) || doc.nodes[carrierRootId]);
+
+  const fallbackAnchors: Array<{ pipeId: NodeId; index: number }> = [];
+  const seen = new Set<NodeId>();
+  let cursorId: NodeId = position.parentId;
+  while (!seen.has(cursorId)) {
+    seen.add(cursorId);
+    const cursorPos = findNodePosition(doc, cursorId);
+    if (!cursorPos) break;
+    const grand = getPipe(doc, cursorPos.parentId);
+    if (!grand) break;
+    fallbackAnchors.push({ pipeId: grand.id, index: cursorPos.index });
+    if (grand.id === sourceLayer.rootId) break;
+    cursorId = grand.id;
+  }
+
+  const windowId = nextFloatingWindowId(history.floating);
+  const floatingWindow: FloatingWindow = {
+    id: windowId,
+    title: nodeDisplayTitle(doc, nodeId),
+    ...(node.kind === "pane" && node.paneType !== undefined ? { paneType: node.paneType } : {}),
+    paneRef: { layerId: carrierLayerId },
+    bounds: initialFloatingBounds(nodeId),
+  };
+  const origin: FloatingLayoutOrigin = {
+    windowId,
+    layerId: carrierLayerId,
+    rootId: carrierRootId,
+    sourceLayerId: sourceLayer.id,
+    sourceRootId: sourceLayer.rootId,
+    sourceParentId: parent.id,
+    sourceParentFlowAxis: parent.flowAxis,
+    sourceIndex: position.index,
+    branchId: nodeId,
+    branchIsPane: node.kind === "pane",
+    branchSize: node.size,
+    branchPaneId,
+    fallbackAnchors,
+  };
+  const rootPipe: Pipe = {
+    kind: "pipe",
+    id: carrierRootId,
+    flowAxis: "y",
+    label: "floating",
+    children: [],
+  };
+  const carrierLayer: Layer = {
+    id: carrierLayerId,
+    rootId: carrierRootId,
+    activePaneId: null,
+    detached: true,
+  };
+  const layoutCommands: LayoutCommand[] = [
+    { type: "insert-layer", layer: carrierLayer, nodes: { [carrierRootId]: rootPipe } },
+    node.kind === "pipe"
+      ? { type: "move-pipe", pipeId: nodeId, parentId: carrierRootId, index: 0, keepSourcePipe: true }
+      : { type: "move-pane", paneId: nodeId, parentId: carrierRootId, index: 0, keepSourcePipe: true },
+    { type: "set-node-size", nodeId, size: "fill" },
+    { type: "focus-pane", paneId: branchPaneId },
+  ];
+  const floatingCommands: FloatingCommand[] = [{ type: "add-window", window: floatingWindow }];
+  const label = `float ${nodeId}`;
+  if (!history.applyCombined(layoutCommands, floatingCommands, label)) return false;
+  floatingLayoutOrigins.set(windowId, origin);
+  syncFloatingLayoutMutation(label, windowId);
+  return true;
+}
+
+function dockFloatingLayoutWindow(window: FloatingWindow): boolean {
+  const carrierLayerId = window.paneRef?.layerId;
+  if (!carrierLayerId) return false;
+  const doc = history.doc;
+  const carrierLayer = getLayer(doc, carrierLayerId);
+  if (!carrierLayer) return false;
+  const carrierRoot = getPipe(doc, carrierLayer.rootId);
+  const rawOrigin = floatingLayoutOrigins.get(window.id);
+  const origin =
+    rawOrigin && rawOrigin.windowId === window.id && rawOrigin.layerId === carrierLayerId
+      ? rawOrigin
+      : undefined;
+
+  let destLayer = origin ? getLayer(doc, origin.sourceLayerId) : null;
+  if (!destLayer || !isLayerLive(destLayer)) {
+    destLayer = activeLayer(doc) ?? doc.layers.find((layer) => isLayerLive(layer)) ?? null;
+  }
+  if (!destLayer) return false;
+
+  let destParentId = destLayer.rootId;
+  let destIndex = getPipe(doc, destLayer.rootId)?.children.length ?? 0;
+  if (origin && destLayer.id === origin.sourceLayerId) {
+    const originalParent = getPipe(doc, origin.sourceParentId);
+    if (originalParent && layerOfNode(doc, originalParent.id)?.id === destLayer.id) {
+      destParentId = originalParent.id;
+      destIndex = origin.sourceIndex;
+    } else {
+      const anchor = origin.fallbackAnchors.find((item) => {
+        const pipe = getPipe(doc, item.pipeId);
+        return Boolean(pipe && layerOfNode(doc, pipe.id)?.id === destLayer.id);
+      });
+      if (anchor) {
+        destParentId = anchor.pipeId;
+        destIndex = anchor.index;
+      }
+    }
+  }
+  const destParent = getPipe(doc, destParentId);
+  if (!destParent) return false;
+
+  const survivors = (carrierRoot?.children ?? []).filter((id) => Boolean(doc.nodes[id]));
+  const layoutCommands: LayoutCommand[] = [];
+  const destFlowAxis = destParent.flowAxis;
+  let offset = 0;
+  for (const childId of survivors) {
+    const child = doc.nodes[childId];
+    if (!child) continue;
+    const targetIndex = Math.max(0, destIndex + offset);
+    layoutCommands.push(
+      child.kind === "pipe"
+        ? {
+            type: "move-pipe",
+            pipeId: childId,
+            parentId: destParentId,
+            index: targetIndex,
+            keepSourcePipe: true,
+          }
+        : {
+            type: "move-pane",
+            paneId: childId,
+            parentId: destParentId,
+            index: targetIndex,
+            keepSourcePipe: true,
+          },
+    );
+    offset += 1;
+    if (origin) {
+      const sameAxis = destFlowAxis === origin.sourceParentFlowAxis;
+      if (childId === origin.branchId) {
+        layoutCommands.push({
+          type: "set-node-size",
+          nodeId: childId,
+          size: sameAxis ? (origin.branchSize ?? null) : null,
+        });
+      } else if (!doc.nodes[origin.branchId] && origin.branchSize !== undefined && sameAxis) {
+        layoutCommands.push({ type: "set-node-size", nodeId: childId, size: origin.branchSize });
+      }
+    }
+  }
+  layoutCommands.push({ type: "remove-layer", layerId: carrierLayerId });
+  let focusPane: PaneId | null = null;
+  if (origin && origin.branchPaneId && doc.nodes[origin.branchPaneId]?.kind === "pane") {
+    focusPane = origin.branchPaneId;
+  }
+  if (!focusPane) {
+    for (const childId of survivors) {
+      const paneId = firstPaneInSubtree(doc, childId);
+      if (paneId) {
+        focusPane = paneId;
+        break;
+      }
+    }
+  }
+  if (focusPane) layoutCommands.push({ type: "focus-pane", paneId: focusPane });
+  if (isLayerLive(destLayer)) {
+    layoutCommands.push({ type: "focus-layer", layerId: destLayer.id });
+  }
+  const floatingCommands: FloatingCommand[] = [
+    { type: "remove-window", windowId: window.id },
+    { type: "blur-window" },
+  ];
+  const label = `unfloat ${window.id}`;
+  if (!history.applyCombined(layoutCommands, floatingCommands, label)) return false;
+  syncFloatingLayoutMutation(label);
+  return true;
+}
+
+function closeFloatingWindow(window: FloatingWindow): void {
+  const carrierLayerId = window.paneRef?.layerId;
+  const carrierLayer = carrierLayerId ? getLayer(history.doc, carrierLayerId) : null;
+  if (carrierLayerId && carrierLayer) {
+    const label = `close-floating ${window.id}`;
+    if (
+      !history.applyCombined(
+        [{ type: "remove-layer", layerId: carrierLayerId }],
+        [{ type: "remove-window", windowId: window.id }],
+        label,
+      )
+    ) {
+      return;
+    }
+    syncFloatingLayoutMutation(label);
+    return;
+  }
+  const label = `remove-window ${window.id}`;
+  if (!history.applyFloating({ type: "remove-window", windowId: window.id }, label)) return;
+  lastCommand = label;
+  floatingHandle?.update(history.floating);
+  renderStatus();
+  scheduleSave();
+  emitHistoryEvent();
+}
+
+function toggleFloatingNode(nodeId?: NodeId): boolean {
+  if (!handle) return false;
+  if (nodeId !== undefined) {
+    const doc = history.doc;
+    const node = getNode(doc, nodeId);
+    if (!node) return false;
+    const layer = layerOfNode(doc, nodeId);
+    if (layer && !isLayerLive(layer)) {
+      const window = history.floating.windows.find(
+        (item) => item.paneRef?.layerId === layer.id,
+      );
+      if (window) return dockFloatingLayoutWindow(window);
+    }
+    return floatNodeFromLayout(nodeId);
+  }
+  const focusedWindow = history.floating.focusedId
+    ? getFloatingWindow(history.floating, history.floating.focusedId)
+    : null;
+  if (floatingOpen && focusedWindow) {
+    const carrierLayerId = focusedWindow.paneRef?.layerId;
+    if (carrierLayerId && getLayer(history.doc, carrierLayerId)) {
+      return dockFloatingLayoutWindow(focusedWindow);
+    }
+  }
+  const paneId = activePaneIdOf(history.doc);
+  if (paneId) return floatNodeFromLayout(paneId);
+  notify(t("demo.notifications.selectPane"), "warn");
+  return false;
+}
+
+function handleFloatingDockBack(window: FloatingWindow): void {
+  if (window.paneRef?.layerId && getLayer(history.doc, window.paneRef.layerId)) {
+    dockFloatingLayoutWindow(window);
+    return;
+  }
   const doc = history.doc;
   const plan = planPaneInsertion(doc, { activePaneId: activePaneIdOf(doc) });
   if (!plan) return;
@@ -892,14 +1319,7 @@ function dockBackFloatingWindow(window: FloatingWindow): void {
   ];
   const label = `dock-back ${window.id} → ${pane.id}`;
   if (!history.applyCombined(layoutCommands, floatingCommands, label)) return;
-  lastCommand = label;
-  handle.layout.update(history.doc);
-  floatingHandle?.update(history.floating);
-  renderStatus();
-  renderLayers();
-  scheduleSave();
-  emitHistoryEvent();
-  focusActivePane();
+  syncFloatingLayoutMutation(label);
 }
 
 // --- toolbar actions ------------------------------------------------------
@@ -1053,8 +1473,12 @@ function setThemeMode(next: ThemeMode): void {
   } catch {
     // ignore storage errors
   }
-  if (handle) handle.controls.setTheme(themeMode);
-  else {
+  if (handle) {
+    handle.controls.setTheme(themeMode);
+    for (const entry of floatingMiniLayouts.values()) {
+      entry.handle.controls.setTheme(themeMode);
+    }
+  } else {
     const resolved = resolveDocumentTheme(themeMode);
     applyDocumentTheme(resolved, themeMode);
     refreshPreferencesControls();
@@ -1073,8 +1497,12 @@ function setDensityMode(next: DensityMode): void {
   } catch {
     // ignore storage errors
   }
-  if (handle) handle.controls.setDensity(densityMode);
-  else {
+  if (handle) {
+    handle.controls.setDensity(densityMode);
+    for (const entry of floatingMiniLayouts.values()) {
+      entry.handle.controls.setDensity(densityMode);
+    }
+  } else {
     applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
     refreshPreferencesControls();
   }
@@ -1980,6 +2408,16 @@ const ACTIONS: readonly ToolbarAction[] = [
     enabled: () => overlayExists(history.doc),
   },
   {
+    id: "toggle-floating",
+    label: "Float / unfloat",
+    hint: "Toggle the active pane or pipe between the floating window layer and the niri layout (Alt+V)",
+    category: "Layout",
+    defaultKeys: actionKeys("toggle-floating"),
+    run: () => {
+      toggleFloatingNode();
+    },
+  },
+  {
     id: "floating-windows",
     label: "Floating",
     hint: "Toggle the optional floating-window overlay (Phase 2 demo)",
@@ -2189,6 +2627,26 @@ function buildToolbar(): void {
   // group related controls without heavy separators, and keep the whole bar
   // on one horizontally scrollable row.
   useToolbarGroup("state");
+  const github = document.createElement("a");
+  github.id = "github-link";
+  github.className = "btn btn-icon";
+  github.href = "https://github.com/AClon314/niri-layout";
+  github.target = "_blank";
+  github.rel = "noopener noreferrer";
+  github.dataset.action = "github";
+  github.innerHTML =
+    '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
+  toolbarHost.append(github);
+  githubLink = github;
+  const help = document.createElement("button");
+  help.id = "help-button";
+  help.type = "button";
+  help.className = "btn btn-icon";
+  help.textContent = t("demo.app.helpButton.label");
+  help.title = t("demo.app.helpButton.title");
+  help.setAttribute("aria-label", t("demo.app.helpButton.ariaLabel"));
+  toolbarHost.append(help);
+  helpButton = help;
   flowButton = addButton("pipe-flow");
 
   const sizeField = document.createElement("label");
@@ -3083,7 +3541,7 @@ window.addEventListener("resize", () => {
 
 // --- wiring ---------------------------------------------------------------
 
-helpButton.addEventListener("click", toggleHelp);
+need<HTMLButtonElement>("#help-button").addEventListener("click", toggleHelp);
 helpCloseEl.addEventListener("click", () => closeSheet(helpEl));
 chipDismissEl.addEventListener("click", hideChip);
 helpEl.addEventListener("pointerdown", (event) => {
@@ -3310,7 +3768,13 @@ window.addEventListener(
     if (!action || (action.enabled && !action.enabled())) return;
     // Exclusive-input toggle stays available while exclusive mode is on (and
     // regardless of priority) so it can always be turned back off.
-    if (actionId !== "input-exclusive" && !shortcutsAllowedByPriority()) return;
+    if (
+      actionId !== "input-exclusive" &&
+      actionId !== "toggle-floating" &&
+      !shortcutsAllowedByPriority()
+    ) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     action.run();
@@ -3360,6 +3824,7 @@ declare global {
       serialize(): string;
       layoutJson(): string;
       runAction(id: string): boolean;
+      toggleFloating(nodeId?: string): boolean;
       surface(): string;
       scenario(): string;
     };
@@ -3381,6 +3846,7 @@ window.__niriDemo = {
     action.run();
     return true;
   },
+  toggleFloating: (nodeId?: string) => toggleFloatingNode(nodeId),
   surface: () => surfaceKindSummary(),
   scenario: () => scenarioId,
 };

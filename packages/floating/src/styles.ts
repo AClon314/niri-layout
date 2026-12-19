@@ -202,6 +202,12 @@ export const FLOATING_STYLES = `
   color: var(--_nlf-fg);
   font-size: var(--_nlf-font);
 }
+.nl-floating-body > .nl-root {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  background: var(--_nlf-pane-bg);
+}
 .nl-floating-resize {
   position: absolute;
   z-index: 4;

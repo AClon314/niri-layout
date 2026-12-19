@@ -1371,4 +1371,131 @@ describe("cross-axis size commands and serialization", () => {
     expect(movedPane.size).toBeUndefined();
     expect(movedPane.crossSize).toBeUndefined();
   });
+  test("move-pane/move-pipe keepSourcePipe preserves singleton source pipes for exact dock-back", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              {
+                kind: "pipe",
+                id: "group",
+                flowAxis: "y",
+                children: [
+                  { kind: "pane", id: "a" },
+                  { kind: "pane", id: "b" },
+                ],
+              },
+              {
+                kind: "pipe",
+                id: "sink",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "c" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    // Default move auto-ungroups the source pipe once it becomes a singleton.
+    const normal = applyCommand(doc, {
+      type: "move-pane",
+      paneId: "a",
+      parentId: "root",
+      index: 0,
+    });
+    expect(normal.nodes.group).toBeUndefined();
+    expect((normal.nodes.root as Pipe).children).toEqual(["a", "b", "sink"]);
+
+    // keepSourcePipe preserves the original container so moving the pane back
+    // restores the exact group/index without lossy re-wrap.
+    const kept = applyCommand(doc, {
+      type: "move-pane",
+      paneId: "a",
+      parentId: "root",
+      index: 0,
+      keepSourcePipe: true,
+    });
+    expect((kept.nodes.group as Pipe).children).toEqual(["b"]);
+    expect((kept.nodes.root as Pipe).children).toEqual(["a", "group", "sink"]);
+    const restored = applyCommand(kept, {
+      type: "move-pane",
+      paneId: "a",
+      parentId: "group",
+      index: 0,
+      keepSourcePipe: true,
+    });
+    expect((restored.nodes.group as Pipe).children).toEqual(["a", "b"]);
+    expect((restored.nodes.root as Pipe).children).toEqual(["group", "sink"]);
+
+    const nested = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              {
+                kind: "pipe",
+                id: "outer",
+                flowAxis: "y",
+                children: [
+                  {
+                    kind: "pipe",
+                    id: "group",
+                    flowAxis: "y",
+                    children: [
+                      { kind: "pane", id: "a" },
+                      { kind: "pane", id: "b" },
+                    ],
+                  },
+                  { kind: "pipe", id: "sink", flowAxis: "y", children: [{ kind: "pane", id: "c" }] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const pipeNormal = applyCommand(nested, {
+      type: "move-pipe",
+      pipeId: "group",
+      parentId: "root",
+      index: 0,
+    });
+    expect(pipeNormal.nodes.outer).toBeUndefined();
+    expect((pipeNormal.nodes.root as Pipe).children).toEqual(["group", "sink"]);
+    const pipeKept = applyCommand(nested, {
+      type: "move-pipe",
+      pipeId: "group",
+      parentId: "root",
+      index: 0,
+      keepSourcePipe: true,
+    });
+    expect((pipeKept.nodes.root as Pipe).children).toEqual(["group", "outer"]);
+    expect((pipeKept.nodes.outer as Pipe).children).toEqual(["sink"]);
+    expect(
+      validateCommand(doc, {
+        type: "move-pane",
+        paneId: "a",
+        parentId: "root",
+        keepSourcePipe: "yes" as unknown as boolean,
+      }),
+    ).toBe("move-pane: keepSourcePipe must be boolean");
+    expect(
+      validateCommand(doc, {
+        type: "move-pipe",
+        pipeId: "group",
+        parentId: "root",
+        keepSourcePipe: 1 as unknown as boolean,
+      }),
+    ).toBe("move-pipe: keepSourcePipe must be boolean");
+  });
+
 });

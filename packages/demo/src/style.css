@@ -499,7 +499,16 @@ body {
   gap: calc(var(--ui-space) / 2);
   flex: 0 0 auto;
 }
-.toolbar > .btn-icon { flex: 0 0 auto; }
+.actions .btn-icon {
+  flex: 0 0 auto;
+  text-decoration: none;
+}
+.actions .btn-icon svg {
+  width: 1.05em;
+  height: 1.05em;
+  display: block;
+  fill: currentColor;
+}
 
 .actions .tool-label {
   padding: 0 2px;

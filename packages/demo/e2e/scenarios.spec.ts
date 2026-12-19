@@ -292,6 +292,7 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   expect(await keyText("shell-pane")).toContain("Alt+R");
   expect(await keyText("group-meta")).toContain("Alt+Shift+R");
   expect(await keyText("strip-cycle")).toContain("Alt+Shift+T");
+  expect(await keyText("toggle-floating")).toContain("Alt+V");
   expect(await keyText("layer-prev")).toContain("Alt+PageDown");
   expect(await keyText("layer-next")).toContain("Alt+PageUp");
   expect(await keyText("overlay")).toContain("Alt+L");

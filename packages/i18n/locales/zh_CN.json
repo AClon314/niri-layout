@@ -448,8 +448,8 @@
       "statusAria": "布局状态",
       "helpButton": {
         "label": "?",
-        "title": "键盘帮助（?）",
-        "ariaLabel": "键盘帮助"
+        "title": "键盘帮助（F1）",
+        "ariaLabel": "键盘帮助（F1）"
       },
       "chip": {
         "dismissAria": "关闭消息"
@@ -458,6 +458,10 @@
         "title": "没有窗格",
         "body": "点击任意位置新建标签页，或按 {shortcut}。",
         "bodyNoShortcut": "点击任意位置新建标签页。"
+      },
+      "githubLink": {
+        "title": "GitHub 仓库",
+        "ariaLabel": "GitHub 仓库"
       }
     },
     "themes": {
@@ -673,6 +677,11 @@
           "label": "悬浮窗",
           "hint": "切换可选浮动窗口覆盖层（Phase 2 演示）",
           "category": "视图"
+        },
+        "toggle-floating": {
+          "label": "浮动 / 取消浮动",
+          "hint": "在当前窗格或管道与默认 niri-layout 滚动图层之间切换（Alt+V）",
+          "category": "布局"
         }
       },
       "scenario": {
@@ -827,7 +836,7 @@
           "resize": "Alt+Minus / Alt+Equal：调整拥有活动窗格的槽位大小（TUI 2 格、Web resizeStep）",
           "escape": "取消拖拽/调整大小，关闭面板",
           "toggles": "Alt+L 叠层 · Alt+Shift+L 图层 · Alt+Shift+T 标签栏 · Alt+W 流模式 · Alt+Shift+R 随机分组 · F1 帮助 · Alt+/ 快捷键",
-          "addClose": "Alt+T 添加窗格 · Alt+Q 关闭窗格 · Alt+Shift+Q 关闭管道 · Alt+R 新建标签页 · Alt+H 历史",
+          "addClose": "Alt+T 添加窗格 · Alt+Q 关闭窗格 · Alt+Shift+Q 关闭管道 · Alt+R 新建标签页 · Alt+V 浮动/取消浮动当前窗格或管道 · Alt+H 历史",
           "panes": "历史与偏好位于根设置；Alt+R 新建标签页；Ctrl+Shift+Enter 切换活动窗格的运行时独占输入（可在 Keys 的“独占输入”行重绑；活动边框使用 --layout-exclusive-color）。",
           "undo": "Alt+Z / Alt+Shift+Z 撤销/重做（焦点变化不计入撤销步骤）· Alt+/ 打开快捷键设置面板",
           "editor": "CodeMirror shell 编辑器：Ctrl/Cmd+Enter 运行代码；Shift+Backspace 删除光标所在整行（含换行）；Alt+Space 打开补全列表（Ctrl/Cmd+Space 仍可用）。这些可实时改键的命令列在 Keys（Alt+/）的 CodeMirror 分区中。"

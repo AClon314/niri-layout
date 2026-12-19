@@ -448,8 +448,8 @@
       "statusAria": "Layout status",
       "helpButton": {
         "label": "?",
-        "title": "Keyboard help (?)",
-        "ariaLabel": "Keyboard help"
+        "title": "Keyboard help (F1)",
+        "ariaLabel": "Keyboard help (F1)"
       },
       "chip": {
         "dismissAria": "Dismiss message"
@@ -458,6 +458,10 @@
         "title": "No panes",
         "body": "Click anywhere to create a new tab, or press {shortcut}.",
         "bodyNoShortcut": "Click anywhere to create a new tab."
+      },
+      "githubLink": {
+        "title": "GitHub repository",
+        "ariaLabel": "GitHub repository"
       }
     },
     "themes": {
@@ -673,6 +677,11 @@
           "label": "Floating",
           "hint": "Toggle the optional floating-window overlay (Phase 2 demo)",
           "category": "View"
+        },
+        "toggle-floating": {
+          "label": "Float / unfloat",
+          "hint": "Toggle the active pane or pipe between the floating window layer and the niri layout (Alt+V)",
+          "category": "Layout"
         }
       },
       "scenario": {
@@ -827,7 +836,7 @@
           "resize": "Alt+Minus / Alt+Equal: resize the slot that owns the active pane (2 cells in TUI, resizeStep in Web)",
           "escape": "Cancel a drag / resize, close a sheet",
           "toggles": "Alt+L overlay · Alt+Shift+L layers · Alt+Shift+T strip · Alt+W flow · Alt+Shift+R group random · F1 help · Alt+/ keys",
-          "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R new tab (JS shell pane) · Alt+H history",
+          "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R new tab (JS shell pane) · Alt+V float / unfloat active pane or pipe · Alt+H history",
           "panes": "History and preferences live in root settings; Alt+R opens a new tab; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane (rebind it via the Exclusive input row in Keys; active borders use --layout-exclusive-color).",
           "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings panel",
           "editor": "CodeMirror shell editor: Ctrl/Cmd+Enter runs the code; Shift+Backspace deletes the cursor line including its newline; Alt+Space opens the completion list (Ctrl/Cmd+Space remains available). These live-editable commands are listed under the CodeMirror section in Keys (Alt+/)."

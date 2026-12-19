@@ -221,13 +221,11 @@ export function mountFloating(options: FloatingMountOptions): FloatingHandle {
   };
   const GUARDED_EVENTS = [
     "pointerdown",
-    "pointerup",
-    "pointermove",
-    "pointercancel",
+    "pointerover",
+    "pointerout",
     "click",
     "dblclick",
     "keydown",
-    "keyup",
     "wheel",
     "touchstart",
     "touchmove",
@@ -733,7 +731,14 @@ export function mountFloating(options: FloatingMountOptions): FloatingHandle {
     const id = frame.dataset.windowId;
     if (!id) return;
     emitFocus(id);
-    if (!isInteractiveElement(target) && !target.closest("[data-floating-drag-handle]")) {
+    const nearestLayoutRoot = target.closest(".nl-root");
+    const insideNestedLayout =
+      nearestLayoutRoot !== null && nearestLayoutRoot !== overlay.parentElement;
+    if (
+      !insideNestedLayout &&
+      !isInteractiveElement(target) &&
+      !target.closest("[data-floating-drag-handle]")
+    ) {
       frame.focus({ preventScroll: true });
     }
   }
@@ -870,6 +875,8 @@ export function mountFloating(options: FloatingMountOptions): FloatingHandle {
     const window = getFloatingWindow(currentDoc, id);
     if (!window) return;
     if (event.altKey || event.metaKey) return;
+    const nearestLayoutRoot = target.closest(".nl-root");
+    if (nearestLayoutRoot !== null && nearestLayoutRoot !== overlay.parentElement) return;
     let dx = 0;
     let dy = 0;
     switch (event.key) {

@@ -359,8 +359,30 @@ audits and research notes live in [`UX.md`](./UX.md).
 - Host history/persistence: the demo composes `DemoHistory` snapshots of
   `{layout, floating}` so a single drag/resize or dock-back is one undo step;
   `floating` persists under `niri-layout-demo/v0.1.0/floating` and is included
-  in exported JSON envelopes. Layout remains pure and untouched by floating
-  interactions.
+  in exported JSON envelopes. Layout remains pure and untouched by standalone
+  floating-window drag/resize/snap/minimize operations.
+- Layout-node ↔ floating toggle (`Alt+V` demo action `toggle-floating`, also
+  `window.__niriDemo.toggleFloating(nodeId)` for any pane/pipe): floating a node
+  creates a unique `detached: true` carrier layer whose root pipe contains the
+  moved branch, moves it with `move-pane`/`move-pipe` carrying
+  `keepSourcePipe: true` (so a singleton source pipe is not auto-ungrouped),
+  sets the branch to `"fill"`, focuses the branch pane on the carrier layer, and
+  adds a `FloatingWindow` whose `paneRef.layerId` is the carrier id. The floating
+  window renderer mounts a second isolated `mountLayout` over
+  `filterDocForLayer(doc, carrierId)` (with `singleTabsBar` cleared so the
+  carrier root never renders a strip); inner commands are applied to the main
+  history/controller and all mini mounts are resynced from the main doc.
+  Docking back moves surviving carrier-root children to the recorded runtime
+  origin parent/index/size (fallback anchors walk surviving ancestors, then the
+  active live layer root), removes the carrier layer and floating window with a
+  trailing `blur-window`, and focuses the restored pane/layer in one combined
+  history entry. Closing a layout-derived floating window removes both its
+  carrier layer and window atomically. If the runtime origin is lost after
+  reload/import, docking falls back to the active live layer root while the
+  carrier layer preserves the branch content and `LayoutDoc` stays valid.
+  The demo topbar places the GitHub icon and F1 `?` help button inside the
+  scrollable `#actions` state group before `Flow`; no fixed top-right help
+  control remains.
 - Library audit (2026-12 snapshot): `@surdeddd/wmkit` (bare `wmkit` 404) is the
   closest headless design but single-maintainer 0.x with its own undo/focus/
   keymap; `deskpane` is DOM-owned with injected CSS; `@donneko/window-system` is
