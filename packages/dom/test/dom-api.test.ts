@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { emptyLayout } from "@niri-layout/core";
+import { emptyLayout, type LayoutNode } from "@niri-layout/core";
 import { createPaneTypeRegistry, type PaneTypeDefinition } from "../src/pane-types.ts";
 import { resolveMountOptions } from "../src/mount-options-resolve.ts";
 
@@ -51,6 +51,28 @@ describe("DOM package public API namespaces and pane type factories", () => {
     expect(registry.resolve({ id: "x", kind: "pane" as const, paneType: "unknown" })).toBe(
       registry.get("shell"),
     );
+  });
+
+  test("strip chips keep default titles for other pane types and pipes, but void takes over", () => {
+    const cleanup = () => undefined;
+    const { renderStripChip } = createPaneTypeRegistry([
+      {
+        id: "graph",
+        renderStripChip(node) {
+          if (node.id === "default") return false;
+          if (node.id === "managed") return cleanup;
+        },
+      },
+      { id: "blank" },
+    ]).hooks();
+    const render = (node: LayoutNode) => renderStripChip!(node, {} as HTMLElement, null as never);
+    const graph = { kind: "pane" as const, paneType: "graph" };
+    expect(render({ ...graph, id: "custom" })).toBeUndefined();
+    expect(render({ ...graph, id: "default" })).toBe(false);
+    expect(render({ ...graph, id: "managed" })).toBe(cleanup);
+    expect(render({ kind: "pane", id: "b", paneType: "blank" })).toBe(false);
+    expect(render({ kind: "pane", id: "untyped" })).toBe(false);
+    expect(render({ kind: "pipe", id: "group", flowAxis: "x", children: [], label: "Group" })).toBe(false);
   });
 
   test("resolveMountOptions flattens namespaced groups and installs registry hooks", () => {

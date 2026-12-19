@@ -657,3 +657,172 @@ test("pop-out close/ungroup falls back to parent DOM and restores surviving node
   await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
   await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
 });
+
+async function dragOutside(page: Page, paneId: string): Promise<void> {
+  const header = (await page.locator(`.nl-pane[data-pane-id="${paneId}"] .nl-pane-header`).boundingBox())!;
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(header.x + 24, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + 40, header.y + 12, { steps: 3 });
+  await page.mouse.move(viewport.width / 2, 18, { steps: 12 });
+  await expect(page.locator(".nl-popout-hint")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator(".nl-popout-hint")).toHaveCount(0);
+}
+
+test("drag-out PiP treats a pending async request as handled and mounts after delayed resolve", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  const supported = await page.evaluate(() => "documentPictureInPicture" in window);
+  test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
+  await page.evaluate(() => {
+    const holder = window as unknown as {
+      documentPictureInPicture: {
+        requestWindow(opts: { width: number; height: number }): Promise<Window>;
+      };
+    };
+    const builder = holder.documentPictureInPicture;
+    const original = builder.requestWindow.bind(builder);
+    Object.defineProperty(builder, "requestWindow", {
+      configurable: true,
+      value: (opts: { width: number; height: number }) => {
+        const pending = original(opts);
+        return new Promise<Window>((resolve, reject) => {
+          window.setTimeout(() => pending.then(resolve, reject), 180);
+        });
+      },
+    });
+  });
+  const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
+  await dragOutside(page, "symbols");
+
+  // While requestWindow is still pending there is exactly one pop-out step; the
+  // drag fallback must not wrap/detach the branch a second time.
+  await page.waitForTimeout(60);
+  const pending = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const carrier = doc.layers.find((layer) => layer.id === "popout");
+    const carrierRoot = carrier
+      ? (doc.nodes[carrier.rootId] as { kind: "pipe"; children: string[] })
+      : null;
+    const graph = doc.nodes["pipe-graph"] as { kind: "pipe"; children: string[] };
+    return {
+      rootChildren: [...(doc.nodes.root as { kind: "pipe"; children: string[] }).children],
+      carrierChildren: carrierRoot ? [...carrierRoot.children] : [],
+      graphChildren: [...graph.children],
+      entries: window.__niriDemo.history.entries.length,
+    };
+  });
+  expect(pending.rootChildren).not.toContain("pipe-graph");
+  expect(pending.carrierChildren).toEqual(["pipe-graph"]);
+  expect(pending.graphChildren).toEqual(["graph", "symbols"]);
+  expect(pending.entries).toBe(entriesBefore + 1);
+
+  await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pip = (
+          window as unknown as {
+            documentPictureInPicture?: { window?: Window | null };
+          }
+        ).documentPictureInPicture?.window;
+        return pip?.document.querySelectorAll('.nl-pane[data-pane-id="symbols"]').length ?? 0;
+      }),
+    )
+    .toBeGreaterThan(0);
+  const resolved = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const carrier = doc.layers.find((layer) => layer.id === "popout");
+    const carrierRoot = carrier
+      ? (doc.nodes[carrier.rootId] as { kind: "pipe"; children: string[] })
+      : null;
+    const graph = doc.nodes["pipe-graph"] as { kind: "pipe"; children: string[] };
+    return {
+      carrierChildren: carrierRoot ? [...carrierRoot.children] : [],
+      graphChildren: [...graph.children],
+      entries: window.__niriDemo.history.entries.length,
+    };
+  });
+  expect(resolved.carrierChildren).toEqual(["pipe-graph"]);
+  expect(resolved.graphChildren).toEqual(["graph", "symbols"]);
+  expect(resolved.entries).toBe(entriesBefore + 2);
+
+  await page.evaluate(() => {
+    (
+      window as unknown as { documentPictureInPicture?: { window?: Window | null } }
+    ).documentPictureInPicture?.window?.close();
+  });
+  await expect.poll(async () => (await snapshot(page)).detached.popout ?? false).toBe(false);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+});
+
+test("drag-out PiP rolls back a rejected async request without carrier or history residue", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  await page.evaluate(() => {
+    Object.defineProperty(window, "documentPictureInPicture", {
+      configurable: true,
+      value: {
+        requestWindow: () =>
+          new Promise<Window>((_resolve, reject) => {
+            window.setTimeout(() => reject(new Error("denied")), 160);
+          }),
+      },
+    });
+  });
+  const before = await snapshot(page);
+  const beforeLayout = await page.evaluate(() => window.__niriDemo.layoutJson());
+  const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
+
+  await dragOutside(page, "graph");
+  // Rejection restores the branch, prior active pane, surface map and history.
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.doc().layers.some((l) => l.id === "popout"))).toBe(false);
+  expect(await snapshot(page)).toEqual(before);
+  expect(await page.evaluate(() => window.__niriDemo.layoutJson())).toBe(beforeLayout);
+  expect(await page.evaluate(() => window.__niriDemo.history.entries.length)).toBe(entriesBefore);
+  expect(await page.evaluate(() => window.__niriDemo.history.futureEntries.length)).toBe(0);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+  await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+  await expect(page.locator("#status-geometry")).toContainText("surface none");
+  await expect(page.locator("#status-command")).toContainText("rejected");
+});
+
+test("drag-out falls back to in-layout detach when Document PiP is unavailable", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  await page.evaluate(() => {
+    Object.defineProperty(window, "documentPictureInPicture", {
+      configurable: true,
+      value: undefined,
+    });
+  });
+  await dragOutside(page, "graph");
+  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("workbench");
+  const after = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const graphParent = Object.entries(doc.nodes).find(([_id, node]) =>
+      node.kind === "pipe" && node.children.includes("graph"),
+    )?.[0];
+    return {
+      layers: doc.layers.map((layer) => layer.id),
+      graphParent,
+      hasGraph: Boolean(doc.nodes.graph),
+      hasSymbols: Boolean(doc.nodes.symbols),
+    };
+  });
+  expect(after.layers).toEqual(["workbench", "overlay"]);
+  expect(after.hasGraph).toBe(true);
+  expect(after.hasSymbols).toBe(true);
+  expect(after.graphParent).toBeTruthy();
+  expect(after.graphParent).not.toBe("pipe-graph");
+  await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+  await expect(page.locator("#status-geometry")).toContainText("surface none");
+});

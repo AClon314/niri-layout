@@ -1,4 +1,4 @@
-import type { LayoutDoc, NodeId, PaneId, Pipe } from "@niri-layout/core";
+import type { LayoutDoc, LayoutNode, NodeId, PaneId, Pipe } from "@niri-layout/core";
 import {
   findNodePosition,
   isAncestor,
@@ -6,7 +6,28 @@ import {
   pipeHueFromId,
 } from "@niri-layout/core";
 import { el, stripAxis, validCssColor } from "./dom.ts";
-import type { MountHooks } from "./mount-options.ts";
+import type { MountHooks, StripChipContext } from "./mount-options.ts";
+
+export function renderStripChipContent(
+  render: MountHooks["renderStripChip"],
+  cleanups: Array<() => void>,
+  node: LayoutNode | undefined,
+  context: Pick<StripChipContext, "chip" | "pipeId" | "title" | "active">,
+): void {
+  const content = el("span", {
+    className: "nl-pipe-strip-tab-content",
+    attrs: { "data-nl-part": "chip-content" },
+  });
+  context.chip.appendChild(content);
+  if (render && node) {
+    const result = render(node, content, {
+      ...context, childId: node.id, kind: node.kind, node, content,
+    });
+    if (typeof result === "function") cleanups.push(result);
+    if (result !== false) return;
+  }
+  content.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: context.title }));
+}
 
 export interface SingleTabsRecord {
   id: NodeId;
@@ -188,26 +209,12 @@ export function syncSingleTabsBar(
         "aria-label": title,
       },
     });
-    const leafContent = el("span", {
-      className: "nl-pipe-strip-tab-content",
-      attrs: { "data-nl-part": "chip-content" },
+    renderStripChipContent(proxy ? undefined : ctx.renderStripChip, record.stripCleanups, childNode, {
+      chip: leaf,
+      pipeId: parentPipeId,
+      title,
+      active,
     });
-    leaf.appendChild(leafContent);
-    if (!proxy && ctx.renderStripChip) {
-      const cleanup = ctx.renderStripChip(childNode, leafContent, {
-        pipeId: parentPipeId,
-        childId,
-        title,
-        active,
-        kind: childNode.kind,
-        node: childNode,
-        chip: leaf,
-        content: leafContent,
-      });
-      if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
-    } else {
-      leafContent.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: title }));
-    }
     leafCache.set(cacheKey, leaf);
     return leaf;
   };

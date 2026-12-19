@@ -476,7 +476,7 @@ describe("insert-pipe", () => {
       pipe: { kind: "pipe", id: "np", flowAxis: "y", flow: "tabs", label: "New", color: "red", children: ["x", "y"] },
       parentId: "root",
       index: 1,
-      panes: [pane("x"), pane("y", { title: "Y" })],
+      panes: [pane("y", { title: "Y" }), pane("x")],
     });
 
     expect((next.nodes.root as Pipe).children).toEqual(["p1", "np", "p2", "g1"]);
@@ -792,6 +792,30 @@ describe("invalid commands return the same document", () => {
       pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x"] },
       parentId: "root",
       panes: [pane("x"), pane("x")],
+    },
+    {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x", "x"] },
+      parentId: "root",
+      panes: [pane("x")],
+    },
+    {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x", "x"] },
+      parentId: "root",
+      panes: [pane("x"), pane("y")],
+    },
+    {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["x"] },
+      parentId: "root",
+      panes: [pane("x"), pane("y")],
+    },
+    {
+      type: "insert-pipe",
+      pipe: { kind: "pipe", id: "np", flowAxis: "x", children: ["np"] },
+      parentId: "root",
+      panes: [pane("np")],
     },
     { type: "remove-pipe", pipeId: "root" },
     { type: "remove-pipe", pipeId: "zzz" },

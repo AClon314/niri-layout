@@ -54,22 +54,15 @@
 - **dnd-kit nested sortable**（<https://github.com/clauderic/dnd-kit/issues/1780>）：嵌套 drop 要用 `pointerWithin`/同层过滤；本库仍用 `elementFromPoint` + `closest(.nl-pane)` + 祖先关系校验（不把 pipe 放进自己后代）。
 - **Zendesk Garden / SAP Fiori**：同一时刻只显示一个明确指示（line 或 border，不叠加）；跨容器才给容器框，本库用 hint + semantic color 区分。
 
-## 拖拽 dropzone 审计与决定（无 body 染色）
+## 拖拽 dropzone 反馈（当前）
 
-- **旧行为**：`highlightDrag()` 给目标 `.nl-pipe` 加 `.is-drop-target`，CSS 给 `.nl-pipe-body` 涂 9–10% accent 底色（demo 还有 1px 55% inset 边框）；它会同时出现在 pipe 重排、pane move、pane group 三种完全不同的语义上，group 时涂的还是目标 pane 的**整个父 pipe**，paint 在 root gaps 上像全局面板 glow / 被选中，且半透明低对比本身不满足非文本对比要求。
-- **多 agent 讨论 + 外部参考**：
-  - Apple HIG Drag and Drop：显示**插入点**或只在目的地可接受时高亮容器；多个可选目的地时一次只给一个明确 cues（<https://developer.apple.com/design/human-interface-guidelines/drag-and-drop>）。
-  - NN/g Drag-and-Drop：拖拽全程需要清晰反馈，但避免与 hover/selected 状态混淆（<https://www.nngroup.com/articles/drag-drop/>）。
-  - WCAG 2.2 2.5.7 拖拽动作需有非拖拽替代路径（本库保留 Alt 键盘移动）；1.4.11 非文本对比要求 3:1，低透明度 tint 不能作为唯一指示（<https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html>）。
-  - Dockview DnD compass/overlay、Atlassian pragmatic-drag-and-drop Hitbox：显式 drop cell/conditional targets；VS Code 边缘 zone 过窄的社区反馈：edge line 需更显眼（<https://dockview.dev/docs/core/dnd/dndCompass/>、<https://atlassian.design/components/pragmatic-drag-and-drop/optional-packages/hitbox/about>、<https://github.com/microsoft/vscode/issues/198603>）。
-  - Anthropic/OpenAI computer-use 指南：截图型 agent 对高对比、语义明确、带文本标签的状态更可靠，DOM 自动化则依赖稳定 `data-*` 属性（<https://docs.anthropic.com/en/docs/build-with-claude/computer-use>、<https://openai.com/index/computer-using-agent/>）。
-  - 两个子 agent 结论：一方建议保留但缩窄为目标 pipe 的非填充 corner frame + 文本标签；另一方主张完全移除 body wash，加强 edge line + 文本 hint + 数据属性。最终采纳**移除整块半透明染色**（直接解决用户痛点/不再像选中），同时加强 edge 插入线（4px、canvas 分隔 halo、两端 caps）、为 pipe 背景/空目标显示指针旁 `.nl-drop-hint`（`Drop into {pipe}` / `放入 {pipe}`），并暴露 `data-drop-kind` / `data-drop-pipe-id` / `data-drop-index` / `data-drop-target-pane-id` / `data-drop-mode`，保留 `.is-drop-target` 类和 `data-drop-target-kind`；forced-colors 下高亮 cues 用 `Highlight`，reduced-motion 关闭 X/线条动画。
-- **各语义 cue**：
-  - pane reorder/join/hoist：edge insertion line（无 body fill、无额外 hint，保持简洁）；
-  - pane group：inner X diamond / outer wedge + 现有 pointer hint；
-  - pipe body / gap / empty pipe：edge insertion line + 指针旁 `Drop into <pipe>` hint；
-  - strip：strip inset 高亮 + `.nl-drop-line`；
-  - detach：ghost 虚线 + 文案；settings/无效：清空所有 cue。
+目标 pipe **不加整块半透明染色**；用 edge 插入线（4px + cap/halo）表达 reorder/join，指针旁 `.nl-drop-hint` 表达 pipe 背景/空目标，并暴露 `data-drop-kind` / `data-drop-pipe-id` / `data-drop-index` / `data-drop-target-pane-id` / `data-drop-mode`，保留 `.is-drop-target` 与 `data-drop-target-kind`。forced-colors 用 `Highlight`，reduced-motion 关闭 X/线条动画；drop 视觉 `aria-hidden`，由 polite live region 播报。
+
+- pane reorder/join/hoist：edge insertion line；
+- pane group：inner X diamond / outer wedge + pointer hint；
+- pipe body / gap / empty pipe：edge insertion line + `Drop into <pipe>` hint；
+- strip：strip inset 高亮 + `.nl-drop-line`；
+- detach：ghost 虚线 + 文案；settings/无效：清空所有 cue。
 
 ## JS shell single full-bleed surface（设计依据）
 
@@ -85,7 +78,7 @@
 
 - **分组视觉**：每个 pipe 一个彩色 `.nl-single-tab-group` 容器（`pipe.color` 优先；否则以稳定 `pipe.id` 做 FNV-1a 种子生成 0–360 **OKLCH hue**，按主题亮度/彩度 `--_nl-group-l`/`--_nl-group-c` 生成 `oklch(L C H)`，不再映射固定 8 色调色板；hue 在重命名/激活/折叠重建后保持不变），带圆角色点 + 着色下划线/容器底色 + 胶囊分组头（标签、成员 pane 数 badge、展开箭头 `▾`）；展开后成员叶子沿用组色下划线，active 叶子加强底色/字重/`aria-current`/`is-active`，不只靠颜色表达。
 - **交互**：点击分组头切换展开/折叠（不激活布局），折叠且包含 active pane 时显示 Firefox 式 `.nl-single-tab-proxy` active leaf；点击叶子沿用通用 strip 激活路径（focus + camera nearest + 关设置）；双击标题仍按 `titleDoubleClick`；分组头不触发中键关闭整组。**拖拽**：分组头可作为 pipe 拖拽（按分组头左右侧锚定重排兄弟，拖到其他组成员上成为其子 pipe）；嵌套叶子按最近真实父 pipe + 叶子锚点解析（折叠 proxy 用其真实 `data-pipe-id`，不与外层 wrapper 混淆），微小拖动保持同父同序不会 ungroup 到 root；同槽位落点直接 no-op 不发命令。**长按**：在 pipe chip / 分组头 / pipeName 上按住不移动并松手（≥`longPressDuration`）打开对应 `.nl-pipe-settings`，不修改文档也不切换折叠；触摸长按后继续移动仍进入拖拽。**展开/折叠动画**：只给刚切换的 group 加 `data-single-tab-animate="expand|collapse"`，成员/proxy 使用 140–150ms opacity + 轻缩放/位移，chevron 旋转；遵循 `data-camera-motion="off"`（`setCameraAnimation(false)`）与 `prefers-reduced-motion`，不动 width/height、不影响滚动条。嵌套层级可独立展开/收起；全部展开时仍是一条可横向滚动的单行条带（strip 高度/几何不变）。
-- **可访问性（已落地部分）**：分组头是原生 `<button aria-expanded aria-controls=... aria-label="<label>, group, N panes[, contains active pane]">`，分组 wrapper 每次 mount 生成唯一 id（支持多实例/PiP 不冲突）；设置重建保存结构路径 + 文本选区恢复焦点，打开设置聚焦当前 embed tab，Esc/关闭把焦点还给对应分组头或 pipe 标签；同步 strip 重建时按 group/leaf/settings 描述符恢复焦点；drop line/indicator/hint 设 `aria-hidden`。已知遗留：单栏叶子仍 `role=tab` 嵌套在 `navigation` 而非合法 tablist/tree 复合模式，settings 嵌管 `scroll` 流仍用 tablist 语义，tabs 树/分隔条缺完整键盘与 roving 语义，拖拽无 live-region 播报——见下方 v0.2 可访问性审计。
+- **可访问性**：分组头是原生 `<button aria-expanded aria-controls aria-label>`，分组 wrapper 每次 mount 生成唯一 id（支持多实例/PiP）；设置重建保存结构路径 + 文本选区恢复焦点，打开设置聚焦当前 embed tab，Esc/关闭把焦点还给对应分组头或 pipe 标签；同步 strip 重建按 group/leaf/settings 描述符恢复焦点；drop line/indicator/hint 与 live region 均按 ARIA 注释。后续待办见 [`TODO.md`](../TODO.md)（settings 树披露按钮 `aria-controls`、单栏 roving 方向键/type-ahead、多实例 ARIA 自动化快照、更多键盘 drop 替代路径）。
 - **设置树分工**：唯一栏负责「导航/展开」；settings 的 `tabs` tree 负责「批量管理（勾选 Close selected、打开任意 group 设置、重命名等）」。
 
 ### 参考规范（官方/开发者资料）
@@ -235,36 +228,10 @@ flowchart LR
 - **后续可继续**：三主题可再收窄为“种子色 + 派生私有 token”（减少重复的 tab-active/settings-active/splitter/resize-border 手写值）；neutral token hue 可用 `none` 替代 `0`；`@property` 不要把主题 token 注册为 `<color> + inherits:true`（`light-dark()` 在 computed-value 时解析会破坏局部主题）；如需 P3 宽色域，按 sRGB-safe token 基础再 `@media (color-gamut: p3)` 覆写，并显式 clamp chroma。
 - **参考**：web.dev “Color themes with Baseline CSS features” (<https://web.dev/articles/baseline-in-action-color-theme>)、CSS Color 5 (<https://www.w3.org/TR/css-color-5/>)、Tailwind PR #15201 (<https://github.com/tailwindlabs/tailwindcss/pull/15201>)、Chromium issue #565837690。
 
-## v0.2 可访问性审计（WAI-ARIA APG 对抗检索）
+## 可访问性现状与待办
 
-**关键约束（APG/ARIA 1.2）**：
-- `role=tab` 的 children 是 presentational（子元素被扁平为文本），tab 内不能再放按钮/嵌套 tablist；`role=tablist` 的 required owned elements 只能是 tab，`+` 按钮/设置按钮混在 tablist 内不合法。
-- 嵌套 tablist 合法但强烈不建议；需要任意深度层级时应用 `tree`/`group`/`treeitem`（treeitem 不能包多个可交互按钮）或嵌套 disclosure（`button[aria-expanded][aria-controls]` + region）。settings `tabs tree` 行内同时有 checkbox/gear/focus/close 多个控件，更接近 `list`/`listitem` 或 treegrid，不能简单标成 treeitem。
-- 复合控件（tablist/tree/grid）需自己管理 roving tabindex 与方向键，每层独立命名（`aria-label`/`aria-labelledby`），非激活面板用 `hidden` 而非仅 opacity/visibility；不要用 `role=application`/焦点陷阱，也不要把可见的非激活 pane 对读屏隐藏。
-- 来源：WAI-ARIA APG Tabs (<https://www.w3.org/WAI/ARIA/apg/patterns/tabs/>)、Tree View (<https://www.w3.org/WAI/ARIA/apg/patterns/treeview/>)、Disclosure (<https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/>)、Chrome Modern Web Guidance Tabs (<https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs>)；ARIA 1.2 children presentational/required owned 规则。
-
-**本次已修**：
-- 设置面板重建（字段 radio/input、树折叠、复选、滚动/节拍器）保存 DOM 结构路径 + 文本选区，重建后恢复焦点；打开设置聚焦 active embed tab；Esc/关闭在焦点原本位于 settings 内时还给对应分组头/pipe 标签/active pane；`applyDoc` 不再在焦点已恢复于 settings 内时抢回 pane。
-- 单栏 strip 重建按分组头/叶子/proxy/settings label 描述符恢复焦点；分组头加唯一 mount-local id + `aria-controls`；同一 Lang 清除待动画标记；drop visuals `aria-hidden`。
-- 根设置链接改为真正 `<button type=button>`（非 `<a href="#">`），避免 UA link 蓝/下划线语义。
-
-**v0.2.0 建议优先补**：
-1. **单栏语义二选一**：推荐「递归 disclosure 分组 + 叶子按钮 `aria-current="true"`（或 `aria-pressed`），容器 nav/group 命名」；若坚持 tab 模型，需实现 APG tabs（每层独立 tablist/label、roving tabindex、Arrow/Home/End、`aria-controls` 双向 `id`、非激活 `hidden`/`tabpanel`），并且分组头不能放在 tablist 内。当前 `role=tab` 叶子 + `role=navigation` 是无效结构。
-2. **设置嵌管 flow 双模式**：`flow=scroll` 用 navigation 列表/按钮 + `aria-current`（这些是滚动锚点不是互斥 tab），`flow=tabs` 才用 APG tablist/tab/tabpanel + roving focus + hidden；为每个 tab/panel 生成唯一 id 并关联 `aria-controls`/`aria-labelledby`。settings `tabs tree` 改用 `list/listitem`（或 treegrid 若保留多控件）并给展开按钮 `aria-controls`、每组补完整标签。
-3. **分隔条键盘**：settings/document splitters 目前 `role=separator` 但不可键盘操作；按 APG Window Splitter 加 `tabindex=0`、`aria-orientation`、`aria-valuenow/min/max`（或 valuetext）、Arrow 调整/Home/End、恢复焦点，或提供等价键盘按钮并降级 role。
-4. **面板/根命名**：pane 用 `aria-labelledby` 绑定可见 `.nl-pane-title`/title slot id（多实例唯一前缀），root pipe 不要用内部 layer id 作 aria-label；strip 按 flow 选择 tablist 或普通导航按钮；pane 激活状态用 `data-pane-active` + `aria-current` 仅用于导航语义。
-5. **拖拽可访问性**：拖拽时更新一个 polite `role=status` live region 播报解析后的动作/目标/插入位置；为键盘提供 group/join/detach/hoist 明确动作与说明（已有 Alt+Shift 移动与 Alt resize）；drop hint 保持 `aria-hidden`。
-6. **测试**：增加 Playwright ariaSnapshot/DOM 语义测试，覆盖 id/aria-controls 解析、键盘 roving、焦点保持/恢复、多实例（主窗 + PiP）id 唯一、forced-colors/reduced-motion；不引入重依赖（可选 dev-only axe，但非必须）。
-
-## v0.2 架构对抗评审摘要（flat model / renderer / API）
-
-- 多 agent 审查结论：**持久化模型保持现状（flat `nodes` map + `Pipe.children: NodeId[]` 有序边）即可，不要持久化 `parentId`/`index`**（会造成每次移动重写兄弟 index 的 diff 膨胀与双写不变量）；真正需要平铺的是**派生层**：
-  - 导出 core 缓存的 `LayoutIndex`（现私有 `TreeIndex` 能力公开：parent/index/layerOf/preorder/subtree/panes/pipes），让 TUI、shell API、navigate/operations 共用，不再各自递归。
-  - Geometry 的 `NodeBox` 改子节点存 id + 每层一个 flat `boxes: Record<NodeId, NodeBox>`（当前 `root/children` 递归 + `LayerGeometry.boxes/panes` 双份），渲染器用 preorder 列表迭代而不是递归。
-  - 新增 renderer-neutral 的 `LayoutView`/`ViewNode[]` 扁平语义快照（`id, kind, parentId, depth, box, visible, active, title, role, state, slots`）与 `ViewState` reducer（scroll offsets/settings/fill/expand/collapsed 等 runtime）；DOM 适配器映射到元素并继续保留现有丰富 DOM slots/hooks，TUI 用同一 `ViewNode[]` 渲染字符/面板。共享 **语义/identity/命令/keymap/action plan/几何意图**，不强行共享像素布局、主题选择、hit-test、编辑器/IME；TUI 用字符单元 + 简化视觉，DOM 保留完整 ARIA/富控件能力。
-  - 公共 API 收窄：core 去重导出（`scrollPlanForPane` 别名、导出内部 reducer helpers、`planPipeExpand` 双版本、`set-pipe-*` 7 组歧义 null/inherit 语义可合并为 tagged trait patch、`insert-nodes` raw escape hatch 内部化、runtime `scroll` 与 undoable command 分界）；DOM 把 `MountOptions` 拆渲染 chrome/runtime/interaction，去掉 `PaneHeaderContext` 别名、把内部 scheduler/scroller/interactions 从包根移除，提供稳定 `data-nl-part` 选择器与更窄 hook context（`renderStripChip` 给内部 content slot 而非整个 button），`paneClass` 改为自动 `data-pane-type`；shell API 删除 legacy 别名/统一 target grammar/结构化错误并由 core projections 提供数据。
-  - 代码简化优先：`mount.ts` ~4900 行拆 settings/fields/strip/focus/overlay 模块并 data-driven field table + 局部重建；`pointer.ts` ~2900 行拆 drag/resize/keyboard/wheel/touch 并把 settings 内重复 drag/drop/double-click/autoscroll 与文档手势共享；~75 token × 3 主题字典改种子+派生私有 token，移除 `copyRootVars`/`copySettingsGhostVars` 全量 computed style 拷贝（通过统一 token scope 继承，统一 `--nl-group-color` 去掉 `--group-color` 别名与 `cssColor` 魔改）。
-  - 平台能力抽象：capabilities（pointer/richTitle/images/nativeFullscreen/measurement）单点解析；DOM 专属 fill-web/settings/iframe/shell inspector 走 capability gate，不强迫 TUI 假装实现；新功能先在 TUI 语义层/无头 snapshot 测试跑通再让 DOM 丰富呈现。
+- 已落地：设置面板重建保留焦点/选区/滚动；打开设置聚焦 active embed tab，Esc/关闭把焦点还给分组头/pipe 标签/active pane；单栏 strip 分组头 `aria-expanded`/`aria-controls` 唯一 id，重建按描述符恢复焦点；分隔条为可聚焦 separator，带键盘调整与 `aria-valuenow/min/max`；pane/root 标签关联；polite live region 播报拖拽/落点；根设置链接为真实 `<button>`；drop 视觉 `aria-hidden`。
+- 未做：settings 树披露按钮 `aria-controls`；单栏 roving 方向键/type-ahead；主窗 + PiP 多实例 ARIA 自动化快照；更多键盘 drop 替代路径；拖拽/设置语义的 Playwright ariaSnapshot 回归。
 
 ### 设置全量展示、密度联动与交叉轴 edge（当前）
 
@@ -293,10 +260,11 @@ flowchart LR
 
 ### Phase 2 浮动窗口（当前）
 
-- **定位**：可选包 `@niri-layout/floating`，经典堆叠浮窗（不是 OS 合成器/docking workbench）：`FloatingDoc` 独立于 `LayoutDoc`，`windows` 数组即 z；normal 存恢复矩形、maximized 渲染工作区、minimized 保留 DOM/几何但不可见；close/minimize focused 回退最顶层非最小化窗口。
-- **交互**：标题栏拖动/双击最大化（4px 阈值、`setPointerCapture`、rAF 合帧、pointerup 单条 `set-window-bounds`/`set-window-state`、Esc/pointercancel/blur 取消）；8 方向缩放；左右边缘半屏吸附、顶边最大化虚线预览；最小化 dock 点击还原聚焦；键盘方向键移动 / `Ctrl+方向键` 缩放（Shift 1px）；关闭按钮可委派 `onRequestClose`，可选 popout/dockBack 按钮仅在宿主提供回调时出现。
-- **焦点/输入优先级**：`onFocusChange` + `createFloatingFocusArbiter` 让浮动焦点调用 `layout.controls.setInputExclusive(true)` 暂停布局快捷键/手势，点击布局区域 `blurWindow` 释放；浮动 root 在冒泡阶段拦截 pointer/key/wheel/touch/focusin，避免布局视作 niri 手势。窗口 DOM 按 id 只创建一次并在最小化时 `hidden`/`inert`/`aria-hidden`，保留 iframe/编辑器/滚动状态；`renderWindow` cleanup 只在关闭/destroy 调用。
-- **视觉/ARIA**：root `.nl-floating-root` 继承 `.nl-root` 主题/密度 token，独立场景可 `setTheme`/`setDensity`（OKLCH 种子，无 hex/rgb）；窗口 `role=dialog aria-modal=false aria-labelledby`，激活态 accent 外圈；8 向缩放把手 `aria-hidden`（键盘调整在窗口/titlebar 上），dock 为 labelled region + 还原按钮，吸附预览 `aria-hidden`。操作按钮层级高于 resize 命中带避免误触。
-- **pane/pipe ↔ 浮动层切换（当前）**：`Alt+V`（Keys 可重绑动作 `toggle-floating`）浮出当前活动 pane；`toggleFloating(nodeId)` 也支持整个 pipe。来自布局的浮动窗口实际承载一个隔离 `mountLayout` 的真实迷你 niri 布局，内容/键盘/焦点命令同步回主文档；源容器通过 `keepSourcePipe` 保持不 ungroup，停靠按 origin/fallback anchor 还原槽位、尺寸与焦点并移除 detached carrier layer，整个过程是布局+浮动一步组合 undo/redo。关闭布局来源的浮动窗口同时移除 carrier；浮动焦点时 `toggle-floating` 豁免 `inputExclusive` 仍可切回，输入控件/CodeMirror 内继续让键。
-- **顶栏重排（当前）**：GitHub 图标（新窗口打开仓库）与 `?` F1 帮助按钮并入可横向滚动的 `#actions` state 组、位于 Flow 之前；移除固定右上角 `?`，两个图标都随密度 token 缩放并保持 32/44px 点击目标。
-- **调研/取舍**：`@surdeddd/wmkit`（裸 `wmkit` npm 404；headless 状态机但 0.x/单人/独立 undo/focus/keymap）只作参考；`deskpane`（DOM 自持/样式注入/无 headless/小社区）、`@donneko/window-system`（0.2.0-alpha、iframe-only、极小社区）拒绝；`dockview`（成熟 docking workbench，非自由堆叠浮窗，~90–110KB gzip 且接管 DOM/主题）仅在产品转向停靠 IDE 时考虑；`@interactjs/interact` 仅在触控/吸附成为瓶颈时评估。采用自研纯模型+原生 DOM 控制器，demo 用 `DemoHistory` 组合布局/浮动快照实现单步 undo 与 dock-back，独立 `floating` localStorage 与导出 JSON 字段。
+- **定位**：可选包 `@niri-layout/floating`，经典堆叠浮窗（不是 OS 合成器/docking workbench）：`FloatingDoc` 独立于 `LayoutDoc`，`windows` 数组即 z；normal 存恢复矩形、maximized 渲染工作区、minimized 保留 DOM/几何但不可见；close/minimize focused 回退最顶层非最小化窗口。demo 浮窗文档默认空，不预置示例；`demo-float-*` 示例只在空覆盖层点击「加载示例窗口」时追加（不改布局、一步 floating undo），用户浮出窗口为 `float-*`。覆盖层不自动弹出，空态卡片仅在显式打开时出现并可关闭；最后一个窗口消失自动收起，从 0 恢复窗口的 undo/redo 重新打开并聚焦。
+- **交互**：标题栏拖动/双击最大化（4px 阈值、`setPointerCapture`、rAF 合帧、pointerup 单条 `set-window-bounds`/`set-window-state`、Esc/pointercancel/blur 取消）；8 方向缩放；左右边缘半屏吸附、顶边最大化虚线预览；最小化 dock 点击还原聚焦；键盘方向键移动 / `Ctrl+方向键` 缩放（Shift 1px）；关闭按钮可委派 `onRequestClose`，可选 popout/dockBack 按钮仅在宿主提供回调时出现。最小化保留 DOM/iframe/编辑器/滚动状态，刷新后窗口的尺寸/最小化状态/焦点恢复，工具栏 `Floating (n)` 直接显示数量（含最小化提示）以便发现。
+- **焦点/输入优先级**：`onFocusChange` + `createFloatingFocusArbiter` 让浮动焦点调用 `layout.controls.setInputExclusive(true)` 暂停布局快捷键/手势，点击布局区域 `blurWindow` 释放；浮动 root 在冒泡阶段拦截 pointer/key/wheel/touch/focusin，避免布局视作 niri 手势。空覆盖层没有聚焦窗口时不进入独占输入。窗口 DOM 按 id 只创建一次并在最小化时 `hidden`/`inert`/`aria-hidden`；`renderWindow` cleanup 只在关闭/destroy 调用。
+- **视觉/ARIA**：root `.nl-floating-root` 继承 `.nl-root` 主题/密度 token，独立场景可 `setTheme`/`setDensity`（OKLCH 种子）；窗口 `role=dialog aria-modal=false aria-labelledby`，激活态 accent 外圈；8 向缩放把手 `aria-hidden`（键盘调整在窗口/titlebar 上），dock 为 labelled region + 还原按钮，吸附预览 `aria-hidden`。操作按钮层级高于 resize 命中带避免误触。
+- **pane/pipe ↔ 浮动层切换（当前）**：`Alt+V`（Keys 可重绑动作 `toggle-floating`）浮出当前活动 pane 为新建的独立浮窗；`toggleFloating(nodeId)` 也支持整个 pipe。浮出/pop-out/停靠共用 `branchTransfer.ts` 纯计划（`planBranchDetach`/`planActiveRootBranchDetach`/`planBranchRestore`），源容器通过 `keepSourcePipe` 保持不 ungroup，停靠还原槽位/同轴尺寸与数值 `crossSize`/焦点并移除 detached carrier，布局+浮动一步组合 undo/redo；跨轴或 CSS 长度 token 原值无法由当前命令写回，退回默认。关闭布局来源浮窗同时移除 carrier。运行时 origin 不跨刷新/导入，刷新后停靠落到活动 live 层根。
+- **浮窗焦点路由（当前）**：`actionTarget.ts` 按可见焦点路由 demo 动作。浮动焦点下宿主全局动作（撤销/重做等）作用于组合历史，`Alt+Q` 关闭当前浮窗，`Alt+V` 只停靠当前布局来源浮窗；布局作用域动作被 claim 后跳过，不改背景布局；独立浮窗获得焦点时 `Alt+V` 不会穿透去浮出背后平铺窗格。输入框/编辑器、帮助模态、显式独占与 host-first 仍让键（`input-exclusive`/`toggle-floating` 作为逃生口可用）。关闭 Help 恢复原焦点（含浮窗内 pane）且不改背景 active pane；全局 Esc 回落不穿透浮窗/host-first/显式独占，布局内打开的设置仍可用 Esc 退出。
+- **顶栏（当前）**：GitHub 图标（新窗口打开仓库）与 `?` F1 帮助按钮位于可横向滚动的 `#actions` state 组、Flow 之前；两个图标随密度 token 缩放并保持 32/44px 点击目标。
+- **取舍**：不依赖第三方窗口库；运行时不变量为纯 `FloatingDoc` + 原生 DOM 控制器，demo 用 `DemoHistory` 组合布局/浮动快照实现单步 undo 与 dock-back，独立 `floating` localStorage 与导出 JSON 字段。

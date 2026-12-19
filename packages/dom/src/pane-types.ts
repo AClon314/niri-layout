@@ -112,7 +112,7 @@ export function createPaneTypeRegistry(
           ? {
               renderStripChip(node: LayoutNode, content: HTMLElement, context: StripChipContext) {
                 const entry = resolveNode(node);
-                return entry?.renderStripChip?.(node, content, context);
+                return entry?.renderStripChip ? entry.renderStripChip(node, content, context) : false;
               },
             }
           : {}),

@@ -42,8 +42,8 @@ const isMac = (): boolean =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 function normalizeKey(raw: string): string {
+  if (raw === " ") return "Space";
   const key = raw.trim();
-  if (key === " ") return "Space";
   if (key === "Escape" || key === "Esc") return "Esc";
   if (key.length === 1) return key.toUpperCase();
   return key;

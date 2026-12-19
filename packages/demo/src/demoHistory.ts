@@ -46,6 +46,8 @@ export interface DemoHistory {
     floatingCommands: readonly FloatingCommand[],
     label?: string,
   ): boolean;
+  /** Drop the latest undo entry, restoring its before-state without redo. */
+  discardLast(): boolean;
   undo(): boolean;
   redo(): boolean;
   reset(doc: LayoutDoc, floating?: FloatingDoc): void;
@@ -239,6 +241,13 @@ export function createDemoHistory(
       });
       doc = nextDoc;
       floating = nextFloating;
+      return true;
+    },
+    discardLast() {
+      const entry = past.pop();
+      if (!entry) return false;
+      doc = entry.layoutBefore;
+      floating = entry.floatingBefore;
       return true;
     },
     undo() {

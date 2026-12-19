@@ -363,8 +363,10 @@ test("help overlay documents groups, strips and pop-outs", async ({ page }) => {
   await page.keyboard.press("F1");
   await expect(page.locator("#help")).toBeVisible();
   await expect(page.locator("#help")).toContainText("group strip");
-  await expect(page.locator("#help")).toContainText("mountPopoutPage");
-  await expect(page.locator("#help")).toContainText("set-pipe-meta");
+  await expect(page.locator("#help")).toContainText("Alt+V");
+  const before = await page.evaluate(() => window.__niriDemo.layoutJson());
+  await page.keyboard.press("Alt+q");
+  expect(await page.evaluate(() => window.__niriDemo.layoutJson())).toBe(before);
   await page.locator("#help-close").click();
   await expect(page.locator("#help")).toBeHidden();
 });

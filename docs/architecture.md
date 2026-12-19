@@ -144,7 +144,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   vertically. Rebuilds preserve scroll
   positions, scroll-spy, and focused control/selection. Scroll positions are
   remembered per pipe in runtime memory across close/switch/reopen; an explicit
-  tab jump skips memory and scrolls to that tab.
+  tab jump skips memory and scrolls to that tab. Runtime state lives in
+  `settings-state.ts` (`PipeSettingsState`), UI helpers/snapshots in
+  `settings-ui.ts`, pointer/keyboard/scroll bindings in `settings-interactions.ts`
+  (returning a cleanup), click/change handling in `settings-events.ts`,
+  fields in `settings-fields.ts`, and orchestration in `settings-panel.ts`;
+  `mount.ts` only wires the panel.
 - Settings content is never capped with `max-height`/internal scroll: the
   settings pane itself, tag tree, history list and shortcut list show their full
   natural height; only the outer settings viewport scrolls and tabs jump to
@@ -229,18 +234,27 @@ audits and research notes live in [`UX.md`](./UX.md).
   shortcut registry; empty default-key entries were removed from the shared
   keymap tables.
 - Demo-host action shortcuts (`alt+T` add pane, `alt+Q` remove pane, etc.) run in
-  a capture listener before the layout keymap when `shortcuts` priority is
-  `"layout"` and not exclusive; this lets demo actions sharing combos with
-  layout letter navigation win. `Alt+T` is add-pane, so pipe flow is `Alt+W`
-  (the requested list used both `Alt+T` and `Alt+t`; canonical combos are
-  case-insensitive).
+  a capture listener before the layout keymap. `actionTarget.ts` routes each
+action by the visible focus surface (layout vs floating):
+  typing targets (`input`, `textarea`, `select`, contenteditable, `.cm-content`)
+  keep their keys; the modal help sheet only allows `help`; `input-exclusive`
+  and `toggle-floating` remain available in explicit-exclusive and host-first
+  modes; explicit runtime exclusive or non-layout shortcut priority blocks
+  ordinary actions. While a floating window owns focus, global host actions
+  (undo/redo, preferences, layers, floating toggle, help) run, close closes the
+  focused floating window, and layout-scoped actions are claimed/skipped so the
+  background layout never changes. `Alt+T` is add-pane, so pipe flow is `Alt+W`
+  (canonical combos are case-insensitive).
 - Drag out of the layout root calls `InteractionConfig.onDragOut({ nodeId,
   isPipe, sourcePipeId, popout })` when `dragOutPopout !== "none"`. Default is
   `"pip"`; returning `true` means the host opened the corresponding surface and
   the pointer adapter skips the default in-layout detach/wrap. Returning false
   falls back to the classic in-layout behavior. The demo focuses the branch
   first, opens the requested surface via `openPopout`, and returns whether it
-  succeeded. While dragging outside the root with `dragOutPopout !== "none"`,
+  succeeded. An accepted pending Document PiP request counts as handled so
+  drag-out does not apply a second fallback mutation; rejection rolls back the
+  carrier/history cleanly, while unsupported APIs still fall back. While
+  dragging outside the root with `dragOutPopout !== "none"`,
   the DOM adapter renders a built-in `.nl-popout-hint` inside `.nl-root`
   (centered, high z-index, pointer-events none, `data-drop-kind="popout"`,
   `data-popout=<kind>`, text `dom.drop.popoutHint` + `dom.drop.popoutKinds.*`);
@@ -249,7 +263,9 @@ audits and research notes live in [`UX.md`](./UX.md).
   in-layout detach ghost and no hint.
 - Drag preview modes: compact title chip (`"label"`) or whole pane/pipe DOM clone
   (`"element"`). Ghost clones remove identity attributes/ids and apply the root
-  layout/theme variables; settings drags reuse the same primitives.
+  layout/theme variables; settings drags reuse the same primitives. Runtime
+  drag-preview changes sync existing floating mini layouts and new same-realm
+  pop-out mounts.
 - Drops never add a full-body tint. Edge insertion line (with caps/halo),
   pointer-adjacent `.nl-drop-hint` for pipe bodies/empty pipes, and nested X
   diamond/wedge cues carry `data-drop-*` semantics. Reorder/join/hoist reuse the
@@ -303,14 +319,25 @@ audits and research notes live in [`UX.md`](./UX.md).
   Import UI buttons are `Load` and `Export & Copy` (the latter fills the textarea
   and copies the envelope). Runtime pop-out carrier layers and transient sizes
   are excluded from exported/stored documents by `docForStorage`.
+- Demo host code is split by responsibility: `main.ts` orchestrates, `actionTarget.ts`
+  routes shortcuts/focus, `branchTransfer.ts` plans detach/dock, `popout.ts` is the
+  pop-out page, `demoHooks.ts` owns pane hooks, `demoHistory.ts` combines
+  layout+floating snapshots. `floatingDemo.ts` owns floating boot/storage
+  (`bootFloatingDoc` defaults to an empty doc), explicit `demo-float-*` samples
+  (`demoFloatingCommands` adds only missing samples), `floatingWindowSummary` for
+  toolbar discovery, `restoreWorkspace` ownership, and `mountFloatingEmptyState`.
+- Svelte 5 hosts use the existing `createHistory` + `mountLayout` /
+  `createPaneTypeRegistry` + serialize/deserialize/validate/repair APIs; real
+  consumer verification lives in [`svelte-integration.md`](./svelte-integration.md)
+  and requires no additional public API.
 - Pop-outs: `openSurface`/`mountPopoutPage` support layer (temporary in-doc
   carrier), PiP (same-realm mount in Document PiP), window and tab
   (`BroadcastChannel` batch command bridge from the main window; main validates
   and applies atomic batches). Closing restores surviving branch nodes to their
   original source slot/size and removes carrier layers; detached layers are
-  reattached on reload.
+  reattached on reload unless still owned by a restored floating window.
 
-## 7. Optional floating windows (`@niri-layout/floating`)
+## 6. Optional floating windows (`@niri-layout/floating`)
 
 - Phase 2 adopts an in-house optional package instead of a third-party window
   manager. Pure entry exports `FloatingDoc`/`FloatingWindow`/reducer/geometry;
@@ -357,41 +384,56 @@ audits and research notes live in [`UX.md`](./UX.md).
   only appear when callbacks are provided. Theme/density inherit `.nl-root`
   tokens or use explicit `theme`/`density` attrs; own CSS tokens are OKLCH.
 - Host history/persistence: the demo composes `DemoHistory` snapshots of
-  `{layout, floating}` so a single drag/resize or dock-back is one undo step;
-  `floating` persists under `niri-layout-demo/v0.1.0/floating` and is included
-  in exported JSON envelopes. Layout remains pure and untouched by standalone
+  `{layout, floating}` so a single drag/resize, sample load or dock-back is one
+  undo step; `floating` starts empty, persists under
+  `niri-layout-demo/v0.1.0/floating` and is included in exported JSON envelopes.
+  Sample windows use `demo-float-*` ids and are only added explicitly from the
+  empty overlay (`demoFloatingCommands`, one floating undo); user floated windows
+  use `float-N`. `mountFloatingEmptyState` adds a close button and only shows the
+  empty card when the overlay was explicitly opened; the overlay never auto-opens
+  on load/reload. When the last window disappears (close or undo) the overlay
+  auto-closes instead of showing the empty card; undo/redo with 0→N windows
+  reopens it and restores focus. `floatingWindowSummary` feeds the toolbar
+  `Floating (n)` count and minimized hint so saved windows are discoverable after
+  reload without opening the overlay. Minimized windows keep their DOM/state and
+  restore with focus on reload. Layout remains pure and untouched by standalone
   floating-window drag/resize/snap/minimize operations.
 - Layout-node ↔ floating toggle (`Alt+V` demo action `toggle-floating`, also
-  `window.__niriDemo.toggleFloating(nodeId)` for any pane/pipe): floating a node
-  creates a unique `detached: true` carrier layer whose root pipe contains the
-  moved branch, moves it with `move-pane`/`move-pipe` carrying
-  `keepSourcePipe: true` (so a singleton source pipe is not auto-ungrouped),
-  sets the branch to `"fill"`, focuses the branch pane on the carrier layer, and
-  adds a `FloatingWindow` whose `paneRef.layerId` is the carrier id. The floating
-  window renderer mounts a second isolated `mountLayout` over
-  `filterDocForLayer(doc, carrierId)` (with `singleTabsBar` cleared so the
-  carrier root never renders a strip); inner commands are applied to the main
-  history/controller and all mini mounts are resynced from the main doc.
-  Docking back moves surviving carrier-root children to the recorded runtime
-  origin parent/index/size (fallback anchors walk surviving ancestors, then the
-  active live layer root), removes the carrier layer and floating window with a
-  trailing `blur-window`, and focuses the restored pane/layer in one combined
-  history entry. Closing a layout-derived floating window removes both its
-  carrier layer and window atomically. If the runtime origin is lost after
-  reload/import, docking falls back to the active live layer root while the
-  carrier layer preserves the branch content and `LayoutDoc` stays valid.
-  The demo topbar places the GitHub icon and F1 `?` help button inside the
-  scrollable `#actions` state group before `Flow`; no fixed top-right help
-  control remains.
-- Library audit (2026-12 snapshot): `@surdeddd/wmkit` (bare `wmkit` 404) is the
-  closest headless design but single-maintainer 0.x with its own undo/focus/
-  keymap; `deskpane` is DOM-owned with injected CSS; `@donneko/window-system` is
-  alpha iframe-only; `dockview` is a mature docking workbench rather than a
-  stacking WM. All were rejected as runtime dependencies; revisit only as an
-  isolated optional adapter if an adoption gate (headless, no competing
-  history/focus, theme/i18n injection, clean DOM ownership, maintenance) holds.
+  `window.__niriDemo.toggleFloating(nodeId)` for any pane/pipe) and pop-out/dock
+  share the pure plans in `branchTransfer.ts`: `planBranchDetach` (move pane/pipe
+  into a `detached: true` carrier with `keepSourcePipe: true`, `size: "fill"`,
+  focus), `planActiveRootBranchDetach` (pop-out active root branch), and
+  `planBranchRestore` (restore survivors to source parent/index/size and numeric
+  `crossSize`, fallback through surviving ancestor anchors, remove the carrier,
+  focus the restored pane/layer). On cross-axis restore the original CSS-length
+  token cannot be written back by current commands (`resize-nodes` writes numeric
+  `crossSize` only); only same-axis `size` and numeric `crossSize` restore. Plans
+  emit only core `LayoutCommand`s and never mutate docs/DOM. The floating window renderer mounts an isolated `mountLayout`
+  over `filterDocForLayer(doc, carrierId)` (with `singleTabsBar` cleared) and
+  resyncs mini mounts from the main doc; inner commands land in the main history.
+  Docking is a combined layout+floating history entry. Runtime docking origins are
+  session-only and not persisted across reload/import: they resolve against the
+  active live layer root (`fallbackToLiveLayer` for floating docking) while the
+  carrier preserves branch content. Closing a layout-derived window removes both
+  carrier layer and window atomically.
+- Focus routing in the demo uses `actionTarget.ts`: typing surfaces keep keys;
+  help is modal; floating focus still allows global host actions (undo/redo etc.),
+  `Alt+Q` closes the focused floating window, `Alt+V` docks only the focused
+  layout-origin floating window, layout-scoped actions are claimed without
+  touching the background layout, and standalone floating windows never fall
+  through to the layout. Explicit exclusive/host-first block ordinary actions;
+  `input-exclusive` and `toggle-floating` remain available as escape hatches.
+  Closing Help restores the originating focus (including floating panes) without
+  changing the background active pane; the global Escape fallback skips
+  floating-owned surfaces and host-first/explicit exclusive while layout-owned
+  open settings still exit on Esc.
+- On reload/import, `restoreWorkspace` keeps a floating window attached only to
+  a detached carrier. Unclaimed detached layers rejoin the main layout. Reset
+  removes orphaned windows in the same history entry; standalone windows stay.
+  Import parses and checks for a usable root before replacing the workspace.
+  New imports discard old window mounts and runtime docking origins.
 
-## 6. Testing / repository conventions
+## 7. Testing / repository conventions
 
 - `bun run typecheck` compiles all packages strict; `bun run test` runs core,
   DOM, i18n, shell packages and demo tests; `bun run demo:build` builds all
@@ -401,11 +443,16 @@ audits and research notes live in [`UX.md`](./UX.md).
   trees, pane uniqueness, valid active focus, non-overlapping geometry and
   serialize→repair stability. Pure reducer commands return the same doc reference
   on invalid/no-op input. Runtime `scroll` is separated from undo history.
+- DOM/fixture tests cover settings runtime state (`settings-state.test.ts`), demo
+  branch transfer plans (`branchTransfer.test.ts`) and floating boot/sample/
+  ownership helpers (`floatingDemo.test.ts`).
 - DOM e2e covers arbitrary pane focus, X-zone drag semantics, edge mouse/touch
   long-press/double-click, corner resize, four strip positions, settings embed
   resize/reorder/scroll memory/focus, single global tabs bar tree/ARIA, themes,
   density, camera, fill/expand/ungroup/native fullscreen fallbacks, pop-outs,
-  iframe/pane-kind behavior, and floating overlay drag/resize/snap/maximize/
-  keyboard/minimize-dock/dock-back/reload behavior.
+  iframe/pane-kind behavior, floating focus routing (global undo/redo, close,
+  dock, typing/exclusive/help/host-first gating), empty overlay sample loading,
+  toolbar count discovery after reload, and floating overlay drag/resize/snap/
+  maximize/keyboard/minimize-dock/DOM retention/dock-back/reload behavior.
 - Keep generated build output out of git (`dist/`/stray `src/*.js|d.ts|map`);
   package manifests stay at version `0.1.0` until a deliberate release window.

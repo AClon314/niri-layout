@@ -153,7 +153,7 @@
         "unlimited": "Unlimited",
         "gapInvalid": "Enter a non-negative number or leave empty for the default",
         "maxLengthInvalid": "Enter a valid CSS length (100%, 100cqmin, 400px…) or leave empty for no limit",
-        "note": "These inherited traits propagate down the pipe tree via resolvePipeTraits; child pipes can override or reset them. defaultLength sets the flow-axis size when code does not specify width/height (explicit sizes are hard-clamped by minLength and maxLength), minLength is the hard minimum, and newPaneType defaults to JS shell and drives empty-space click, toolbar/Alt+T add, strip/settings +, shell niri.pane.add()/pipe.add() with omitted kind, pop-outs and TUI. Resize mode and title double-click are global (see above), not inherited. Native HTML form controls apply immediately and are undoable.",
+        "note": "Groups inherit these settings from their parent. Set a value to override it. Minimum and maximum lengths also apply to manually resized panes.",
         "sections": {
           "identity": "Root pipe only (not inherited)",
           "identityNote": "Pipe name and color identify this group only; nested pipes keep their own label/color.",
@@ -507,6 +507,20 @@
     "dialogs": {
       "pipeName": "Pipe name"
     },
+    "floating": {
+      "button": {
+        "labelCount": "Floating ({count})",
+        "hint": "Show or hide floating windows. Alt+V floats the active pane.",
+        "hintCount": "{count} floating window(s), {minimized} minimized — click to show or hide"
+      },
+      "empty": {
+        "title": "No floating windows",
+        "body": "Press Alt+V to float the active pane, or load two demo windows to try dragging, snapping, docking and undo.",
+        "loadDemo": "Load demo windows",
+        "loadDemoHint": "Adds two demo windows to this floating layer without changing your layout. Undo removes them.",
+        "close": "Close floating overlay"
+      }
+    },
     "toolbar": {
       "size": {
         "caption": "size",
@@ -675,12 +689,12 @@
         },
         "floating-windows": {
           "label": "Floating",
-          "hint": "Toggle the optional floating-window overlay (Phase 2 demo)",
+          "hint": "Show or hide floating windows; saved windows return after reload",
           "category": "View"
         },
         "toggle-floating": {
           "label": "Float / unfloat",
-          "hint": "Toggle the active pane or pipe between the floating window layer and the niri layout (Alt+V)",
+          "hint": "Float the active pane or dock the focused layout window",
           "category": "Layout"
         }
       },
@@ -754,6 +768,7 @@
       "jsonCopied": "Layout JSON copied to the clipboard.",
       "clipboardBlocked": "Clipboard blocked — JSON placed in the import box.",
       "nothingToImport": "Nothing to import.",
+      "invalidLayout": "Cannot load this layout. Check the JSON, layers and nodes. Your workspace is unchanged.",
       "imported": "Layout imported.",
       "importedWithIssues": "Imported with {count} repaired issue(s): {first}",
       "noOverlay": "This document has no overlay layer.",
@@ -784,7 +799,7 @@
         "ariaLabel": "Filter shortcuts"
       },
       "reset": "Reset all",
-      "note": "Simplified defaults: Alt+T add pane, Alt+Q remove pane, Alt+Shift+Q remove pipe, Alt+Z / Alt+Shift+Z undo / redo, Alt+H history, Alt+R new tab, Alt+W flow scroll/tabs, Alt+Shift+R random group label/color, Alt+Shift+T strip cycle, Alt+L overlay, Alt+Shift+L layers, Alt+PageUp/PageDown layers, Alt+P pop out, Alt+/ keys, F1 help. Ctrl+Shift+Enter toggles runtime exclusive input (rebindable in this Keys list). Only Copy JSON, Import, Theme and Density remain listed as Unassigned; other toolbar/pop-out actions are not shortcut rows. Demo actions win shared combos over layout navigation; rebind anything here, overrides persist; keys are ignored inside inputs, textareas and editors.",
+      "note": "Find an action, click its shortcut, then press the new keys. Changes are saved in this browser. To use layout shortcuts, click outside the editor or input field.",
       "empty": "No shortcuts match this filter.",
       "key": {
         "title": "Click, then press a key combination (Esc cancels)",
@@ -818,58 +833,58 @@
     "importSheet": {
       "title": "Import layout JSON",
       "closeAria": "Close import",
-      "note": "Parsed with deserialize(); invalid parts are repaired by repair() and reported instead of throwing. Only the current schema is accepted. Exported JSON also carries host preferences; importing restores layout + preferences.",
+      "note": "Load replaces your workspace and clears undo history. Export a copy first. The export includes preferences and floating windows, but not shortcut overrides.",
       "apply": "Load",
       "fill": "Export & Copy",
       "copied": "Exported JSON copied.",
       "copyBlocked": "Clipboard blocked; JSON is in the textarea."
     },
     "help": {
-      "title": "Keyboard, gestures & the v0.1.0 model",
+      "title": "Arrange your workspace",
       "closeAria": "Close help",
       "sections": {
         "keyboard": {
           "title": "Keyboard",
-          "focus": "Alt+H/J/K/L or Alt+Arrows focus the nearest pane; Alt+ArrowLeft/Right is claimed by the layout in default priority so browser Back/Forward never fires.",
-          "move": "Alt+Shift+H/J/K/L or Alt+Shift+Arrows: move the active pane along its pipe or into the neighbouring sibling pipe (group)",
-          "movePipe": "Alt+Control+H/L: move the whole owning pipe one slot inside its parent pipe",
-          "resize": "Alt+Minus / Alt+Equal: resize the slot that owns the active pane (2 cells in TUI, resizeStep in Web)",
-          "escape": "Cancel a drag / resize, close a sheet",
-          "toggles": "Alt+L overlay · Alt+Shift+L layers · Alt+Shift+T strip · Alt+W flow · Alt+Shift+R group random · F1 help · Alt+/ keys",
-          "addClose": "Alt+T add pane · Alt+Q close pane · Alt+Shift+Q close pipe · Alt+R new tab (JS shell pane) · Alt+V float / unfloat active pane or pipe · Alt+H history",
-          "panes": "History and preferences live in root settings; Alt+R opens a new tab; Ctrl+Shift+Enter toggles runtime exclusive input to the active pane (rebind it via the Exclusive input row in Keys; active borders use --layout-exclusive-color).",
-          "undo": "Alt+Z / Alt+Shift+Z undo / redo (focus changes are not undo steps) · Alt+/ open the shortcut settings panel",
-          "editor": "CodeMirror shell editor: Ctrl/Cmd+Enter runs the code; Shift+Backspace deletes the cursor line including its newline; Alt+Space opens the completion list (Ctrl/Cmd+Space remains available). These live-editable commands are listed under the CodeMirror section in Keys (Alt+/)."
+          "focus": "Alt+Arrow focuses the nearest pane in that direction.",
+          "move": "Alt+Shift+Arrow moves the active pane instead.",
+          "movePipe": "Alt+Ctrl+←/→ moves the whole group.",
+          "resize": "Alt+- shrinks the pane. Alt+= grows it.",
+          "escape": "Esc cancels a drag or resize, or closes the panel.",
+          "toggles": "Alt+/ opens the full shortcut list for viewing or editing.",
+          "addClose": "Alt+T adds a pane. Alt+Q closes the active pane.",
+          "panes": "Ctrl+Shift+Enter toggles exclusive input for the active pane.",
+          "undo": "Alt+Z undoes the last change. Alt+Shift+Z redoes it.",
+          "editor": "In the JS shell, press Ctrl+Enter (⌘+Enter on Mac) to run the example."
         },
         "pointer": {
-          "title": "Pointer",
-          "dragPane": "Drag a pane title or chip to reorder/join/group. Dragging outside the layout defaults to pop-out PiP (set dragOutPopout=none to keep in-layout detach).",
-          "clickChip": "Click a group strip chip to focus that child inside its group. Middle-click closes a child tab (the settings tab is pinned and not closable). With singleTabsBar enabled, the root strip renders nested pipe groups like Chrome/Firefox tab groups: colored group headers with an underline, count badge and chevron. Group color falls back to a deterministic OKLCH hue seeded from the stable pipe.id (FNV-1a); an explicit Pipe.color still overrides it. Clicking a group header expands/collapses it (collapsed groups keep an active-tab proxy); dragging a group header reorders/moves that pipe, while dragging a nested leaf resolves its true parent group and insertion anchor so a small drag inside a nested group never ungroups to root; dropping onto another group's members joins that group. Long-press (hold without moving, then release) a pipe chip, group header or pipe label to open that pipe's settings panel without changing the document or collapse state. Expansion/collapse fade/scale animations follow the existing data-camera-motion setting (cameraAnimation=false disables them) and prefers-reduced-motion. Leaf click activates its pane; expansion is runtime-only and never changes the document.",
-          "settingsTab": "Click the pipeName tab to open the settings panel: an outer protected stage pipe wraps a centered inner vertical multi-pane pipe (default fixed 720px reading width, capped by the root maxLength trait and filling narrow screens; drag either edge handle to resize while centered; double-click resets to 720px). The root niri pipe has tabs, fields, keys and import json sections; other pipes expose only tabs and fields plus a trailing real <button type=button> 'Root settings' control styled like the shell Clear button (no UA blue link/underline). fields is a native HTML fieldset form: identity (label, color), root-only Global (resizeMode, titleDoubleClick action: Full niri / Web fill / Screen, single global tabs bar, and timing fields doubleClickInterval/longPressDuration with numeric input + tap/press detectors), and Inherited traits (flow, gap, stripPosition, maxLength, defaultLength, minLength, newPaneType); all enum fields are one-click radio groups. The embedded settings pipe follows the configured pipe flow: scroll stacks every section and scroll-spy updates the active bottom tab as you scroll; tabs shows only the active section and chip clicks switch it; field/detector rebuilds preserve the scroll position and the focused control (field radio/input, tree toggle, checkbox or tab) instead of dropping focus to body; opening focuses the active settings tab and closing/Escape restores the group header or pipe label. import json has Load layout / Fill with current only (no Cancel; Esc closes the panel). The tabs tree disclosure arrows use a full control-size hit target and large glyph. stripPosition (title-bar edge) lives in fields as an inherited trait, not in the tab-management actions. In non-root pipes blank fields inherit the parent's computed value (shown as 'Inherit: <value>' in placeholders) and explicit values override the parent; maxLength empty = unlimited/null, defaultLength empty = schema default, minLength empty = no minimum; newPaneType defaults to JS shell and new child pipes inherit them. Single global tabs bar hides nested group strips and keeps one root strip; enable it to reduce visual clutter and manage nested groups from the tabs tree. The tabs section is a hierarchical tree of all descendant groups/panes: expand/collapse groups, select nodes for Close selected, focus any pane, open a group's settings from its gear button, or close individual nested nodes. Drag pane headers or strip chips to reorder inside the settings pipe: the tab bar shows the same accent insertion line / highlighted strip / edge auto-scroll as normal pipe strips, mirroring pane-body targets, and dragging outside cancels without ungroup/detach; drag splitters to resize panes (double-click resets fit). Esc closes it.",
-          "wheel": "Wheel over pipeName cycles the pipe's tabs; drag pipeName to move the whole pipe. Wheel over non-interactive background (gaps, padding, empty panes) scrolls the nearest pipe along its flowAxis; the pinned \"+\" separator shadow appears only when chips overflow.",
-          "empty": "Click any empty layout space to insert a pane immediately, or press Alt+T. New panes default to the target pipe's inherited newPaneType trait (default JS shell); set it in root fields to change empty-space click, toolbar Pane +, Alt+T, strip/settings \"+\", JS shell niri.pane.add()/pipe.add() omitted kind, pop-outs and TUI alike. The toolbar kind + count + button adds N panes of the chosen explicit kind to the current pipe in one undo step (e.g. blank ×5). Blank panes have an empty body for distraction-free screenshots.",
-          "add": "Click the strip “+” to insert a new pane into that pipe using its inherited newPaneType trait (default JS shell). Drag strip chips to reorder, join another pipe, or drag outside the layout to detach a pane into a new pipe.",
-          "edges": "Active panes keep their thick accent border at all times, including while resizing. Hover or drag an edge: CSS on the real node draws a rounded dashed peer outline and a directional dashed fade on the active/adjust side; a resize pair joins both adjacent nodes into ONE connected outer rounded dashed bbox (pure CSS pseudo-elements). Splitter hit bands scale with density via --layout-edge-hit-size: calc(var(--layout-control-size) * .65). Corner hover shows diagonal resize cursors (nwse ↖↘ / nesw ↗↙). Drag any of the four pane/pipe corners (↖↗↙↘) to resize both the node's own axis and its nearest axis-owning ancestor pipe in one undoable resize-nodes command; title drag handles opt out of corner resize. The width×height tail shows only while a resize is active and hides on narrow headers. Every pipe's last child has an extend-only trailing edge; all radii use --layout-radius.",
-          "clickEdge": "A plain click on an edge is inert (no arming). Dragging resizes in the current mode (extend or resize).",
-          "longPress": "Hold still and release after the configured long-press duration (Global field longPressDuration, default 500ms, shared by mouse/touch/pen) to toggle the global resize mode between extend ↔ resize — no prior click or edge activation is needed. Holding then dragging resizes instead; trailing edges never toggle resize mode.",
-          "doubleClick": "Double-click a title within the configured doubleClickInterval (Global field, default 200ms) to run the global titleDoubleClick action: Full niri (default; root title falls back to native fullscreen), Web fill, or Screen (native Fullscreen API + Full niri). Double-click a flow edge inside the same interval to cycle 100% → fit-content → 100%: when the adjusted child already has a numeric size equal to its resolved maxLength target (null/unlimited falls back to 100% of the parent inner content length) it switches to fit-content, otherwise that numeric 100% target is applied first. Cross-axis edges ignore double-click. Title-slot controls keep their own double-click behavior. In Global fields, the double-click detector samples repeated double-click pairs and syncs the average into the number field.",
-          "touch": "Three-finger touch scrolls the horizontal root pipe. Wheel over a strip scrolls its chips sideways."
+          "title": "Drag, group and resize",
+          "dragPane": "Drag a pane title to the insertion line to reorder, or onto the diamond to group panes.",
+          "clickChip": "Click a tab on the group strip to focus its pane. Middle-click to close it.",
+          "settingsTab": "Click the group name to open settings. Choose Preferences to rename the group or change its color.",
+          "wheel": "Scroll over the group name to switch tabs. Drag the name to move the group.",
+          "empty": "Click an empty layout to create your first pane.",
+          "add": "Click + on the strip to add another pane to that group.",
+          "edges": "Drag an edge to resize, or a corner to change width and height together.",
+          "clickEdge": "Double-click a divider to switch between maximum size and fitting the content.",
+          "longPress": "Hold a divider still, then release to switch between resizing one pane and sharing space between two.",
+          "doubleClick": "Double-click a pane title to fill the layout. Press Esc to return.",
+          "touch": "On a touchscreen, swipe with three fingers to scroll the layout horizontally."
         },
         "model": {
-          "title": "Model in one screen",
-          "body": "LayoutDoc (version 0.1.0) holds optional global attributes resizeMode ('extend' default, or 'resize' for the whole document), titleDoubleClick ('niri' default, 'web', or 'screen'), singleTabsBar (default false: per-pipe strips; true: one root Chrome/Firefox-style tabs bar with colored expandable/collapsible nested pipe groups, count badges and active-tab proxies, nested strips hidden), doubleClickInterval (default 200ms) and longPressDuration (default 500ms), a layers z stack, nodes and activeLayerId. Each layer is an independent niri instance with rootId pipe, activePaneId, optional visible flag (omitted = true; hidden layers stay mounted inert without input/accessibility and their state is preserved) and detached flag (orthogonal pop-out placement; filterDocForLayer renders detached layers regardless of main visibility). Layer order is the layers array itself (no numeric z or style field); activeLayerId always targets a live (visible, non-detached) layer and at least one live layer must exist. Hosts mount wallpaper/background through hooks.renderBackground outside LayoutDoc; custom content uses paneType registries/hooks rather than per-layer render closures. A pipe is both a tab group and a scroll tunnel: flow: scroll stacks/scrolls children, flow: tabs shows only the active tab. Sizes are number | fit | fill along the parent flow axis, plus an optional crossSize (number | fit | fill | CSS length) perpendicular to it; panes under horizontal pipes default to 100cqmin height and panes under vertical pipes default to fill width. New panes insert directly into root without a wrapper pipe, and each root child can resize its own cross-axis height. Pane.paneType is an optional host-defined renderer kind (not inferred from title). Inheritable traits are flow, gap, stripPosition, maxLength, defaultLength, minLength and newPaneType (host paneType for new tabs, default 'shell'): omitted inherits from the parent pipe (null resets flow/gap/stripPosition/newPaneType to defaults); explicit values override. defaultLength is the fallback flow-axis length for children that omit width/height (root niri defaults to 50%, vertical pipes auto-fit); explicit code-requested sizes always win but are hard-clamped by minLength and maxLength (minLength root default null = no minimum; maxLength root default 100% = parent inner content length, null = unlimited). Container units like 100cqmin/100cqmax and percentages work, and maxLength presets offer 100%, 100cqmin, 100cqmax. All global attributes are NOT inherited and are set with set-resize-mode / set-title-double-click / set-single-tabs-bar / set-double-click-interval / set-long-press-duration; newPaneType is set with set-pipe-new-pane-type and drives every default new-pane caller. A non-root pipe with more than one child, and the horizontal root pipe, gets a group strip with a pinned pipeName tab, scrolling chips and a pinned + button (in single global tabs bar mode only the root pipe keeps its strip). Use set-pipe-meta to rename/recolour. When a fill/expand target or popped-out branch is closed/ungrouped, the active full/pop-out action falls back to the nearest surviving parent DOM instead of exiting; pop-out restore moves all surviving carrier-root children back to their source slot. All built-in DOM/shell/demo CSS color tokens are authored in the OKLab family using oklch() with color-mix(in oklab, ...) derivation (no hex/rgb/hsl or in srgb fallbacks)."
+          "title": "Groups and tabs",
+          "body": "Alt+W switches the group between scrolling through panes and showing one tab at a time. Alt+Shift+T moves the strip: bottom → top → left → right."
         },
         "theme": {
-          "title": "Density, theme & camera",
-          "body": "Density fans out into typography, spacing and built-in control size: Auto uses touch on coarse pointers and default otherwise; Compact = 11px text / 28px strip / 26px controls; Default = 12px / 34px / 32px; Touch = 14px / 46px / 44px. Override individual CSS variables to mix. Spacing shares --layout-gap / --layout-padding at the root, --layout-scroll-padding (4px inner room so the active border is not clipped), and optional per-pipe Pipe.gap. Camera scroll motion is on by default and can be turned off for instant response. Camera Center / Center follow center the active pane/pipe across every ancestor scroller (nested pipes compose naturally); follow re-centers on focus/layout changes without blocking manual wheel scrolling. --layout-edge-hit-size scales edge drag bands from --layout-control-size via calc."
+          "title": "Appearance",
+          "body": "In root settings, open Preferences to change the theme or density. Choose Touch for larger controls."
         },
         "popouts": {
-          "title": "Pop-outs",
-          "body": "The Layers panel lives inside the niri layout root and opens from the root settings tab or Alt+Shift+O. The four pop-out actions target the currently active pane/pipe root branch (not a fixed overlay layer): Layer shows it in a temporary in-document top layer (click Layer again to close), PiP mounts it in Document Picture-in-Picture in the same realm, and Window / Tab open popout.html over BroadcastChannel (mountPopoutPage). Closing restores the branch's original slot, size, active pane and removes the runtime carrier layer; exported/ Copy JSON never includes the carrier."
+          "title": "Floating windows and pop-outs",
+          "body": "Alt+V floats the active pane. Press it again to dock it. The Floating toolbar button shows saved floating windows after reload; when the overlay is empty it offers two demo windows. Alt+P pops the pane or its top-level group into a temporary layer. Alt+Shift+L opens Layers. Dragging outside the layout defaults to picture-in-picture (PiP)."
         },
         "demo": {
-          "title": "Demo",
-          "body": "Settings panel: root has tabs (标签页), preferences (偏好 merged layout fields + host prefs), history (历史), keys (快捷键) and import JSON (导入 JSON); other pipes expose tabs + preferences plus a Root settings link. Copy/Export JSON includes layout + preferences; drag-out defaults to PiP; pane type chooser puts built-ins shell/blank/iframe in row 1 and host types in row 2. Root settings remembers its scroll position when reopened. Floating windows live in the optional @niri-layout/floating package and are not part of LayoutDoc: the toolbar Floating button toggles the demo overlay (drag/resize/snap/maximize/keyboard, minimized dock preserving DOM, Dock back combined undo); Copy/Export JSON includes a top-level floating document and the demo persists it under its own storage key."
+          "title": "Save and restore",
+          "body": "The browser saves your workspace automatically. Export JSON to back up your layout, floating windows and preferences. Restore it from Import JSON in root settings."
         }
       }
     },
@@ -996,7 +1011,7 @@
       "buttonTitle": "Toggle shell editor for new JS shell panes: CodeMirror 6 when available ↔ native plain textarea fallback"
     },
     "preferences": {
-      "note": "Merged into the root Preferences tab below the native pipe fields. Appearance, demo layout-surface, editor, language and drag/overflow preferences stay host runtime state: stored separately in localStorage and never inherited by pipes, but included in Export/Copy JSON and restored by Import.",
+      "note": "Saved in this browser and included in JSON exports. These preferences apply across groups.",
       "theme": "Theme",
       "density": "Density",
       "dragPreview": "Drag preview",
@@ -1008,7 +1023,7 @@
       "flushHint": "Remove layout padding and scroll inset around the niri instance.",
       "overflow": "Allow layout overflow",
       "overflowHint": "Let the layout root overflow its stage instead of clipping (debug/clip escape hatch).",
-      "heading": "Demo preferences (stored outside LayoutDoc, exported with JSON)"
+      "heading": "Demo preferences"
     }
   }
 }

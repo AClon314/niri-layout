@@ -67,6 +67,47 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("label");
 });
 
+test("drag preview updates existing and newly mounted floating mini layouts", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator(".nl-floating-window")).toHaveCount(1);
+
+  const dragGhostIsElement = async (box: { x: number; y: number; width: number; height: number }) => {
+    await page.mouse.move(box.x + 20, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 38, box.y + box.height / 2 + 8, { steps: 3 });
+    await page.mouse.move(box.x + 66, box.y + box.height / 2 + 12, { steps: 3 });
+    const ghost = page.locator(".nl-drag-ghost");
+    await expect(ghost).toHaveCount(1);
+    const isElement = await ghost.evaluate((el) => el.classList.contains("is-element"));
+    await page.keyboard.press("Escape");
+    await expect(ghost).toHaveCount(0);
+    return isElement;
+  };
+
+  const firstHeader = page
+    .locator('.nl-floating-window .nl-floating-body .nl-pane[data-pane-id="graph"] .nl-pane-header')
+    .first();
+  const firstBox = (await firstHeader.boundingBox())!;
+  expect(await dragGhostIsElement(firstBox)).toBe(false);
+
+  await page.evaluate(() => window.__niriDemo.runAction("drag-preview"));
+  await expect(page.locator('#actions button[data-action="drag-preview"]')).toHaveText("Drag: whole DOM");
+  expect(await dragGhostIsElement(firstBox)).toBe(true);
+
+  // A floating mini layout mounted after the toggle reads the current preview
+  // through popoutMountOptions.
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
+  const secondWindow = page.locator(".nl-floating-window").filter({
+    has: page.locator('.nl-pane[data-pane-id="source"]'),
+  });
+  const secondHeader = secondWindow
+    .locator('.nl-floating-body .nl-pane[data-pane-id="source"] .nl-pane-header')
+    .first();
+  const secondBox = (await secondHeader.boundingBox())!;
+  expect(await dragGhostIsElement(secondBox)).toBe(true);
+});
+
 test("element drag preview clones the whole pane and pipe DOM", async ({ page }) => {
   await open(page);
   await page.locator('#actions button[data-action="drag-preview"]').click();

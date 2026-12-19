@@ -166,12 +166,13 @@ export interface MountHooks {
   /**
    * Customize a strip chip's inner content (the library still owns the button,
    * data attributes, active state and drag/click delegation).
+   * Return `false` to keep the default title; `void` or a cleanup takes over.
    */
   renderStripChip?: (
     node: LayoutNode,
     content: HTMLElement,
     context: StripChipContext,
-  ) => void | (() => void);
+  ) => void | (() => void) | false;
   /**
    * Host hook: return true when this pane owns raw input (game iframe, editor,
    * canvas…). Exclusive panes keep layout drag/background-wheel and layout

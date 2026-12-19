@@ -1574,23 +1574,8 @@ body.popout-body {
   color: var(--fg-faint);
 }
 
-.keys {
-  display: grid;
-  grid-template-columns: minmax(200px, max-content) 1fr;
-  gap: 6px 14px;
-  margin: 0;
-  font-size: var(--ui-font);
-}
-
-.keys dt {
-  color: var(--text-strong);
-  font: 500 var(--ui-font-sm)/1.5 var(--mono);
-}
-
-.keys dd {
-  margin: 0;
-  color: var(--fg-dim);
-  font-size: var(--ui-font);
+.sheet-body p + p {
+  margin-top: var(--ui-space);
 }
 
 kbd {
@@ -2405,4 +2390,69 @@ kbd {
 #layout .nl-layer[data-layer-id="overlay"] {
   background: color-mix(in oklab, oklch(0.14 0.015 250) 66%, transparent);
   backdrop-filter: blur(7px);
+}
+
+/* Floating overlay empty state: only shown when the user explicitly opens an
+   empty overlay; the wrapper stays non-blocking and the card is dismissible. */
+.nl-floating-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--ui-space) * 3);
+  pointer-events: none;
+}
+.nl-floating-empty[hidden] {
+  display: none !important;
+}
+.nl-floating-empty-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-space);
+  max-width: min(390px, 100%);
+  padding: calc(var(--ui-space) * 3);
+  border: 1px solid var(--line);
+  border-radius: var(--layout-radius, 10px);
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--sheet-shadow);
+  text-align: center;
+  pointer-events: auto;
+}
+.nl-floating-empty-close {
+  position: absolute;
+  top: calc(var(--ui-space) / 2);
+  right: calc(var(--ui-space) / 2);
+  display: grid;
+  place-items: center;
+  width: var(--ui-control);
+  height: var(--ui-control);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: calc(var(--layout-radius, 10px) * 0.5);
+  background: transparent;
+  color: var(--fg-dim);
+  font: var(--ui-font-sm) / 1 var(--sans);
+  cursor: pointer;
+}
+.nl-floating-empty-close:hover {
+  border-color: var(--border);
+  background: var(--btn-hover-bg);
+  color: var(--fg);
+}
+.nl-floating-empty-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.nl-floating-empty-title {
+  margin: 0;
+  font: 600 calc(var(--ui-font) + 2px) / 1.3 var(--sans);
+}
+.nl-floating-empty-body {
+  margin: 0;
+  color: var(--fg-dim);
+  font: var(--ui-font) / 1.5 var(--sans);
 }

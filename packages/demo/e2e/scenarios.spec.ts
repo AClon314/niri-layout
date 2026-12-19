@@ -212,7 +212,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/locale"))).toBe("en_US");
   await page.keyboard.press("F1");
   await expect(page.locator("#help")).toContainText("group strip");
-  await expect(page.locator("#help")).toContainText("mountPopoutPage");
+  await expect(page.locator("#help")).toContainText("Alt+V");
 });
 
 test("i18n auto locale detects Chinese browser preference and can return to Auto", async ({
@@ -593,10 +593,61 @@ test("iframe fills a tall pane body and address/reload live in the title bar", a
   expect(metrics.headerHeight).toBeGreaterThan(0);
 });
 
+test("invalid import leaves the draft, workspace and undo history intact", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Alt+t");
+  await page.evaluate(() => window.__niriDemo.runAction("import"));
+  const snapshot = () => page.evaluate(() => {
+    const demo = window.__niriDemo;
+    return [demo.serialize(), demo.history.entries.length];
+  });
+  const before = await snapshot();
+  for (const draft of ['{"layers":', '{}']) {
+    await page.locator("#import-text").fill(draft);
+    await page.locator("#import-apply").click();
+    await expect(page.locator("#import-text")).toHaveValue(draft);
+    expect(await snapshot()).toEqual(before);
+  }
+});
+
+test("shortcut recording yields to search and accepts Space combinations", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Alt+/");
+  const key = page.locator('[data-shortcut-id="add-pane"] .shortcut-key-btn');
+  await key.click();
+  const search = page.locator("#shortcuts-search");
+  await search.click();
+  await page.keyboard.type("undo");
+  await expect(search).toHaveValue("undo");
+  await search.fill("");
+  await expect(key).toContainText("Alt+T");
+  await key.click();
+  await page.keyboard.press("Shift+Space");
+  await expect(key).toContainText("Shift+Space");
+});
+
+test("a controlled update does not focus the layout over a host input", async ({ page }) => {
+  await page.goto("/");
+  const input = page.locator('#actions input[type="number"]');
+  await input.focus();
+  await page.evaluate(() => {
+    const { handle, history } = window.__niriDemo;
+    history.apply({ type: "set-resize-mode", mode: "resize" });
+    handle.layout.update(history.doc);
+  });
+  await expect(input).toBeFocused();
+});
+
 test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
   page,
 }) => {
   await open(page);
+  await page.locator('#actions button[data-action="floating-windows"]').click();
+  await expect(page.locator(".nl-floating-empty")).toBeVisible();
+  await page.locator("[data-floating-load-demo]").click();
+  await expect(page.locator(".nl-floating-window")).toHaveCount(2);
+  await page.locator('#actions button[data-action="floating-windows"]').click();
+  await expect(page.locator(".nl-floating-root")).toBeHidden();
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] });
@@ -631,8 +682,8 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
     "preferences",
     "version",
   ]);
-  expect(parsed.floating.focusedId).toBe("float-2");
-  expect(parsed.floating.windows.map((window) => window.id)).toEqual(["float-1", "float-2"]);
+  expect(parsed.floating.windows).toHaveLength(2);
+  expect(parsed.floating.focusedId).toBeNull();
   expect(parsed.nodes["pipe-source"]!.maxLength).toBe("50%");
   expect(parsed.preferences).toMatchObject({
     theme: "day",
@@ -669,7 +720,7 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
   await expect(page.locator("html")).toHaveAttribute("data-density", "touch");
   await expect(page.locator("#layout")).toHaveAttribute("data-flush", "true");
   expect(
-    await page.evaluate(() => window.__niriDemo.floating().windows.find((w) => w.id === "float-1")?.bounds.x),
+    await page.evaluate(() => window.__niriDemo.floating().windows[0]?.bounds.x),
   ).toBe(321);
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/theme"))).toBe("warm");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");

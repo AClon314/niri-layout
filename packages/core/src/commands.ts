@@ -661,12 +661,17 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       for (const pane of command.panes ?? []) {
         if (!pane?.id) return "insert-pipe: pane.id is required";
         if (doc.nodes[pane.id]) return `insert-pipe: pane ${pane.id} already exists`;
+        if (pane.id === command.pipe.id) return `insert-pipe: pane ${pane.id} conflicts with pipe id`;
         if (incoming.has(pane.id)) return `insert-pipe: duplicate pane ${pane.id}`;
         incoming.add(pane.id);
       }
       for (const childId of command.pipe.children) {
-        if (!incoming.has(childId)) return `insert-pipe: child ${childId} is not provided in panes`;
+        if (!incoming.delete(childId)) {
+          if (command.panes?.some((pane) => pane.id === childId)) return `insert-pipe: duplicate child ${childId}`;
+          return `insert-pipe: child ${childId} is not provided in panes`;
+        }
       }
+      if (incoming.size) return `insert-pipe: pane ${incoming.values().next().value} is not listed in children`;
       return null;
     }
     case "remove-pipe": {
