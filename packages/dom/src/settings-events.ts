@@ -4,6 +4,7 @@ import {
   focusTargetInSubtree,
   isAncestor,
   isDefaultLengthValue,
+  isGapValue,
   isInputPriority,
   isMaxLengthValue,
   isRootPipe,
@@ -143,12 +144,27 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (
       field === "dragOutPopout" &&
       (control.value === "none" ||
-        control.value === "layer" ||
         control.value === "pip" ||
         control.value === "window" ||
         control.value === "tab")
     ) {
       emit({ type: "set-drag-out-popout", popout: control.value });
+      return;
+    }
+    if (
+      field === "dragBackend" &&
+      (control.value === "auto" || control.value === "pointer" || control.value === "native")
+    ) {
+      emit({ type: "set-drag-backend", mode: control.value });
+      return;
+    }
+    if (field === "autoCloseEmpty") {
+      if (!(control instanceof HTMLInputElement)) return;
+      emit({
+        type: "set-pipe-traits",
+        pipeId,
+        patches: [{ trait: "autoCloseEmpty", value: control.checked }],
+      });
       return;
     }
     if (field === "singleTabsBar") {
@@ -250,14 +266,28 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         }
         return;
       }
-      const gap = Number(raw);
-      if (!Number.isFinite(gap) || gap < 0) {
+      if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)) {
+        const gap = Number(raw);
+        if (!Number.isFinite(gap) || gap < 0) {
+          control.setCustomValidity(deps.t("dom.settings.fields.gapInvalid"));
+          control.reportValidity();
+          return;
+        }
+        control.setCustomValidity("");
+        emit({ type: "set-pipe-traits", pipeId, patches: [{ trait: "gap", value: gap }] });
+        return;
+      }
+      if (!isGapValue(raw)) {
         control.setCustomValidity(deps.t("dom.settings.fields.gapInvalid"));
         control.reportValidity();
         return;
       }
       control.setCustomValidity("");
-      emit({ type: "set-pipe-traits", pipeId, patches: [{ trait: "gap", value: gap }] });
+      emit({
+        type: "set-pipe-traits",
+        pipeId,
+        patches: [{ trait: "gap", value: raw }],
+      });
       return;
     }
     if (field === "maxLength") {
@@ -405,6 +435,19 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       event.preventDefault();
       state.toggleTreeCollapsed(treeToggle.dataset.settingsTreeToggle);
       deps.render();
+      return;
+    }
+    const resetTrait = target.closest<HTMLElement>("[data-settings-reset-trait]");
+    if (resetTrait?.dataset.settingsResetTrait) {
+      if (resetTrait.dataset.settingsResetTrait === "autoCloseEmpty") {
+        event.preventDefault();
+        deps.onCommand({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [{ trait: "autoCloseEmpty", inherit: true }],
+        });
+        deps.render();
+      }
       return;
     }
     const openPipeButton = target.closest<HTMLElement>("[data-settings-open-pipe]");

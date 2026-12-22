@@ -40,6 +40,7 @@ export interface ResolvedMountOptions {
   onActivate: MountCallbacks["onActivate"];
   onThemeChange: MountCallbacks["onThemeChange"];
   onDensityChange: MountCallbacks["onDensityChange"];
+  onPresentationChange: MountCallbacks["onPresentationChange"];
   onAddPane: MountCallbacks["onAddPane"];
   onPipeLabelClick: MountCallbacks["onPipeLabelClick"];
   onPipeRenameRequest: MountCallbacks["onPipeRenameRequest"];
@@ -99,6 +100,7 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
     onActivate: callbacks.onActivate,
     onThemeChange: callbacks.onThemeChange,
     onDensityChange: callbacks.onDensityChange,
+    onPresentationChange: callbacks.onPresentationChange,
     onAddPane: callbacks.onAddPane,
     onPipeLabelClick: callbacks.onPipeLabelClick,
     onPipeRenameRequest: callbacks.onPipeRenameRequest,

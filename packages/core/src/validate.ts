@@ -36,6 +36,7 @@ import {
   sanitizeFieldValue,
   sanitizePaneRecord,
   sanitizePipeRecord,
+  sanitizeUiPreferences,
   serializeLayerRecord,
   serializePaneRecord,
   serializePipeRecord,
@@ -365,11 +366,16 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
             : undefined,
         dragOutPopout:
           raw.dragOutPopout === "none" ||
-          raw.dragOutPopout === "layer" ||
           raw.dragOutPopout === "pip" ||
           raw.dragOutPopout === "window" ||
           raw.dragOutPopout === "tab"
             ? raw.dragOutPopout
+            : undefined,
+        dragBackend:
+          raw.dragBackend === "auto" ||
+          raw.dragBackend === "pointer" ||
+          raw.dragBackend === "native"
+            ? raw.dragBackend
             : undefined,
         singleTabsBar: typeof raw.singleTabsBar === "boolean" ? raw.singleTabsBar : undefined,
         doubleClickInterval:
@@ -406,6 +412,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
               }
             : undefined;
         })(),
+        ui: sanitizeUiPreferences(raw.ui),
       },
       "storage",
     ),

@@ -138,8 +138,8 @@
         "colorPlaceholder": "empty = theme accent",
         "flow": "Flow",
         "resizeMode": "Resize mode",
-        "gap": "Gap (px)",
-        "gapPlaceholder": "default ({gap})",
+        "gap": "Gap",
+        "gapPlaceholder": "Default (var(--layout-gap) = {gap})",
         "stripPosition": "Strip edge",
         "maxLength": "Max length",
         "maxLengthPlaceholder": "e.g. 100%, 100cqmin, 400px · empty = unlimited",
@@ -151,7 +151,7 @@
         "minLengthInvalid": "Enter a valid CSS length or leave empty for no minimum",
         "inheritPlaceholder": "Inherit: {value}",
         "unlimited": "Unlimited",
-        "gapInvalid": "Enter a non-negative number or leave empty for the default",
+        "gapInvalid": "Enter a non-negative number or a valid CSS length (8px, 2cqmin, var(--layout-gap)…), or leave empty for the default",
         "maxLengthInvalid": "Enter a valid CSS length (100%, 100cqmin, 400px…) or leave empty for no limit",
         "note": "Groups inherit these settings from their parent. Set a value to override it. Minimum and maximum lengths also apply to manually resized panes.",
         "sections": {
@@ -168,14 +168,22 @@
           "web": "Web fill",
           "screen": "Screen (native fullscreen)"
         },
-        "dragOutPopout": "Drag out",
+        "dragOutPopout": "Pop out (drag outside browser/layout)",
         "dragOutPopoutOptions": {
-          "none": "Detach in layout",
-          "layer": "Layer",
-          "pip": "PiP",
-          "window": "Window",
-          "tab": "Tab"
+          "none": "Disabled (host only)",
+          "pip": "Picture-in-Picture",
+          "window": "Separate window",
+          "tab": "New tab"
         },
+        "dragBackend": "Drag backend",
+        "dragBackendOptions": {
+          "auto": "Auto",
+          "pointer": "Pointer",
+          "native": "Native DnD"
+        },
+        "autoCloseEmpty": "Auto-close empty pop-out",
+        "autoCloseEmptyInherit": "Inherit",
+        "autoCloseEmptyInheritTitle": "Inherit from parent pipe",
         "newPaneType": "New tab pane type",
         "noteNonRoot": "Blank fields inherit the parent pipe's computed value (shown in the placeholder). Explicit values override the parent; clear the field to inherit again. Changes apply immediately and are undoable.",
         "rootLink": "Root settings",
@@ -238,9 +246,11 @@
       "popout": "Pop out",
       "popoutKinds": {
         "pip": "Picture-in-Picture",
-        "layer": "in-layout layer",
-        "window": "new window",
+        "window": "separate window",
         "tab": "new tab"
+      },
+      "native": {
+        "invalid": "Drop ignored: this drag data is not a valid layout branch."
       }
     },
     "pipeHueColors": {
@@ -262,7 +272,7 @@
       "maximize": "Maximize",
       "restore": "Restore",
       "close": "Close",
-      "popout": "Pop out",
+      "popout": "Pop out window",
       "dockBack": "Dock back"
     },
     "dock": {
@@ -441,8 +451,8 @@
   "demo": {
     "app": {
       "title": "niri-layout — code graph workbench",
-      "popoutTitle": "niri-layout — pop-out layer",
-      "popoutRootAria": "Popped-out layer",
+      "popoutTitle": "niri-layout — pop-out window",
+      "popoutRootAria": "Pop-out window",
       "toolbarAria": "Layout actions",
       "layoutAria": "Scrolling pane layout",
       "statusAria": "Layout status",
@@ -490,6 +500,17 @@
       "button": "Drag: {label}",
       "buttonTitle": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (G)"
     },
+    "dragBackend": {
+      "auto": "Auto",
+      "autoWith": "Auto ({mode})",
+      "button": "Drag: {mode}",
+      "buttonTitle": "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (global document property, stored in layout JSON and undoable). Auto resolves by environment: Chromium mobile → Pointer Events (Chromium issue 363930156), other environments → native DnD.",
+      "buttonAria": "Drag backend: {mode}. Click to cycle.",
+      "chromiumMobileIssue": "Chromium mobile: native DnD is affected by Chromium issue 363930156, so this environment defaults to Pointer Events ({issueUrl}). Report a new bug: {reportUrl}",
+      "pointer": "Pointer",
+      "native": "Native DnD",
+      "notification": "Drag backend: {mode}"
+    },
     "groups": {
       "newGroup": "New group",
       "presets": {
@@ -528,7 +549,7 @@
         "ariaLabel": "Active pane size",
         "auto": "auto"
       },
-      "popOutLabel": "pop out",
+      "popOutLabel": "Pop out",
       "categories": {
         "layout": "Layout",
         "history": "History",
@@ -599,12 +620,12 @@
         },
         "copy": {
           "label": "Copy JSON",
-          "hint": "Copy layout + preferences JSON to the clipboard",
+          "hint": "Copy layout JSON (including UI preferences and floating windows) to the clipboard",
           "category": "Layout"
         },
         "import": {
           "label": "Load JSON",
-          "hint": "Paste and load a layout document (with preferences)",
+          "hint": "Paste and load a layout JSON document",
           "category": "Layout"
         },
         "overlay": {
@@ -617,25 +638,28 @@
           "hint": "Show the layer z stack (Alt+Shift+L)",
           "category": "View"
         },
-        "popout-layer": {
+        "popout": {
           "label": "Pop out",
-          "hint": "Pop out the active root branch (drag-out defaults to PiP)",
-          "category": "Pop out"
-        },
-        "popout-pip": {
-          "label": "PiP",
-          "hint": "Pop out: overlay layer in a Document Picture-in-Picture window",
-          "category": "Pop out"
-        },
-        "popout-window": {
-          "label": "Window",
-          "hint": "Pop out: overlay layer in a separate window (BroadcastChannel bridge)",
-          "category": "Pop out"
-        },
-        "popout-tab": {
-          "label": "Tab",
-          "hint": "Pop out: overlay layer in a browser tab (BroadcastChannel bridge)",
-          "category": "Pop out"
+          "hint": "Open the active root branch as a pop-out using the current mode ({mode})",
+          "category": "Pop out",
+          "modes": {
+            "pip": {
+              "label": "PiP window",
+              "hint": "Open the active root branch as a pop-out using current mode: Picture-in-Picture"
+            },
+            "window": {
+              "label": "Separate window",
+              "hint": "Open the active root branch in a separate window using current mode: New window (BroadcastChannel bridge)"
+            },
+            "tab": {
+              "label": "New tab",
+              "hint": "Open the active root branch in a browser tab using current mode: New tab (BroadcastChannel bridge)"
+            },
+            "none": {
+              "label": "Pop-out (disabled)",
+              "hint": "Current Pop out (drag outside browser/layout) mode is disabled; change it in root settings preferences"
+            }
+          }
         },
         "theme": {
           "label": "Theme: Auto",
@@ -650,6 +674,11 @@
         "drag-preview": {
           "label": "Drag: title",
           "hint": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone",
+          "category": "View"
+        },
+        "drag-backend": {
+          "label": "Drag: Auto",
+          "hint": "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (global document property, stored in layout JSON and undoable). Auto resolves by environment: Chromium mobile → pointer, other environments → native DnD.",
           "category": "View"
         },
         "shortcuts": {
@@ -687,6 +716,14 @@
           "hint": "Toggle runtime exclusive input for the active pane",
           "category": "Panes"
         },
+        "print-preview": {
+          "label": "Print preview",
+          "hint": "Toggle read-only document projection for preview and printing (runtime only)",
+          "exitLabel": "Exit preview",
+          "exitHint": "Return to the interactive layout",
+          "ariaLabel": "Toggle print preview",
+          "category": "View"
+        },
         "floating-windows": {
           "label": "Floating",
           "hint": "Show or hide floating windows; saved windows return after reload",
@@ -694,7 +731,7 @@
         },
         "toggle-floating": {
           "label": "Float / unfloat",
-          "hint": "Float the active pane or dock the focused layout window",
+          "hint": "Float the active pane into a page floating window, or dock the focused floating window back into the layout",
           "category": "Layout"
         }
       },
@@ -727,7 +764,7 @@
       "heading": "z stack",
       "top": "top ↓",
       "listAria": "Layers",
-      "note": "Only the active visible layer receives input; hidden layers stay mounted inert with state preserved; detached layers live in a pop-out surface and are hidden here.",
+      "note": "Only the active visible layer receives input; hidden layers stay mounted inert with state preserved; detached layers live in a pop-out window and are hidden here.",
       "toggle": {
         "show": "Show overlay",
         "hide": "Hide overlay",
@@ -737,8 +774,8 @@
         "active": "active",
         "hidden": "hidden",
         "inert": "inert",
-        "detached": "out · {kind}",
-        "popoutFallback": "pop-out"
+        "detached": "detached · {kind}",
+        "popoutFallback": "pop-out window"
       }
     },
     "status": {
@@ -773,13 +810,15 @@
       "importedWithIssues": "Imported with {count} repaired issue(s): {first}",
       "noOverlay": "This document has no overlay layer.",
       "layerDetached": "Layer {layer} is detached in the {kind} surface.",
-      "popoutDidNotOpen": "Pop-out {kind} did not open (blocked or unavailable).",
-      "popoutFailed": "Pop-out {kind} failed: {message}",
+      "popoutDidNotOpen": "Pop-out window ({kind}) did not open (blocked or unavailable).",
+      "popoutFailed": "Pop-out window ({kind}) failed: {message}",
       "restoredWithIssues": "Restored with {count} repaired issue(s): {first}",
       "scenarioRestored": "Scenario restored: {scenario}.",
       "scenarioLoaded": "Scenario loaded: {scenario}.",
       "noOtherLayer": "No other layer in that direction.",
-      "shellEditor": "New shell editor: {mode}"
+      "shellEditor": "New shell editor: {mode}",
+      "printPreviewOn": "Print preview on — read-only document view. Exit from the sticky toolbar.",
+      "printPreviewOff": "Print preview off — interactive layout restored."
     },
     "historyPane": {
       "tag": "history",
@@ -833,7 +872,7 @@
     "importSheet": {
       "title": "Import layout JSON",
       "closeAria": "Close import",
-      "note": "Load replaces your workspace and clears undo history. Export a copy first. The export includes preferences and floating windows, but not shortcut overrides.",
+      "note": "Load replaces your workspace and clears undo history. Export a copy first. The export includes the layout document (with its UI preferences) and floating windows, but not shortcut overrides.",
       "apply": "Load",
       "fill": "Export & Copy",
       "copied": "Exported JSON copied.",
@@ -880,11 +919,11 @@
         },
         "popouts": {
           "title": "Floating windows and pop-outs",
-          "body": "Alt+V floats the active pane. Press it again to dock it. The Floating toolbar button shows saved floating windows after reload; when the overlay is empty it offers two demo windows. Alt+P pops the pane or its top-level group into a temporary layer. Alt+Shift+L opens Layers. Dragging outside the layout defaults to picture-in-picture (PiP)."
+          "body": "Alt+V floats the active pane; press it again to dock it. The Floating toolbar button shows saved floating windows after reload; when the overlay is empty it offers two demo windows. Alt+Shift+V opens the active pane or its top-level group as a pop-out using the current mode (Picture-in-Picture by default; change it in root settings preferences to a separate window or new tab). Dragging outside the layout uses the same pop-out mode. Alt+Shift+L opens Layers."
         },
         "demo": {
           "title": "Save and restore",
-          "body": "The browser saves your workspace automatically. Export JSON to back up your layout, floating windows and preferences. Restore it from Import JSON in root settings."
+          "body": "The browser saves your workspace automatically. Export JSON to back up your layout, UI preferences and floating windows. Restore it from Import JSON in root settings."
         }
       }
     },
@@ -1011,7 +1050,6 @@
       "buttonTitle": "Toggle shell editor for new JS shell panes: CodeMirror 6 when available ↔ native plain textarea fallback"
     },
     "preferences": {
-      "note": "Saved in this browser and included in JSON exports. These preferences apply across groups.",
       "theme": "Theme",
       "density": "Density",
       "dragPreview": "Drag preview",
@@ -1021,9 +1059,8 @@
       "dragElement": "whole DOM",
       "flush": "Flush layout edges",
       "flushHint": "Remove layout padding and scroll inset around the niri instance.",
-      "overflow": "Allow layout overflow",
-      "overflowHint": "Let the layout root overflow its stage instead of clipping (debug/clip escape hatch).",
-      "heading": "Demo preferences"
+      "fullPage": "Full-page mode",
+      "fullPageHint": "Let the layout root span the full page instead of clipping."
     }
   }
 }

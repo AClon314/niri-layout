@@ -302,29 +302,25 @@ test("overlay layer toggles style, inertness and the active layer", async ({ pag
   expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
 });
 
-test("pop-out Layer shows the active branch in a temporary top layer (toggle closes)", async ({ page }) => {
+test("legacy in-layout layer pop-out is rejected and only one popout action remains", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();
-  await page.waitForTimeout(220);
-  await page.locator('#actions button[data-action="popout-layer"]').click();
-  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("popout");
-  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
-  const carrier = page.locator('.nl-layer[data-layer-id="popout"]');
-  await expect(carrier).toHaveCount(1);
-  await expect(carrier.locator('.nl-pane[data-pane-id="graph"]')).toHaveCount(1);
-  await expect(carrier.locator('.nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
-  await expect(carrier.locator('.nl-pane.is-active')).toHaveAttribute("data-pane-id", "graph");
-  await expect(page.locator("#status-geometry")).toContainText("popout:layer");
-  // The overlay layer remains hidden underneath; the carrier layer is active.
-  expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
-
-  // Clicking Layer again closes the in-document pop-out and restores the branch.
-  await page.locator('#actions button[data-action="popout-layer"]').click();
-  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("workbench");
-  await expect(page.locator('.nl-layer[data-layer-id="popout"]')).toHaveCount(0);
-  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
-  await expect(page.locator(`${WORKBENCH} .nl-pane[data-pane-id="graph"]`)).toHaveCount(1);
-  await expect(page.locator(`${WORKBENCH} .nl-pane[data-pane-id="symbols"]`)).toHaveCount(1);
+  const rejected = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const before = demo.doc();
+    const applied = demo.history.apply({
+      type: "set-drag-out-popout",
+      popout: "layer",
+    } as never);
+    return { applied, same: demo.doc() === before };
+  });
+  expect(rejected).toEqual({ applied: false, same: true });
+  const popout = page.locator('#actions button[data-action="popout"]');
+  await expect(popout).toHaveText("PiP window");
+  await expect(page.locator('#actions button[data-action="popout-pip"]')).toHaveCount(0);
+  await expect(page.locator('#actions button[data-action="popout-window"]')).toHaveCount(0);
+  await expect(page.locator('#actions button[data-action="popout-tab"]')).toHaveCount(0);
+  await expect(page.locator('#actions button[data-action="popout-layer"]')).toHaveCount(0);
 });
 
 test("a fit pane is exactly its content plus the header", async ({ page }) => {

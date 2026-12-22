@@ -1,8 +1,7 @@
 /**
  * Unified pop-out surfaces.
  *
- * One capability, four targets:
- * - `"layer"`  in-document layer (no pop-out; the host just focuses it)
+ * One capability, three targets:
  * - `"pip"`    Document Picture-in-Picture window (same realm: we mount directly
  *              into the PiP document, no serialization at all)
  * - `"window"` a new browser window/tab running `mountPopoutPage()` — this
@@ -24,15 +23,18 @@ import {
   type LayerId,
   type LayoutCommand,
   type LayoutDoc,
+  type NodeId,
 } from "@niri-layout/core";
 import { mountLayout, type LayoutHandle, type MountOptions } from "./mount.ts";
+import type { InteractionConfig } from "./pointer.ts";
+import type { DragSourceInfo, NativeDragOrigin } from "./dnd/types.ts";
 import {
   ensureStyles,
   type DensityMode,
   type ThemeMode,
 } from "./styles.ts";
 
-export type SurfaceKind = "layer" | "pip" | "window" | "tab";
+export type SurfaceKind = "pip" | "window" | "tab";
 
 /** Everything the pop-out's second mount needs, minus the doc/plumbing. */
 export type PopoutMountOptions = Omit<MountOptions, "doc" | "callbacks"> & {
@@ -41,7 +43,7 @@ export type PopoutMountOptions = Omit<MountOptions, "doc" | "callbacks"> & {
 
 export interface SurfaceOptions {
   layerId: LayerId;
-  kind: Exclude<SurfaceKind, "layer">;
+  kind: SurfaceKind;
   /** Apply a command to the host (usually `history.apply` + `handle.layout.update`). */
   dispatch: (command: LayoutCommand) => void;
   /**
@@ -67,6 +69,18 @@ export interface SurfaceOptions {
   copyStyles?: boolean;
   /** Called when the surface closes (user closed window, PiP closed, …). */
   onClose?: () => void;
+  /**
+   * Pointer/native drag out of this surface's layout root ("dock back").
+   * Pointer Events cannot detect a cross-window drop target, so leaving a
+   * pop-out surface treats the node as a request to move the existing main-doc
+   * node back into the main layout. Return `true` when the host accepted the
+   * request (skips the in-surface detach/wrap fallback).
+   */
+  onDockRequest?: (info: {
+    layerId: LayerId;
+    nodeId: NodeId;
+    isPipe: boolean;
+  }) => boolean | void;
 }
 
 export interface Surface {
@@ -81,15 +95,33 @@ export interface Surface {
 // Theme variables are copied from computed style (all `--*` names), so adding
 // a CSS variable needs no separate allow-list here.
 
+/** Tag every native drag started inside a pop-out surface with its layer. */
+function popoutOriginResolver(
+  layerId: LayerId,
+): (source: DragSourceInfo) => NativeDragOrigin {
+  return (source) => ({
+    layerId,
+    nodeId: source.nodeId,
+    kind: source.isPipe ? "pipe" : "pane",
+  });
+}
+
 
 /** The slice of `doc` that belongs to `layerId`, ready to be mounted alone. */
 export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   // Preserve every document-global property (version, resizeMode,
   // titleDoubleClick, and any future global fields); only slice layers/nodes.
-  const { layers: _layers, nodes: _nodes, activeLayerId: _active, ...globals } = doc;
+  // A layer slice is never the host page: keep doc.ui fields but force
+  // fullPage off so floating mini/pop-out mounts cannot steal the top layer.
+  const { layers: _layers, nodes: _nodes, activeLayerId: _active, ui, ...rest } = doc;
   void _layers;
   void _nodes;
   void _active;
+  const viewUi = ui?.fullPage ? { ...ui, fullPage: false } : ui;
+  const globals = {
+    ...rest,
+    ...(viewUi !== undefined ? { ui: viewUi } : {}),
+  };
   const layer = doc.layers.find((item) => item.id === layerId);
   if (!layer) {
     return {
@@ -176,6 +208,11 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     channelPort?.postMessage({
       t: "doc",
       doc: filterDocForLayer(handle.layout.doc, options.layerId),
+      // Main is the single source of truth: pop-out imports must avoid every
+      // id in the full document, not just the mounted layer slice.
+      reservedNodeIds: Object.keys(handle.layout.doc.nodes),
+      // Pop-out pages only route drag-out back to the host when it can dock.
+      dockBack: Boolean(options.onDockRequest),
     });
   };
 
@@ -203,24 +240,58 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
         const pipDoc = pipWin.document;
         if (options.copyStyles !== false) copyDocumentStyles(doc, pipDoc);
         ensureStyles(pipDoc);
-        copyThemeVars(container, pipDoc);
-        copyBodyTheme(doc, pipDoc);
+        const syncPipDocumentTheme = (): void => {
+          if (container.dataset.theme) pipDoc.documentElement.dataset.theme = container.dataset.theme;
+          if (container.dataset.density) pipDoc.documentElement.dataset.density = container.dataset.density;
+          if (container.dataset.themeMode) pipDoc.documentElement.dataset.themeMode = container.dataset.themeMode;
+          if (container.dataset.densityMode) pipDoc.documentElement.dataset.densityMode = container.dataset.densityMode;
+          copyThemeVars(container, pipDoc);
+          copyBodyTheme(doc, pipDoc);
+        };
+        syncPipDocumentTheme();
         const mountEl = pipDoc.createElement("div");
         mountEl.style.cssText = "position:fixed;inset:0;";
         pipDoc.body.appendChild(mountEl);
         const sync = (next: LayoutDoc): void => {
           pipHandle?.layout.update(filterDocForLayer(next, options.layerId));
+          // Keep the PiP page chrome (root tokens/body background) aligned with
+          // the host's latest resolved theme as doc.ui changes.
+          syncPipDocumentTheme();
         };
         const sourceTheme = container.dataset.themeMode as ThemeMode | undefined;
         const sourceDensity = container.dataset.densityMode as DensityMode | undefined;
         const baseMount = options.mount ?? {};
         const baseAppearance = baseMount.appearance ?? {};
         const baseCallbacks = baseMount.callbacks ?? {};
+        const baseInteraction = baseMount.interaction;
+        const interaction: InteractionConfig | false =
+          baseInteraction === false
+            ? false
+            : {
+                ...(baseInteraction ?? {}),
+                ...(options.onDockRequest
+                  ? {
+                      onDragOut: (info) => {
+                        const handled = options.onDockRequest?.({
+                          layerId: options.layerId,
+                          nodeId: info.nodeId,
+                          isPipe: info.isPipe,
+                        });
+                        return handled === true;
+                      },
+                    }
+                  : {}),
+                nativeDrag: {
+                  ...(baseInteraction?.nativeDrag ?? {}),
+                  origin: popoutOriginResolver(options.layerId),
+                },
+              };
         const theme = baseAppearance.theme ?? sourceTheme;
         const density = baseAppearance.density ?? sourceDensity;
         const mountInput: MountOptions = {
           ...baseMount,
           doc: filterDocForLayer(handle.layout.doc, options.layerId),
+          interaction,
           appearance: {
             ...baseAppearance,
             ...(theme ? { theme } : {}),
@@ -283,11 +354,27 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     const msg = event.data as
       | { t: "hello"; layerId?: string }
       | { t: "commands"; cmds?: unknown }
+      | { t: "dock"; nodeId?: unknown; isPipe?: unknown }
       | { t: "bye" }
       | undefined;
     if (!msg || typeof msg !== "object") return;
     if (msg.t === "hello") {
       sendDoc();
+      return;
+    }
+    if (msg.t === "dock") {
+      if (
+        typeof msg.nodeId !== "string" ||
+        msg.nodeId.trim().length === 0 ||
+        typeof msg.isPipe !== "boolean"
+      ) {
+        return;
+      }
+      options.onDockRequest?.({
+        layerId: options.layerId,
+        nodeId: msg.nodeId,
+        isPipe: msg.isPipe,
+      });
       return;
     }
     if (msg.t === "commands" && Array.isArray(msg.cmds)) {
@@ -350,6 +437,8 @@ export interface PopoutPageOptions extends PopoutMountOptions {
   channel?: string;
   layerId?: string;
   onHandle?: (handle: LayoutHandle) => void;
+  /** Called with each received document before it is mounted/updated. */
+  onDoc?: (doc: LayoutDoc) => void;
 }
 
 /**
@@ -371,16 +460,42 @@ export function mountPopoutPage(
     channel: _channel,
     layerId: _layerId,
     onHandle,
+    onDoc,
     callbacks,
     ...mountOptions
   } = options;
   const bc = new BroadcastChannel(`niri-layout:${channel}`);
   let handle: LayoutHandle | null = null;
   let closed = false;
+  let reservedNodeIds: string[] = [];
+  let dockBack = false;
+  const baseInteraction = mountOptions.interaction;
+  const interaction: InteractionConfig | false =
+    baseInteraction === false
+      ? false
+      : {
+          ...(baseInteraction ?? {}),
+          onDragOut: (info) => {
+            if (dockBack) {
+              bc.postMessage({
+                t: "dock",
+                nodeId: info.nodeId,
+                isPipe: info.isPipe,
+              });
+              return true;
+            }
+            return baseInteraction?.onDragOut?.(info) ?? false;
+          },
+          nativeDrag: {
+            ...(baseInteraction?.nativeDrag ?? {}),
+            origin: popoutOriginResolver(layerId as LayerId),
+            reservedNodeIds: () => reservedNodeIds,
+          },
+        };
 
   const onMessage = (event: MessageEvent): void => {
     const msg = event.data as
-      | { t: "doc"; doc?: LayoutDoc }
+      | { t: "doc"; doc?: LayoutDoc; reservedNodeIds?: string[]; dockBack?: boolean }
       | { t: "close" }
       | undefined;
     if (!msg || typeof msg !== "object") return;
@@ -389,9 +504,13 @@ export function mountPopoutPage(
       return;
     }
     if (msg.t !== "doc" || !msg.doc) return;
+    dockBack = msg.dockBack === true;
+    if (Array.isArray(msg.reservedNodeIds)) reservedNodeIds = msg.reservedNodeIds;
+    onDoc?.(msg.doc);
     if (!handle) {
       handle = mountLayout(container, {
         ...mountOptions,
+        interaction,
         doc: msg.doc,
         callbacks: {
           ...(callbacks ?? {}),

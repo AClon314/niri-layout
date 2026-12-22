@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { clearLayout, replaceShellCode } from "./helpers.ts";
 
+import { ANDROID_CHROME_USER_AGENT } from "./testEnv.ts";
 /**
  * v0.1.0 strip + touch coverage:
  * - every pipe has a default pipeName, rendered as a clickable label button;
@@ -581,6 +582,7 @@ test("touch: tap, swipe, long-press drag, pane header drag and splitter resize",
     baseURL: "http://localhost:4173",
     viewport: { width: 1440, height: 900 },
     hasTouch: true,
+    userAgent: ANDROID_CHROME_USER_AGENT,
   });
   // Each page starts from the seed doc (no cross-page persistence in this test).
   await context.addInitScript(() => {

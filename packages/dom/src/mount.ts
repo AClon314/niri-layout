@@ -28,9 +28,11 @@ import {
   resolvePipeTraits,
   isLayerLive,
   isLayerVisible,
+  resolveDragBackend,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
+  resolveUiPreferences,
   DEFAULT_LAYOUT_OPTIONS,
   scrollPlanForNode,
   type CommandBounds,
@@ -45,7 +47,13 @@ import {
   type Pipe,
   type ScrollStep,
 } from "@niri-layout/core";
-import { createInteractions, type InteractionConfig, type Interactions } from "./pointer.ts";
+import {
+  createInteractions,
+  resolveEffectiveDragBackend,
+  type DragBackendKind,
+  type InteractionConfig,
+  type Interactions,
+} from "./pointer.ts";
 import { defaultLayoutI18n, translatorFor } from "./i18n.ts";
 import { createFrameScheduler, createSizeWatcher, type FrameScheduler, type SizeWatcher } from "./resize.ts";
 import {
@@ -86,6 +94,7 @@ import type {
   LayoutControlsHandle,
   LayoutHandle,
   LayoutOverlaysHandle,
+  PresentationMode,
 } from "./layout-handle.ts";
 import {
   ensureStyles,
@@ -123,6 +132,7 @@ export type {
   LayoutControlsHandle,
   LayoutHandle,
   LayoutOverlaysHandle,
+  PresentationMode,
 } from "./layout-handle.ts";
 
 interface PipeRecord {
@@ -189,6 +199,43 @@ const ROOT_CLASS = "nl-root";
 
 let mountInstanceCount = 0;
 
+export interface PrintPresentationTracker {
+  before: PresentationMode | null;
+}
+
+export function createPrintPresentationTracker(): PrintPresentationTracker {
+  return { before: null };
+}
+
+/**
+ * Enter print projection: when the layout is currently interactive, remember
+ * it and switch to `"document"`. Already-document or repeated beforeprint
+ * events return `null` (no transition).
+ */
+export function enterPrintPresentation(
+  current: PresentationMode,
+  tracker: PrintPresentationTracker,
+): PresentationMode | null {
+  if (tracker.before !== null || current === "document") return null;
+  tracker.before = current;
+  return "document";
+}
+
+/**
+ * Leave print projection: restore the previously remembered presentation
+ * (layout) once; manual document mode stays document. Returns `null` when no
+ * transition is needed.
+ */
+export function restorePrintPresentation(
+  current: PresentationMode,
+  tracker: PrintPresentationTracker,
+): PresentationMode | null {
+  const before = tracker.before;
+  tracker.before = null;
+  if (before === null || before === current) return null;
+  return before;
+}
+
 export function mountLayout(container: HTMLElement, inputOptions: MountOptions): LayoutHandle {
   const mountOptions = resolveMountOptions(inputOptions);
   mountOptions.i18n ??= defaultLayoutI18n;
@@ -205,6 +252,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   }
 
   let currentDoc = mountOptions.doc;
+  let presentation: PresentationMode = "layout";
+  let presentationScroll: Record<NodeId, { left: number; top: number }> | null = null;
+  let presentationSavedInert: boolean | null = null;
+  let fullPageActive = false;
+  const printMedia = win.matchMedia?.("print") ?? null;
+  let printMediaActive = printMedia?.matches ?? false;
+  const printPresentation = createPrintPresentationTracker();
   let userOptions: Partial<LayoutOptions> = { ...(mountOptions.options ?? {}) };
   const userBounds: Partial<CommandBounds> = { ...(mountOptions.bounds ?? {}) };
   const measurement: { panes: Record<PaneId, { width?: number; height?: number }> } = { panes: {} };
@@ -225,9 +279,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   let expandedFallbackChain: NodeId[] = [];
   let cameraCenterMode: CameraCenterMode = mountOptions.cameraCenter ?? "off";
   let suppressContinuousCenter = false;
-  let themeMode: ThemeMode = mountOptions.theme ?? "auto";
+  // Effective UI modes: an explicitly stored `doc.ui` field wins over
+  // MountOptions appearance defaults; runtime controls can still override
+  // until the document's own value changes again.
+  let themeMode: ThemeMode = currentDoc.ui?.theme ?? mountOptions.theme ?? "auto";
   let resolvedTheme: ThemeName = "day";
-  let densityMode: DensityMode = mountOptions.density ?? "auto";
+  let densityMode: DensityMode = currentDoc.ui?.density ?? mountOptions.density ?? "auto";
   let resolvedDensity: DensityName = "default";
   const cameraOverrides: {
     enabled?: boolean;
@@ -348,6 +405,74 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     else delete container.dataset.splitters;
   };
   applyShowSplitters(mountOptions.showSplitters === true);
+  container.dataset.nlPresentation = presentation;
+
+  /**
+   * Apply `doc.ui.fullPage` automatically: the layout root becomes a manual
+   * top-layer popover + fixed viewport frame when supported, with a fixed CSS
+   * fallback. Normally the root keeps its own fixed/clip internal scrolling;
+   * document presentation suspends the popover so the DOM can flow normally.
+   */
+  function syncFullPage(): void {
+    const wanted = resolveUiPreferences(currentDoc).fullPage;
+    if (wanted) container.dataset.fullPage = "true";
+    else delete container.dataset.fullPage;
+    // Chromium forces top-layer popovers into its print page layer; suspend
+    // the popover while printing so the print projection can flatten the DOM.
+    const topLayerWanted = wanted && presentation !== "document" && !printMediaActive;
+    if (topLayerWanted === fullPageActive) return;
+    fullPageActive = topLayerWanted;
+    if (topLayerWanted) {
+      if (
+        container.isConnected &&
+        typeof container.showPopover === "function" &&
+        typeof container.hidePopover === "function"
+      ) {
+        try {
+          if (container.getAttribute("popover") !== "manual") {
+            container.setAttribute("popover", "manual");
+          }
+          container.showPopover();
+        } catch {
+          // Unsupported / disconnected / already in another top layer: keep
+          // the CSS fixed-position fallback without the popover attribute.
+          container.removeAttribute("popover");
+        }
+      }
+    } else {
+      try {
+        if (
+          typeof container.hidePopover === "function" &&
+          container.hasAttribute("popover") &&
+          container.matches(":popover-open")
+        ) {
+          container.hidePopover();
+        }
+      } catch {
+        // ignore close failures; the attribute is removed below regardless
+      }
+      container.removeAttribute("popover");
+    }
+  }
+
+  function teardownFullPage(): void {
+    try {
+      if (
+        typeof container.hidePopover === "function" &&
+        container.hasAttribute("popover") &&
+        container.matches(":popover-open")
+      ) {
+        container.hidePopover();
+      }
+    } catch {
+      // ignore
+    }
+    container.removeAttribute("popover");
+    fullPageActive = false;
+    delete container.dataset.fullPage;
+  }
+
+  syncFullPage();
   container.replaceChildren();
   const backgroundSlot = el("div", {
     className: "nl-background",
@@ -756,6 +881,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     for (const record of nodes.values()) {
       if (record.kind === "pipe") syncStrip(record);
     }
+    interactions && interactions.syncAfterRender();
     if (cameraCenterMode === "continuous" && !suppressContinuousCenter) {
       // Keep the active pane centered after layout/viewport/focus changes.
       // Manual wheel scrolling is still allowed; the next change re-centers.
@@ -1648,7 +1774,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (!observed.has(record.content)) {
       observed.set(record.content, record.id);
       watcher.observe(record.content, () => {
-        if (destroyed) return;
+        if (destroyed || presentation === "document") return;
         if (measureOne(record)) scheduleRender();
       });
       measureQueue.add(record);
@@ -1663,6 +1789,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   function scheduleMeasureFlush(): void {
     scheduler.schedule(() => {
       if (destroyed) return;
+      if (presentation === "document") {
+        measureQueue.clear();
+        return;
+      }
       let changed = false;
       for (const record of measureQueue) {
         if (!nodes.has(record.id)) continue;
@@ -1674,6 +1804,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   }
 
   function measureOne(record: PaneRecord): boolean {
+    if (presentation === "document") return false;
     if (record.el.classList.contains("is-tab-hidden")) return false;
     const rect = record.content.getBoundingClientRect();
     // A pipe body hidden by CSS (e.g. while its settings panel is open) reports
@@ -1897,6 +2028,58 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (fillNodeId !== null) fillFallbackChain = ancestorChain(previous, fillNodeId);
     if (expandedPipeId !== null) expandedFallbackChain = ancestorChain(previous, expandedPipeId);
     currentDoc = next;
+    syncFullPage();
+    // A changed document dragBackend preference always wins; runtime
+    // `controls.setDragBackend` stays untouched while the doc field is stable.
+    if (resolveDragBackend(previous) !== resolveDragBackend(next)) {
+      const effective = resolveDocDragBackend(next);
+      if (interactions) {
+        interactions.setDragBackend(effective);
+      } else {
+        defaultDragBackend = effective;
+        container.dataset.dragBackend = defaultDragBackend;
+      }
+    }
+    // Apply UI preferences stored on the document automatically (the demo and
+    // pop-outs keep one source of truth in `LayoutDoc.ui`).
+    const prevUi = previous.ui;
+    const nextUi = next.ui;
+    const nextTheme = nextUi?.theme;
+    if (nextTheme !== undefined) {
+      if (nextTheme !== themeMode) {
+        themeMode = nextTheme;
+        applyTheme();
+      }
+    } else if (nextTheme !== prevUi?.theme) {
+      const fallback = mountOptions.theme ?? "auto";
+      if (fallback !== themeMode) {
+        themeMode = fallback;
+        applyTheme();
+      }
+    }
+    const nextDensity = nextUi?.density;
+    if (nextDensity !== undefined) {
+      if (nextDensity !== densityMode) {
+        densityMode = nextDensity;
+        applyDensity();
+      }
+    } else if (nextDensity !== prevUi?.density) {
+      const fallback = mountOptions.density ?? "auto";
+      if (fallback !== densityMode) {
+        densityMode = fallback;
+        applyDensity();
+      }
+    }
+    const nextDragPreview = nextUi?.dragPreview;
+    if (interactions) {
+      if (nextDragPreview !== undefined) {
+        interactions.setDragPreview(nextDragPreview);
+      } else if (nextDragPreview !== prevUi?.dragPreview) {
+        const fallback =
+          interactionConfig === false ? undefined : interactionConfig.dragPreview;
+        interactions.setDragPreview(fallback ?? "label");
+      }
+    }
     const prevLayer = activeLayer(previous);
     const nextLayer = activeLayer(next);
     const prevActive = prevLayer && isLayerLive(prevLayer) ? prevLayer.activePaneId : null;
@@ -2077,6 +2260,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   // --- interactions -------------------------------------------------------
 
   const interactionConfig: InteractionConfig | false = mountOptions.interactive ?? {};
+  const configuredDragBackend =
+    interactionConfig === false ? undefined : interactionConfig.dragBackend;
+  const resolveDocDragBackend = (docNow: LayoutDoc): DragBackendKind =>
+    resolveEffectiveDragBackend(docNow, configuredDragBackend);
+  let defaultDragBackend: DragBackendKind = resolveDocDragBackend(currentDoc);
   const interactions: Interactions | false =
     interactionConfig === false
       ? false
@@ -2138,12 +2326,21 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
               return record?.kind === "pane" && record.exclusive;
             },
           },
-          { ...interactionConfig, i18n: activeI18n },
+          {
+            ...interactionConfig,
+            ...(currentDoc.ui?.dragPreview !== undefined
+              ? { dragPreview: currentDoc.ui.dragPreview }
+              : {}),
+            dragBackend: defaultDragBackend,
+            i18n: activeI18n,
+          },
         );
+
+  if (!interactions) container.dataset.dragBackend = defaultDragBackend;
 
   if (mountOptions.autoResize !== false) {
     watcher.observe(container, () => {
-      if (destroyed) return;
+      if (destroyed || presentation === "document") return;
       scheduleRender();
     });
   }
@@ -2159,6 +2356,28 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     render();
   };
   pointerQuery?.addEventListener?.("change", onPointerDensityChange);
+  const syncPrintMedia = (): void => {
+    const active = printMedia?.matches ?? false;
+    if (active === printMediaActive) return;
+    printMediaActive = active;
+    syncFullPage();
+  };
+  const onBeforePrint = (): void => {
+    printMediaActive = true;
+    syncFullPage();
+    const next = enterPrintPresentation(presentation, printPresentation);
+    if (next) controlsHandle.setPresentation(next);
+  };
+  const onAfterPrint = (): void => {
+    const active = printMedia?.matches ?? false;
+    printMediaActive = active;
+    const restore = restorePrintPresentation(presentation, printPresentation);
+    if (restore) controlsHandle.setPresentation(restore);
+    syncFullPage();
+  };
+  printMedia?.addEventListener?.("change", syncPrintMedia);
+  win.addEventListener("beforeprint", onBeforePrint);
+  win.addEventListener("afterprint", onAfterPrint);
   const cancelCameraOnInput = (): void => cancelCameraAnimation();
   const cancelCameraOnWheel = (event: WheelEvent): void => {
     // A wheel consumed by the layout (e.g. cycling pipeName tabs) may start a
@@ -2254,11 +2473,57 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const record = nodes.get(paneId);
       return record?.kind === "pane" && record.exclusive;
     },
+    setPresentation(mode) {
+      if (mode !== "layout" && mode !== "document") return;
+      if (presentation === mode) return;
+      if (mode === "document") {
+        presentationScroll = pipeScrollOffsets();
+        presentationSavedInert = container.inert;
+      } else if (presentationSavedInert !== null) {
+        container.inert = presentationSavedInert;
+        presentationSavedInert = null;
+      }
+      presentation = mode;
+      interactions && interactions.setPresentation(mode);
+      container.dataset.nlPresentation = mode;
+      if (mode === "document") {
+        container.inert = true;
+        const active = doc.activeElement;
+        if (active instanceof HTMLElement && container.contains(active)) active.blur();
+      }
+      syncFullPage();
+      if (mode === "layout") {
+        // Exiting the document projection re-measures the embedded/full-page
+        // layout with its real viewport; entering keeps the existing DOM and
+        // geometry untouched until the projection is dismissed.
+        render();
+        if (presentationScroll) {
+          const offsets = presentationScroll;
+          presentationScroll = null;
+          for (const [pipeId, value] of Object.entries(offsets)) {
+            const scroller = scrollerOf(pipeId);
+            if (!scroller) continue;
+            scroller.scrollLeft = value.left;
+            scroller.scrollTop = value.top;
+          }
+        }
+      }
+      mountOptions.onPresentationChange?.(mode);
+    },
+    get presentation() {
+      return presentation;
+    },
     setShowSplitters(visible) {
       applyShowSplitters(visible);
     },
     setDragPreview(mode) {
       if (interactions) interactions.setDragPreview(mode);
+    },
+    setDragBackend(kind) {
+      if (interactions) interactions.setDragBackend(kind);
+    },
+    get dragBackend() {
+      return interactions ? interactions.dragBackend : defaultDragBackend;
     },
     setInputExclusive(enabled) {
       if (interactions) interactions.setInputExclusive(enabled);
@@ -2382,12 +2647,21 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (presentationSavedInert !== null) {
+        container.inert = presentationSavedInert;
+        presentationSavedInert = null;
+      }
       pendingSingleTabsToggle = null;
       interactions && interactions.destroy();
+      printPresentation.before = null;
+      teardownFullPage();
       win.removeEventListener("resize", onFillViewportChange);
       win.removeEventListener("scroll", onFillViewportChange, true);
       colorSchemeQuery?.removeEventListener?.("change", onColorSchemeChange);
       pointerQuery?.removeEventListener?.("change", onPointerDensityChange);
+      printMedia?.removeEventListener?.("change", syncPrintMedia);
+      win.removeEventListener("beforeprint", onBeforePrint);
+      win.removeEventListener("afterprint", onAfterPrint);
       container.removeEventListener("wheel", cancelCameraOnWheel);
       container.removeEventListener("pointerdown", cancelCameraOnInput);
       container.removeEventListener("touchstart", cancelCameraOnInput);
@@ -2435,6 +2709,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       delete container.dataset.density;
       delete container.dataset.densityMode;
       delete container.dataset.cameraMotion;
+      delete container.dataset.nlPresentation;
     },
   };
   return handle;

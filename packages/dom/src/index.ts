@@ -3,7 +3,7 @@
  *
  * No framework, no virtual DOM, no layout library: Pointer Events, native
  * scrolling, `ResizeObserver`, rAF, transforms, plus a small pop-out surface
- * layer (in-doc layer / Document PiP / window / tab).
+ * layer (Document PiP / window / tab).
  */
 export type {
   ActivateOptions,
@@ -38,6 +38,7 @@ export type {
   LayoutDomHandle,
   LayoutHandle,
   LayoutOverlaysHandle,
+  PresentationMode,
 } from "./layout-handle.ts";
 export {
   createPaneTypeRegistry,
@@ -70,4 +71,30 @@ export {
   type SurfaceOptions,
 } from "./surface.ts";
 export { defaultLayoutI18n, type LayoutI18n } from "./i18n.ts";
-export type { InteractionConfig } from "./pointer.ts";
+export type {
+  DragBackendKind,
+  InteractionConfig,
+  Interactions,
+  NativeDragConfig,
+  NativeDragOrigin,
+} from "./pointer.ts";
+export {
+  normalizeDragBackend,
+  resolveEffectiveDragBackend,
+} from "./pointer.ts";
+export {
+  CHROMIUM_MOBILE_DND_BUG_FORM_URL,
+  CHROMIUM_MOBILE_DND_BUG_URL,
+  isChromiumMobileEnvironment,
+  selectDragBackendForEnvironment,
+  type DragBackendEnvironmentSource,
+} from "./dnd/environment.ts";
+export {
+  NATIVE_DRAG_KIND_MIME,
+  NATIVE_DRAG_MIME,
+  NATIVE_DRAG_ORIGIN_MIME,
+  isNativeDragOrigin,
+  parseNativeDragOrigin,
+  resolveNativeDragConfig,
+  serializeNativeDragOrigin,
+} from "./dnd/native.ts";

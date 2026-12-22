@@ -31,23 +31,6 @@ export const DEMO_BOUNDS: Partial<CommandBounds> = {
   defaultPipeSize: 420,
 };
 
-export const SHELL_EDITOR_STORAGE_KEY = "niri-layout-demo/shellEditor";
-export type ShellEditorMode = "auto" | "plain";
-export function loadShellEditorMode(): ShellEditorMode {
-  try {
-    return window.localStorage.getItem(SHELL_EDITOR_STORAGE_KEY) === "plain" ? "plain" : "auto";
-  } catch {
-    return "auto";
-  }
-}
-export function saveShellEditorMode(mode: ShellEditorMode): void {
-  try {
-    window.localStorage.setItem(SHELL_EDITOR_STORAGE_KEY, mode);
-  } catch {
-    // ignore storage errors
-  }
-}
-
 export const LAYER_WORKBENCH = "workbench";
 export const LAYER_OVERLAY = "overlay";
 
@@ -736,7 +719,7 @@ const PALETTE_COMMANDS: readonly { key: string; label: string; hint: string }[] 
   { key: "2", label: "Show call graph", hint: "focus pane" },
   { key: "3", label: "Toggle pipe flow", hint: "set-pipe-flow" },
   { key: "4", label: "Cycle group meta", hint: "set-pipe-meta" },
-  { key: "5", label: "Pop out layer", hint: "openSurface" },
+  { key: "5", label: "Open pop-out window", hint: "openSurface" },
   { key: "6", label: "Copy layout JSON", hint: "serialize" },
 ];
 

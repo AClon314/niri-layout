@@ -176,6 +176,23 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(settings.locator('[data-settings-embed-tab="history"]')).toHaveText("历史");
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
   await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveText("导入 JSON");
+  const popoutButton = page.locator('#actions button[data-action="popout"]');
+  await expect(popoutButton).toHaveText("画中画弹窗");
+  await expect(popoutButton).toHaveAttribute("title", /独立弹窗/);
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  await expect(settings.locator('[data-settings-section="global"]')).toContainText(
+    "独立弹窗（拖出浏览器）",
+  );
+  await expect(settings.locator('input[data-settings-field="dragOutPopout"]')).toHaveCount(3);
+  await settings.locator('input[data-settings-field="dragOutPopout"][value="window"]').check();
+  await expect(popoutButton).toHaveText("独立窗口");
+  await expect(popoutButton).toHaveAttribute("title", /独立窗口/);
+  await settings.locator('input[data-settings-field="dragOutPopout"][value="pip"]').check();
+  await page.locator("#locale-select").selectOption("en_US");
+  await expect(popoutButton).toHaveText("PiP window");
+  await page.locator("#locale-select").selectOption("zh_CN");
+  await expect(popoutButton).toHaveText("画中画弹窗");
+  await expect(page.locator("body")).not.toContainText("演示偏好");
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
   ).toHaveAttribute("title", "向此分组添加窗格");
@@ -199,7 +216,8 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await page.keyboard.press("F1");
   await expect(page.locator("#help")).toBeVisible();
   await expect(page.locator("#help")).toContainText("键盘");
-  await expect(page.locator("#help")).toContainText("浮出");
+  await expect(page.locator("#help")).toContainText("独立弹窗");
+  await expect(page.locator("#help")).toContainText("悬浮窗");
   await page.locator("#help-close").click();
 
   // Persisted locale survives reload; switching back restores English.
@@ -297,7 +315,7 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   expect(await keyText("layer-next")).toContain("Alt+PageUp");
   expect(await keyText("overlay")).toContain("Alt+L");
   expect(await keyText("layers")).toContain("Alt+Shift+L");
-  expect(await keyText("popout-layer")).toContain("Alt+P");
+  expect(await keyText("popout")).toContain("Alt+Shift+V");
   expect(await keyText("input-exclusive")).toMatch(/Ctrl\+Shift\+Enter|⌘\+Shift\+Enter/);
   expect(await keyText("shortcuts")).toContain("Alt+/");
   expect(await keyText("help")).toContain("F1");
@@ -313,6 +331,7 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
     "popout-pip",
     "popout-window",
     "popout-tab",
+    "popout-layer",
   ]) {
     await expect(page.locator(`.shortcut-row[data-shortcut-id="${id}"]`)).toHaveCount(0);
   }
@@ -323,6 +342,103 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 10, y: 10 } });
   await page.keyboard.press("Alt+q");
   await expect.poll(() => paneCount(page)).toBe(before - 1);
+});
+
+test("popout action follows resolved dragOutPopout mode and syncs label/title/Keys hint", async ({
+  page,
+}) => {
+  await open(page);
+  const button = page.locator('#actions button[data-action="popout"]');
+  await expect(button).toHaveText("PiP window");
+  await expect(button).toHaveAttribute("title", /Picture-in-Picture/);
+  const openFields = async () => {
+    const rootLabel = page.locator(
+      ".nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label",
+    );
+    await rootLabel.click();
+    const settings = page.locator(
+      ".nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings",
+    );
+    await expect(settings).toBeVisible();
+    await settings.locator('[data-settings-embed-tab="fields"]').click();
+    return settings;
+  };
+  let settings = await openFields();
+  const keyRow = settings.locator('.shortcut-row[data-shortcut-id="popout"]');
+  await expect(keyRow.locator(".shortcut-key-btn")).toContainText("Alt+Shift+V");
+  await expect(keyRow.locator(".shortcut-title")).toHaveText("PiP window");
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("Picture-in-Picture");
+  const modeRadios = settings.locator('input[type="radio"][data-settings-field="dragOutPopout"]');
+  await expect(modeRadios).toHaveCount(3);
+  expect(
+    await modeRadios.evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    ),
+  ).toEqual(["pip", "window", "tab"]);
+
+  // Switching mode through DOM settings updates toolbar label/title and Keys hint live.
+  await settings.locator('input[data-settings-field="dragOutPopout"][value="window"]').check();
+  await expect(button).toHaveText("Separate window");
+  await expect(button).toHaveAttribute("title", /separate window/i);
+  await expect(keyRow.locator(".shortcut-title")).toHaveText("Separate window");
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("separate window");
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  // Window mode opens a separate popup through the same action shortcut.
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.keyboard.press("Alt+Shift+v"),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  expect(popup.url()).toContain("popout.html");
+  await popup.close();
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__niriDemo.doc().layers.some((layer) => layer.id === "popout")),
+    )
+    .toBe(false);
+
+  // Tab mode also drives the same action and label.
+  settings = await openFields();
+  await settings.locator('input[data-settings-field="dragOutPopout"][value="tab"]').check();
+  await expect(button).toHaveText("New tab");
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("browser tab");
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  // Host-only none disables the action and is reflected honestly when present.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText("Pop-out (disabled)");
+  await expect(button).toHaveAttribute("title", /disabled/i);
+  expect(await page.evaluate(() => window.__niriDemo.runAction("popout"))).toBe(false);
+
+  settings = await openFields();
+  const radios = settings.locator('input[type="radio"][data-settings-field="dragOutPopout"]');
+  await expect(radios).toHaveCount(4);
+  await expect(
+    settings.locator('input[data-settings-field="dragOutPopout"][value="none"]'),
+  ).toBeChecked();
+  await expect(
+    settings
+      .locator('input[data-settings-field="dragOutPopout"][value="none"]')
+      .locator("xpath=.."),
+  ).toContainText("Disabled (host only)");
+  await settings.locator('input[data-settings-field="dragOutPopout"][value="pip"]').check();
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveText("PiP window");
+
+  // Locale switch keeps the dynamic toolbar and Keys wording in sync.
+  await page.locator("#locale-select").selectOption("zh_CN");
+  await expect(button).toHaveText("画中画弹窗");
+  await expect(button).toHaveAttribute("title", /独立弹窗/);
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("独立弹窗");
+  await expect(button).toHaveAttribute("title", /画中画/);
 });
 
 test("exclusive input shortcut is configurable in Keys; active border uses its CSS token with motion-aware transition", async ({
@@ -638,7 +754,7 @@ test("a controlled update does not focus the layout over a host input", async ({
   await expect(input).toBeFocused();
 });
 
-test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
+test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
   page,
 }) => {
   await open(page);
@@ -658,7 +774,7 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
     });
     demo.handle.layout.update(demo.doc());
   });
-  // Change a couple of host preferences through the toolbar/state API.
+  // Change UI preferences through the toolbar/state API (stored on doc.ui).
   await page.locator('#actions button[data-action="theme"]').click();
   await page.locator('#actions button[data-action="density"]').click();
   const json = await page.evaluate(() => window.__niriDemo.serialize());
@@ -667,7 +783,7 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
     layers: unknown[];
     nodes: Record<string, { kind: string; maxLength?: string }>;
     activeLayerId: string;
-    preferences: Record<string, unknown>;
+    ui: Record<string, unknown>;
     floating: {
       version: string;
       windows: Array<{ id: string; bounds: { x: number; y: number; width: number; height: number } }>;
@@ -679,30 +795,33 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
     "floating",
     "layers",
     "nodes",
-    "preferences",
+    "ui",
     "version",
   ]);
   expect(parsed.floating.windows).toHaveLength(2);
   expect(parsed.floating.focusedId).toBeNull();
   expect(parsed.nodes["pipe-source"]!.maxLength).toBe("50%");
-  expect(parsed.preferences).toMatchObject({
+  expect(parsed.ui).toEqual({
     theme: "day",
     density: "compact",
-    dragPreview: "label",
-    shellEditor: "auto",
-    language: "auto",
-    flush: false,
-    overflow: false,
   });
+  expect(Object.prototype.hasOwnProperty.call(parsed, "preferences")).toBe(false);
   // Shortcut overrides stay in their own host key, not in export JSON.
   await page.evaluate(() => localStorage.setItem("niri-layout-demo/shortcuts", JSON.stringify({ "add-pane": ["Mod+Alt+N"] })));
   expect(json).not.toContain("shortcuts");
   expect(json).not.toContain("Mod+Alt+N");
-  // Modify imported layout + preferences and re-import through Import JSON.
+  // Modify imported layout + doc.ui and re-import through Import JSON.
   parsed.nodes["pipe-source"]!.maxLength = "320px";
-  parsed.preferences.theme = "warm";
-  parsed.preferences.density = "touch";
-  parsed.preferences.flush = true;
+  parsed.ui.theme = "warm";
+  parsed.ui.density = "touch";
+  parsed.ui.flush = true;
+  parsed.ui.fullPage = true;
+  // Legacy top-level preferences are ignored rather than converted.
+  (parsed as unknown as { preferences?: unknown }).preferences = {
+    theme: "night",
+    density: "compact",
+    flush: false,
+  };
   parsed.floating.windows[0]!.bounds.x = 321;
   const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
   await rootLabel.click();
@@ -719,17 +838,34 @@ test("copy/import JSON includes layout + preferences: Pipe.maxLength round-trips
   await expect(page.locator("html")).toHaveAttribute("data-theme", "warm");
   await expect(page.locator("html")).toHaveAttribute("data-density", "touch");
   await expect(page.locator("#layout")).toHaveAttribute("data-flush", "true");
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
   expect(
     await page.evaluate(() => window.__niriDemo.floating().windows[0]?.bounds.x),
   ).toBe(321);
-  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/theme"))).toBe("warm");
+  expect(await page.evaluate(() => window.__niriDemo.doc().ui)).toEqual({
+    theme: "warm",
+    density: "touch",
+    flush: true,
+    fullPage: true,
+  });
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/theme"))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
   // Export & Copy fills the textarea with the current envelope and updates it.
   await rootLabel.click();
   await page.locator('[data-settings-embed-tab="import"]').click();
   await page.locator("#import-fill").click();
   const exported = JSON.parse(await page.locator("#import-text").inputValue()) as {
-    preferences: Record<string, unknown>;
+    ui: Record<string, unknown>;
+    preferences?: unknown;
   };
-  expect(exported.preferences).toMatchObject({ theme: "warm", density: "touch", flush: true });
+  expect(exported.ui).toEqual({
+    theme: "warm",
+    density: "touch",
+    flush: true,
+    fullPage: true,
+  });
+  expect(exported.preferences).toBeUndefined();
 });

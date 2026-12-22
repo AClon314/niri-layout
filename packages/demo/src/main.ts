@@ -9,21 +9,24 @@
 import {
   LAYOUT_VERSION,
   PIPE_HUE_COLOR_KEYS,
+  applyCommand,
+  applyCommands,
   activeLayer,
   activePipeOf as coreActivePipeOf,
   activeRootPipe,
-  applyCommand,
   autoPipeIdentity,
   closePipeChildrenCommands,
   createPipe,
   describeCommand,
   deserialize,
+  findNodePosition,
   firstPaneInSubtree,
   getLayer,
   getNode,
   getPane,
   getPipe,
   insertionCommands,
+  isDocDragBackend,
   isLayerLive,
   layerOfNode,
   nextId,
@@ -33,15 +36,21 @@ import {
   parentPipeOf,
   planLayoutAction,
   planPaneInsertion,
+  preserveUiPreferences,
   removablePipeOf as coreRemovablePipeOf,
   repair,
+  resolveDragBackend,
+  resolveDragOutPopout,
   resolveInputPriority,
   resolvePipeTraits,
+  resolveUiPreferences,
   rootBranchInsertIndex,
   serialize,
   siblingPipeLabels,
   validate,
   validateCommand,
+  type BranchPayload,
+  type DocDragBackend,
   type Layer,
   type LayerId,
   type LayoutCommand,
@@ -51,17 +60,24 @@ import {
   type PaneId,
   type Pipe,
   type Size,
+  type UiDensity,
+  type UiDragPreview,
+  type UiPreferences,
+  type UiShellEditor,
+  type UiTheme,
 } from "@niri-layout/core";
 import {
   filterDocForLayer,
   mountLayout,
   openSurface,
-  type DensityMode,
+  resolveEffectiveDragBackend,
   type DensityName,
+  type DragBackendKind,
   type InteractionConfig,
   type LayoutHandle,
+  type NativeDragOrigin,
+  type PresentationMode,
   type Surface,
-  type ThemeMode,
   type ThemeName,
   type SurfaceKind,
 } from "@niri-layout/dom";
@@ -71,13 +87,10 @@ import {
   LAYER_OVERLAY,
   LAYER_WORKBENCH,
   STORAGE_KEY,
-  loadShellEditorMode,
   makePane,
-  saveShellEditorMode,
   resolveNewPaneKind,
   escapeHtml,
   type PaneKind,
-  type ShellEditorMode,
 } from "./layoutDoc.ts";
 import {
   SCENARIOS,
@@ -129,6 +142,7 @@ import {
   planActiveRootBranchDetach,
   planBranchDetach,
   planBranchRestore,
+  shouldAutoCloseCarrier,
   type BranchOrigin,
 } from "./branchTransfer.ts";
 import {
@@ -155,6 +169,13 @@ import {
   type LocalePreference,
 } from "./i18n.ts";
 import type { I18n, MessageParams } from "@niri-layout/i18n";
+import {
+  CHROMIUM_MOBILE_DND_BUG_FORM_URL,
+  CHROMIUM_MOBILE_DND_BUG_URL,
+  isChromiumMobileEnvironment,
+  nextDragBackendPreference,
+  selectDragBackendForEnvironment,
+} from "./dragBackend.ts";
 
 // Language preference is `"auto"` until the user picks an explicit locale;
 // auto resolves through `navigator.languages` (Chinese variants → zh_CN,
@@ -169,30 +190,9 @@ const tx = (key: string, fallback: string, params?: MessageParams): string =>
 syncDocumentLocale(i18n);
 
 const SAVE_DEBOUNCE_MS = 200;
-const THEME_STORAGE_KEY = "niri-layout-demo/theme";
-const THEME_ORDER: readonly ThemeMode[] = ["auto", "day", "night", "warm"];
-const DENSITY_STORAGE_KEY = "niri-layout-demo/density";
-const DENSITY_ORDER: readonly DensityMode[] = ["auto", "compact", "default", "touch"];
-const DRAG_PREVIEW_STORAGE_KEY = "niri-layout-demo/dragPreview";
-const FLUSH_STORAGE_KEY = "niri-layout-demo/flush";
-const OVERFLOW_STORAGE_KEY = "niri-layout-demo/overflow";
+const THEME_ORDER: readonly UiTheme[] = ["auto", "day", "night", "warm"];
+const DENSITY_ORDER: readonly UiDensity[] = ["auto", "compact", "default", "touch"];
 const SCENARIO_STORAGE_KEY = "niri-layout-demo/scenario";
-
-function loadBooleanPreference(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function saveBooleanPreference(key: string, value: boolean): void {
-  try {
-    window.localStorage.setItem(key, value ? "true" : "false");
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function loadScenario(): ScenarioId {
   try {
@@ -209,65 +209,39 @@ let scenarioSelect: HTMLSelectElement | null = null;
 let localeSelect: HTMLSelectElement | null = null;
 let localeCaptionEl: HTMLElement | null = null;
 let scenarioCaptionEl: HTMLElement | null = null;
-type DragPreviewMode = "label" | "element";
+let popOutLabelEl: HTMLElement | null = null;
+let themeButton: HTMLButtonElement | null = null;
+let densityButton: HTMLButtonElement | null = null;
+let dragPreviewButton: HTMLButtonElement | null = null;
+let dragBackendButton: HTMLButtonElement | null = null;
+let shellEditorButton: HTMLButtonElement | null = null;
+/** Runtime presentation projection (not stored in LayoutDoc / undo). */
+let presentationMode: PresentationMode = "layout";
+let savedPageScroll: { x: number; y: number } | null = null;
 
-function loadDragPreviewMode(): DragPreviewMode {
-  try {
-    return window.localStorage.getItem(DRAG_PREVIEW_STORAGE_KEY) === "element" ? "element" : "label";
-  } catch {
-    return "label";
-  }
+/** Resolved UI preferences come exclusively from the current LayoutDoc. */
+function uiPreferences(): ReturnType<typeof resolveUiPreferences> {
+  return resolveUiPreferences(history.doc);
 }
 
-function loadThemeMode(): ThemeMode {
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === "auto" || raw === "day" || raw === "night" || raw === "warm") return raw;
-  } catch {
-    // ignore storage errors
-  }
-  return "auto";
-}
-
-function resolveDocumentTheme(mode: ThemeMode): ThemeName {
+function resolveDocumentTheme(mode: UiTheme): ThemeName {
   if (mode !== "auto") return mode;
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day";
 }
 
-function loadDensityMode(): DensityMode {
-  try {
-    const raw = window.localStorage.getItem(DENSITY_STORAGE_KEY);
-    if (raw === "auto" || raw === "compact" || raw === "default" || raw === "touch") return raw;
-  } catch {
-    // ignore storage errors
-  }
-  return "auto";
-}
-
-function resolveDocumentDensity(mode: DensityMode): DensityName {
+function resolveDocumentDensity(mode: UiDensity): DensityName {
   if (mode !== "auto") return mode;
   return window.matchMedia("(pointer: coarse)").matches ? "touch" : "default";
 }
 
-let themeMode: ThemeMode = loadThemeMode();
-let themeButton: HTMLButtonElement | null = null;
-let densityMode: DensityMode = loadDensityMode();
-let densityButton: HTMLButtonElement | null = null;
-let dragPreviewMode: DragPreviewMode = loadDragPreviewMode();
-let dragPreviewButton: HTMLButtonElement | null = null;
-let shellEditorMode: ShellEditorMode = loadShellEditorMode();
-let shellEditorButton: HTMLButtonElement | null = null;
-let flushLayout = loadBooleanPreference(FLUSH_STORAGE_KEY);
-let allowLayoutOverflow = loadBooleanPreference(OVERFLOW_STORAGE_KEY);
-
-function themeLabel(theme: ThemeName, mode: ThemeMode): string {
+function themeLabel(theme: ThemeName, mode: UiTheme): string {
   if (mode === "day") return t("demo.themes.day");
   if (mode === "night") return t("demo.themes.night");
   if (mode === "warm") return t("demo.themes.warm");
   return theme === "night" ? t("demo.themes.autoNight") : t("demo.themes.autoDay");
 }
 
-function applyDocumentTheme(theme: ThemeName, mode: ThemeMode = themeMode): void {
+function applyDocumentTheme(theme: ThemeName, mode: UiTheme): void {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themeMode = mode;
   document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
@@ -277,14 +251,14 @@ function applyDocumentTheme(theme: ThemeName, mode: ThemeMode = themeMode): void
   }
 }
 
-function densityLabel(density: DensityName, mode: DensityMode): string {
+function densityLabel(density: DensityName, mode: UiDensity): string {
   if (mode === "compact") return t("demo.density.compact");
   if (mode === "touch") return t("demo.density.touch");
   if (mode === "default") return t("demo.density.default");
   return density === "touch" ? t("demo.density.autoTouch") : t("demo.density.autoDefault");
 }
 
-function applyDocumentDensity(density: DensityName, mode: DensityMode = densityMode): void {
+function applyDocumentDensity(density: DensityName, mode: UiDensity): void {
   document.documentElement.dataset.density = density;
   document.documentElement.dataset.densityMode = mode;
   if (densityButton) {
@@ -293,33 +267,108 @@ function applyDocumentDensity(density: DensityName, mode: DensityMode = densityM
   }
 }
 
-function dragPreviewLabel(mode: DragPreviewMode = dragPreviewMode): string {
+function dragPreviewLabel(mode: UiDragPreview): string {
   return t(mode === "element" ? "demo.dragPreview.element" : "demo.dragPreview.title");
 }
 
 function applyDragPreviewButton(): void {
   if (!dragPreviewButton) return;
-  dragPreviewButton.textContent = t("demo.dragPreview.button", { label: dragPreviewLabel() });
-  dragPreviewButton.classList.toggle("is-on", dragPreviewMode === "element");
+  const mode = uiPreferences().dragPreview;
+  dragPreviewButton.textContent = t("demo.dragPreview.button", { label: dragPreviewLabel(mode) });
+  dragPreviewButton.classList.toggle("is-on", mode === "element");
   dragPreviewButton.title = t("demo.dragPreview.buttonTitle");
 }
 
 function applyShellEditorButton(): void {
   if (!shellEditorButton) return;
+  const mode = uiPreferences().shellEditor;
   shellEditorButton.textContent = t("demo.shellEditor.button", {
-    label: t(shellEditorMode === "plain" ? "demo.shellEditor.plain" : "demo.shellEditor.codeMirror"),
+    label: t(mode === "plain" ? "demo.shellEditor.plain" : "demo.shellEditor.codeMirror"),
   });
-  shellEditorButton.classList.toggle("is-on", shellEditorMode === "auto");
+  shellEditorButton.classList.toggle("is-on", mode === "auto");
   shellEditorButton.title = t("demo.shellEditor.buttonTitle");
 }
 
-applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
-applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
+function dragBackendKindLabel(kind: DragBackendKind): string {
+  return t(kind === "native" ? "demo.dragBackend.native" : "demo.dragBackend.pointer");
+}
+
+function dragBackendPreferenceLabel(preference: DocDragBackend): string {
+  if (preference === "auto") {
+    return t("demo.dragBackend.autoWith", {
+      mode: dragBackendKindLabel(resolveEffectiveDragBackend(history.doc)),
+    });
+  }
+  return dragBackendKindLabel(preference);
+}
+
+function effectiveDragBackend(): DragBackendKind {
+  return handle?.controls.dragBackend ?? resolveEffectiveDragBackend(history.doc);
+}
+
+function applyDragBackendButton(): void {
+  const button = dragBackendButton ?? actionButtons.get("drag-backend") ?? null;
+  if (!button) return;
+  const preference = resolveDragBackend(history.doc);
+  const effective = effectiveDragBackend();
+  const mode = dragBackendPreferenceLabel(preference);
+  const baseTitle = t("demo.dragBackend.buttonTitle");
+  const baseAria = t("demo.dragBackend.buttonAria", { mode });
+  const chromiumMobileIssue = isChromiumMobileEnvironment()
+    ? t("demo.dragBackend.chromiumMobileIssue", {
+        issueUrl: CHROMIUM_MOBILE_DND_BUG_URL,
+        reportUrl: CHROMIUM_MOBILE_DND_BUG_FORM_URL,
+      })
+    : "";
+  button.textContent = t("demo.dragBackend.button", { mode });
+  button.title = chromiumMobileIssue ? `${baseTitle} ${chromiumMobileIssue}` : baseTitle;
+  button.setAttribute(
+    "aria-label",
+    chromiumMobileIssue ? `${baseAria} ${chromiumMobileIssue}` : baseAria,
+  );
+  button.setAttribute("aria-pressed", effective === "native" ? "true" : "false");
+  button.dataset.dragBackend = effective;
+  button.classList.toggle("is-on", effective === "native");
+}
+
+/**
+ * Apply the document-global drag backend preference through normal history
+ * (one undoable command; persisted/exported in LayoutDoc and synced to
+ * pop-outs/floating mini layouts via the layout doc).
+ */
+function setDragBackendPreference(
+  mode: DocDragBackend,
+  options: { notify?: boolean } = {},
+): boolean {
+  if (!isDocDragBackend(mode)) return false;
+  if (resolveDragBackend(history.doc) === mode) return false;
+  const label = `drag-backend · ${mode}`;
+  if (!commit(label, [{ type: "set-drag-backend", mode }])) return false;
+  if (options.notify !== false) {
+    notify(
+      t("demo.dragBackend.notification", { mode: dragBackendPreferenceLabel(mode) }),
+      "info",
+    );
+  }
+  return true;
+}
+
+function cycleDragBackend(): void {
+  setDragBackendPreference(nextDragBackendPreference(resolveDragBackend(history.doc)));
+}
+
+function syncAppearanceFromDoc(): void {
+  const ui = uiPreferences();
+  applyDocumentTheme(resolveDocumentTheme(ui.theme), ui.theme);
+  applyDocumentDensity(resolveDocumentDensity(ui.density), ui.density);
+  applyDragPreviewButton();
+  applyDragBackendButton();
+  applyShellEditorButton();
+}
 
 const INTERACTION: InteractionConfig = {
   dragThreshold: 4,
   dragSource: "header",
-  dragPreview: dragPreviewMode,
   resizeStep: 40,
   onDragOut(info) {
     const docNow = history.doc;
@@ -349,14 +398,91 @@ function need<T extends HTMLElement = HTMLElement>(selector: string): T {
 
 const layoutEl = need("#layout");
 
-/** Demo-only surface preferences: strip outer padding / optionally unclip the layout root. */
+/** Apply doc.ui surface preferences: flush edges; fullPage is applied by the DOM mount. */
 function applyLayoutSurfacePrefs(): void {
-  layoutEl.classList.toggle("nl-demo-flush", flushLayout);
-  layoutEl.dataset.flush = flushLayout ? "true" : "false";
-  layoutEl.classList.toggle("nl-demo-overflow", allowLayoutOverflow);
-  layoutEl.dataset.overflow = allowLayoutOverflow ? "visible" : "clip";
+  const ui = uiPreferences();
+  layoutEl.classList.toggle("nl-demo-flush", ui.flush);
+  layoutEl.dataset.flush = ui.flush ? "true" : "false";
 }
-applyLayoutSurfacePrefs();
+
+/** Apply CSS-driven layout surface prefs before updating/re-measuring the DOM. */
+function updateLayoutFromHistory(): void {
+  applyLayoutSurfacePrefs();
+  handle?.layout.update(history.doc);
+}
+/** Runtime print/document preview (never enters LayoutDoc or undo history). */
+function syncPresentationChrome(mode: PresentationMode): void {
+  if (mode !== "layout" && mode !== "document") return;
+  const previous = presentationMode;
+  if (previous !== mode) {
+    if (mode === "document") {
+      savedPageScroll = { x: window.scrollX, y: window.scrollY };
+      window.scrollTo(0, 0);
+    } else {
+      if (savedPageScroll) {
+        const saved = savedPageScroll;
+        savedPageScroll = null;
+        window.scrollTo(saved.x, saved.y);
+      }
+      handle?.layout.invalidate();
+    }
+  }
+  presentationMode = mode;
+  if (mode === "document") {
+    document.documentElement.dataset.nlPresentation = "document";
+    document.body.dataset.nlPresentation = "document";
+  } else {
+    delete document.documentElement.dataset.nlPresentation;
+    delete document.body.dataset.nlPresentation;
+  }
+  lastCommand = `presentation · ${mode}`;
+  applyPresentationButton();
+  renderStatus();
+}
+
+/**
+ * Explicit preview toggle/API. The DOM handle stays the single source of truth:
+ * `controls.setPresentation` invokes `onPresentationChange`, which syncs demo
+ * chrome for both explicit toggles and automatic beforeprint/afterprint.
+ */
+function setPresentationMode(mode: PresentationMode, options: { notify?: boolean } = {}): void {
+  if (!handle || (mode !== "layout" && mode !== "document")) return;
+  const notifyChange = options.notify !== false;
+  const previous = presentationMode;
+  if (previous === mode && handle.controls.presentation === mode) return;
+  if (handle.controls.presentation !== mode) {
+    handle.controls.setPresentation(mode);
+  }
+  if (presentationMode !== mode) syncPresentationChrome(mode);
+  if (previous !== presentationMode && notifyChange) {
+    notify(
+      t(
+        presentationMode === "document"
+          ? "demo.notifications.printPreviewOn"
+          : "demo.notifications.printPreviewOff",
+      ),
+      "info",
+    );
+  }
+}
+
+function togglePrintPreview(): void {
+  setPresentationMode(presentationMode === "document" ? "layout" : "document");
+}
+
+function applyPresentationButton(): void {
+  const action = actionById.get("print-preview");
+  const button = actionButtons.get("print-preview");
+  if (!action || !button) return;
+  const active = presentationMode === "document";
+  const label = actionLabel(action);
+  button.textContent = label;
+  button.title = actionHint(action);
+  button.setAttribute("aria-label", tx("demo.toolbar.actions.print-preview.ariaLabel", label));
+  button.setAttribute("aria-pressed", String(active));
+  button.classList.toggle("is-on", active);
+}
+
 const actionsEl = need("#actions");
 const chipEl = need("#chip");
 const chipTextEl = need("#chip-text");
@@ -510,6 +636,7 @@ function refreshI18nChrome(): void {
   }
   if (scenarioCaptionEl) scenarioCaptionEl.textContent = t("demo.toolbar.scenario.caption");
   if (localeCaptionEl) localeCaptionEl.textContent = t("demo.toolbar.language.caption");
+  if (popOutLabelEl) popOutLabelEl.textContent = t("demo.toolbar.popOutLabel");
   if (addKindSelect) {
     for (const option of Array.from(addKindSelect.options)) {
       option.textContent = tx(`demo.panes.kinds.${option.value}.label`, option.value);
@@ -524,10 +651,10 @@ function refreshI18nChrome(): void {
     addButton.title = t("demo.toolbar.addPanes.buttonTitle");
     addButton.setAttribute("aria-label", t("demo.toolbar.addPanes.buttonAria"));
   }
-  applyDocumentTheme(resolveDocumentTheme(themeMode), themeMode);
-  applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
-  applyDragPreviewButton();
+  syncAppearanceFromDoc();
+  applyLayoutSurfacePrefs();
   applyFloatingButtonState();
+  applyPresentationButton();
 }
 
 function applyResolvedLocale(next: AppLocale): boolean {
@@ -682,6 +809,11 @@ function surfaceKindSummary(): string {
   return [...surfaces.entries()].map(([layerId, record]) => `${layerId}:${record.kind}`).join(",");
 }
 
+function popoutKindLabel(kind: string): string {
+  const key = `dom.settings.fields.dragOutPopoutOptions.${kind}`;
+  return hasKey(key) ? t(key) : kind;
+}
+
 // --- generated ids --------------------------------------------------------
 
 function newPaneOfKind(kind: PaneKind): Pane {
@@ -730,10 +862,11 @@ function afterChange(label: string): void {
 function refreshFromHistory(label: string, focusFloatingWindowId?: string): void {
   syncingDom = true;
   try {
-    handle.layout.update(history.doc);
+    updateLayoutFromHistory();
     floatingHandle?.update(history.floating);
     if (floatingHandle && floatingOpen) floatingHandle.element.hidden = false;
     syncFloatingMiniLayouts();
+    syncAppearanceFromDoc();
     lastCommand = label;
     renderStatus();
     renderLayers();
@@ -793,7 +926,7 @@ function restoreFocusIfLost(): void {
 function onLayoutCommand(command: LayoutCommand): void {
   if (!history.apply(command, describe(command))) return;
   lastCommand = describe(command);
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
   renderStatus();
   renderLayers();
   scheduleSave();
@@ -1082,7 +1215,7 @@ function syncFloatingLayoutMutation(label: string, focusWindowId?: string): void
   }
   syncingDom = true;
   try {
-    handle.layout.update(history.doc);
+    updateLayoutFromHistory();
     floatingHandle?.update(history.floating);
     syncFloatingMiniLayouts();
     lastCommand = label;
@@ -1424,104 +1557,73 @@ function togglePipeFlow(): void {
   commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
-function setShellEditorMode(next: ShellEditorMode): void {
-  if (shellEditorMode === next) return;
-  shellEditorMode = next;
-  saveShellEditorMode(shellEditorMode);
-  applyShellEditorButton();
-  lastCommand = `shell-editor · ${shellEditorMode}`;
-  renderStatus();
-  notify(t("demo.notifications.shellEditor", { mode: shellEditorMode }), "info");
+/** Persist a UI preference patch through the neutral history command. */
+function applyUiPatch(patch: Partial<UiPreferences>, label: string): boolean {
+  if (!history.apply({ type: "set-ui-preferences", patch }, label)) return false;
+  lastCommand = label;
+  syncingDom = true;
+  try {
+    updateLayoutFromHistory();
+    syncFloatingMiniLayouts();
+    syncAppearanceFromDoc();
+    refreshPreferencesControls();
+    renderStatus();
+    scheduleSave();
+  } finally {
+    syncingDom = false;
+  }
+  return true;
+}
+
+function setShellEditorMode(next: UiShellEditor): void {
+  if (uiPreferences().shellEditor === next) return;
+  if (!applyUiPatch({ shellEditor: next }, `shell-editor · ${next}`)) return;
+  notify(t("demo.notifications.shellEditor", { mode: next }), "info");
 }
 
 function cycleShellEditor(): void {
-  setShellEditorMode(shellEditorMode === "auto" ? "plain" : "auto");
+  setShellEditorMode(uiPreferences().shellEditor === "auto" ? "plain" : "auto");
 }
 
-function setThemeMode(next: ThemeMode): void {
-  themeMode = next;
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
-  } catch {
-    // ignore storage errors
-  }
-  if (handle) {
-    handle.controls.setTheme(themeMode);
-    for (const entry of floatingMiniLayouts.values()) {
-      entry.handle.controls.setTheme(themeMode);
-    }
-  } else {
-    const resolved = resolveDocumentTheme(themeMode);
-    applyDocumentTheme(resolved, themeMode);
-    refreshPreferencesControls();
-  }
+function setThemeMode(next: UiTheme): void {
+  if (uiPreferences().theme === next) return;
+  applyUiPatch({ theme: next }, `theme · ${next}`);
 }
 
 function cycleTheme(): void {
-  const index = THEME_ORDER.indexOf(themeMode);
+  const current = uiPreferences().theme;
+  const index = THEME_ORDER.indexOf(current);
   setThemeMode(THEME_ORDER[(index + 1) % THEME_ORDER.length]!);
 }
 
-function setDensityMode(next: DensityMode): void {
-  densityMode = next;
-  try {
-    window.localStorage.setItem(DENSITY_STORAGE_KEY, densityMode);
-  } catch {
-    // ignore storage errors
-  }
-  if (handle) {
-    handle.controls.setDensity(densityMode);
-    for (const entry of floatingMiniLayouts.values()) {
-      entry.handle.controls.setDensity(densityMode);
-    }
-  } else {
-    applyDocumentDensity(resolveDocumentDensity(densityMode), densityMode);
-    refreshPreferencesControls();
-  }
+function setDensityMode(next: UiDensity): void {
+  if (uiPreferences().density === next) return;
+  applyUiPatch({ density: next }, `density · ${next}`);
 }
 
 function cycleDensity(): void {
-  const index = DENSITY_ORDER.indexOf(densityMode);
+  const current = uiPreferences().density;
+  const index = DENSITY_ORDER.indexOf(current);
   setDensityMode(DENSITY_ORDER[(index + 1) % DENSITY_ORDER.length]!);
 }
 
-function setDragPreviewMode(next: DragPreviewMode): void {
-  dragPreviewMode = next;
-  try {
-    window.localStorage.setItem(DRAG_PREVIEW_STORAGE_KEY, dragPreviewMode);
-  } catch {
-    // ignore storage errors
-  }
-  handle?.controls.setDragPreview(dragPreviewMode);
-  for (const entry of floatingMiniLayouts.values()) {
-    entry.handle.controls.setDragPreview(dragPreviewMode);
-  }
-  applyDragPreviewButton();
-  lastCommand = `drag-preview · ${dragPreviewMode}`;
-  renderStatus();
+function setDragPreviewMode(next: UiDragPreview): void {
+  if (uiPreferences().dragPreview === next) return;
+  applyUiPatch({ dragPreview: next }, `drag-preview · ${next}`);
 }
 
 function cycleDragPreview(): void {
-  setDragPreviewMode(dragPreviewMode === "label" ? "element" : "label");
+  setDragPreviewMode(uiPreferences().dragPreview === "label" ? "element" : "label");
 }
 
 function setFlushLayout(next: boolean): void {
-  if (flushLayout === next) return;
-  flushLayout = next;
-  saveBooleanPreference(FLUSH_STORAGE_KEY, flushLayout);
-  applyLayoutSurfacePrefs();
-  handle?.layout.invalidate();
-  lastCommand = `layout-flush · ${flushLayout ? "on" : "off"}`;
-  renderStatus();
+  if (uiPreferences().flush === next) return;
+  applyUiPatch({ flush: next }, `layout-flush · ${next ? "on" : "off"}`);
 }
 
-function setAllowLayoutOverflow(next: boolean): void {
-  if (allowLayoutOverflow === next) return;
-  allowLayoutOverflow = next;
-  saveBooleanPreference(OVERFLOW_STORAGE_KEY, allowLayoutOverflow);
-  applyLayoutSurfacePrefs();
-  lastCommand = `layout-overflow · ${allowLayoutOverflow ? "visible" : "clip"}`;
-  renderStatus();
+function setFullPage(next: boolean): void {
+  if (uiPreferences().fullPage === next) return;
+  applyUiPatch({ fullPage: next }, `layout-full-page · ${next ? "on" : "off"}`);
 }
 
 function cycleGroupMeta(): void {
@@ -1591,10 +1693,13 @@ function redo(): void {
 function resetDemo(): void {
   closeAllSurfaces();
   const label = scenarioId === "code-graph" ? `reset · ${t("demo.status.boot.seed")}` : `reset · ${scenarioId} seed`;
-  // Factory reset is a regular undoable command (redo replays the seed doc).
-  const doc = scenarioSeed(scenarioId);
+  // Factory reset is a regular undoable command (redo replays the seed doc);
+  // UI preferences are host state on the doc and survive the reset.
+  const doc = preserveUiPreferences(scenarioSeed(scenarioId), history.doc);
   history.applyCombined([{ type: "reset-layout", doc }], orphanWindowCommands(doc, history.floating), label);
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
+  syncAppearanceFromDoc();
+  syncFloatingMiniLayouts();
   floatingHandle?.update(history.floating);
   lastCommand = label;
   renderStatus();
@@ -1639,10 +1744,15 @@ function switchScenario(next: ScenarioId): void {
     // ignore storage errors
   }
   closeAllSurfaces();
-  const seed = restoreWorkspace(scenarioSeed(scenarioId), history.floating);
+  const seed = restoreWorkspace(
+    preserveUiPreferences(scenarioSeed(scenarioId), history.doc),
+    history.floating,
+  );
   history.reset(seed.doc, seed.floating);
   floatingLayoutOrigins.clear();
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
+  syncFloatingMiniLayouts();
+  syncAppearanceFromDoc();
   floatingHandle?.update(history.floating);
   lastCommand = `scenario · ${scenarioId}`;
   renderStatus();
@@ -1654,61 +1764,11 @@ function switchScenario(next: ScenarioId): void {
   notify(t("demo.notifications.scenarioLoaded", { scenario: scenarioId }), "info");
 }
 
-function collectExportPreferences(): Record<string, unknown> {
-  return {
-    theme: themeMode,
-    density: densityMode,
-    dragPreview: dragPreviewMode,
-    shellEditor: shellEditorMode,
-    language: localePreference,
-    flush: flushLayout,
-    overflow: allowLayoutOverflow,
-  };
-}
-
-/** Copy/Export JSON: the pure LayoutDoc fields plus host preferences. */
+/** Copy/Export JSON: the pure LayoutDoc (including doc.ui) plus floating doc. */
 function exportJson(): string {
   const layout = JSON.parse(serialize(docForStorage())) as Record<string, unknown>;
-  layout.preferences = collectExportPreferences();
   layout.floating = JSON.parse(serializeFloatingDoc(history.floating)) as unknown;
   return JSON.stringify(layout);
-}
-
-function applyImportedPreferences(raw: unknown): string[] {
-  if (raw === undefined) return [];
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return ["preferences: expected an object"];
-  }
-  const prefs = raw as Record<string, unknown>;
-  const errors: string[] = [];
-  const pickEnum = <T extends string>(
-    key: string,
-    allowed: readonly T[],
-    apply: (value: T) => void,
-  ): void => {
-    const value = prefs[key];
-    if (value === undefined) return;
-    if (typeof value === "string" && allowed.includes(value as T)) apply(value as T);
-    else errors.push(`preferences.${key}: invalid value`);
-  };
-  pickEnum("theme", THEME_ORDER, setThemeMode);
-  pickEnum("density", DENSITY_ORDER, setDensityMode);
-  pickEnum("dragPreview", ["label", "element"] as const, (value) =>
-    setDragPreviewMode(value),
-  );
-  pickEnum("shellEditor", ["auto", "plain"] as const, (value) =>
-    setShellEditorMode(value),
-  );
-  pickEnum("language", LOCALE_PREFERENCES, (value) => setLocalePreference(value));
-  const pickBool = (key: string, apply: (value: boolean) => void): void => {
-    const value = prefs[key];
-    if (value === undefined) return;
-    if (typeof value === "boolean") apply(value);
-    else errors.push(`preferences.${key}: expected boolean`);
-  };
-  pickBool("flush", setFlushLayout);
-  pickBool("overflow", setAllowLayoutOverflow);
-  return errors;
 }
 
 async function copyJson(): Promise<void> {
@@ -1743,7 +1803,7 @@ function applyImport(rawInput: string): void {
     notify(t("demo.notifications.invalidLayout"), "warn");
     return;
   }
-  const { preferences: importedPreferences, floating, ...layout } = parsed;
+  const { floating, ...layout } = parsed;
   const { errors } = validate(layout);
   if (floating !== undefined) {
     errors.push(...validateFloatingDoc(floating).errors.map(error => `floating.${error}`));
@@ -1760,9 +1820,14 @@ function applyImport(rawInput: string): void {
   floatingEmptyState = null;
   floatingLayoutOrigins.clear();
   history.reset(next.doc, next.floating);
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
+  const importedUi = resolveUiPreferences(history.doc);
+  handle.controls.setTheme(importedUi.theme);
+  handle.controls.setDensity(importedUi.density);
+  handle.controls.setDragPreview(importedUi.dragPreview);
+  syncFloatingMiniLayouts();
+  syncAppearanceFromDoc();
   if (floatingOpen) ensureFloatingMounted();
-  errors.push(...applyImportedPreferences(importedPreferences));
   lastCommand = errors.length > 0 ? `import · repaired ${errors.length} issue(s)` : "import";
   renderStatus();
   renderLayers();
@@ -1809,13 +1874,16 @@ function focusLayer(layerId: LayerId): void {
   if (!layer) return;
   if (layer.detached) {
     const kind = surfaces.get(layerId)?.kind ?? "pop-out";
-    notify(t("demo.notifications.layerDetached", { layer: layerId, kind }), "warn");
+    notify(
+      t("demo.notifications.layerDetached", { layer: layerId, kind: popoutKindLabel(kind) }),
+      "warn",
+    );
     return;
   }
   const focused = history.apply({ type: "focus-layer", layerId });
   if (!focused) return;
   lastCommand = `focus-layer ${layerId}`;
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
   renderStatus();
   renderLayers();
   scheduleSave();
@@ -1837,18 +1905,61 @@ function refreshChrome(): void {
   scheduleSave();
 }
 
+const closingAutoSurfaces = new Set<LayerId>();
+
+/**
+ * Close a pop-out whose carrier was auto-removed by the same history batch.
+ * Delete the record first so `surface.close()` -> `onClose` never restores the
+ * branch; `set-layer-detached:false` dispatched during close is a no-op once
+ * the carrier layer is gone.
+ */
+function closeAutoClosedSurface(layerId: LayerId): void {
+  if (closingAutoSurfaces.has(layerId)) return;
+  const record = surfaces.get(layerId);
+  if (!record) return;
+  surfaces.delete(layerId);
+  const surface = record.surface;
+  if (!surface || surface.closed) return;
+  closingAutoSurfaces.add(layerId);
+  try {
+    surface.close();
+  } finally {
+    closingAutoSurfaces.delete(layerId);
+  }
+}
+
 /** Apply commands coming from a pop-out surface; main stays the source of truth. */
 function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
   if (!handle || commands.length === 0) return;
+  // Pre-simulate the whole batch so rejecting/no-op batches never acquire an
+  // auto-close removal; then append remove-layer for emptied auto-close carriers.
+  const base = applyCommands(history.doc, commands, DEMO_BOUNDS);
+  if (base.doc === history.doc) return;
+  const finalCommands: LayoutCommand[] = [...commands];
+  let simulated = base.doc;
+  const autoCloseLayerIds: LayerId[] = [];
+  for (const [layerId, record] of surfaces) {
+    if (!record.popout) continue;
+    if (!shouldAutoCloseCarrier(simulated, layerId)) continue;
+    const removeCommand: LayoutCommand = { type: "remove-layer", layerId };
+    const removal = applyCommands(simulated, [removeCommand], DEMO_BOUNDS);
+    if (removal.applied.length === 0) continue;
+    simulated = removal.doc;
+    finalCommands.push(removeCommand);
+    autoCloseLayerIds.push(layerId);
+  }
   const label =
-    commands.length === 1
-      ? describe(commands[0]!)
-      : commands.map((command) => describe(command)).join(" / ");
+    finalCommands.length === 1
+      ? describe(finalCommands[0]!)
+      : finalCommands.map((command) => describe(command)).join(" / ");
   const changed =
-    commands.length === 1
-      ? history.apply(commands[0]!, label)
-      : history.applyBatch(commands, label);
+    finalCommands.length === 1
+      ? history.apply(finalCommands[0]!, label)
+      : history.applyBatch(finalCommands, label);
   if (!changed) return;
+  for (const layerId of autoCloseLayerIds) {
+    if (getLayer(history.doc, layerId) === null) closeAutoClosedSurface(layerId);
+  }
   for (const command of commands) {
     if (command.type !== "set-layer-detached") continue;
     const record = surfaces.get(command.layerId);
@@ -1857,7 +1968,7 @@ function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
       if (command.detached) record.opened = true;
     }
   }
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
   lastCommand = label;
   refreshChrome();
 }
@@ -1910,13 +2021,13 @@ function rollbackPendingPopout(layerId: LayerId, record: SurfaceRecord): void {
     history.apply({ type: "focus-pane", paneId: previousPaneId });
   }
   lastCommand = `pop-out ${record.kind} rejected`;
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
   refreshChrome();
   emitHistoryEvent();
   if (previousPaneId && history.doc.nodes[previousPaneId]?.kind === "pane") {
     handle.controls.focusPane(previousPaneId);
   }
-  notify(t("demo.notifications.popoutDidNotOpen", { kind: record.kind }), "warn");
+  notify(t("demo.notifications.popoutDidNotOpen", { kind: popoutKindLabel(record.kind) }), "warn");
 }
 
 function restorePopoutRecord(layerId: LayerId, record: SurfaceRecord): void {
@@ -1932,7 +2043,7 @@ function restorePopoutRecord(layerId: LayerId, record: SurfaceRecord): void {
     return;
   }
   lastCommand = "pop-out · closed";
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
   refreshChrome();
   emitHistoryEvent();
   const restoredPane = activePaneIdOf(history.doc);
@@ -1940,6 +2051,7 @@ function restorePopoutRecord(layerId: LayerId, record: SurfaceRecord): void {
 }
 
 function handleSurfaceClosed(layerId: LayerId): void {
+  if (closingAutoSurfaces.has(layerId)) return;
   const record = surfaces.get(layerId);
   if (!record) return;
   if (record.popout) {
@@ -1956,13 +2068,14 @@ function handleSurfaceClosed(layerId: LayerId): void {
     return;
   }
   surfaces.delete(layerId);
-  if (record.kind !== "layer" && !record.opened) {
-    notify(t("demo.notifications.popoutDidNotOpen", { kind: record.kind }), "warn");
+  if (!record.opened) {
+    notify(t("demo.notifications.popoutDidNotOpen", { kind: popoutKindLabel(record.kind) }), "warn");
   }
   refreshChrome();
 }
 
 function closeSurface(layerId: LayerId): void {
+  if (closingAutoSurfaces.has(layerId)) return;
   const record = surfaces.get(layerId);
   if (!record) return;
   if (record.popout) {
@@ -1985,10 +2098,14 @@ function closeAllSurfaces(): void {
 }
 
 function popoutMountOptions() {
+  const reservedNodeIds = () => Object.keys(history.doc.nodes);
   return {
     geometry: { bounds: DEMO_BOUNDS },
-    appearance: { i18n, theme: themeMode, density: densityMode },
-    interaction: { ...INTERACTION, dragPreview: dragPreviewMode },
+    appearance: { i18n },
+    interaction: {
+      ...INTERACTION,
+      nativeDrag: { reservedNodeIds },
+    },
     callbacks: {
       onAddPane: ({ pipeId }: { pipeId: NodeId }) => addPaneToPipe(pipeId),
       onPipeRenameRequest: (pipeId: NodeId) => renamePipe(pipeId),
@@ -1999,14 +2116,233 @@ function popoutMountOptions() {
   };
 }
 
+interface PopoutMovePlan {
+  commands: LayoutCommand[];
+  label: string;
+}
+
+/**
+ * Shared plan for moving an existing node out of a detached pop-out carrier
+ * into the main document (native cross-window drop and pointer dock-back).
+ * Restores the original branch size/crossSize only for the top branch on the
+ * same flow axis; auto-closes an emptied carrier in the same history batch.
+ */
+function planPopoutNodeMove(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  nodeId: NodeId,
+  targetParentId: NodeId,
+  targetIndex: number,
+  restoreOriginSize: boolean,
+): PopoutMovePlan | null {
+  const record = surfaces.get(layerId);
+  const origin = record?.popout;
+  const node = getNode(doc, nodeId);
+  const targetParent = getPipe(doc, targetParentId);
+  if (!node || !targetParent) return null;
+  const moveCommand: LayoutCommand =
+    node.kind === "pane"
+      ? { type: "move-pane", paneId: node.id, parentId: targetParent.id, index: targetIndex }
+      : { type: "move-pipe", pipeId: node.id, parentId: targetParent.id, index: targetIndex };
+  const moveCheck = applyCommands(doc, [moveCommand], DEMO_BOUNDS);
+  if (moveCheck.applied.length === 0) return null;
+  const commands: LayoutCommand[] = [moveCommand];
+  if (restoreOriginSize && origin) {
+    const sameAxis = targetParent.flowAxis === origin.sourceParentFlowAxis;
+    if (sameAxis) {
+      commands.push({
+        type: "set-node-size",
+        nodeId: node.id,
+        size: origin.branchSize ?? null,
+      });
+      const cross = origin.branchCrossSize;
+      if (typeof cross === "number" && Number.isFinite(cross)) {
+        commands.push({
+          type: "resize-nodes",
+          sizes: [{ nodeId: node.id, crossSize: cross }],
+        });
+      }
+    }
+  }
+  const focusPaneId = node.kind === "pane" ? node.id : firstPaneInSubtree(doc, node.id);
+  if (focusPaneId) commands.push({ type: "focus-pane", paneId: focusPaneId });
+  const targetLayer = layerOfNode(doc, targetParent.id);
+  if (targetLayer && isLayerLive(targetLayer)) {
+    commands.push({ type: "focus-layer", layerId: targetLayer.id });
+  }
+  const afterMove = applyCommands(doc, commands, DEMO_BOUNDS).doc;
+  if (shouldAutoCloseCarrier(afterMove, layerId)) {
+    const removeCommand: LayoutCommand = { type: "remove-layer", layerId };
+    const removal = applyCommands(afterMove, [removeCommand], DEMO_BOUNDS);
+    if (removal.applied.length > 0) commands.push(removeCommand);
+  }
+  return { commands, label: describe(moveCommand) };
+}
+
+function commitPopoutMove(layerId: LayerId, plan: PopoutMovePlan): boolean {
+  if (!history.applyBatch(plan.commands, plan.label)) return false;
+  if (
+    plan.commands.some(
+      (command) => command.type === "remove-layer" && command.layerId === layerId,
+    ) &&
+    getLayer(history.doc, layerId) === null
+  ) {
+    closeAutoClosedSurface(layerId);
+  }
+  refreshFromHistory(plan.label);
+  emitHistoryEvent();
+  return true;
+}
+
+/**
+ * Native DnD drop from a detached pop-out carrier back onto the main layout:
+ * move the existing main-doc branch (preserving ids, no duplicate import) and
+ * auto-close the carrier when its root becomes empty and autoCloseEmpty is on.
+ * Returns false for external/cross-window drops so the DOM falls back to copy.
+ */
+function handleExternalBranchDrop(info: {
+  payload: BranchPayload;
+  target: { parentId: NodeId; index: number };
+  origin: NativeDragOrigin | null;
+}): boolean {
+  const { payload, target, origin } = info;
+  if (!origin) return false;
+  const doc = history.doc;
+  const record = surfaces.get(origin.layerId);
+  if (!record?.popout) return false;
+  const layer = getLayer(doc, origin.layerId);
+  if (!layer || layer.detached !== true) return false;
+  if (origin.nodeId !== payload.rootId) return false;
+  if (origin.kind !== payload.rootKind) return false;
+  const node = getNode(doc, origin.nodeId);
+  if (!node || node.kind !== payload.rootKind) return false;
+  if (layerOfNode(doc, origin.nodeId)?.id !== origin.layerId) return false;
+  const targetParent = getPipe(doc, target.parentId);
+  if (!targetParent) return false;
+  const plan = planPopoutNodeMove(
+    doc,
+    origin.layerId,
+    origin.nodeId,
+    targetParent.id,
+    target.index,
+    origin.nodeId === record.popout.branchId,
+  );
+  if (!plan) return false;
+  return commitPopoutMove(origin.layerId, plan);
+}
+
+/**
+ * Fallback dock slot in the active live layer: directly before the active
+ * pane (inside that pane's parent pipe), or the root pipe start when there is
+ * no valid active pane.
+ */
+function fallbackDockTarget(
+  doc: LayoutDoc,
+  liveLayer: Layer,
+  movingNodeId: NodeId,
+): { parentId: NodeId; index: number } | null {
+  const root = getPipe(doc, liveLayer.rootId);
+  if (!root) return null;
+  const activePaneId = liveLayer.activePaneId;
+  if (
+    activePaneId &&
+    activePaneId !== movingNodeId &&
+    doc.nodes[activePaneId]?.kind === "pane"
+  ) {
+    const position = findNodePosition(doc, activePaneId);
+    if (position) {
+      const parent = getPipe(doc, position.parentId);
+      const parentLayer = parent ? layerOfNode(doc, parent.id) : null;
+      if (
+        parent &&
+        parent.id !== movingNodeId &&
+        parentLayer?.id === liveLayer.id &&
+        isLayerLive(parentLayer)
+      ) {
+        return { parentId: parent.id, index: position.index };
+      }
+    }
+  }
+  return { parentId: root.id, index: 0 };
+}
+
+/**
+ * Pointer drag out of a pop-out surface (window/tab/PiP): dock the existing
+ * main-doc node back where it came from, or before the active pane in the
+ * active live layer when its original parent/source layer is gone.
+ */
+function handlePopoutDockRequest(info: {
+  layerId: LayerId;
+  nodeId: NodeId;
+  isPipe: boolean;
+}): boolean {
+  const { layerId, nodeId, isPipe } = info;
+  if (typeof nodeId !== "string" || nodeId.trim().length === 0) return false;
+  const doc = history.doc;
+  const record = surfaces.get(layerId);
+  const origin = record?.popout;
+  if (!record || !origin) return false;
+  const layer = getLayer(doc, layerId);
+  if (!layer || layer.detached !== true) return false;
+  const node = getNode(doc, nodeId);
+  if (!node) return false;
+  if (node.kind !== (isPipe ? "pipe" : "pane")) return false;
+  if (layerOfNode(doc, nodeId)?.id !== layerId) return false;
+
+  let targetParentId: NodeId | null = null;
+  let targetIndex = 0;
+  let restoreOriginSize = false;
+  if (nodeId === origin.branchId) {
+    const sourceLayer = getLayer(doc, origin.sourceLayerId);
+    const sourceParent =
+      sourceLayer && isLayerLive(sourceLayer)
+        ? getPipe(doc, origin.sourceParentId)
+        : null;
+    if (
+      sourceParent &&
+      layerOfNode(doc, sourceParent.id)?.id === origin.sourceLayerId
+    ) {
+      targetParentId = sourceParent.id;
+      targetIndex = Math.max(
+        0,
+        Math.min(Math.trunc(origin.sourceIndex), sourceParent.children.length),
+      );
+      restoreOriginSize = true;
+    }
+  }
+  if (targetParentId === null) {
+    const active = activeLayer(doc);
+    const liveLayer =
+      active && isLayerLive(active)
+        ? active
+        : [...doc.layers].reverse().find((item) => isLayerLive(item)) ?? null;
+    if (!liveLayer) return false;
+    const fallback = fallbackDockTarget(doc, liveLayer, nodeId);
+    if (!fallback) return false;
+    targetParentId = fallback.parentId;
+    targetIndex = fallback.index;
+  }
+  const plan = planPopoutNodeMove(
+    doc,
+    layerId,
+    nodeId,
+    targetParentId,
+    targetIndex,
+    restoreOriginSize,
+  );
+  if (!plan) return false;
+  return commitPopoutMove(layerId, plan);
+}
+
+function openCurrentPopout(): boolean {
+  const mode = resolveDragOutPopout(history.doc);
+  if (mode === "none") return false;
+  return openPopout(mode);
+}
+
 function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): boolean {
   const existing = [...surfaces.entries()].find(([, record]) => record.popout);
-  if (existing) {
-    const [existingLayerId, existingRecord] = existing;
-    const sameLayerToggle = kind === "layer" && existingRecord.kind === "layer";
-    closeSurface(existingLayerId);
-    if (sameLayerToggle) return true;
-  }
+  if (existing) closeSurface(existing[0]);
 
   const carrier = uniquePopoutLayerId(history.doc);
   const plan = planActiveRootBranchDetach(history.doc, {
@@ -2022,12 +2358,16 @@ function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): bo
   }
   const commands: LayoutCommand[] = [
     ...plan.commands,
-    ...(kind === "layer"
-      ? []
-      : [{ type: "focus-layer", layerId: origin.sourceLayerId } as LayoutCommand]),
+    { type: "focus-layer", layerId: origin.sourceLayerId } as LayoutCommand,
   ];
   if (!history.applyBatch(commands, `pop-out ${kind}`)) {
-    notify(t("demo.notifications.popoutFailed", { kind, message: "active branch not movable" }), "warn");
+    notify(
+      t("demo.notifications.popoutFailed", {
+        kind: popoutKindLabel(kind),
+        message: "active branch not movable",
+      }),
+      "warn",
+    );
     return false;
   }
   const rollbackEntry = history.entries.at(-1);
@@ -2035,20 +2375,14 @@ function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): bo
     kind,
     surface: null,
     detached: false,
-    opened: kind === "layer",
+    opened: false,
     popout: origin,
     ...(rollbackEntry ? { rollbackEntry } : {}),
     ...(previousActivePaneId !== undefined ? { previousActivePaneId } : {}),
   };
   surfaces.set(origin.carrierLayerId, record);
-  handle.layout.update(history.doc);
+  updateLayoutFromHistory();
   lastCommand = `open-surface ${kind}`;
-
-  if (kind === "layer") {
-    refreshChrome();
-    handle.controls.focusPane(activePaneId);
-    return true;
-  }
 
   try {
     const surface = openSurface(handle, {
@@ -2061,6 +2395,7 @@ function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): bo
         : {}),
       ...(kind === "window" ? { windowFeatures: "popup=yes,width=1040,height=720" } : {}),
       mount: popoutMountOptions(),
+      onDockRequest: handlePopoutDockRequest,
       onClose: () => handleSurfaceClosed(origin.carrierLayerId),
     });
     record.surface = surface;
@@ -2080,7 +2415,7 @@ function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): bo
     refreshChrome();
     notify(
       t("demo.notifications.popoutFailed", {
-        kind,
+        kind: popoutKindLabel(kind),
         message: error instanceof Error ? error.message : String(error),
       }),
       "warn",
@@ -2214,9 +2549,19 @@ const ACTIONS: readonly ToolbarAction[] = [
     enabled: () => Boolean(handle),
   },
   {
+    id: "print-preview",
+    label: "Print preview",
+    hint: "Toggle read-only document projection for preview and printing (runtime only)",
+    category: "View",
+    defaultKeys: actionKeys("print-preview"),
+    inKeys: false,
+    run: togglePrintPreview,
+    enabled: () => Boolean(handle),
+  },
+  {
     id: "copy",
     label: "Copy JSON",
-    hint: "Copy layout + preferences JSON to the clipboard",
+    hint: "Copy layout JSON (including doc.ui and floating windows) to the clipboard",
     category: "Layout",
     defaultKeys: actionKeys("copy"),
     run: () => void copyJson(),
@@ -2224,7 +2569,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "import",
     label: "Import",
-    hint: "Paste and load a layout JSON document (with preferences)",
+    hint: "Paste and load a layout JSON document",
     category: "Layout",
     defaultKeys: actionKeys("import"),
     run: () => openImportTab(),
@@ -2271,43 +2616,13 @@ const ACTIONS: readonly ToolbarAction[] = [
     run: toggleLayersPanel,
   },
   {
-    id: "popout-layer",
+    id: "popout",
     label: "Pop out",
-    hint: "Pop out the active root branch (drag-out default: PiP)",
+    hint: "Open the active root branch as a pop-out using the current mode",
     category: "Pop out",
-    defaultKeys: actionKeys("popout-layer"),
-    run: () => openPopout("layer"),
-    enabled: () => overlayExists(history.doc),
-  },
-  {
-    id: "popout-pip",
-    label: "PiP",
-    hint: "Pop out: overlay layer in a Document Picture-in-Picture window",
-    category: "Pop out",
-    defaultKeys: actionKeys("popout-pip"),
-    inKeys: false,
-    run: () => openPopout("pip"),
-    enabled: () => overlayExists(history.doc),
-  },
-  {
-    id: "popout-window",
-    label: "Window",
-    hint: "Pop out: overlay layer in a separate window (BroadcastChannel bridge)",
-    category: "Pop out",
-    defaultKeys: actionKeys("popout-window"),
-    inKeys: false,
-    run: () => openPopout("window"),
-    enabled: () => overlayExists(history.doc),
-  },
-  {
-    id: "popout-tab",
-    label: "Tab",
-    hint: "Pop out: overlay layer in a browser tab (BroadcastChannel bridge)",
-    category: "Pop out",
-    defaultKeys: actionKeys("popout-tab"),
-    inKeys: false,
-    run: () => openPopout("tab"),
-    enabled: () => overlayExists(history.doc),
+    defaultKeys: actionKeys("popout"),
+    run: openCurrentPopout,
+    enabled: () => resolveDragOutPopout(history.doc) !== "none",
   },
   {
     id: "toggle-floating",
@@ -2352,6 +2667,15 @@ const ACTIONS: readonly ToolbarAction[] = [
     defaultKeys: actionKeys("drag-preview"),
     inKeys: false,
     run: cycleDragPreview,
+  },
+  {
+    id: "drag-backend",
+    label: "Drag: Auto",
+    hint: "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (global document property, stored in layout JSON and undoable). Auto resolves by environment: Chromium mobile → Pointer Events (Chromium issue 363930156), other environments → native DnD.",
+    category: "View",
+    defaultKeys: actionKeys("drag-backend"),
+    inKeys: false,
+    run: cycleDragBackend,
   },
   {
     id: "shell-editor",
@@ -2444,11 +2768,12 @@ function useToolbarGroup(name: string): HTMLElement {
   return group;
 }
 
-function addToolLabel(text: string): void {
+function addToolLabel(text: string): HTMLElement {
   const label = document.createElement("span");
   label.className = "tool-label";
   label.textContent = text;
   toolbarHost.append(label);
+  return label;
 }
 
 function addButton(id: string): HTMLButtonElement {
@@ -2467,11 +2792,38 @@ function addButton(id: string): HTMLButtonElement {
 }
 
 function actionLabel(action: ToolbarAction): string {
+  if (action.id === "popout") {
+    const mode = resolveDragOutPopout(history.doc);
+    return tx(`demo.toolbar.actions.popout.modes.${mode}.label`, action.label);
+  }
+  if (action.id === "print-preview" && presentationMode === "document") {
+    return tx("demo.toolbar.actions.print-preview.exitLabel", "Exit preview");
+  }
   return tx(`demo.toolbar.actions.${action.id}.label`, action.label);
 }
 
 function actionHint(action: ToolbarAction): string {
+  if (action.id === "popout") {
+    const mode = resolveDragOutPopout(history.doc);
+    const key = `demo.toolbar.actions.popout.modes.${mode}.hint`;
+    if (hasKey(key)) return t(key);
+    return tx("demo.toolbar.actions.popout.hint", action.hint, {
+      mode: popoutKindLabel(mode),
+    });
+  }
+  if (action.id === "print-preview" && presentationMode === "document") {
+    return tx("demo.toolbar.actions.print-preview.exitHint", action.hint);
+  }
   return tx(`demo.toolbar.actions.${action.id}.hint`, action.hint);
+}
+
+function refreshPopoutActionButton(): void {
+  const action = actionById.get("popout");
+  const button = actionButtons.get("popout");
+  if (!action || !button) return;
+  button.title = actionHint(action);
+  button.textContent = actionLabel(action);
+  button.disabled = action.enabled ? !action.enabled() : false;
 }
 
 function actionCategory(action: ToolbarAction): string {
@@ -2580,6 +2932,7 @@ function buildToolbar(): void {
   themeButton = addButton("theme");
   densityButton = addButton("density");
   addButton("drag-preview");
+  dragBackendButton = addButton("drag-backend");
   addButton("shell-editor");
 
   useToolbarGroup("layout");
@@ -2637,18 +2990,23 @@ function buildToolbar(): void {
 
   addButton("copy");
 
-  useToolbarGroup("popout");
-  addToolLabel(t("demo.toolbar.popOutLabel"));
-  addButton("popout-layer");
-  addButton("popout-pip");
-  addButton("popout-window");
-  addButton("popout-tab");
+  useToolbarGroup("floating");
   addButton("floating-windows");
 
+  useToolbarGroup("popout");
+  popOutLabelEl = addToolLabel(t("demo.toolbar.popOutLabel"));
+  addButton("popout");
+
+  useToolbarGroup("presentation");
+  addButton("print-preview");
+
   dragPreviewButton = actionButtons.get("drag-preview") ?? null;
+  dragBackendButton = actionButtons.get("drag-backend") ?? null;
   shellEditorButton = actionButtons.get("shell-editor") ?? null;
   applyDragPreviewButton();
+  applyDragBackendButton();
   applyShellEditorButton();
+  applyPresentationButton();
 }
 
 // --- layers panel ---------------------------------------------------------
@@ -2749,8 +3107,11 @@ function renderStatus(): void {
   }
 
   applyDragPreviewButton();
+  applyDragBackendButton();
   applyShellEditorButton();
   applyFloatingButtonState();
+  refreshPopoutActionButton();
+  applyPresentationButton();
 
   if (sizeSelect) {
     const target = sizeTargetOf(doc);
@@ -2893,16 +3254,47 @@ function hideChip(): void {
 
 let helpReturnFocus: HTMLElement | null = null;
 
+/** Show Help as its own manual top-layer popover so fullPage cannot cover it. */
+function openHelpTopLayer(): void {
+  try {
+    if (typeof helpEl.showPopover === "function") {
+      if (helpEl.getAttribute("popover") !== "manual") helpEl.setAttribute("popover", "manual");
+      helpEl.showPopover();
+      return;
+    }
+  } catch {
+    // Fall through to the fixed overlay fallback without the popover attribute.
+  }
+  helpEl.removeAttribute("popover");
+}
+
+function closeHelpTopLayer(): void {
+  try {
+    if (
+      typeof helpEl.hidePopover === "function" &&
+      helpEl.hasAttribute("popover") &&
+      helpEl.matches(":popover-open")
+    ) {
+      helpEl.hidePopover();
+    }
+  } catch {
+    // ignore close failures; the attribute is removed below regardless
+  }
+  helpEl.removeAttribute("popover");
+}
+
 function toggleHelp(): void {
   const opening = helpEl.hidden;
   if (opening) {
     helpReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }
-  helpEl.hidden = !opening;
-  need("#app").inert = opening;
-  if (opening) {
+    helpEl.hidden = false;
+    need("#app").inert = true;
+    openHelpTopLayer();
     helpCloseEl.focus();
   } else {
+    closeHelpTopLayer();
+    helpEl.hidden = true;
+    need("#app").inert = false;
     const returnFocus = helpReturnFocus;
     helpReturnFocus = null;
     // Restoring focus into a stale background pane would fire focusin and
@@ -2934,7 +3326,7 @@ function openImportTab(draft?: string): void {
   openRootSettingsTab("import");
 }
 
-/** Live controls for demo root Preferences tab (kept out of LayoutDoc). */
+/** Live controls for demo root Preferences tab (values live in LayoutDoc.ui). */
 const preferenceControls: Array<() => void> = [];
 
 function refreshPreferencesControls(): void {
@@ -2943,15 +3335,6 @@ function refreshPreferencesControls(): void {
 
 function renderHostPreferences(slot: HTMLElement): () => void {
   const registered: Array<() => void> = [];
-  const panel = div("host-preferences-panel preferences-panel");
-  const heading = document.createElement("h3");
-  heading.className = "preferences-heading";
-  heading.textContent = t("demo.preferences.heading");
-  const note = document.createElement("p");
-  note.className = "muted preferences-note";
-  note.textContent = t("demo.preferences.note");
-  panel.append(heading, note);
-
   const selectRow = (
     key: string,
     labelKey: string,
@@ -2960,15 +3343,13 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     onChange: (value: string) => void,
     hintKey?: string,
   ): void => {
-    const label = document.createElement("label");
-    label.className = "preference-row";
+    const field = document.createElement("label");
+    field.className = "nl-pipe-settings-field";
     const caption = document.createElement("span");
-    caption.className = "preference-label";
-    caption.textContent = t(labelKey);
+    caption.className = "nl-pipe-settings-field-label";
     const select = document.createElement("select");
-    select.className = "preference-select";
+    select.className = "nl-pipe-settings-field-control";
     select.dataset.preference = key;
-    select.setAttribute("aria-label", t(labelKey));
     for (const option of options) {
       const node = document.createElement("option");
       node.value = option.value;
@@ -2976,16 +3357,17 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     }
     const refresh = (): void => {
       caption.textContent = t(labelKey);
+      select.setAttribute("aria-label", t(labelKey));
       for (const node of Array.from(select.options)) {
         const option = options.find((item) => item.value === node.value);
         if (option) node.textContent = option.label();
       }
       select.value = current();
-      if (hintKey) label.title = t(hintKey);
+      if (hintKey) field.title = t(hintKey);
     };
     select.addEventListener("change", () => onChange(select.value));
-    label.append(caption, select);
-    panel.appendChild(label);
+    field.append(caption, select);
+    slot.appendChild(field);
     preferenceControls.push(refresh);
     registered.push(refresh);
     refresh();
@@ -2998,9 +3380,9 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       value,
       label: () => t(`demo.themes.${value}`),
     })),
-    () => themeMode,
+    () => uiPreferences().theme,
     (value) => {
-      if (THEME_ORDER.includes(value as ThemeMode)) setThemeMode(value as ThemeMode);
+      if (THEME_ORDER.includes(value as UiTheme)) setThemeMode(value as UiTheme);
     },
   );
   selectRow(
@@ -3010,11 +3392,12 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       value,
       label: () => t(`demo.density.${value}`),
     })),
-    () => densityMode,
+    () => uiPreferences().density,
     (value) => {
-      if (DENSITY_ORDER.includes(value as DensityMode)) setDensityMode(value as DensityMode);
+      if (DENSITY_ORDER.includes(value as UiDensity)) setDensityMode(value as UiDensity);
     },
   );
+
   const radioRow = (
     key: string,
     labelKey: string,
@@ -3023,12 +3406,12 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     onChange: (value: string) => void,
     hintKey?: string,
   ): void => {
-    const row = document.createElement("div");
-    row.className = "preference-row preference-radio-row";
+    const field = document.createElement("div");
+    field.className = "nl-pipe-settings-field";
     const caption = document.createElement("span");
-    caption.className = "preference-label";
+    caption.className = "nl-pipe-settings-field-label";
     const group = document.createElement("div");
-    group.className = "nl-pipe-settings-radio-group preference-radio-group";
+    group.className = "nl-pipe-settings-radio-group";
     group.setAttribute("role", "radiogroup");
     const name = `demo-preference-${key}`;
     const choices = options.map((option) => {
@@ -3056,10 +3439,10 @@ function renderHostPreferences(slot: HTMLElement): () => void {
         choice.text.textContent = choice.option.label();
         choice.input.checked = current() === choice.option.value;
       }
-      if (hintKey) row.title = t(hintKey);
+      if (hintKey) field.title = t(hintKey);
     };
-    row.append(caption, group);
-    panel.appendChild(row);
+    field.append(caption, group);
+    slot.appendChild(field);
     preferenceControls.push(refresh);
     registered.push(refresh);
     refresh();
@@ -3072,7 +3455,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       { value: "label", label: () => t("demo.preferences.dragLabel") },
       { value: "element", label: () => t("demo.preferences.dragElement") },
     ],
-    () => dragPreviewMode,
+    () => uiPreferences().dragPreview,
     (value) => setDragPreviewMode(value === "element" ? "element" : "label"),
   );
   radioRow(
@@ -3082,7 +3465,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       { value: "auto", label: () => t("demo.shellEditor.codeMirror") },
       { value: "plain", label: () => t("demo.shellEditor.plain") },
     ],
-    () => shellEditorMode,
+    () => uiPreferences().shellEditor,
     (value) => setShellEditorMode(value === "plain" ? "plain" : "auto"),
   );
   selectRow(
@@ -3105,12 +3488,13 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     current: () => boolean,
     onChange: (value: boolean) => void,
   ): void => {
-    const label = document.createElement("label");
-    label.className = "preference-row preference-toggle";
+    const field = document.createElement("label");
+    field.className = "nl-pipe-settings-field preference-toggle";
     const caption = document.createElement("span");
-    caption.className = "preference-label";
+    caption.className = "nl-pipe-settings-field-label";
     const input = document.createElement("input");
     input.type = "checkbox";
+    input.className = "nl-pipe-settings-check";
     input.dataset.preference = key;
     input.setAttribute("role", "switch");
     const refresh = (): void => {
@@ -3118,14 +3502,14 @@ function renderHostPreferences(slot: HTMLElement): () => void {
       input.checked = current();
       input.setAttribute("aria-label", t(labelKey));
       input.setAttribute("aria-checked", input.checked ? "true" : "false");
-      label.title = t(hintKey);
+      field.title = t(hintKey);
     };
     input.addEventListener("change", () => {
       input.setAttribute("aria-checked", input.checked ? "true" : "false");
       onChange(input.checked);
     });
-    label.append(caption, input);
-    panel.appendChild(label);
+    field.append(caption, input);
+    slot.appendChild(field);
     preferenceControls.push(refresh);
     registered.push(refresh);
     refresh();
@@ -3135,18 +3519,17 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     "flush",
     "demo.preferences.flush",
     "demo.preferences.flushHint",
-    () => flushLayout,
+    () => uiPreferences().flush,
     (value) => setFlushLayout(value),
   );
   toggleRow(
-    "overflow",
-    "demo.preferences.overflow",
-    "demo.preferences.overflowHint",
-    () => allowLayoutOverflow,
-    (value) => setAllowLayoutOverflow(value),
+    "fullPage",
+    "demo.preferences.fullPage",
+    "demo.preferences.fullPageHint",
+    () => uiPreferences().fullPage,
+    (value) => setFullPage(value),
   );
 
-  slot.appendChild(panel);
   return () => {
     for (const refresh of registered) {
       const index = preferenceControls.indexOf(refresh);
@@ -3265,7 +3648,7 @@ const demoHooks = createDemoPaneHooks({
   shellStore: shellStateStore,
   shellHost: demoShellHost,
   loadEditor: loadCodeMirrorEditor,
-  shouldLoadEditor: () => shellEditorMode === "auto",
+  shouldLoadEditor: () => uiPreferences().shellEditor === "auto",
   closePane: (paneId) => {
     commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
   },
@@ -3284,18 +3667,23 @@ handle = mountLayout(layoutEl, {
   geometry: { bounds: DEMO_BOUNDS },
   appearance: {
     i18n,
-    theme: themeMode,
-    density: densityMode,
   },
   // The demo shortcut registry owns the configurable exclusive-input toggle
   // (Keys panel); disable the adapter's built-in default on the main window.
-  interaction: { ...INTERACTION, exclusiveShortcut: null },
+  interaction: {
+    ...INTERACTION,
+    exclusiveShortcut: null,
+    nativeDrag: { onExternalDrop: handleExternalBranchDrop },
+  },
   callbacks: {
     onThemeChange(theme, mode) {
       applyDocumentTheme(theme, mode);
     },
     onDensityChange(density, mode) {
       applyDocumentDensity(density, mode);
+    },
+    onPresentationChange(mode) {
+      syncPresentationChrome(mode);
     },
     onCommand: onLayoutCommand,
     onFocus() {
@@ -3405,8 +3793,12 @@ const onLayoutOwnershipStart = (event: Event): void => {
 handle.element.addEventListener("pointerdown", onLayoutOwnershipStart, true);
 handle.element.addEventListener("focusin", onLayoutOwnershipStart, true);
 
-handle.layout.onUpdate(() => emitHistoryEvent());
+handle.layout.onUpdate(() => {
+  emitHistoryEvent();
+  refreshPopoutActionButton();
+});
 applyDragPreviewButton();
+applyDragBackendButton();
 applyShellEditorButton();
 
 // Host layers panel lives at the top of the niri layout root (above every layer)
@@ -3415,6 +3807,7 @@ layoutEl.appendChild(layersEl);
 
 // NO PANES: clicking empty layout space adds a pane immediately.
 layoutEl.addEventListener("click", (event) => {
+  if (presentationMode === "document") return;
   if (event.defaultPrevented || event.button !== 0) return;
   const doc = history.doc;
   const layer = activeLayerOf(doc);
@@ -3675,6 +4068,7 @@ window.addEventListener(
 window.addEventListener(
   "keydown",
   (event) => {
+    if (presentationMode === "document") return;
     if (isTypingTarget(event.target)) return;
     const actionId = shortcuts.match(event);
     if (!actionId) return;
@@ -3716,6 +4110,7 @@ window.addEventListener(
 );
 
 window.addEventListener("keydown", (event) => {
+  if (presentationMode === "document") return;
   if (event.key === "Escape") {
     if (!helpEl.hidden) {
       toggleHelp();
@@ -3764,6 +4159,12 @@ declare global {
       toggleFloating(nodeId?: string): boolean;
       surface(): string;
       scenario(): string;
+      dragBackend(): DragBackendKind;
+      dragBackendPreference(): DocDragBackend;
+      dragBackendDefault(): DragBackendKind;
+      setDragBackend(kind: DocDragBackend): void;
+      presentation(): PresentationMode;
+      setPresentation(mode: PresentationMode): void;
     };
   }
 }
@@ -3786,6 +4187,18 @@ window.__niriDemo = {
   toggleFloating: (nodeId?: string) => toggleFloatingNode(nodeId),
   surface: () => surfaceKindSummary(),
   scenario: () => scenarioId,
+  dragBackend: () => effectiveDragBackend(),
+  dragBackendPreference: () => resolveDragBackend(history.doc),
+  dragBackendDefault: () => selectDragBackendForEnvironment(),
+  setDragBackend: (kind: DocDragBackend) => {
+    if (!isDocDragBackend(kind)) return;
+    setDragBackendPreference(kind, { notify: true });
+  },
+  presentation: () => presentationMode,
+  setPresentation: (mode: PresentationMode) => {
+    if (mode !== "layout" && mode !== "document") return;
+    setPresentationMode(mode, { notify: false });
+  },
 };
 
 // --- first paint ----------------------------------------------------------

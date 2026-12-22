@@ -8,6 +8,7 @@
 import type {
   CrossSize,
   DefaultLength,
+  DocDragBackend,
   DragOutPopoutAction,
   InputPriority,
   Layer,
@@ -19,8 +20,16 @@ import type {
   Size,
   StripPosition,
   TitleDoubleClickAction,
+  UiPreferences,
+  UiPreferenceKey,
 } from "./doc.ts";
-import { DEFAULT_INPUT_PRIORITY, isInputPriority, sameInputPriority } from "./doc.ts";
+import {
+  DEFAULT_INPUT_PRIORITY,
+  UI_PREFERENCE_KEYS,
+  isInputPriority,
+  sameInputPriority,
+  uiPreferenceValidationError,
+} from "./doc.ts";
 
 export type SchemaFieldKind =
   | "string"
@@ -31,6 +40,7 @@ export type SchemaFieldKind =
   | "flowAxis"
   | "children"
   | "flow"
+  | "autoCloseEmpty"
   | "label"
   | "color"
   | "gap"
@@ -45,14 +55,19 @@ export type SchemaFieldKind =
   | "resizeMode"
   | "titleDoubleClick"
   | "dragOutPopout"
+  | "dragBackend"
   | "singleTabsBar"
   | "duration"
-  | "inputPriority";
+  | "inputPriority"
+  | "uiPreferences";
 
 export interface SchemaField {
   readonly key: string;
   readonly kind: SchemaFieldKind;
 }
+
+/** Special density-aware root gap token accepted by `gap` traits. */
+export const LAYOUT_GAP_TOKEN = "var(--layout-gap)";
 
 /** True for a valid `maxLength` CSS length token (never `"none"`/`""`). */
 export function isMaxLengthValue(value: unknown): value is string {
@@ -60,6 +75,13 @@ export function isMaxLengthValue(value: unknown): value is string {
   return /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:%|px|vw|vh|vmin|vmax|cqmin|cqmax|dvw|dvh|svw|svh|lvw|lvh))$/.test(
     value,
   );
+}
+
+/** True for a valid pipe gap: non-negative finite px or CSS length token. */
+export function isGapValue(value: unknown): value is number | string {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0;
+  if (typeof value !== "string") return false;
+  return value === LAYOUT_GAP_TOKEN || isMaxLengthValue(value);
 }
 
 const isFiniteNonNegative = (value: unknown): value is number =>
@@ -90,10 +112,12 @@ export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
   { key: "resizeMode", kind: "resizeMode" },
   { key: "titleDoubleClick", kind: "titleDoubleClick" },
   { key: "dragOutPopout", kind: "dragOutPopout" },
+  { key: "dragBackend", kind: "dragBackend" },
   { key: "singleTabsBar", kind: "singleTabsBar" },
   { key: "doubleClickInterval", kind: "duration" },
   { key: "longPressDuration", kind: "duration" },
   { key: "inputPriority", kind: "inputPriority" },
+  { key: "ui", kind: "uiPreferences" },
 ];
 
 /** Layer fields other than the structural id/rootId traversal keys. */
@@ -133,6 +157,7 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "defaultLength", kind: "defaultLength" },
   { key: "minLength", kind: "minLength" },
   { key: "newPaneType", kind: "newPaneType" },
+  { key: "autoCloseEmpty", kind: "autoCloseEmpty" },
 ];
 
 /** Fields that are valid only on a LayoutDoc (rejected on node objects). */
@@ -140,10 +165,12 @@ export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = [
   "resizeMode",
   "titleDoubleClick",
   "dragOutPopout",
+  "dragBackend",
   "singleTabsBar",
   "doubleClickInterval",
   "longPressDuration",
   "inputPriority",
+  "ui",
 ] as const;
 
 /** Error message suffix for a field value, or null when accepted. */
@@ -180,14 +207,18 @@ export function fieldValidationError(
     }
     case "flow":
       return isFlow(value) ? null : 'expected "scroll" | "tabs" | null';
+    case "autoCloseEmpty":
+      return value === undefined || value === null || typeof value === "boolean"
+        ? null
+        : "expected boolean or null";
     case "label":
       return typeof value === "string" && value.length > 0
         ? null
         : "expected a non-empty pipe name";
     case "gap":
-      return value === undefined || value === null || isFiniteNonNegative(value)
+      return value === undefined || value === null || isGapValue(value)
         ? null
-        : "expected a non-negative finite number or null";
+        : "expected a non-negative finite number, CSS length, or null";
     case "stripPosition":
       return value === undefined || value === null || isStripPosition(value)
         ? null
@@ -224,12 +255,18 @@ export function fieldValidationError(
     case "dragOutPopout":
       return value === undefined ||
         value === "none" ||
-        value === "layer" ||
         value === "pip" ||
         value === "window" ||
         value === "tab"
         ? null
-        : 'expected "none" | "layer" | "pip" | "window" | "tab"';
+        : 'expected "none" | "pip" | "window" | "tab"';
+    case "dragBackend":
+      return value === undefined ||
+        value === "auto" ||
+        value === "pointer" ||
+        value === "native"
+        ? null
+        : 'expected "auto" | "pointer" | "native"';
     case "singleTabsBar":
       return value === undefined || typeof value === "boolean" ? null : "expected boolean";
     case "duration":
@@ -241,7 +278,44 @@ export function fieldValidationError(
       return value === undefined || isInputPriority(value)
         ? null
         : 'expected { shortcuts, gestures } orders of "layout" | "host" | "pane"';
+    case "uiPreferences":
+      return value === undefined || isRecord(value) ? null : "expected an object";
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Validate the optional `ui` preference object and report `ui.<key>` paths. */
+export function validateUiPreferencesField(
+  value: unknown,
+  errors: string[],
+  pathPrefix = "ui",
+): void {
+  if (value === undefined) return;
+  if (!isRecord(value)) {
+    errors.push(`${pathPrefix}: expected an object`);
+    return;
+  }
+  for (const key of UI_PREFERENCE_KEYS) {
+    if (value[key] === undefined) continue;
+    const reason = uiPreferenceValidationError(key as UiPreferenceKey, value[key]);
+    if (reason) errors.push(`${pathPrefix}.${key}: ${reason}`);
+  }
+}
+
+/** Sanitize `ui` preferences: keep valid known fields in stable key order. */
+export function sanitizeUiPreferences(value: unknown): UiPreferences | undefined {
+  if (!isRecord(value)) return undefined;
+  const out: UiPreferences = {};
+  for (const key of UI_PREFERENCE_KEYS) {
+    const item = value[key];
+    if (item === undefined) continue;
+    if (uiPreferenceValidationError(key, item) !== null) continue;
+    (out as Record<string, unknown>)[key] = item;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** Path-prefixed error for validate, matching the historical wording. */
@@ -280,6 +354,10 @@ export function validateChildrenField(
 /** Validate the document-level global fields. */
 export function validateDocGlobalFields(doc: Record<string, unknown>, errors: string[]): void {
   for (const field of DOC_GLOBAL_FIELDS) {
+    if (field.kind === "uiPreferences") {
+      validateUiPreferencesField(doc[field.key], errors);
+      continue;
+    }
     const error = fieldError(field, field.key, doc[field.key]);
     if (error) errors.push(error);
   }
@@ -307,10 +385,12 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
         : [];
     case "flow":
       return isFlow(value) ? value : undefined;
+    case "autoCloseEmpty":
+      return value === null || typeof value === "boolean" ? value : undefined;
     case "label":
       return typeof value === "string" && value.length > 0 ? value : undefined;
     case "gap":
-      return value === null || isFiniteNonNegative(value) ? value : undefined;
+      return value === null || isGapValue(value) ? value : undefined;
     case "stripPosition":
       return value === null || isStripPosition(value) ? value : undefined;
     case "maxLength":
@@ -333,10 +413,13 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return value === "niri" || value === "web" || value === "screen" ? value : undefined;
     case "dragOutPopout":
       return value === "none" ||
-        value === "layer" ||
         value === "pip" ||
         value === "window" ||
         value === "tab"
+        ? value
+        : undefined;
+    case "dragBackend":
+      return value === "auto" || value === "pointer" || value === "native"
         ? value
         : undefined;
     case "singleTabsBar":
@@ -352,6 +435,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
             gestures: [...value.gestures],
           }
         : undefined;
+    case "uiPreferences":
+      return sanitizeUiPreferences(value);
   }
 }
 
@@ -459,29 +544,35 @@ export function pickDocGlobalFields(
     resizeMode?: ResizeMode | undefined;
     titleDoubleClick?: TitleDoubleClickAction | undefined;
     dragOutPopout?: DragOutPopoutAction | undefined;
+    dragBackend?: DocDragBackend | undefined;
     singleTabsBar?: boolean | undefined;
     doubleClickInterval?: number | undefined;
     longPressDuration?: number | undefined;
     inputPriority?: InputPriority | undefined;
+    ui?: UiPreferences | undefined;
   },
   mode: "storage" | "create",
 ): {
   resizeMode?: ResizeMode;
   titleDoubleClick?: TitleDoubleClickAction;
   dragOutPopout?: DragOutPopoutAction;
+  dragBackend?: DocDragBackend;
   singleTabsBar?: boolean;
   doubleClickInterval?: number;
   longPressDuration?: number;
   inputPriority?: InputPriority;
+  ui?: UiPreferences;
 } {
   const out: {
     resizeMode?: ResizeMode;
     titleDoubleClick?: TitleDoubleClickAction;
     dragOutPopout?: DragOutPopoutAction;
+    dragBackend?: DocDragBackend;
     singleTabsBar?: boolean;
     doubleClickInterval?: number;
     longPressDuration?: number;
     inputPriority?: InputPriority;
+    ui?: UiPreferences;
   } = {};
   if (raw.resizeMode === "resize" || (mode === "storage" && raw.resizeMode === "extend")) {
     out.resizeMode = raw.resizeMode;
@@ -495,11 +586,13 @@ export function pickDocGlobalFields(
   }
   if (
     raw.dragOutPopout === "none" ||
-    raw.dragOutPopout === "layer" ||
     raw.dragOutPopout === "window" ||
     raw.dragOutPopout === "tab"
   ) {
     out.dragOutPopout = raw.dragOutPopout;
+  }
+  if (raw.dragBackend === "pointer" || raw.dragBackend === "native") {
+    out.dragBackend = raw.dragBackend;
   }
   if (raw.singleTabsBar === true || (mode === "storage" && raw.singleTabsBar === false)) {
     out.singleTabsBar = raw.singleTabsBar;
@@ -532,5 +625,7 @@ export function pickDocGlobalFields(
   ) {
     // Invalid input fields were already dropped by repair/validate.
   }
+  const ui = sanitizeUiPreferences(raw.ui);
+  if (ui !== undefined) out.ui = ui;
   return out;
 }

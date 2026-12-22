@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { resolveChromiumExecutable } from "./chromium.ts";
+import { ANDROID_CHROME_USER_AGENT } from "./e2e/testEnv.ts";
 
 const chromiumExecutable = resolveChromiumExecutable();
 
@@ -21,6 +22,10 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 900 },
+        // Default tests exercise the Chromium-mobile pointer backend; desktop
+        // Chrome/native-default coverage uses explicit contexts in
+        // drag-backend-default.spec.ts.
+        userAgent: ANDROID_CHROME_USER_AGENT,
         ...(chromiumExecutable ? { launchOptions: { executablePath: chromiumExecutable } } : {}),
       },
     },

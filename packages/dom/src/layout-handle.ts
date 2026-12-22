@@ -13,8 +13,11 @@ import type {
   PipeParts,
 } from "./mount-options.ts";
 import type { DensityMode, DensityName, ThemeMode, ThemeName } from "./styles.ts";
+import type { DragBackendKind } from "./dnd/types.ts";
 
 export type FillMode = "niri" | "web";
+
+export type PresentationMode = "layout" | "document";
 
 export interface FillState {
   nodeId: NodeId;
@@ -56,10 +59,21 @@ export interface LayoutDomHandle {
 export interface LayoutControlsHandle {
   /** Host-exclusive predicate resolved for a pane (single source of truth). */
   isPaneExclusive(paneId: PaneId): boolean;
+  /**
+   * Runtime presentation projection: interactive layout vs read-only
+   * document/print flow. Browser beforeprint/afterprint automatically enters
+   * document projection and restores the previous mode; actual switches fire
+   * `MountCallbacks.onPresentationChange`.
+   */
+  setPresentation(mode: PresentationMode): void;
+  readonly presentation: PresentationMode;
   /** Toggle the optional visible splitter bars (same as `showSplitters`). */
   setShowSplitters(visible: boolean): void;
   /** Switch drag preview between compact label chip and whole-DOM clone. */
   setDragPreview(mode: "label" | "element"): void;
+  /** Switch drag backend (pointer default; native HTML5 DnD for mouse). */
+  setDragBackend(kind: DragBackendKind): void;
+  readonly dragBackend: DragBackendKind;
   /** Runtime exclusive input mode: layout shortcuts/gestures yield to the active pane. */
   setInputExclusive(enabled: boolean): void;
   toggleInputExclusive(): void;

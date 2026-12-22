@@ -1,11 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
+import { setPopoutMode } from "./helpers.ts";
 
 /**
  * v0.1.0 interaction coverage for the DOM adapter + pop-out surfaces: pane drag
  * between pipes (ghost + drop indicator), splitter resize, Escape cancellation,
  * native wheel scrolling, corrupt
  * storage, reload persistence (including detached-layer recovery) and all
- * four pop-out forms.
+ * pop-out surfaces.
  */
 
 const WORKBENCH = '.nl-layer[data-layer-id="workbench"]';
@@ -285,9 +286,10 @@ test("pop-out window: targets the active pane/pipe branch, bridges focus, and re
   const before = await snapshot(page);
   expect(before.children.root).toContain("pipe-graph");
 
+  await setPopoutMode(page, "window");
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
-    page.locator('#actions button[data-action="popout-window"]').click(),
+    page.locator('#actions button[data-action="popout"]').click(),
   ]);
   const popupErrors: string[] = [];
   popup.on("console", (message) => {
@@ -340,6 +342,33 @@ test("pop-out window: targets the active pane/pipe branch, bridges focus, and re
   await expect(page.locator("#status-geometry")).toContainText("surface none");
 });
 
+test("pop-out page follows doc.ui theme and density changes live", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(220);
+  await setPopoutMode(page, "window");
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.locator('#actions button[data-action="popout"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  await expect(popup.locator("html")).toHaveAttribute("data-theme", "day");
+  await expect(popup.locator(".nl-root")).toHaveAttribute("data-theme", "day");
+
+  const theme = page.locator('#actions button[data-action="theme"]');
+  await theme.click(); // auto -> day
+  await theme.click(); // day -> night
+  await theme.click(); // night -> warm
+  await page.locator('#actions button[data-action="density"]').click(); // auto -> compact
+  await expect(popup.locator("html")).toHaveAttribute("data-theme", "warm");
+  await expect(popup.locator("html")).toHaveAttribute("data-density", "compact");
+  await expect(popup.locator(".nl-root")).toHaveAttribute("data-theme", "warm");
+  await expect(popup.locator(".nl-root")).toHaveAttribute("data-density", "compact");
+  await popup.close();
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+});
+
 test("pop-out keeps doc globals, creates panes from the inherited trait in one batch, and restores", async ({
   page,
 }) => {
@@ -356,9 +385,10 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
     demo.handle.layout.update(demo.history.doc);
   });
   const beforeRoot = await snapshot(page);
+  await setPopoutMode(page, "window");
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
-    page.locator('#actions button[data-action="popout-window"]').click(),
+    page.locator('#actions button[data-action="popout"]').click(),
   ]);
   await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
   await expect(popup.locator(".nl-pane")).toHaveCount(2);
@@ -404,9 +434,10 @@ test("pop-out tab: same active branch bridge and restore", async ({ page }) => {
   await expect(page.locator(".nl-pane").first()).toBeVisible();
   await page.waitForTimeout(220);
   const before = await snapshot(page);
+  await setPopoutMode(page, "tab");
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
-    page.locator('#actions button[data-action="popout-tab"]').click(),
+    page.locator('#actions button[data-action="popout"]').click(),
   ]);
   await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
   expect(popup.url()).toContain("popout.html");
@@ -478,7 +509,8 @@ test("pop-out PiP: detaches the active branch and mounts it in the PiP document"
   const supported = await page.evaluate(() => "documentPictureInPicture" in window);
   test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
 
-  await page.locator('#actions button[data-action="popout-pip"]').click();
+  await setPopoutMode(page, "pip");
+  await page.locator('#actions button[data-action="popout"]').click();
   await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
   await expect(page.locator("#status-geometry")).toContainText("popout:pip");
   await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(0);
@@ -510,7 +542,7 @@ test("pop-out PiP: detaches the active branch and mounts it in the PiP document"
   await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
 });
 
-test("pop-out follows a direct pane branch (empty layout -> shell) and Layer toggles in-document", async ({
+test("pop-out follows a direct pane branch (empty layout -> shell)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -533,21 +565,12 @@ test("pop-out follows a direct pane branch (empty layout -> shell) and Layer tog
     return rootNode.children[0]!;
   });
 
-  // Layer mode shows the active shell pipe in a temporary top layer; toggling closes it.
-  await page.locator('#actions button[data-action="popout-layer"]').click();
-  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("popout");
-  await expect(page.locator('.nl-layer[data-layer-id="popout"] .nl-pipe[data-node-id="popout-root"] .nl-shell-bar')).toHaveCount(1);
-  expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
-  await page.locator('#actions button[data-action="popout-layer"]').click();
-  await expect.poll(async () => (await snapshot(page)).activeLayerId).toBe("workbench");
-  expect((await snapshot(page)).children.root).toEqual([shellPipe]);
-  await expect(page.locator('#layout .nl-layer[data-layer-id="popout"]')).toHaveCount(0);
-
-  // PiP/window pop-out of the shell branch closes cleanly even when the only
+  // Window pop-out of the shell branch closes cleanly even when the only
   // root branch is detached (empty workbench while open).
+  await setPopoutMode(page, "window");
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
-    page.locator('#actions button[data-action="popout-window"]').click(),
+    page.locator('#actions button[data-action="popout"]').click(),
   ]);
   await popup.waitForSelector(".nl-shell");
   await expect(popup.locator(".nl-pane")).toHaveCount(1);
@@ -571,9 +594,10 @@ test("pop-out close/ungroup falls back to parent DOM and restores surviving node
   await page.waitForTimeout(220);
 
   // Pop out pipe-graph (graph + symbols), then close the active pane inside.
+  await setPopoutMode(page, "window");
   const [popup] = await Promise.all([
     page.context().waitForEvent("page"),
-    page.locator('#actions button[data-action="popout-window"]').click(),
+    page.locator('#actions button[data-action="popout"]').click(),
   ]);
   await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
   await popup.locator('.nl-pane[data-pane-id="graph"] .pane-close-btn').click();
@@ -623,9 +647,10 @@ test("pop-out close/ungroup falls back to parent DOM and restores surviving node
   // popup parent root; closing restores both survivors to the source root.
   await page.locator('#actions button[data-action="reset"]').click();
   await page.waitForTimeout(280);
+  await setPopoutMode(page, "window");
   const [popup2] = await Promise.all([
     page.context().waitForEvent("page"),
-    page.locator('#actions button[data-action="popout-window"]').click(),
+    page.locator('#actions button[data-action="popout"]').click(),
   ]);
   await popup2.waitForSelector('.nl-pane[data-pane-id="graph"]');
   await popup2.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label').click();
@@ -825,4 +850,465 @@ test("drag-out falls back to in-layout detach when Document PiP is unavailable",
   expect(after.graphParent).not.toBe("pipe-graph");
   await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
   await expect(page.locator("#status-geometry")).toContainText("surface none");
+});
+
+/**
+ * Pointer drag out of a pop-out surface posts a dock request to the main
+ * window (the single source of truth). Because Pointer Events cannot see a
+ * cross-window drop target, leaving the pop-out root restores the existing
+ * node into the main layout instead of detaching/wrapping inside the popup.
+ */
+async function dragPopupLabelOutside(popup: Page, selector: string): Promise<void> {
+  const label = (await popup.locator(selector).boundingBox())!;
+  await popup.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
+  await popup.mouse.down();
+  await popup.mouse.move(label.x + label.width / 2 + 20, label.y + label.height / 2 + 12, {
+    steps: 4,
+  });
+  await popup.mouse.move(-60, -60, { steps: 10 });
+  await expect(popup.locator(".nl-popout-hint")).toHaveCount(1);
+  await expect(popup.locator(".nl-root")).toHaveClass(/is-detaching-popout/);
+  await popup.mouse.up();
+}
+
+test("pointer drag-out of a window pop-out restores the top branch to its original slot and auto-closes", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(240);
+  await setPopoutMode(page, "window");
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "focus-pane", paneId: "graph" });
+    demo.history.apply({
+      type: "resize-nodes",
+      sizes: [{ nodeId: "pipe-graph", crossSize: 320 }],
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const beforePopoutIds = await page.evaluate(() =>
+    Object.keys(window.__niriDemo.doc().nodes).sort(),
+  );
+  const beforePopoutRoot = await page.evaluate(() => {
+    const root = window.__niriDemo.doc().nodes.root;
+    return root && root.kind === "pipe" ? [...root.children] : [];
+  });
+  const [popup] = await Promise.all([
+    context.waitForEvent("page"),
+    page.locator('#actions button[data-action="popout"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  const beforeDrop = await page.evaluate(() => ({
+    doc: JSON.stringify(window.__niriDemo.doc()),
+    entries: window.__niriDemo.history.entries.length,
+  }));
+
+  await dragPopupLabelOutside(
+    popup,
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+  const after = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root;
+    const pipe = doc.nodes["pipe-graph"];
+    const workbench = doc.layers.find((layer) => layer.id === "workbench");
+    return {
+      doc: JSON.stringify(doc),
+      rootChildren: root && root.kind === "pipe" ? [...root.children] : [],
+      pipe:
+        pipe && pipe.kind === "pipe"
+          ? { size: pipe.size, crossSize: pipe.crossSize, children: [...pipe.children] }
+          : null,
+      layers: doc.layers.map((layer) => layer.id),
+      nodeIds: Object.keys(doc.nodes).sort(),
+      imports: Object.keys(doc.nodes).filter((id) => id.startsWith("import-")),
+      activeLayerId: doc.activeLayerId,
+      activePane: workbench?.activePaneId,
+      entries: window.__niriDemo.history.entries.length,
+      status: document.querySelector("#status-command")?.textContent ?? "",
+    };
+  });
+  expect(after.rootChildren).toEqual(beforePopoutRoot);
+  expect(after.pipe).toEqual({ size: 360, crossSize: 320, children: ["graph", "symbols"] });
+  expect(after.layers).not.toContain("popout");
+  expect(after.nodeIds).toEqual(beforePopoutIds);
+  expect(after.imports).toEqual([]);
+  expect(after.activeLayerId).toBe("workbench");
+  expect(after.activePane).toBe("graph");
+  expect(after.entries).toBe(beforeDrop.entries + 1);
+  expect(after.status).toContain("move-pipe");
+
+  // The whole move + auto-close is one history step. Undo restores the
+  // detached carrier branch (known orphan boundary: the surface record/window
+  // is not recreated), and redo returns to the docked layout.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect
+    .poll(async () => page.evaluate(() => JSON.stringify(window.__niriDemo.doc())))
+    .toBe(beforeDrop.doc);
+  const undoState = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return {
+      surface: window.__niriDemo.surface(),
+      detached: doc.layers.find((layer) => layer.detached === true)?.id ?? null,
+    };
+  });
+  expect(undoState).toEqual({ surface: "none", detached: "popout" });
+  await page.locator('#actions button[data-action="redo"]').click();
+  await expect
+    .poll(async () => page.evaluate(() => JSON.stringify(window.__niriDemo.doc())))
+    .toBe(after.doc);
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+});
+
+test("pointer drag-out of a nested pop-out pane falls back before the active pane in its nested parent pipe", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(240);
+  await setPopoutMode(page, "window");
+  const [popup] = await Promise.all([
+    context.waitForEvent("page"),
+    page.locator('#actions button[data-action="popout"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+
+  // Make a pane inside a nested live pipe active: `notes` is index 1 of
+  // pipe-notes (children: timeline, notes).
+  const focused = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const ok = demo.history.apply({ type: "focus-pane", paneId: "notes" });
+    demo.handle.layout.update(demo.history.doc);
+    return ok;
+  });
+  expect(focused).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => window.__niriDemo.doc().layers.find((l) => l.id === "workbench")?.activePaneId))
+    .toBe("notes");
+  const beforeDock = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const notesPipe = doc.nodes["pipe-notes"];
+    return notesPipe && notesPipe.kind === "pipe" ? [...notesPipe.children] : [];
+  });
+  expect(beforeDock).toEqual(["timeline", "notes"]);
+  const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
+  const beforeDrop = await page.evaluate(() =>
+    JSON.stringify(window.__niriDemo.doc()),
+  );
+  const nodeIdsBefore = await page.evaluate(() =>
+    Object.keys(window.__niriDemo.doc().nodes).sort(),
+  );
+
+  // Nested pane (not the top branch pipe-graph): its parent lives in the
+  // detached carrier, so it docks into the active pane's parent pipe directly
+  // before that active pane (`notes` at index 1 of pipe-notes).
+  await dragPopupLabelOutside(
+    popup,
+    '.nl-pane[data-pane-id="graph"] .nl-pane-header',
+  );
+  await expect
+    .poll(async () => (await snapshot(page)).children["pipe-notes"])
+    .toEqual(["timeline", "graph", "notes"]);
+  await expect(popup.isClosed()).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe(
+    "popout:window",
+  );
+  const after = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root;
+    const notesPipe = doc.nodes["pipe-notes"];
+    const carrier = doc.layers.find((layer) => layer.id === "popout");
+    const carrierRoot = carrier ? doc.nodes[carrier.rootId] : undefined;
+    const graphPipe = doc.nodes["pipe-graph"];
+    return {
+      rootChildren: root && root.kind === "pipe" ? [...root.children] : [],
+      notesChildren: notesPipe && notesPipe.kind === "pipe" ? [...notesPipe.children] : [],
+      carrierDetached: carrier?.detached === true,
+      carrierChildren:
+        carrierRoot && carrierRoot.kind === "pipe" ? [...carrierRoot.children] : [],
+      graphPipeChildren:
+        graphPipe && graphPipe.kind === "pipe" ? [...graphPipe.children] : null,
+      nodeIds: Object.keys(doc.nodes).sort(),
+      imports: Object.keys(doc.nodes).filter((id) => id.startsWith("import-")),
+      activeLayerId: doc.activeLayerId,
+      activePane: doc.layers.find((layer) => layer.id === "workbench")?.activePaneId,
+      entries: window.__niriDemo.history.entries.length,
+    };
+  });
+  expect(after.notesChildren).toEqual(["timeline", "graph", "notes"]);
+  expect(after.rootChildren).not.toContain("graph");
+  // Moving graph out of the carrier pipe-graph auto-ungroups the emptied
+  // two-pane display pipe (core move semantics): symbols is promoted to the
+  // carrier root and pipe-graph disappears, with no import-* duplicates.
+  expect(after.nodeIds).toEqual(nodeIdsBefore.filter((id) => id !== "pipe-graph"));
+  expect(after.imports).toEqual([]);
+  expect(after.carrierDetached).toBe(true);
+  expect(after.carrierChildren).toEqual(["symbols"]);
+  expect(after.graphPipeChildren).toBeNull();
+  expect(after.activeLayerId).toBe("workbench");
+  expect(after.activePane).toBe("graph");
+  expect(after.entries).toBe(entriesBefore + 1);
+  await expect(popup.locator('.nl-pane[data-pane-id="symbols"]')).toBeVisible();
+  await expect(popup.locator('.nl-pane[data-pane-id="graph"]')).toHaveCount(0);
+
+  // One undo restores the nested pane back inside the carrier branch.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect
+    .poll(async () => page.evaluate(() => JSON.stringify(window.__niriDemo.doc())))
+    .toBe(beforeDrop);
+  await expect(popup.locator('.nl-pane[data-pane-id="graph"]')).toBeVisible();
+  await popup.close();
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+});
+
+test("pointer drag-out falls back to the active live layer when the source layer is hidden", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(240);
+  await setPopoutMode(page, "window");
+  const [popup] = await Promise.all([
+    context.waitForEvent("page"),
+    page.locator('#actions button[data-action="popout"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+
+  // Make overlay the active live layer, focus `recent` (index 1 of
+  // overlay-root, after palette), and hide the pop-out's source layer.
+  const switched = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const ok = demo.history.applyBatch([
+      { type: "set-layer-visible", layerId: "overlay", visible: true },
+      { type: "focus-layer", layerId: "overlay" },
+      { type: "focus-pane", paneId: "recent" },
+      { type: "set-layer-visible", layerId: "workbench", visible: false },
+    ]);
+    demo.handle.layout.update(demo.history.doc);
+    return ok;
+  });
+  expect(switched).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        const workbench = doc.layers.find((layer) => layer.id === "workbench");
+        const overlay = doc.layers.find((layer) => layer.id === "overlay");
+        return {
+          active: doc.activeLayerId,
+          workbenchVisible: workbench?.visible,
+          activePane: overlay?.activePaneId,
+        };
+      }),
+    )
+    .toEqual({ active: "overlay", workbenchVisible: false, activePane: "recent" });
+
+  await dragPopupLabelOutside(
+    popup,
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+  const after = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const overlayRoot = doc.nodes["overlay-root"];
+    const workbenchRoot = doc.nodes.root;
+    return {
+      layers: doc.layers.map((layer) => layer.id),
+      activeLayerId: doc.activeLayerId,
+      overlayChildren:
+        overlayRoot && overlayRoot.kind === "pipe" ? [...overlayRoot.children] : [],
+      workbenchChildren:
+        workbenchRoot && workbenchRoot.kind === "pipe" ? [...workbenchRoot.children] : [],
+      activePaneOverlay: doc.layers.find((layer) => layer.id === "overlay")?.activePaneId,
+      graphPipe: Boolean(doc.nodes["pipe-graph"]),
+    };
+  });
+  expect(after.layers).not.toContain("popout");
+  // Fallback inserts before the active pane `recent` (index 1), not at 0.
+  expect(after.overlayChildren).toEqual(["palette", "pipe-graph", "recent"]);
+  expect(after.workbenchChildren).not.toContain("pipe-graph");
+  expect(after.activeLayerId).toBe("overlay");
+  expect(after.activePaneOverlay).toBe("graph");
+  expect(after.graphPipe).toBe(true);
+});
+
+test("pointer drag-out with autoCloseEmpty false keeps the emptied pop-out window open", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(240);
+  await setPopoutMode(page, "window");
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "set-pipe-traits",
+      pipeId: "pipe-graph",
+      patches: [{ trait: "autoCloseEmpty", value: false }],
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const [popup] = await Promise.all([
+    context.waitForEvent("page"),
+    page.locator('#actions button[data-action="popout"]').click(),
+  ]);
+  await popup.waitForSelector('.nl-pane[data-pane-id="graph"]');
+  const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
+
+  await dragPopupLabelOutside(
+    popup,
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await expect
+    .poll(async () => (await snapshot(page)).children.root)
+    .toContain("pipe-graph");
+  await expect(popup.locator(".nl-pane")).toHaveCount(0);
+  await popup.waitForTimeout(120);
+  expect(popup.isClosed()).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe(
+    "popout:window",
+  );
+  const kept = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const carrier = doc.layers.find((layer) => layer.id === "popout");
+    const carrierRoot = carrier ? doc.nodes[carrier.rootId] : undefined;
+    return {
+      carrierDetached: carrier?.detached === true,
+      carrierChildren:
+        carrierRoot && carrierRoot.kind === "pipe" ? [...carrierRoot.children] : null,
+      rootChildren: (doc.nodes.root as { children: string[] }).children,
+      entries: window.__niriDemo.history.entries.length,
+    };
+  });
+  expect(kept.carrierDetached).toBe(true);
+  expect(kept.carrierChildren).toEqual([]);
+  expect(kept.rootChildren).toContain("pipe-graph");
+  expect(kept.entries).toBe(entriesBefore + 1);
+
+  // Closing the empty pop-up removes the carrier and leaves the restored branch.
+  await popup.close();
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+  await expect
+    .poll(() => page.evaluate(() => window.__niriDemo.doc().layers.some((l) => l.id === "popout")))
+    .toBe(false);
+  expect((await snapshot(page)).children.root).toContain("pipe-graph");
+});
+
+test("pointer drag-out of a PiP window docks the branch back through the same-realm request", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(240);
+  const supported = await page.evaluate(() => "documentPictureInPicture" in window);
+  test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
+  await setPopoutMode(page, "pip");
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "focus-pane", paneId: "graph" });
+    demo.history.apply({
+      type: "resize-nodes",
+      sizes: [{ nodeId: "pipe-graph", crossSize: 320 }],
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const nodeIdsBefore = await page.evaluate(() =>
+    Object.keys(window.__niriDemo.doc().nodes).sort(),
+  );
+  const beforePopoutRoot = await page.evaluate(() => {
+    const root = window.__niriDemo.doc().nodes.root;
+    return root && root.kind === "pipe" ? [...root.children] : [];
+  });
+  await page.locator('#actions button[data-action="popout"]').click();
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("popout:pip");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const pip = (
+          window as unknown as { documentPictureInPicture?: { window?: Window | null } }
+        ).documentPictureInPicture?.window;
+        return pip?.document.querySelectorAll('.nl-pipe[data-node-id="pipe-graph"]').length ?? 0;
+      }),
+    )
+    .toBeGreaterThan(0);
+  await page.waitForTimeout(160);
+  const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
+
+  // PiP shares the main realm; synthetic PointerEvents on its pipe label leave
+  // the PiP root and hit the same dock request path as real pointer capture.
+  const preUp = await page.evaluate(async () => {
+    const pip = (
+      window as unknown as { documentPictureInPicture: { window: Window } }
+    ).documentPictureInPicture.window;
+    const pipDoc = pip.document;
+    const label = pipDoc.querySelector<HTMLElement>(
+      '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+    )!;
+    const rect = label.getBoundingClientRect();
+    const make = (type: string, x: number, y: number): PointerEvent =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 7,
+        pointerType: "mouse",
+        isPrimary: true,
+        button: 0,
+        buttons: 1,
+        clientX: x,
+        clientY: y,
+      });
+    const sx = rect.left + rect.width / 2;
+    const sy = rect.top + rect.height / 2;
+    label.dispatchEvent(make("pointerdown", sx, sy));
+    pip.dispatchEvent(make("pointermove", sx + 30, sy + 10));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    pip.dispatchEvent(make("pointermove", -80, -80));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const before = {
+      hint: pipDoc.querySelectorAll(".nl-popout-hint").length,
+      detaching: pipDoc.querySelector(".nl-root")?.classList.contains("is-detaching-popout"),
+    };
+    pip.dispatchEvent(make("pointerup", -80, -80));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return before;
+  });
+  expect(preUp).toEqual({ hint: 1, detaching: true });
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+  const after = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root;
+    const pipe = doc.nodes["pipe-graph"];
+    const pip = (
+      window as unknown as { documentPictureInPicture?: { window?: Window | null } }
+    ).documentPictureInPicture?.window;
+    return {
+      rootChildren: root && root.kind === "pipe" ? [...root.children] : [],
+      pipe:
+        pipe && pipe.kind === "pipe"
+          ? { size: pipe.size, crossSize: pipe.crossSize, children: [...pipe.children] }
+          : null,
+      layers: doc.layers.map((layer) => layer.id),
+      nodeIds: Object.keys(doc.nodes).sort(),
+      activeLayerId: doc.activeLayerId,
+      activePane: doc.layers.find((layer) => layer.id === "workbench")?.activePaneId,
+      entries: window.__niriDemo.history.entries.length,
+      pipClosed: !pip || pip.closed,
+    };
+  });
+  expect(after.rootChildren).toEqual(beforePopoutRoot);
+  expect(after.pipe).toEqual({ size: 360, crossSize: 320, children: ["graph", "symbols"] });
+  expect(after.layers).not.toContain("popout");
+  expect(after.nodeIds).toEqual(nodeIdsBefore);
+  expect(after.activeLayerId).toBe("workbench");
+  expect(after.activePane).toBe("graph");
+  expect(after.entries).toBe(entriesBefore + 1);
+  expect(after.pipClosed).toBe(true);
 });

@@ -31,6 +31,7 @@ import {
   getLayer,
   getNode,
   isAncestor,
+  LAYOUT_GAP_TOKEN,
   isMaxLengthValue,
   pathOf,
   resolvePipeTraits,
@@ -38,6 +39,7 @@ import {
   resolveSingleTabsBar,
   type Axis,
   type DefaultLength,
+  type GapValue,
   type LayerId,
   type LayoutDoc,
   type LayoutNode,
@@ -122,6 +124,31 @@ export function resolveMaxLengthPx(
   return Math.max(0, parentExtent);
 }
 
+/**
+ * Resolve a pipe gap token to pixels along the pipe's inner flow-axis extent.
+ * Pixel numbers pass through; `"var(--layout-gap)"` (and `null`/`undefined`)
+ * uses `options.gap`; CSS lengths reuse {@link resolveMaxLengthPx} (`%` against
+ * `parentExtent`; cqmin/cqmax against `container` when supplied; viewport
+ * units against `options`).
+ */
+export function resolveGapPx(
+  value: GapValue | null | undefined,
+  optionsInput: Partial<LayoutOptions> = {},
+  parentExtent = 0,
+  container?: { width: number; height: number },
+): number {
+  const options = defaultLayoutOptions(optionsInput);
+  if (value === null || value === undefined) return options.gap;
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? value : options.gap;
+  }
+  if (value === LAYOUT_GAP_TOKEN) return options.gap;
+  if (isMaxLengthValue(value)) {
+    return resolveMaxLengthPx(value, parentExtent, options, container);
+  }
+  return options.gap;
+}
+
 export function defaultLayoutOptions(overrides: Partial<LayoutOptions> = {}): LayoutOptions {
   const out = { ...DEFAULT_LAYOUT_OPTIONS };
   for (const [key, value] of Object.entries(overrides)) {
@@ -190,6 +217,8 @@ export interface NodeBox {
   inner: Rect;
   /** Pipe: resolved inherited flow mode. */
   flowMode?: "scroll" | "tabs";
+  /** Pipe: resolved inherited auto-close-empty pop-out policy. */
+  autoCloseEmpty?: boolean;
   /** Pipe: global splitter resize mode. */
   resizeMode?: ResizeMode;
   /** Pipe: resolved effective gap between its children in px. */
@@ -418,8 +447,9 @@ function layoutHiddenNode(input: {
     inner: { x, y, width: 0, height: 0 },
     hidden: true,
     flowMode: traits.flow,
+    autoCloseEmpty: traits.autoCloseEmpty,
     resizeMode: resolveResizeMode(doc),
-    gap: traits.gap ?? options.gap,
+    gap: resolveGapPx(traits.gap, options, 0),
     maxLength: traits.maxLength,
     defaultLength: traits.defaultLength,
     minLength: traits.minLength,
@@ -535,7 +565,6 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const { doc, pipe, box, options, measurement, layerId, depth, byId, overrides } = input;
   const axis = pipe.flowAxis;
   const traits = resolvePipeTraits(doc, pipe.id);
-  const gap = traits.gap ?? options.gap;
   const stripPosition = traits.stripPosition;
   const hasStrip = pipeHasStrip(pipe, input.isRoot, resolveSingleTabsBar(doc));
   const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
@@ -546,6 +575,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     options.scrollPadding,
   );
   const innerFlow = axis === "x" ? inner.width : inner.height;
+  const gap = resolveGapPx(traits.gap, options, innerFlow, inner);
   // `100%` is the parent's visible content length inside the strip and scroll
   // padding (the track area where children actually live), so 100% never
   // pushes the scroll body into overflow.
@@ -581,6 +611,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       stripRect,
       inner,
       flowMode: traits.flow,
+      autoCloseEmpty: traits.autoCloseEmpty,
       resizeMode: resolveResizeMode(doc),
       gap,
       maxLength: traits.maxLength,
@@ -774,6 +805,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     stripRect,
     inner,
     flowMode: traits.flow,
+    autoCloseEmpty: traits.autoCloseEmpty,
     resizeMode: resolveResizeMode(doc),
     gap,
     maxLength: traits.maxLength,
@@ -988,8 +1020,8 @@ function pipeIntrinsic(
   measurement: Measurement,
 ): number {
   const traits = resolvePipeTraits(doc, pipe.id);
-  const gap = traits.gap ?? options.gap;
   let extent = 0;
+  let gap = 0;
   if (traits.flow === "tabs") {
     const layer = doc.layers.find((item) => isAncestor(doc, item.rootId, pipe.id));
     const activeId = activeChildOfPipe(doc, pipe, layer?.id ?? "");
@@ -1007,7 +1039,10 @@ function pipeIntrinsic(
         extent = Math.max(extent, intrinsicExtent(doc, child, axis, options, measurement));
       }
     }
-    if (pipe.flowAxis === axis && count > 1) extent += gap * (count - 1);
+    if (pipe.flowAxis === axis && count > 1) {
+      gap = resolveGapPx(traits.gap, options, extent);
+      extent += gap * (count - 1);
+    }
   }
   // A group strip eats space on its edge (root pipes never have one here);
   // the scroll body also reserves its inset on both sides.

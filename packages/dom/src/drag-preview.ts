@@ -1,4 +1,64 @@
+/**
+ * Backend-agnostic drag preview business logic shared by the pointer and
+ * native HTML5 DnD backends.
+ *
+ * Building the `.nl-drag-ghost` DOM, cloning/scrubbing element previews,
+ * resolving source elements and root tokens, and updating detach visuals all
+ * live here so both backends produce identical previews. Presenters own the
+ * backend-specific lifecycle (pointer follows the cursor; native snapshots via
+ * `DataTransfer.setDragImage` and removes the transient DOM next task).
+ */
+import type { NodeId } from "@niri-layout/core";
+import type { LayoutI18n } from "./i18n.ts";
+import type { DragSourceInfo, InteractionHost } from "./dnd/types.ts";
 import { setTranslate } from "./dom.ts";
+
+export type DragPreviewMode = "label" | "element";
+
+export interface DragPreviewTokens {
+  theme?: string;
+  density?: string;
+  splitters?: string;
+}
+
+export interface DragPreviewGeometry {
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  sourceRect: { left: number; top: number; width: number; height: number } | null;
+}
+
+export interface DragPreviewScene extends DragPreviewTokens {
+  doc: Document;
+  sourceEl: HTMLElement | null;
+  label: string;
+  mode: DragPreviewMode;
+  isPipe: boolean;
+  nodeId: NodeId;
+  /** Pointer position used for element offset calculation; never written as translate here. */
+  pointerX?: number;
+  pointerY?: number;
+}
+
+export interface BuiltDragPreview {
+  element: HTMLElement;
+  mode: "label" | "element";
+  geometry: DragPreviewGeometry;
+}
+
+export interface DragPreviewHandle {
+  readonly element: HTMLElement;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  /** Idempotent cleanup (removes DOM and clears any pending timers). */
+  destroy(): void;
+}
+
+export interface PointerDragPreviewHandle extends DragPreviewHandle {
+  position(clientX: number, clientY: number): void;
+  setDetach(detach: boolean, popout?: "pip" | "window" | "tab" | null): void;
+}
 
 /** Remove layout identity attributes from a cloned whole-DOM drag preview. */
 export function stripCloneIdentity(root: HTMLElement): void {
@@ -16,45 +76,95 @@ export function stripCloneIdentity(root: HTMLElement): void {
   }
 }
 
-export interface DragGhostOptions {
+/** Snapshot the current root appearance tokens (theme/density/splitters). */
+export function snapshotDragPreviewTokens(root: HTMLElement): DragPreviewTokens {
+  const tokens: DragPreviewTokens = {};
+  if (root.dataset.theme) tokens.theme = root.dataset.theme;
+  if (root.dataset.density) tokens.density = root.dataset.density;
+  if (root.dataset.splitters) tokens.splitters = root.dataset.splitters;
+  return tokens;
+}
+
+/** Shared source-element resolution for pointer and native previews. */
+export function resolveDragPreviewSourceElement(
+  host: InteractionHost,
+  source: DragSourceInfo,
+  grabEl: HTMLElement,
+): HTMLElement {
+  if (source.source === "pane") {
+    return host.getPaneElement(source.nodeId) ?? host.getNodeElement(source.nodeId) ?? grabEl;
+  }
+  return host.getNodeElement(source.nodeId) ?? grabEl;
+}
+
+/** Build a complete preview scene from a drag source and the host root. */
+export function createDragPreviewScene(input: {
   doc: Document;
-  sourceEl: HTMLElement | null;
-  label: string;
-  mode: "label" | "element";
+  host: InteractionHost;
+  source: DragSourceInfo;
+  grabEl: HTMLElement;
+  mode: DragPreviewMode;
   pointerX: number;
   pointerY: number;
-  theme?: string | undefined;
-  density?: string | undefined;
-  splitters?: string | undefined;
+}): DragPreviewScene {
+  const tokens = snapshotDragPreviewTokens(input.host.root);
+  return {
+    doc: input.doc,
+    sourceEl: resolveDragPreviewSourceElement(input.host, input.source, input.grabEl),
+    label: input.source.label,
+    mode: input.mode,
+    isPipe: input.source.isPipe,
+    nodeId: input.source.nodeId,
+    ...tokens,
+    pointerX: input.pointerX,
+    pointerY: input.pointerY,
+  };
 }
 
-export interface DragGhostResult {
-  ghost: HTMLElement;
-  offsetX: number;
-  offsetY: number;
+function applyPreviewTokens(element: HTMLElement, scene: DragPreviewScene, elementMode: boolean): void {
+  if (scene.theme) element.dataset.theme = scene.theme;
+  if (scene.density) element.dataset.density = scene.density;
+  if (elementMode && scene.splitters) element.dataset.splitters = scene.splitters;
 }
 
-/** Create and append a themed drag ghost to `doc.body` (never clipped by the root). */
-export function createDragGhost(options: DragGhostOptions): DragGhostResult {
-  const { doc, sourceEl, label, mode, pointerX, pointerY } = options;
-  const useElement = mode === "element" && sourceEl;
+function finiteOr(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Build the shared `.nl-drag-ghost` DOM without appending or positioning it.
+ * Pointer positions the returned element explicitly; native can snapshot it at
+ * a visible viewport origin.
+ */
+export function buildDragPreview(scene: DragPreviewScene): BuiltDragPreview {
+  const { doc, sourceEl, label, mode } = scene;
+  const useElement = mode === "element" && sourceEl !== null;
   if (!useElement) {
-    const ghost = doc.createElement("div");
-    ghost.className = "nl-drag-ghost";
-    ghost.textContent = label;
-    if (options.theme) ghost.dataset.theme = options.theme;
-    if (options.density) ghost.dataset.density = options.density;
-    setTranslate(ghost, pointerX - 24, pointerY - 16);
-    doc.body.appendChild(ghost);
-    return { ghost, offsetX: 24, offsetY: 16 };
+    const element = doc.createElement("div");
+    element.className = "nl-drag-ghost";
+    element.textContent = label;
+    element.style.pointerEvents = "none";
+    applyPreviewTokens(element, scene, false);
+    return {
+      element,
+      mode: "label",
+      geometry: {
+        offsetX: 24,
+        offsetY: 16,
+        width: 0,
+        height: 0,
+        sourceRect: null,
+      },
+    };
   }
+
   const source = sourceEl!;
   const rect = source.getBoundingClientRect();
-  const ghost = doc.createElement("div");
-  ghost.className = "nl-drag-ghost is-element nl-root";
-  if (options.theme) ghost.dataset.theme = options.theme;
-  if (options.density) ghost.dataset.density = options.density;
-  if (options.splitters) ghost.dataset.splitters = options.splitters;
+  const element = doc.createElement("div");
+  element.className = "nl-drag-ghost is-element nl-root";
+  element.style.pointerEvents = "none";
+  applyPreviewTokens(element, scene, true);
+
   const clone = source.cloneNode(true) as HTMLElement;
   stripCloneIdentity(clone);
   clone.removeAttribute("aria-hidden");
@@ -67,23 +177,128 @@ export function createDragGhost(options: DragGhostOptions): DragGhostResult {
   clone.style.width = `${rect.width}px`;
   clone.style.height = `${rect.height}px`;
   clone.style.margin = "0";
-  ghost.appendChild(clone);
-  setTranslate(ghost, pointerX - Math.max(0, Math.min(rect.width, pointerX - rect.left)), pointerY - Math.max(0, Math.min(rect.height, pointerY - rect.top)));
-  doc.body.appendChild(ghost);
+  element.appendChild(clone);
+
+  const pointerX = finiteOr(scene.pointerX, 0);
+  const pointerY = finiteOr(scene.pointerY, 0);
+  const offsetX = Math.max(0, Math.min(rect.width, pointerX - rect.left));
+  const offsetY = Math.max(0, Math.min(rect.height, pointerY - rect.top));
   return {
-    ghost,
-    offsetX: Math.max(0, Math.min(rect.width, pointerX - rect.left)),
-    offsetY: Math.max(0, Math.min(rect.height, pointerY - rect.top)),
+    element,
+    mode: "element",
+    geometry: {
+      offsetX,
+      offsetY,
+      width: rect.width,
+      height: rect.height,
+      sourceRect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+    },
   };
 }
 
-export function positionDragGhost(
-  ghost: HTMLElement | null,
-  offsetX: number,
-  offsetY: number,
-  x: number,
-  y: number,
+/** Apply shared detach visuals (`.is-detach`, label copy; element mode class only). */
+export function applyDragPreviewDetach(
+  element: HTMLElement,
+  scene: Pick<DragPreviewScene, "label" | "isPipe">,
+  detach: boolean,
+  popout: "pip" | "window" | "tab" | null,
+  t: LayoutI18n["t"],
 ): void {
-  if (!ghost) return;
-  setTranslate(ghost, x - offsetX, y - offsetY);
+  element.classList.toggle("is-detach", detach);
+  if (element.classList.contains("is-element")) return;
+  const detachLabel = popout
+    ? `${t("dom.drop.popout")} · ${t(`dom.drop.popoutKinds.${popout}`)}`
+    : t(scene.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
+  element.textContent = detach ? `${scene.label} · ${detachLabel}` : scene.label;
+}
+
+/** Pointer presenter: append to body, follow client coordinates, update detach. */
+export function createPointerDragPreview(
+  scene: DragPreviewScene,
+  t: LayoutI18n["t"],
+): PointerDragPreviewHandle {
+  const built = buildDragPreview(scene);
+  const { element, geometry } = built;
+  const position = (clientX: number, clientY: number): void => {
+    setTranslate(element, clientX - geometry.offsetX, clientY - geometry.offsetY);
+  };
+  position(finiteOr(scene.pointerX, 0), finiteOr(scene.pointerY, 0));
+  scene.doc.body.appendChild(element);
+  let destroyed = false;
+  return {
+    element,
+    offsetX: geometry.offsetX,
+    offsetY: geometry.offsetY,
+    position,
+    setDetach(detach, popout = null) {
+      if (destroyed) return;
+      applyDragPreviewDetach(element, scene, detach, popout, t);
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      element.remove();
+    },
+  };
+}
+
+export interface NativeDragPreviewHandle extends DragPreviewHandle {}
+
+/**
+ * Native presenter: append a visible snapshot element, ask the browser's
+ * `DataTransfer` to capture it, then remove the transient node next task.
+ * `setDragImage` failures (synthetic DataTransfer/unsupported hosts) degrade
+ * silently and never break payload transport.
+ */
+export function presentNativeDragPreview(
+  scene: DragPreviewScene,
+  dataTransfer: DataTransfer,
+): NativeDragPreviewHandle | null {
+  const built = buildDragPreview(scene);
+  const { element, geometry } = built;
+  // Keep the snapshot element in the visible viewport at the origin; CSS owns
+  // its fixed styling and the builder intentionally does not write pointer
+  // translates.
+  setTranslate(element, 0, 0);
+  scene.doc.body.appendChild(element);
+  try {
+    if (typeof dataTransfer.setDragImage === "function") {
+      dataTransfer.setDragImage(element, geometry.offsetX, geometry.offsetY);
+    }
+  } catch {
+    // Synthetic/support-limited DataTransfer: carry on with payload transport.
+  }
+
+  const win = scene.doc.defaultView ?? (typeof window !== "undefined" ? window : null);
+  let destroyed = false;
+  let timer: number | null = null;
+  const cleanup = (): void => {
+    if (destroyed) return;
+    destroyed = true;
+    if (timer !== null) {
+      if (win && typeof win.clearTimeout === "function") win.clearTimeout(timer);
+      else if (typeof clearTimeout === "function") clearTimeout(timer);
+      timer = null;
+    }
+    element.remove();
+  };
+
+  if (win && typeof win.setTimeout === "function") {
+    timer = win.setTimeout(cleanup, 0);
+  } else if (typeof setTimeout === "function") {
+    timer = setTimeout(cleanup, 0) as unknown as number;
+  } else {
+    cleanup();
+  }
+  return {
+    element,
+    offsetX: geometry.offsetX,
+    offsetY: geometry.offsetY,
+    destroy: cleanup,
+  };
 }

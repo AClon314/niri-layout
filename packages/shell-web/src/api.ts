@@ -155,7 +155,8 @@ function pipeInfo(doc: LayoutDoc, pipe: Pipe): PipeInfo {
     parentId: parentOf(doc, pipe.id),
     layerId: layer?.id ?? null,
     children: [...pipe.children],
-    gap: traits.gap,
+    // ShellPipePatch/PipeInfo still expose numeric gaps; keep runtime values unchanged.
+    gap: traits.gap as PipeInfo["gap"],
     stripPosition: traits.stripPosition,
     maxLength: traits.maxLength,
     defaultLength: traits.defaultLength,

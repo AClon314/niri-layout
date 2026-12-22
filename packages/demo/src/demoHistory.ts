@@ -9,6 +9,8 @@
 import {
   applyCommand,
   isFocusCommand,
+  isHistoryNeutralCommand,
+  preserveUiPreferences,
   validateCommand,
   type CommandBounds,
   type LayoutCommand,
@@ -108,7 +110,8 @@ export function createDemoHistory(
       if (validateCommand(doc, command) !== null) return false;
       const next = applyCommand(doc, command, bounds);
       if (next === doc) return false;
-      const skip = !recordFocus && isFocusCommand(command);
+      const skip =
+        isHistoryNeutralCommand(command) || (!recordFocus && isFocusCommand(command));
       if (!skip) {
         push({
           ...(label !== undefined ? { label } : {}),
@@ -131,7 +134,9 @@ export function createDemoHistory(
         if (validateCommand(current, command) !== null) continue;
         const next = applyCommand(current, command, bounds);
         if (next === current) continue;
-        if (recordFocus || !isFocusCommand(command)) applied.push(command);
+        if (!isHistoryNeutralCommand(command) && (recordFocus || !isFocusCommand(command))) {
+          applied.push(command);
+        }
         current = next;
       }
       if (current === startDoc) return false;
@@ -205,25 +210,32 @@ export function createDemoHistory(
       let nextFloating = floating;
       const appliedLayout: LayoutCommand[] = [];
       const appliedFloating: FloatingCommand[] = [];
-      let skippedOnlyFocus = true;
+      let recorded = false;
       for (const command of layoutCommands) {
         if (validateCommand(nextDoc, command) !== null) continue;
         const next = applyCommand(nextDoc, command, bounds);
         if (next === nextDoc) continue;
-        if (!isFocusCommand(command)) skippedOnlyFocus = false;
-        if (recordFocus || !isFocusCommand(command)) appliedLayout.push(command);
+        if (
+          !isHistoryNeutralCommand(command) &&
+          (recordFocus || !isFocusCommand(command))
+        ) {
+          appliedLayout.push(command);
+          recorded = true;
+        }
         nextDoc = next;
       }
       for (const command of floatingCommands) {
         if (validateFloatingCommand(nextFloating, command) !== null) continue;
         const next = applyFloatingCommand(nextFloating, command);
         if (next === nextFloating) continue;
-        if (!isFloatingFocusCommand(command)) skippedOnlyFocus = false;
-        if (recordFocus || !isFloatingFocusCommand(command)) appliedFloating.push(command);
+        if (recordFocus || !isFloatingFocusCommand(command)) {
+          appliedFloating.push(command);
+          recorded = true;
+        }
         nextFloating = next;
       }
       if (nextDoc === startDoc && nextFloating === startFloating) return false;
-      if (!recordFocus && skippedOnlyFocus) {
+      if (!recorded) {
         doc = nextDoc;
         floating = nextFloating;
         return true;
@@ -246,7 +258,7 @@ export function createDemoHistory(
     discardLast() {
       const entry = past.pop();
       if (!entry) return false;
-      doc = entry.layoutBefore;
+      doc = preserveUiPreferences(entry.layoutBefore, doc);
       floating = entry.floatingBefore;
       return true;
     },
@@ -254,7 +266,7 @@ export function createDemoHistory(
       const entry = past.pop();
       if (!entry) return false;
       future.push(entry);
-      doc = entry.layoutBefore;
+      doc = preserveUiPreferences(entry.layoutBefore, doc);
       floating = entry.floatingBefore;
       return true;
     },
@@ -266,7 +278,7 @@ export function createDemoHistory(
         layoutBefore: doc,
         floatingBefore: floating,
       });
-      doc = entry.layoutAfter;
+      doc = preserveUiPreferences(entry.layoutAfter, doc);
       floating = entry.floatingAfter;
       return true;
     },

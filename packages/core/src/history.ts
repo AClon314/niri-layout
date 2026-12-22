@@ -9,12 +9,13 @@
 import {
   applyCommand,
   isFocusCommand,
+  isHistoryNeutralCommand,
   resolveBounds,
   validateCommand,
   type CommandBounds,
   type LayoutCommand,
 } from "./commands.ts";
-import type { LayoutDoc } from "./doc.ts";
+import { preserveUiPreferences, type LayoutDoc } from "./doc.ts";
 
 export interface HistoryOptions {
   /** Maximum number of undo steps kept. Default `200`. */
@@ -72,7 +73,8 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
     if (validateCommand(doc, command) !== null) return false;
     const next = applyCommand(doc, command, bounds);
     if (next === doc) return false;
-    const skipHistory = !recordFocus && isFocusCommand(command);
+    const skipHistory =
+      isHistoryNeutralCommand(command) || (!recordFocus && isFocusCommand(command));
     if (!skipHistory) {
       past.push(label === undefined ? { command, docBefore: doc } : { command, docBefore: doc, label });
       if (past.length > limit) past.shift();
@@ -108,15 +110,18 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
         if (validateCommand(current, command) !== null) continue;
         const next = applyCommand(current, command, bounds);
         if (next === current) continue;
-        if (recordFocus || !isFocusCommand(command)) {
+        if (
+          !isHistoryNeutralCommand(command) &&
+          (recordFocus || !isFocusCommand(command))
+        ) {
           applied.push({ command, docBefore: current });
         }
         current = next;
       }
       if (current === start) return false;
       if (applied.length === 0) {
-        // Only focus commands and `recordFocus: false`: apply them without
-        // creating an undo step (and without clearing redo).
+        // Only neutral/focus commands: apply them without creating an undo
+        // step (and without clearing redo).
         doc = current;
         return true;
       }
@@ -136,18 +141,19 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
       const entry = past.pop();
       if (!entry) return false;
       future.push(entry);
-      doc = entry.docBefore;
+      doc = preserveUiPreferences(entry.docBefore, doc);
       return true;
     },
     redo() {
       const entry = future.pop();
       if (!entry) return false;
-      // Re-apply against the restored doc; states match by construction.
+      // Re-apply against the current doc (including current UI preferences).
       let current = doc;
       for (const command of entry.commands ?? [entry.command]) {
         const next = applyCommand(current, command, bounds);
         if (next !== current) current = next;
       }
+      current = preserveUiPreferences(current, doc);
       if (current === doc) return false;
       past.push({ ...entry, docBefore: doc });
       doc = current;

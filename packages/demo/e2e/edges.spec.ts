@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { clearLayout } from "./helpers.ts";
 
+import { ANDROID_CHROME_USER_AGENT } from "./testEnv.ts";
 /**
  * Edge (splitter) interactions:
  * - edges are invisible hit-boxes by default (opt-in via API/CSS), always
@@ -858,6 +859,7 @@ test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fi
     baseURL: "http://localhost:4173",
     viewport: { width: 1440, height: 900 },
     hasTouch: true,
+    userAgent: ANDROID_CHROME_USER_AGENT,
   });
   await context.addInitScript(() => {
     try {

@@ -137,12 +137,11 @@ const registry = createPaneTypeRegistry(definitions, { fallback: "graph" });
 - 外部整份替换（导入/重置）可用 `reset-layout` 命令或 `handle.layout.update(nextDoc)`；替换会卸载被移除 pane
   的 Svelte 实例并调用其清理函数。
 - `handle.destroy()` 移除根 DOM、注销全局监听并清理所有 pane / strip chip / 背景清理函数；Svelte 卸载时调用一次。
-- 主题/密度用 `handle.controls.setTheme(...)` / `setDensity(...)`，读取 `theme/themeMode/density/densityMode`；
-  `prefers-reduced-motion` 与 `inputExclusive` 仍由 DOM 适配器处理。
+- `doc.ui` 中的 theme/density/dragPreview 会由 `mountLayout` 自动应用（显式 doc.ui 字段优先于 `appearance` 选项；运行时 `handle.controls.setTheme(...)` / `setDensity(...)` 可临时覆盖直到 doc 字段再变化），读取 `theme/themeMode/density/densityMode`；`prefers-reduced-motion`、`inputExclusive`、`presentation` 仍由 DOM 适配器处理。`doc.dragBackend`（省略=`auto`，`set-drag-backend` 写入/撤销并随 JSON 序列化）是文档全局字段：`resolveEffectiveDragBackend` 优先 doc 显式值，`auto` 时使用显式 `interaction.dragBackend`，否则环境默认（`selectDragBackendForEnvironment` / `isChromiumMobileEnvironment`：Chromium 移动端 `pointer`，其余 `native`）；运行时 `controls.setDragBackend` 可用，但 doc 字段再变化时以 doc 为准。浏览器 `beforeprint`/`afterprint` 会自动切入/恢复 document 投影；`callbacks.onPresentationChange(mode)` 在实际切换（含自动打印与手动 `controls.setPresentation`）时通知宿主同步自身 chrome，`@media print` 共享同一投影 CSS。
 
 ## JSON 持久化
 
-`LayoutDoc` 是唯一布局真源；宿主偏好、相机滚动、settings 打开状态、Svelte 实例不进文档。
+`LayoutDoc` 是唯一布局真源；`doc.ui` 可保存白名单 UI 偏好（theme/density/dragPreview/shellEditor/flush/fullPage），相机滚动、settings 打开状态、presentation/打印预览、快捷键覆盖、Svelte 实例不进文档。
 
 ```ts
 import { deserialize, repair, serialize, validate } from "@niri-layout/core";
@@ -163,11 +162,18 @@ handle?.layout.update(history.doc);
 
 - `deserialize` 的 `parse:` 错误表示语法失败（返回 boot 文档）；宿主必须显式拒绝。
 - 当前 schema 的校验错误可用 `repair(raw)` 修复并丢弃未知字段；修好后仍应 `validate`。
-- 全局字段（如 `resizeMode`、`titleDoubleClick`、`singleTabsBar`、`inputPriority`）随 `LayoutDoc` 序列化。
+- 全局字段（如 `resizeMode`、`titleDoubleClick`、`singleTabsBar`、`dragBackend`、`inputPriority`、`ui`）随 `LayoutDoc` 序列化。
+  `dragBackend` 通过命令 `{ type: "set-drag-backend", mode: "auto" | "pointer" | "native" }` 修改（`auto` 删除字段），
+  不是 pipe trait，也不能挂在节点上。
   `inputPriority` 通过命令 `{ type: "set-input-priority", inputPriority: { shortcuts, gestures } }` 修改，
   不是 pipe trait，也不能挂在节点上。
-- `preferences` / `floating` 等顶层导出信封是 demo/宿主约定，不在纯 `LayoutDoc` 中；宿主导入时自行校验后
-  只把布局部分交给 niri-layout。
+- UI 偏好通过命令 `{ type: "set-ui-preferences", patch }` 修改；它是历史中立的（不产生 undo 步、不清空 redo），
+  撤销/重做保留当前 `ui`。`repair()` 会丢弃非法 `ui` 子字段。`filterDocForLayer` 保留其它全局字段与 `ui`，
+  但强制切片 `ui.fullPage=false`，避免嵌套/弹出挂载抢占顶层 popover；`controls.setPresentation("document")`
+  令布局根 `inert` 并暂停交互/native 拖拽，退出恢复原 inert 与交互（仅运行时，不写入文档）；
+  `beforeprint`/`afterprint` 自动进入/恢复 document 投影，宿主可用 `callbacks.onPresentationChange(mode)` 同步自身 chrome。
+- demo 的导出格式是纯 `LayoutDoc`（含 `ui`）外加顶层 `floating`；没有顶层 `preferences` 信封。宿主导入时
+  自行解构 `floating` 并校验/修复布局部分，`floating` 是否合并进宿主自己的悬浮窗状态由宿主决定。
 
 ## 验证记录与边界
 

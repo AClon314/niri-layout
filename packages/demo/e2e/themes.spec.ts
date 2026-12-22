@@ -30,7 +30,8 @@ async function themeState(page: Page) {
       paneBorder: getComputedStyle(pane).borderColor,
       button: document.querySelector('.actions button[data-action="theme"]')?.textContent ?? "",
       accent: css(root, "--layout-accent").trim(),
-      stored: window.localStorage.getItem("niri-layout-demo/theme"),
+      uiTheme: window.__niriDemo.doc().ui?.theme ?? null,
+      legacyStored: window.localStorage.getItem("niri-layout-demo/theme"),
     };
   });
 }
@@ -47,6 +48,8 @@ test("default auto switches between Day ink and Night OLED with prefers-color-sc
   expect(state.paneBg).toBe("oklch(1 0 0)");
   expect(state.rootFg).toBe("oklch(0.1776 0 0)");
   expect(state.button).toBe("Theme: Auto · Day");
+  expect(state.uiTheme).toBeNull();
+  expect(state.legacyStored).toBeNull();
 
   // Live media change flips auto to night without reloading.
   await page.emulateMedia({ colorScheme: "dark" });
@@ -76,7 +79,8 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   expect(state.rootMode).toBe("day");
   expect(state.rootTheme).toBe("day");
   expect(state.rootBg).toBe("oklch(1 0 0)");
-  expect(state.stored).toBe("day");
+  expect(state.uiTheme).toBe("day");
+  expect(state.legacyStored).toBeNull();
 
   // day → night OLED
   await button.click();
@@ -88,7 +92,8 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   expect(state.paneBg).toBe("oklch(0 0 0)");
   await expect.poll(async () => (await themeState(page)).paneBorder).toBe("oklch(0.2686 0 0)");
   expect(state.accent).toBe("oklch(0.7478 0.1357 248.99)");
-  expect(state.stored).toBe("night");
+  expect(state.uiTheme).toBe("night");
+  expect(state.legacyStored).toBeNull();
 
   // night → warm eye-care
   await button.click();
@@ -101,7 +106,8 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   await expect.poll(async () => (await themeState(page)).paneBorder).toBe("oklch(0.8373 0.0489 85.77)");
   expect(state.rootFg).toBe("oklch(0.3246 0.0302 85.53)");
   expect(state.accent).toBe("oklch(0.5516 0.1068 68.89)");
-  expect(state.stored).toBe("warm");
+  expect(state.uiTheme).toBe("warm");
+  expect(state.legacyStored).toBeNull();
 
   // Explicit warm survives reload even when the page is light/dark.
   await page.emulateMedia({ colorScheme: "dark" });
@@ -111,6 +117,7 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   state = await themeState(page);
   expect(state.rootTheme).toBe("warm");
   expect(state.rootMode).toBe("warm");
+  expect(state.uiTheme).toBe("warm");
   expect(state.rootBg).toBe("oklch(0.947 0.0278 88.75)");
 
   // warm → auto (now follows the dark media emulation)
@@ -120,7 +127,8 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   expect(state.rootMode).toBe("auto");
   expect(state.rootTheme).toBe("night");
   expect(state.rootBg).toBe("oklch(0 0 0)");
-  expect(state.stored).toBe("auto");
+  expect(state.uiTheme).toBeNull();
+  expect(state.legacyStored).toBeNull();
 });
 
 test("theme shortcut is unassigned by default; toolbar button cycles all modes", async ({ page }) => {

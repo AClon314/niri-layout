@@ -16,7 +16,12 @@
 import corePackage from "../package.json";
 import { pickDocGlobalFields, sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
 
-export { isDefaultLengthValue, isMaxLengthValue } from "./schema.ts";
+export {
+  LAYOUT_GAP_TOKEN,
+  isDefaultLengthValue,
+  isGapValue,
+  isMaxLengthValue,
+} from "./schema.ts";
 
 /**
  * Schema version of {@link LayoutDoc}. It is the package version (SemVer):
@@ -52,6 +57,14 @@ export type MaxLength = string;
 export const DEFAULT_MAX_LENGTH = "100%";
 
 /**
+ * Gap between siblings inside a pipe: a non-negative pixel number or a CSS
+ * length token (`"8px"`, `"2cqmin"`, `"50%"`, `"1vw"`, …). The special
+ * `"var(--layout-gap)"` token resolves to the layout root gap option
+ * (density-aware in the DOM). `null` resets to the root default gap.
+ */
+export type GapValue = number | MaxLength;
+
+/**
  * Minimum extent (along a pipe's flow axis) that each child must claim.
  * CSS length token or `null` (no minLength constraint; still bounded by the
  * node's own explicit minimum such as `minWidth`/`minHeight`/`minSize`).
@@ -78,12 +91,164 @@ export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 /**
  * Global drag-out behavior: when a pane/pipe/tab is dragged outside the
  * layout root, `"pip"` (default, omitted) asks the host to pop the dragged
- * branch out as a Document Picture-in-Picture window; `"layer" | "window" |
- * "tab"` select other surfaces; `"none"` disables drag-out pop-out and keeps
- * the in-layout detach/wrap behavior. Global, not inherited.
+ * branch out as a Document Picture-in-Picture window; `"window" | "tab"`
+ * select other surfaces; `"none"` disables drag-out pop-out and keeps the
+ * in-layout detach/wrap behavior. Global, not inherited.
  */
-export type DragOutPopoutAction = "none" | "layer" | "pip" | "window" | "tab";
+export type DragOutPopoutAction = "none" | "pip" | "window" | "tab";
 export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "pip";
+
+/**
+ * Global drag backend preference: `"auto"` (default, omitted) selects the
+ * environment default in the host; `"pointer"` / `"native"` force one backend.
+ * Global document property, never inherited.
+ */
+export type DocDragBackend = "auto" | "pointer" | "native";
+export const DEFAULT_DRAG_BACKEND: DocDragBackend = "auto";
+
+export function isDocDragBackend(value: unknown): value is DocDragBackend {
+  return value === "auto" || value === "pointer" || value === "native";
+}
+
+/** UI theme preference (`"auto"` follows host/browser preference). */
+export type UiTheme = "auto" | "day" | "night" | "warm";
+/** UI density preference (`"auto"` follows host/pointer preference). */
+export type UiDensity = "auto" | "compact" | "default" | "touch";
+/** Drag preview style preference. */
+export type UiDragPreview = "label" | "element";
+/** Shell editor preference (`"auto"` upgrades to the rich editor when available). */
+export type UiShellEditor = "auto" | "plain";
+
+/**
+ * Host-facing UI preferences stored on the document. Every field is optional:
+ * omitted fields resolve through {@link resolveUiPreferences} to defaults, and
+ * only explicitly stored fields are serialized. Global document property,
+ * never inherited by pipes or attached to nodes.
+ */
+export interface UiPreferences {
+  theme?: UiTheme;
+  density?: UiDensity;
+  dragPreview?: UiDragPreview;
+  shellEditor?: UiShellEditor;
+  flush?: boolean;
+  fullPage?: boolean;
+}
+
+/** Fully populated UI preferences after defaults are applied. */
+export interface ResolvedUiPreferences {
+  theme: UiTheme;
+  density: UiDensity;
+  dragPreview: UiDragPreview;
+  shellEditor: UiShellEditor;
+  flush: boolean;
+  fullPage: boolean;
+}
+
+export const DEFAULT_UI_PREFERENCES: ResolvedUiPreferences = {
+  theme: "auto",
+  density: "auto",
+  dragPreview: "label",
+  shellEditor: "auto",
+  flush: false,
+  fullPage: false,
+};
+
+/** Stable storage/validation order of {@link UiPreferences} fields. */
+export const UI_PREFERENCE_KEYS = [
+  "theme",
+  "density",
+  "dragPreview",
+  "shellEditor",
+  "flush",
+  "fullPage",
+] as const;
+
+export type UiPreferenceKey = (typeof UI_PREFERENCE_KEYS)[number];
+
+export function isUiPreferenceKey(value: string): value is UiPreferenceKey {
+  return (UI_PREFERENCE_KEYS as readonly string[]).includes(value);
+}
+
+export function isUiTheme(value: unknown): value is UiTheme {
+  return value === "auto" || value === "day" || value === "night" || value === "warm";
+}
+
+export function isUiDensity(value: unknown): value is UiDensity {
+  return value === "auto" || value === "compact" || value === "default" || value === "touch";
+}
+
+export function isUiDragPreview(value: unknown): value is UiDragPreview {
+  return value === "label" || value === "element";
+}
+
+export function isUiShellEditor(value: unknown): value is UiShellEditor {
+  return value === "auto" || value === "plain";
+}
+
+/** Reason a single UI preference value is invalid, or null when accepted. */
+export function uiPreferenceValidationError(
+  key: UiPreferenceKey,
+  value: unknown,
+): string | null {
+  switch (key) {
+    case "theme":
+      return isUiTheme(value) ? null : 'expected "auto" | "day" | "night" | "warm"';
+    case "density":
+      return isUiDensity(value) ? null : 'expected "auto" | "compact" | "default" | "touch"';
+    case "dragPreview":
+      return isUiDragPreview(value) ? null : 'expected "label" | "element"';
+    case "shellEditor":
+      return isUiShellEditor(value) ? null : 'expected "auto" | "plain"';
+    case "flush":
+    case "fullPage":
+      return typeof value === "boolean" ? null : "expected boolean";
+  }
+}
+
+/** True when `value` is a valid value for the given UI preference key. */
+export function isUiPreferenceValue(key: UiPreferenceKey, value: unknown): boolean {
+  return uiPreferenceValidationError(key, value) === null;
+}
+
+/** Resolve document UI preferences with defaults; always returns a fresh object. */
+export function resolveUiPreferences(doc: LayoutDoc): ResolvedUiPreferences {
+  const ui = doc.ui;
+  const source =
+    typeof ui === "object" && ui !== null && !Array.isArray(ui)
+      ? (ui as UiPreferences)
+      : undefined;
+  return {
+    theme: isUiTheme(source?.theme) ? source.theme : DEFAULT_UI_PREFERENCES.theme,
+    density: isUiDensity(source?.density) ? source.density : DEFAULT_UI_PREFERENCES.density,
+    dragPreview: isUiDragPreview(source?.dragPreview)
+      ? source.dragPreview
+      : DEFAULT_UI_PREFERENCES.dragPreview,
+    shellEditor: isUiShellEditor(source?.shellEditor)
+      ? source.shellEditor
+      : DEFAULT_UI_PREFERENCES.shellEditor,
+    flush: typeof source?.flush === "boolean" ? source.flush : DEFAULT_UI_PREFERENCES.flush,
+    fullPage:
+      typeof source?.fullPage === "boolean" ? source.fullPage : DEFAULT_UI_PREFERENCES.fullPage,
+  };
+}
+
+/**
+ * Overlay `source`'s stored `ui` preferences onto `target` (used by undo/redo
+ * so layout history never rolls back current UI preferences). Returns `target`
+ * when already consistent, removes `ui` when source has none, and reuses
+ * `source.ui`'s reference when present.
+ */
+export function preserveUiPreferences(target: LayoutDoc, source: LayoutDoc): LayoutDoc {
+  const ui = source.ui;
+  if (ui === undefined) {
+    if (target.ui === undefined) return target;
+    const next = { ...target };
+    delete next.ui;
+    return next;
+  }
+  if (target.ui === ui) return target;
+  return { ...target, ui };
+}
 
 /**
  * Who receives an interaction (keyboard shortcut or pointer/touch gesture)
@@ -204,6 +369,9 @@ export const DEFAULT_LONG_PRESS_DURATION = 500;
 /** Default host pane type inherited by pipes when `newPaneType` is unset/null. */
 export const DEFAULT_NEW_PANE_TYPE = "shell";
 
+/** Default inherited pipe behavior for auto-closing empty pop-out carriers. */
+export const DEFAULT_AUTO_CLOSE_EMPTY = true;
+
 /**
  * How a node claims space along its parent's `flowAxis`:
  * - `number` 固定像素
@@ -279,12 +447,13 @@ export interface Pipe {
   /** Tab-group colour token (raised as `--group-color` on the strip). */
   color?: string;
   /**
-   * Gap between this pipe's children along its flow axis, in px. Inherited
-   * when omitted; `null` resets to the root layout gap (`--layout-gap` /
-   * `LayoutOptions.gap`). Pane/pipe spacing uses one unified model: every
-   * sibling pair inside a pipe gets this gap.
+   * Gap between this pipe's children along its flow axis: pixel number or CSS
+   * length token (including `"var(--layout-gap)"`). Inherited when omitted;
+   * `null` resets to the root layout gap (`--layout-gap` / `LayoutOptions.gap`).
+   * Pane/pipe spacing uses one unified model: every sibling pair inside a pipe
+   * gets this gap.
    */
-  gap?: number | null;
+  gap?: GapValue | null;
   /**
    * Which edge hosts the group strip. Inherited when omitted; `null` resets to
    * `"bottom"`. Independent of `flowAxis`: a vertical pipe can host a
@@ -318,6 +487,12 @@ export interface Pipe {
    * Empty string is not a valid "no value" — use `null`.
    */
   newPaneType?: string | null;
+  /**
+   * Auto-close standalone pop-out carrier layers once they no longer contain
+   * any pane/pipe children. Inherited pipe trait: omitted = inherit, `null` =
+   * reset to the schema default (`true`), explicit boolean overrides.
+   */
+  autoCloseEmpty?: boolean | null;
 }
 
 export type LayoutNode = Pipe | Pane;
@@ -414,8 +589,12 @@ export interface LayoutDoc {
   longPressDuration?: number;
   /** Global drag-out surface choice (default `"pip"` / omitted = PiP). */
   dragOutPopout?: DragOutPopoutAction;
+  /** Global drag backend preference (default `"auto"` / omitted). */
+  dragBackend?: DocDragBackend;
   /** Global input routing priority for shortcuts and gestures (not inherited). */
   inputPriority?: InputPriority;
+  /** Global UI preferences (only explicitly set fields are stored). */
+  ui?: UiPreferences;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
   /** Every node in every layer, keyed by id (panes included). */
@@ -447,12 +626,13 @@ export interface PipeInput {
   minSize?: number;
   label?: string;
   color?: string;
-  gap?: number | null;
+  gap?: GapValue | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
   defaultLength?: DefaultLength | null;
   minLength?: MinLength | null;
   newPaneType?: string | null;
+  autoCloseEmpty?: boolean | null;
   children?: NodeInput[];
 }
 
@@ -480,8 +660,12 @@ export interface CreateLayoutInput {
   longPressDuration?: number;
   /** Global drag-out surface choice (default `"pip"`). */
   dragOutPopout?: DragOutPopoutAction;
+  /** Global drag backend preference (default `"auto"`). */
+  dragBackend?: DocDragBackend;
   /** Global input routing priority for shortcuts and gestures. */
   inputPriority?: InputPriority;
+  /** Global UI preferences (only valid explicitly provided fields are stored). */
+  ui?: UiPreferences;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
   panes?: Record<PaneId, PaneInput>;
@@ -516,12 +700,13 @@ export function createPipe(input: {
   minSize?: number;
   label?: string;
   color?: string;
-  gap?: number | null;
+  gap?: GapValue | null;
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
   defaultLength?: DefaultLength | null;
   minLength?: MinLength | null;
   newPaneType?: string | null;
+  autoCloseEmpty?: boolean | null;
   children?: NodeId[];
 }): Pipe {
   const pipe = sanitizePipeRecord(
@@ -725,8 +910,8 @@ export function layerOfRootPipe(doc: LayoutDoc, pipeId: NodeId): Layer | null {
 /** Resolved, inherited attributes of a pipe. Never stored on the node. */
 export interface PipeTraits {
   flow: "scroll" | "tabs";
-  /** Effective gap in px, or `null` to use the layout root default gap. */
-  gap: number | null;
+  /** Effective gap token, or `null` to use the layout root default gap. */
+  gap: GapValue | null;
   /** Effective tab-strip edge. */
   stripPosition: StripPosition;
   /** Effective child max-length CSS token; `null` means unlimited. */
@@ -737,6 +922,8 @@ export interface PipeTraits {
   minLength: MinLength | null;
   /** Host paneType used for new panes/tabs created without explicit kind. */
   newPaneType: string;
+  /** Whether empty standalone pop-out carrier layers auto-close. */
+  autoCloseEmpty: boolean;
 }
 
 export interface LayoutIndex {
@@ -764,6 +951,7 @@ const DEFAULT_PIPE_TRAITS: PipeTraits = {
   defaultLength: DEFAULT_DEFAULT_LENGTH,
   minLength: DEFAULT_MIN_LENGTH,
   newPaneType: DEFAULT_NEW_PANE_TYPE,
+  autoCloseEmpty: DEFAULT_AUTO_CLOSE_EMPTY,
 };
 
 /** Schema/root default pipe traits (useful for root parent previews). */
@@ -808,13 +996,17 @@ export function resolveDoubleClickInterval(doc: LayoutDoc): number {
 /** Global drag-out surface choice (default `"pip"`). `"none"` disables pop-out. */
 export function resolveDragOutPopout(doc: LayoutDoc): DragOutPopoutAction {
   const value = doc.dragOutPopout;
-  return value === "none" ||
-    value === "layer" ||
-    value === "pip" ||
-    value === "window" ||
-    value === "tab"
+  return value === "none" || value === "pip" || value === "window" || value === "tab"
     ? value
     : DEFAULT_DRAG_OUT_POPOUT;
+}
+
+/** Global drag backend preference (default `"auto"`). */
+export function resolveDragBackend(doc: LayoutDoc): DocDragBackend {
+  const value = doc.dragBackend;
+  return value === "pointer" || value === "native" || value === "auto"
+    ? value
+    : DEFAULT_DRAG_BACKEND;
 }
 
 /** Global long-press hold duration (ms), default 500. */
@@ -993,7 +1185,22 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
         : current.newPaneType === null
           ? DEFAULT_NEW_PANE_TYPE
           : current.newPaneType;
-    traits = { flow, gap, stripPosition, maxLength, defaultLength, minLength, newPaneType };
+    const autoCloseEmpty =
+      current.autoCloseEmpty === undefined
+        ? traits.autoCloseEmpty
+        : current.autoCloseEmpty === null
+          ? DEFAULT_AUTO_CLOSE_EMPTY
+          : current.autoCloseEmpty;
+    traits = {
+      flow,
+      gap,
+      stripPosition,
+      maxLength,
+      defaultLength,
+      minLength,
+      newPaneType,
+      autoCloseEmpty,
+    };
     cache.resolved.set(current.id, traits);
   }
   cache.resolved.set(pipeId, traits);

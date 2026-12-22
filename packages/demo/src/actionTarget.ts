@@ -54,10 +54,7 @@ const ACTION_SCOPES: Readonly<Record<string, ShortcutScope>> = {
   "layer-prev": "layout",
   "layer-next": "layout",
   overlay: "layout",
-  "popout-layer": "layout",
-  "popout-pip": "layout",
-  "popout-window": "layout",
-  "popout-tab": "layout",
+  popout: "layout",
   import: "layout",
   shortcuts: "layout",
 };

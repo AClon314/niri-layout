@@ -1,0 +1,965 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(250);
+}
+
+async function openRootSettings(page: Page) {
+  const label = page.locator(
+    '.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await label.click();
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
+async function setFullPage(page: Page, fullPage: boolean): Promise<void> {
+  await page.evaluate((value) => {
+    const demo = window.__niriDemo;
+    demo.history.apply(
+      { type: "set-ui-preferences", patch: { fullPage: value } },
+      `test-full-page-${value ? "on" : "off"}`,
+    );
+    demo.handle.layout.update(demo.history.doc);
+  }, fullPage);
+}
+
+async function focusPane(page: Page, paneId: string): Promise<void> {
+  await page.evaluate((id) => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "focus-pane", paneId: id }, `test-focus-${id}`);
+    demo.handle.layout.update(demo.history.doc);
+  }, paneId);
+}
+
+function countPdfPages(pdf: Buffer): number {
+  const text = pdf.toString("latin1");
+  const pages = text.match(/\/Type\s*\/Page\b/g);
+  if (pages && pages.length > 0) return pages.length;
+  // Fallback: flattened /Count on the page tree root (Chromium emits both).
+  const counts = [...text.matchAll(/\/Type\s*\/Pages\b[\s\S]{0,400}?\/Count\s+(\d+)/g)]
+    .map((match) => Number(match[1]))
+    .filter((value) => Number.isFinite(value));
+  return counts.length > 0 ? Math.max(...counts) : 0;
+}
+
+test("fullPage uses top-layer popover, escapes clipping ancestors and restores embedded layout/state", async ({
+  page,
+}) => {
+  await open(page);
+  await focusPane(page, "source");
+  const settings = await openRootSettings(page);
+  // Make the embedded settings body scrollable and scroll it.
+  await settings.locator('[data-settings-embed-tab="keys"]').click();
+  const settingsBody = settings.locator(".nl-pipe-settings-pipe > .nl-pipe-body");
+  await expect.poll(() => settingsBody.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(100);
+  await settingsBody.evaluate((el) => {
+    el.scrollTop = 120;
+  });
+  const settingsScroll = await settingsBody.evaluate((el) => el.scrollTop);
+  expect(settingsScroll).toBeGreaterThan(0);
+  await page.evaluate(() => window.__niriDemo.runAction("floating-windows"));
+  expect(await page.evaluate(() => window.__niriDemo.floatingOpen())).toBe(true);
+
+  const before = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
+    const settingsEl = document.querySelector<HTMLElement>(
+      '.nl-pipe[data-node-id="root"] > .nl-pipe-settings',
+    )!;
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
+    (window as unknown as { __fpNodes: unknown }).__fpNodes = { pane, settingsEl };
+    const rect = root.getBoundingClientRect();
+    return {
+      activePaneId: layer.activePaneId,
+      width: rect.width,
+      height: rect.height,
+      left: rect.left,
+      top: rect.top,
+    };
+  });
+
+  // Ancestor transform/contain/overflow must not clip or shift the top-layer root.
+  await page.evaluate(() => {
+    const stage = document.querySelector<HTMLElement>("#stage")!;
+    const app = document.querySelector<HTMLElement>("#app")!;
+    stage.style.overflow = "hidden";
+    app.style.transform = "translate(40px, 30px)";
+    app.style.contain = "paint";
+  });
+
+  await setFullPage(page, true);
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  await page.waitForTimeout(120);
+  const expanded = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const style = getComputedStyle(root);
+    const rect = root.getBoundingClientRect();
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
+    const nodes = (window as unknown as { __fpNodes: { pane: Element; settingsEl: Element } }).__fpNodes;
+    const settingsBody = document.querySelector<HTMLElement>(
+      '.nl-pipe[data-node-id="root"] > .nl-pipe-settings .nl-pipe-settings-pipe > .nl-pipe-body',
+    );
+    return {
+      position: style.position,
+      borderRadius: style.borderRadius,
+      overflow: style.overflow,
+      width: rect.width,
+      height: rect.height,
+      left: rect.left,
+      top: rect.top,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      popover: root.getAttribute("popover"),
+      activePaneId: layer.activePaneId,
+      paneSame: nodes.pane === document.querySelector('.nl-pane[data-pane-id="source"]'),
+      settingsSame: nodes.settingsEl === document.querySelector('.nl-pipe[data-node-id="root"] > .nl-pipe-settings'),
+      settingsVisible: getComputedStyle(nodes.settingsEl).display !== "none",
+      settingsScrollTop: settingsBody?.scrollTop ?? -1,
+      floatingOpen: demo.floatingOpen(),
+    };
+  });
+  expect(expanded).toMatchObject({
+    position: "fixed",
+    borderRadius: "0px",
+    overflow: "clip",
+    popover: "manual",
+    activePaneId: "source",
+    paneSame: true,
+    settingsSame: true,
+    settingsVisible: true,
+    settingsScrollTop: settingsScroll,
+    floatingOpen: true,
+  });
+  expect(Math.abs(expanded.left)).toBeLessThan(1);
+  expect(Math.abs(expanded.top)).toBeLessThan(1);
+  expect(Math.abs(expanded.width - expanded.viewportWidth)).toBeLessThan(1);
+  expect(Math.abs(expanded.height - expanded.viewportHeight)).toBeLessThan(1);
+
+  // Leaving full-page restores the embedded frame (still under the wrapper
+  // transform, so compare dimensions) and keeps active pane/settings/floating.
+  await setFullPage(page, false);
+  await expect(page.locator("#layout")).not.toHaveAttribute("data-full-page");
+  expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
+  expect(await page.locator("#layout").evaluate((node) => node.matches(":popover-open"))).toBe(false);
+  const restored = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const style = getComputedStyle(root);
+    const rect = root.getBoundingClientRect();
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
+    const nodes = (window as unknown as { __fpNodes: { pane: Element; settingsEl: Element } }).__fpNodes;
+    return {
+      position: style.position,
+      overflow: style.overflow,
+      width: rect.width,
+      height: rect.height,
+      activePaneId: layer.activePaneId,
+      paneSame: nodes.pane === document.querySelector('.nl-pane[data-pane-id="source"]'),
+      settingsVisible: getComputedStyle(nodes.settingsEl).display !== "none",
+      floatingOpen: demo.floatingOpen(),
+    };
+  });
+  expect(restored.position).toBe("relative");
+  expect(restored.overflow).toBe("clip");
+  expect(Math.abs(restored.width - before.width)).toBeLessThan(1);
+  expect(Math.abs(restored.height - before.height)).toBeLessThan(1);
+  expect(restored).toMatchObject({
+    activePaneId: "source",
+    paneSame: true,
+    settingsVisible: true,
+    floatingOpen: true,
+  });
+
+  // Restore page wrapper before checking exact embedded coordinates.
+  await page.evaluate(() => {
+    const stage = document.querySelector<HTMLElement>("#stage")!;
+    const app = document.querySelector<HTMLElement>("#app")!;
+    stage.style.overflow = "";
+    app.style.transform = "";
+    app.style.contain = "";
+    window.__niriDemo.handle.overlays.openPipeSettings(null);
+  });
+  await expect
+    .poll(() =>
+      page.locator("#layout").evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, top: rect.top };
+      }),
+    )
+    .toEqual({ left: before.left, top: before.top });
+
+  // Pipe scroll offsets survive a fullPage enter/exit without rebuilding DOM.
+  const pipeScroller = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-body');
+  await pipeScroller.evaluate((el) => {
+    el.scrollTop = 90;
+  });
+  const pipeScroll = await pipeScroller.evaluate((el) => el.scrollTop);
+  expect(pipeScroll).toBeGreaterThan(0);
+  await setFullPage(page, true);
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  expect(await pipeScroller.evaluate((el) => el.scrollTop)).toBe(pipeScroll);
+  await setFullPage(page, false);
+  expect(await pipeScroller.evaluate((el) => el.scrollTop)).toBe(pipeScroll);
+});
+
+test("document presentation is a read-only flowing projection that preserves DOM and restores interaction", async ({
+  page,
+}) => {
+  await open(page);
+  // Add a live iframe pane so we can verify the iframe element is never re-created.
+  await page.locator("#add-kind-select").selectOption("iframe");
+  await page.locator("#add-count-button").click();
+  await expect(page.locator('.nl-pane[data-pane-type="iframe"] iframe')).toHaveCount(1);
+  await page.waitForTimeout(150);
+  await openRootSettings(page);
+  await page.evaluate(() => window.__niriDemo.runAction("floating-windows"));
+
+  await focusPane(page, "source");
+  const before = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const iframe = document.querySelector<HTMLIFrameElement>('.nl-pane[data-pane-type="iframe"] iframe')!;
+    const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
+    (window as unknown as { __presNodes: unknown }).__presNodes = { iframe, pane };
+    return {
+      activePaneId: layer.activePaneId,
+      iframeSrc: iframe.getAttribute("srcdoc") ?? iframe.getAttribute("src"),
+      rootRect: (() => {
+        const rect = root.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      })(),
+      geometryWidth: demo.handle.layout.geometry.options.viewportWidth,
+    };
+  });
+  expect(before.activePaneId).toBe("source");
+
+  await page.locator('[data-action="print-preview"]').click();
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
+  expect(await page.evaluate(() => window.__niriDemo.handle.controls.presentation)).toBe("document");
+  expect(await page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".toolbar")).toBeVisible();
+  await expect(page.locator(".toolbar")).toHaveCSS("position", "sticky");
+  await expect(page.locator(".status")).toBeHidden();
+  await expect(page.locator("#layers")).toBeHidden();
+  await expect(page.locator("#help")).toBeHidden();
+  await expect(page.locator("#empty-hint")).toBeHidden();
+
+  const projection = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const activeLayer = document.querySelector<HTMLElement>(".nl-layer.is-active")!;
+    const track = activeLayer.querySelector<HTMLElement>(".nl-layer-track")!;
+    const pipe = activeLayer.querySelector<HTMLElement>(".nl-pipe.is-root")!;
+    const body = pipe.querySelector<HTMLElement>(":scope > .nl-pipe-body")!;
+    const pipeTrack = body.querySelector<HTMLElement>(":scope > .nl-pipe-track")!;
+    const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
+    const paneBody = pane.querySelector<HTMLElement>(":scope > .nl-pane-body")!;
+    const content = paneBody.querySelector<HTMLElement>(":scope > .nl-pane-content")!;
+    const styles = (el: Element) => {
+      const style = getComputedStyle(el);
+      return {
+        display: style.display,
+        position: style.position,
+        transform: style.transform,
+        overflow: style.overflow,
+        contain: style.contain,
+        width: style.width,
+        height: style.height,
+      };
+    };
+    const settingsEl = document.querySelector<HTMLElement>(
+      '.nl-pipe[data-node-id="root"] > .nl-pipe-settings',
+    )!;
+    const overlayLayer = document.querySelector<HTMLElement>(
+      '.nl-layer[data-layer-id="overlay"]',
+    )!;
+    const nestedStrip = document.querySelector<HTMLElement>(
+      '.nl-pipe:not(.is-root) > .nl-pipe-strip',
+    )!;
+    const rootStrip = document.querySelector<HTMLElement>(
+      '.nl-pipe.is-root > .nl-pipe-strip',
+    )!;
+    const splitter = document.querySelector<HTMLElement>(".nl-splitter")!;
+    const floating = document.querySelector<HTMLElement>(".nl-floating-root")!;
+    return {
+      root: styles(root),
+      rootPointerEvents: getComputedStyle(root).pointerEvents,
+      layer: styles(activeLayer),
+      layerDisplay: getComputedStyle(activeLayer).display,
+      overlayDisplay: getComputedStyle(overlayLayer).display,
+      track: styles(track),
+      pipe: styles(pipe),
+      pipeBody: styles(body),
+      pipeTrack: styles(pipeTrack),
+      pane: styles(pane),
+      paneBody: styles(paneBody),
+      content: styles(content),
+      settingsDisplay: getComputedStyle(settingsEl).display,
+      nestedStripDisplay: getComputedStyle(nestedStrip).display,
+      rootStripPosition: getComputedStyle(rootStrip).position,
+      rootStripDisplay: getComputedStyle(rootStrip).display,
+      splitterDisplay: getComputedStyle(splitter).display,
+      floatingDisplay: getComputedStyle(floating).display,
+      scrollHeight: document.scrollingElement?.scrollHeight ?? 0,
+      innerHeight: window.innerHeight,
+    };
+  });
+  expect(projection.root).toMatchObject({
+    position: "static",
+    transform: "none",
+    overflow: "visible",
+    contain: "none",
+  });
+  expect(projection.rootPointerEvents).toBe("none");
+  expect(projection.layer).toMatchObject({ position: "static", transform: "none", overflow: "visible" });
+  expect(projection.layerDisplay).toBe("block");
+  expect(projection.overlayDisplay).toBe("none");
+  expect(projection.track).toMatchObject({ position: "static", transform: "none", overflow: "visible" });
+  expect(projection.pipe).toMatchObject({ transform: "none", overflow: "visible", contain: "none" });
+  expect(projection.pipeBody).toMatchObject({
+    position: "static",
+    transform: "none",
+    overflow: "visible",
+    display: "block",
+  });
+  expect(projection.pipeTrack).toMatchObject({ position: "static", transform: "none", overflow: "visible" });
+  expect(projection.pane).toMatchObject({ position: "static", transform: "none", overflow: "visible" });
+  expect(projection.paneBody).toMatchObject({ position: "static", overflow: "visible" });
+  expect(projection.content).toMatchObject({ position: "static", overflow: "visible" });
+  expect(projection.settingsDisplay).toBe("none");
+  expect(projection.nestedStripDisplay).toBe("none");
+  expect(projection.rootStripPosition).toBe("sticky");
+  expect(projection.rootStripDisplay).toBe("flex");
+  expect(projection.splitterDisplay).toBe("none");
+  expect(projection.floatingDisplay).toBe("none");
+  expect(projection.scrollHeight).toBeGreaterThan(projection.innerHeight + 150);
+
+  // Read-only projection: page itself scrolls, layout shortcuts do not mutate.
+  await page.evaluate(() => window.scrollTo(0, 420));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.keyboard.press("Alt+ArrowRight");
+  await page.mouse.click(160, 260);
+  await page.waitForTimeout(120);
+  expect(
+    await page.evaluate(() => {
+      const demo = window.__niriDemo;
+      const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
+      const nodes = (window as unknown as { __presNodes: { iframe: Element; pane: Element } }).__presNodes;
+      return {
+        activePaneId: layer.activePaneId,
+        iframeSame: nodes.iframe === document.querySelector('.nl-pane[data-pane-type="iframe"] iframe'),
+        iframeSrc: (() => {
+          const el = nodes.iframe as HTMLIFrameElement;
+          return el.getAttribute("srcdoc") ?? el.getAttribute("src");
+        })(),
+        paneSame: nodes.pane === document.querySelector('.nl-pane[data-pane-id="source"]'),
+        geometryWidth: demo.handle.layout.geometry.options.viewportWidth,
+        settingsOpen: document.querySelector('.nl-pipe[data-node-id="root"] > .nl-pipe-settings') !== null,
+        floatingOpen: demo.floatingOpen(),
+      };
+    }),
+  ).toMatchObject({
+    activePaneId: "source",
+    iframeSame: true,
+    iframeSrc: before.iframeSrc,
+    paneSame: true,
+    geometryWidth: before.geometryWidth,
+    settingsOpen: true,
+    floatingOpen: true,
+  });
+
+  // Exit restores page scroll, embedded layout styling, settings and interactions.
+  await page.locator('[data-action="print-preview"]').click();
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
+  await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
+  await expect(page.locator(".status")).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  // The exit notification chip appears above the stage; dismiss it so the
+  // embedded layout gets its original height back.
+  if (await page.locator("#chip-dismiss").isVisible()) {
+    await page.locator("#chip-dismiss").click();
+  }
+  const exited = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const style = getComputedStyle(root);
+    const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
+    const nodes = (window as unknown as { __presNodes: { iframe: Element; pane: Element } }).__presNodes;
+    const rect = root.getBoundingClientRect();
+    return {
+      position: style.position,
+      overflow: style.overflow,
+      pointerEvents: style.pointerEvents,
+      width: rect.width,
+      height: rect.height,
+      paneTransform: getComputedStyle(pane).transform,
+      activePaneId: layer.activePaneId,
+      paneSame: nodes.pane === pane,
+      iframeSame: nodes.iframe === document.querySelector('.nl-pane[data-pane-type="iframe"] iframe'),
+      settingsVisible: getComputedStyle(
+        document.querySelector<HTMLElement>('.nl-pipe[data-node-id="root"] > .nl-pipe-settings')!,
+      ).display !== "none",
+      floatingOpen: demo.floatingOpen(),
+      presentation: demo.handle.controls.presentation,
+    };
+  });
+  expect(exited).toMatchObject({
+    position: "relative",
+    overflow: "clip",
+    pointerEvents: "auto",
+    activePaneId: "source",
+    paneSame: true,
+    iframeSame: true,
+    settingsVisible: true,
+    floatingOpen: true,
+    presentation: "layout",
+  });
+  expect(Math.abs(exited.width - before.rootRect.width)).toBeLessThan(1);
+  expect(Math.abs(exited.height - before.rootRect.height)).toBeLessThan(1);
+
+  // Close settings/floating and verify layout transforms + pointer activation return.
+  await page.evaluate(() => {
+    window.__niriDemo.handle.overlays.openPipeSettings(null);
+    window.__niriDemo.runAction("floating-windows");
+  });
+  await expect
+    .poll(() =>
+      page.locator('.nl-pane[data-pane-id="source"]').evaluate((el) => getComputedStyle(el).transform),
+    )
+    .not.toBe("none");
+  await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').click();
+  await expect(page.locator('.nl-pane[data-pane-id="source"]')).toHaveClass(/is-active/);
+  // Presentation is runtime-only: absent from LayoutDoc and export.
+  const exported = JSON.parse(await page.evaluate(() => window.__niriDemo.layoutJson())) as {
+    ui?: Record<string, unknown>;
+  };
+  expect(exported.ui?.presentation).toBeUndefined();
+});
+
+test("fullPage and document preview combine cleanly and print media overrides fullPage", async ({
+  page,
+}) => {
+  await open(page);
+  await focusPane(page, "graph");
+  await setFullPage(page, true);
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+
+  await page.evaluate(() => window.__niriDemo.setPresentation("document"));
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  expect(await page.locator("#layout").evaluate((node) => node.matches(":popover-open"))).toBe(false);
+  const combined = await page.locator("#layout").evaluate((node) => {
+    const style = getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    return {
+      position: style.position,
+      overflow: style.overflow,
+      width: rect.width,
+      height: rect.height,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    };
+  });
+  expect(combined.position).toBe("static");
+  expect(combined.overflow).toBe("visible");
+  expect(combined.width).toBeLessThanOrEqual(combined.innerWidth);
+  expect(combined.height).toBeGreaterThan(combined.innerHeight + 100);
+
+  // Exiting document preview re-enters the fullPage popover automatically.
+  await page.evaluate(() => window.__niriDemo.setPresentation("layout"));
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  const fullAgain = await page.locator("#layout").evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return { width: rect.width, height: rect.height, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+  });
+  expect(Math.abs(fullAgain.width - fullAgain.innerWidth)).toBeLessThan(1);
+  expect(Math.abs(fullAgain.height - fullAgain.innerHeight)).toBeLessThan(1);
+
+  // Print media applies the document projection even while fullPage is active.
+  await page.emulateMedia({ media: "print" });
+  await expect
+    .poll(() =>
+      page.locator("#layout").evaluate((node) => {
+        const style = getComputedStyle(node);
+        return { position: style.position, overflow: style.overflow, display: style.display };
+      }),
+    )
+    .toMatchObject({ position: "static", overflow: "visible", display: "block" });
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(false);
+  await page.emulateMedia({ media: "screen" });
+
+  // Document presentation never changes doc.ui / storage.
+  await setFullPage(page, false);
+  await expect(page.locator("#layout")).not.toHaveAttribute("data-full-page");
+  expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
+  const doc = await page.evaluate(() => window.__niriDemo.doc());
+  expect(doc.ui?.fullPage ?? false).toBe(false);
+  expect(await page.evaluate(() => window.__niriDemo.presentation())).toBe("layout");
+});
+
+test("print media hides chrome, flattens document flow and page.pdf spans multiple pages with later content", async ({
+  page,
+}) => {
+  await open(page);
+  // Use the dark theme to verify print projection forces readable light tokens.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-ui-preferences", patch: { theme: "night" } }, "test-night");
+    demo.handle.layout.update(demo.history.doc);
+    document.documentElement.dataset.theme = "night";
+  });
+  // Append long, deterministic content to a pane so printing flows across pages.
+  await page.evaluate(() => {
+    const content = document.querySelector<HTMLElement>(
+      '.nl-pane[data-pane-id="source"] .nl-pane-content',
+    )!;
+    const filler = document.createElement("div");
+    filler.id = "print-filler";
+    for (let index = 0; index < 160; index += 1) {
+      const line = document.createElement("p");
+      line.textContent = `PRINT-FILLER-${String(index).padStart(3, "0")} · printable layout line with long document text`;
+      line.style.margin = "0 0 8px";
+      line.style.lineHeight = "20px";
+      filler.appendChild(line);
+    }
+    content.appendChild(filler);
+  });
+
+  await page.emulateMedia({ media: "print" });
+  const printLayout = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const rootStyle = getComputedStyle(root);
+    const activeLayer = document.querySelector<HTMLElement>(".nl-layer.is-active")!;
+    const hiddenLayer = document.querySelector<HTMLElement>('.nl-layer[data-layer-id="overlay"]')!;
+    const strip = document.querySelector<HTMLElement>(".nl-pipe-strip")!;
+    const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
+    const header = pane.querySelector<HTMLElement>(":scope > .nl-pane-header")!;
+    const body = pane.querySelector<HTMLElement>(":scope > .nl-pane-body")!;
+    const marker = document.querySelector<HTMLElement>("#print-filler p:last-child")!;
+    const markerRect = marker.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    const display = (selector: string) =>
+      document.querySelector<HTMLElement>(selector)
+        ? getComputedStyle(document.querySelector<HTMLElement>(selector)!).display
+        : "missing";
+    return {
+      root: {
+        position: rootStyle.position,
+        transform: rootStyle.transform,
+        contain: rootStyle.contain,
+        overflow: rootStyle.overflow,
+        backgroundColor: rootStyle.backgroundColor,
+        colorScheme: rootStyle.colorScheme,
+      },
+      activeLayerDisplay: getComputedStyle(activeLayer).display,
+      hiddenLayerDisplay: getComputedStyle(hiddenLayer).display,
+      stripDisplay: getComputedStyle(strip).display,
+      splitterDisplay: display(".nl-splitter"),
+      toolbarDisplay: display(".toolbar"),
+      statusDisplay: display(".status"),
+      chipDisplay: display(".chip"),
+      layersDisplay: display("#layers"),
+      helpDisplay: display("#help"),
+      emptyDisplay: display("#empty-hint"),
+      headerOrder: getComputedStyle(header).order,
+      bodyOrder: getComputedStyle(body).order,
+      headerBreakAfter: getComputedStyle(header).breakAfter,
+      headerBeforeBody:
+        headerRect.top <= bodyRect.top + 1 && headerRect.bottom <= bodyRect.top + 2,
+      markerDisplay: getComputedStyle(marker).display,
+      markerTop: markerRect.top + window.scrollY,
+      markerText: marker.textContent,
+      scrollHeight: document.scrollingElement?.scrollHeight ?? 0,
+      innerHeight: window.innerHeight,
+      bgMatchesWhite: (() => {
+        const sample = (color: string) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d")!;
+          ctx.fillStyle = "#010203";
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          return [...ctx.getImageData(0, 0, 1, 1).data].join(",");
+        };
+        const probe = document.createElement("span");
+        probe.style.color = "var(--bg)";
+        document.body.appendChild(probe);
+        const actual = sample(getComputedStyle(probe).color);
+        const white = sample("oklch(1 0 0)");
+        probe.remove();
+        return { actual, white };
+      })(),
+      layoutBgMatchesWhite: (() => {
+        const sample = (color: string) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d")!;
+          ctx.fillStyle = "#010203";
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          return [...ctx.getImageData(0, 0, 1, 1).data].join(",");
+        };
+        const probe = document.createElement("span");
+        probe.style.color = "var(--layout-bg)";
+        root.appendChild(probe);
+        const actual = sample(getComputedStyle(probe).color);
+        const white = sample("oklch(1 0 0)");
+        probe.remove();
+        return { actual, white };
+      })(),
+    };
+  });
+  expect(printLayout.root).toMatchObject({
+    position: "static",
+    transform: "none",
+    contain: "none",
+    overflow: "visible",
+  });
+  expect(printLayout.root.colorScheme).toContain("light");
+  expect(printLayout.bgMatchesWhite.actual).toBe(printLayout.bgMatchesWhite.white);
+  expect(printLayout.layoutBgMatchesWhite.actual).toBe(printLayout.layoutBgMatchesWhite.white);
+  expect(printLayout.root.backgroundColor).not.toBe("rgb(0, 0, 0)");
+  expect(printLayout.activeLayerDisplay).toBe("block");
+  expect(printLayout.hiddenLayerDisplay).toBe("none");
+  expect(printLayout.stripDisplay).toBe("none");
+  expect(printLayout.splitterDisplay).toBe("none");
+  for (const key of [
+    "toolbarDisplay",
+    "statusDisplay",
+    "chipDisplay",
+    "layersDisplay",
+    "helpDisplay",
+    "emptyDisplay",
+  ] as const) {
+    expect(printLayout[key], key).toBe("none");
+  }
+  expect(printLayout.headerOrder).toBe("0");
+  expect(printLayout.bodyOrder).toBe("1");
+  expect(printLayout.headerBreakAfter).toBe("avoid");
+  expect(printLayout.headerBeforeBody).toBe(true);
+  expect(printLayout.markerDisplay).toBe("block");
+  expect(printLayout.markerText).toContain("PRINT-FILLER-159");
+  // The last filler line flows far beyond the first page boundary.
+  expect(printLayout.markerTop).toBeGreaterThan(printLayout.innerHeight * 1.5);
+  expect(printLayout.scrollHeight).toBeGreaterThan(printLayout.innerHeight * 2);
+
+  const pdf = await page.pdf({ format: "A4", printBackground: false });
+  const pageCount = countPdfPages(pdf);
+  expect(pageCount).toBeGreaterThan(1);
+  await page.emulateMedia({ media: "screen" });
+});
+
+test("Help stays in the top layer above fullPage, is clickable and restores focus", async ({
+  page,
+}) => {
+  await open(page);
+  await focusPane(page, "source");
+  await setFullPage(page, true);
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  await page.keyboard.press("F1");
+  await expect(page.locator("#help")).toBeVisible();
+  await expect(page.locator("#help")).toHaveAttribute("popover", "manual");
+  await expect
+    .poll(() => page.locator("#help").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  const hit = await page.evaluate(() => {
+    const close = document.querySelector<HTMLElement>("#help-close")!;
+    const rect = close.getBoundingClientRect();
+    const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const overlay = document.querySelector<HTMLElement>("#help")!.getBoundingClientRect();
+    return {
+      topIsClose: top === close || close.contains(top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      overlayFull:
+        Math.abs(overlay.width - window.innerWidth) < 1 &&
+        Math.abs(overlay.height - window.innerHeight) < 1,
+      appInert: document.querySelector<HTMLElement>("#app")!.inert,
+    };
+  });
+  expect(hit.topIsClose).toBe(true);
+  expect(hit.width).toBeGreaterThan(0);
+  expect(hit.height).toBeGreaterThan(0);
+  expect(hit.overlayFull).toBe(true);
+  expect(hit.appInert).toBe(true);
+  await page.locator("#help-close").click();
+  await expect(page.locator("#help")).toBeHidden();
+  expect(await page.locator("#help").getAttribute("popover")).toBeNull();
+  expect(await page.locator("#app").evaluate((node) => (node as HTMLElement).inert)).toBe(false);
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#help")))).toBe(false);
+  await page.keyboard.press("F1");
+  await expect(page.locator("#help")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#help")).toBeHidden();
+});
+
+test("document presentation makes layout inert, blocks native drag/drop and restores prior inert", async ({
+  page,
+}) => {
+  await open(page);
+  await focusPane(page, "source");
+  await page.evaluate(() => window.__niriDemo.setDragBackend("native"));
+  const header = page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header');
+  await expect(header).toHaveAttribute("draggable", "true");
+  const payload = await page.evaluate(() => {
+    const target = document.querySelector('.nl-pane[data-pane-id="source"] .nl-pane-header')!;
+    const rect = target.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    target.dispatchEvent(
+      new DragEvent("dragstart", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      }),
+    );
+    const json = dataTransfer.getData("application/x-niri-layout+branch+json");
+    const kind = dataTransfer.getData("application/x-niri-layout+branch-kind");
+    window.dispatchEvent(
+      new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer }),
+    );
+    return { json, kind };
+  });
+  expect(payload.json.length).toBeGreaterThan(0);
+  await page.locator('.nl-pane[data-pane-id="source"]').focus();
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#layout")))).toBe(true);
+  const before = await page.evaluate(() => ({
+    doc: JSON.stringify(window.__niriDemo.doc()),
+    entries: window.__niriDemo.history.entries.length,
+  }));
+  await page.evaluate(() => window.__niriDemo.setPresentation("document"));
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
+  expect(
+    await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>("#layout")!;
+      return {
+        inert: root.inert,
+        focusInside: Boolean(document.activeElement && root.contains(document.activeElement)),
+        draggableCount: root.querySelectorAll('[draggable="true"]').length,
+      };
+    }),
+  ).toEqual({ inert: true, focusInside: false, draggableCount: 0 });
+  expect(
+    await page.evaluate(() => {
+      const target = document.querySelector('.nl-pane[data-pane-id="source"] .nl-pane-header')!;
+      const dataTransfer = new DataTransfer();
+      const event = new DragEvent("dragstart", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+      });
+      target.dispatchEvent(event);
+      return {
+        prevented: event.defaultPrevented,
+        json: dataTransfer.getData("application/x-niri-layout+branch+json"),
+      };
+    }),
+  ).toEqual({ prevented: true, json: "" });
+  await page.evaluate(({ json, kind }) => {
+    const target = document.querySelector('.nl-pane[data-pane-id="source"]')!;
+    const rect = target.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData("application/x-niri-layout+branch+json", json);
+    dataTransfer.setData("application/x-niri-layout+branch-kind", kind);
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      dataTransfer,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    };
+    target.dispatchEvent(new DragEvent("dragenter", init));
+    target.dispatchEvent(new DragEvent("dragover", init));
+    target.dispatchEvent(new DragEvent("drop", init));
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, payload);
+  await page.waitForTimeout(80);
+  expect(
+    await page.evaluate(() => ({
+      doc: JSON.stringify(window.__niriDemo.doc()),
+      entries: window.__niriDemo.history.entries.length,
+    })),
+  ).toEqual(before);
+  await page.evaluate(() => window.__niriDemo.setPresentation("layout"));
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
+  const restored = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    return { inert: root.inert, draggable: root.querySelectorAll('[draggable="true"]').length };
+  });
+  expect(restored.inert).toBe(false);
+  expect(restored.draggable).toBeGreaterThan(0);
+  // A pre-existing inert state is recorded and restored across document mode.
+  await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    root.inert = true;
+    window.__niriDemo.setPresentation("document");
+  });
+  expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
+  await page.evaluate(() => window.__niriDemo.setPresentation("layout"));
+  expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#layout")!.inert = false;
+  });
+});
+
+test("beforeprint/afterprint automatically toggle document preview, chrome and interaction", async ({
+  page,
+}) => {
+  await open(page);
+  await focusPane(page, "source");
+  const sourcePane = page.locator('.nl-pane[data-pane-id="source"]');
+  await sourcePane.focus();
+  expect(await sourcePane.evaluate((node) => node === document.activeElement)).toBe(true);
+  const pipeScroller = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-body');
+  await pipeScroller.evaluate((element) => {
+    element.scrollTop = 90;
+  });
+  const pipeScroll = await pipeScroller.evaluate((element) => element.scrollTop);
+  expect(pipeScroll).toBeGreaterThan(0);
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
+  await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "false");
+  const nodeCountBefore = await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
+  expect(await page.evaluate(() => window.__niriDemo.handle.controls.presentation)).toBe("document");
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator("body")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  const printedState = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>("#layout")!;
+    const style = getComputedStyle(root);
+    return {
+      inert: root.inert,
+      focusInside: Boolean(document.activeElement && root.contains(document.activeElement)),
+      position: style.position,
+      overflow: style.overflow,
+    };
+  });
+  expect(printedState).toMatchObject({
+    inert: true,
+    focusInside: false,
+    position: "static",
+    overflow: "visible",
+  });
+  // Read-only projection: layout shortcuts must not mutate the document.
+  await page.keyboard.press("Alt+t");
+  await page.waitForTimeout(80);
+  expect(await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length)).toBe(
+    nodeCountBefore,
+  );
+  // While printing, the page itself scrolls; afterprint returns to the saved layout state.
+  await page.evaluate(() => window.scrollTo(0, 320));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("layout");
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
+  await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation");
+  await expect(page.locator("body")).not.toHaveAttribute("data-nl-presentation");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".status")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await pipeScroller.evaluate((element) => element.scrollTop)).toBe(pipeScroll);
+  expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(false);
+  // Focus and pointer/keyboard interaction are usable again.
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-header').click();
+  await expect(page.locator('.nl-pane[data-pane-id="graph"]')).toHaveClass(/is-active/);
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#layout")))).toBe(true);
+});
+
+test("print events suspend fullPage popover and keep manual document preview", async ({ page }) => {
+  await open(page);
+  await setFullPage(page, true);
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
+  expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
+  expect(await page.locator("#layout").evaluate((node) => node.matches(":popover-open"))).toBe(false);
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("layout");
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
+  await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation");
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await expect(page.locator("#layout")).toHaveAttribute("popover", "manual");
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "false");
+  expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(false);
+
+  // Manual document preview is already read-only: beforeprint/afterprint keep it.
+  await page.evaluate(() => window.__niriDemo.setPresentation("document"));
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
+  expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
+  await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
+  await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
+  await page.evaluate(() => window.__niriDemo.setPresentation("layout"));
+  await expect
+    .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
+    .toBe(true);
+});
+

@@ -14,6 +14,7 @@ import {
   getPipe,
   isLayerLive,
   layerOfNode,
+  resolvePipeTraits,
   type Axis,
   type CrossSize,
   type Layer,
@@ -131,11 +132,18 @@ export function planBranchDetach(
   if (!parent) return null;
 
   const activePaneId = focusPaneOfBranch(doc, nodeId, options.activePaneId);
+  // Inherit the source pipe's resolved auto-close-empty policy onto the
+  // carrier root (only store explicit false; default true stays omitted).
+  const sourceAutoCloseEmpty = resolvePipeTraits(
+    doc,
+    node.kind === "pipe" ? nodeId : parent.id,
+  ).autoCloseEmpty;
   const rootPipe: Pipe = {
     kind: "pipe",
     id: carrier.rootId,
     flowAxis: carrier.flowAxis ?? "y",
     label: carrier.label,
+    ...(sourceAutoCloseEmpty === false ? { autoCloseEmpty: false } : {}),
     children: [],
   };
   const layer: Layer = {
@@ -182,6 +190,18 @@ export function planBranchDetach(
       : []),
   ];
   return { origin, layer, rootPipe, commands };
+}
+
+/**
+ * True when a detached pop-out carrier root became empty and its resolved
+ * `autoCloseEmpty` trait allows closing the standalone surface.
+ */
+export function shouldAutoCloseCarrier(doc: LayoutDoc, carrierLayerId: LayerId): boolean {
+  const layer = getLayer(doc, carrierLayerId);
+  if (!layer) return false;
+  const root = getPipe(doc, layer.rootId);
+  if (!root || root.children.length > 0) return false;
+  return resolvePipeTraits(doc, root.id).autoCloseEmpty === true;
 }
 
 /**

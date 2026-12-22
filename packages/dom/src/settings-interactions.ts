@@ -1,6 +1,6 @@
 import type { NodeId } from "@niri-layout/core";
 import { px, setTranslate, stripAxis } from "./dom.ts";
-import { createDragGhost } from "./drag-preview.ts";
+import { buildDragPreview, snapshotDragPreviewTokens } from "./drag-preview.ts";
 import {
   capturePointer,
   createDoubleClickTracker,
@@ -277,17 +277,26 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
       state.clearClickSuppression();
     }, 0);
   };
-  const createGhost = (label: string, x: number, y: number): HTMLElement =>
-    createDragGhost({
+  const createGhost = (label: string, x: number, y: number): HTMLElement => {
+    const built = buildDragPreview({
       doc,
       sourceEl: null,
       label,
       mode: "label",
+      isPipe: false,
+      nodeId: recordId,
+      ...snapshotDragPreviewTokens(root),
       pointerX: x,
       pointerY: y,
-      theme: root.dataset.theme,
-      density: root.dataset.density,
-    }).ghost;
+    });
+    setTranslate(
+      built.element,
+      x - built.geometry.offsetX,
+      y - built.geometry.offsetY,
+    );
+    doc.body.appendChild(built.element);
+    return built.element;
+  };
 
   const onPointerDown = (event: PointerEvent): void => {
     const target = event.target as Element | null;

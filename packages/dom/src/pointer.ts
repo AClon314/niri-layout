@@ -1,7 +1,13 @@
 /**
- * Pointer and keyboard interaction for the v0.1.0 renderer.
+ * Pointer/keyboard interaction and switchable drag backends.
  *
- * - Pointer Events with `setPointerCapture`; no HTML5 drag-and-drop.
+ * - Default drag backend is environment-dependent (`dnd/environment.ts`):
+ *   Chromium-family mobile browsers use Pointer Events with `setPointerCapture`
+ *   (Chromium issue 363930156); all other environments default to native HTML5
+ *   Drag & Drop. Explicit `"pointer"`/`"native"` config always wins.
+ * - Shared target/feedback/commit core lives in `dnd/core.ts`; the native
+ *   backend handles HTML5 Drag & Drop for mouse drags (touch/pen keep the
+ *   pointer backend); see `dnd/native.ts`.
  * - Mouse: 4px threshold separates click/activate from drag.
  * - Touch/Pen:
  *   - pane header / splitter: `touch-action: none`, same gestures as mouse;
@@ -17,40 +23,28 @@
  *   into a new pipe beside its old group.
  */
 import {
-  PIPE_HUE_COLOR_KEYS,
   activeLayer,
-  autoPipeIdentity,
   clampNodeSize,
-  dropIndexInPipe,
   findNodePosition,
   focusTargetInSubtree,
   isAncestor,
-  isRootPipe,
   nodeSizeLimits,
   parentPipeOf,
   NIRI_MODIFIER,
   planLayoutAction,
   resolveLayoutKey,
   type LayoutAction,
-  type CommandBounds,
-  type LayoutCommand,
-  type LayoutDoc,
-  type LayoutGeometry,
   type NodeBox,
   type NodeId,
-  type PaneId,
-  type Pipe,
-  type Size,
   resolveDoubleClickInterval,
-  resolveDragOutPopout,
   resolveLongPressDuration,
   resolveInputPriority,
+  resolveDragBackend,
   resolveMaxLengthPx,
   resolvePipeTraits,
   resolveResizeMode,
-  siblingPipeLabels,
+  type LayoutDoc,
 } from "@niri-layout/core";
-import type { ActivateOptions } from "./activation.ts";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
 import { createAutoScroller, type AutoScroller } from "./scroll.ts";
 import { isInteractiveTarget, readVar } from "./dom.ts";
@@ -60,163 +54,77 @@ import {
   isLongPressRelease,
   matchesShortcutCombo,
 } from "./gestures.ts";
-import { createDragGhost, positionDragGhost } from "./drag-preview.ts";
 import {
-  chipIndexFromStrip,
-  positionSingleBarDropLine,
-  resolveSingleBarStripTarget,
-  stripChips,
-  stripScrollAxis,
-} from "./single-bar-target.ts";
-import { defaultLayoutI18n, translatorFor, type LayoutI18n } from "./i18n.ts";
+  createDragPreviewScene,
+  createPointerDragPreview,
+  type PointerDragPreviewHandle,
+} from "./drag-preview.ts";
+import { stripScrollAxis } from "./single-bar-target.ts";
+import { defaultLayoutI18n, translatorFor } from "./i18n.ts";
+import { createDragCore, gesturesYieldToPane } from "./dnd/core.ts";
+import { createNativeDragBackend, type NativeDragBackend } from "./dnd/native.ts";
+import {
+  selectDragBackendForEnvironment,
+  type DragBackendEnvironmentSource,
+} from "./dnd/environment.ts";
+import type {
+  DragBackendKind,
+  DragFeedbackState,
+  DragHitTest,
+  DragSource,
+  InteractionConfig,
+  InteractionHost,
+  Interactions,
+} from "./dnd/types.ts";
+import type { PresentationMode } from "./layout-handle.ts";
 
-export interface InteractionHost {
-  readonly root: HTMLElement;
-  getDoc(): LayoutDoc;
-  getGeometry(): LayoutGeometry;
-  getBounds(): CommandBounds;
-  /** Polite live-region announcement for drag/drop and keyboard context. */
-  announce(message: string): void;
-  getNodeElement(nodeId: NodeId): HTMLElement | null;
-  getPaneElement(paneId: PaneId): HTMLElement | null;
-  /** Scroll container of a pipe (the layer element for root pipes). */
-  getScrollElement(nodeId: NodeId): HTMLElement | null;
-  /** Scroll containers from a pane's parent pipe up to the layer. */
-  getParentScrollChain(paneId: PaneId): HTMLElement[];
-  emit(command: LayoutCommand): void;
-  /** Unified activation primitive (Pane or Pipe target; camera/focus/emit policy). */
-  activate(nodeId: NodeId, options?: ActivateOptions): PaneId | null;
-  setDragging(dragging: boolean): void;
-  setResizing(resizing: boolean): void;
-  previewSizes(
-    entries: ReadonlyArray<{ nodeId: NodeId; size?: number; crossSize?: number }> | null,
-  ): void;
-  addPaneToPipe(pipeId: NodeId): void;
-  /** Toggle a nested pipe group in the global single tabs bar. */
-  toggleTabGroup(pipeId: NodeId): void;
-  /** Group strip name tab (`pipeName`) was activated. */
-  pipeLabelClick(pipeId: NodeId): void;
-  /** Open / close the built-in pipe settings tab (null closes it). */
-  setPipeSettings(pipeId: NodeId | null): void;
-  /** Double-click title: toggle the default fill overlay (full niri); root pipe requests native fullscreen. */
-  activateDefaultFill(nodeId: NodeId): void;
-  /** Exit the fill overlay if active; returns whether it exited. */
-  exitFill(): boolean;
-  /** Collapse the temporary in-layout Expand state; returns whether it did. */
-  collapseExpanded(): boolean;
-  clampSize(value: number): number;
-  /** Host hook: this pane owns raw input (e.g. iframe game/editor). */
-  isPaneExclusive(paneId: PaneId): boolean;
+export type {
+  DragBackendKind,
+  DropTarget,
+  InteractionConfig,
+  InteractionHost,
+  Interactions,
+  NativeDragConfig,
+  NativeDragOrigin,
+} from "./dnd/types.ts";
+
+/**
+ * Keep explicit `"pointer"`/`"native"` values; `"auto"`, unknown, null and
+ * omitted values fall back to the environment default (Chromium mobile →
+ * pointer, else native).
+ */
+export function normalizeDragBackend(
+  value: unknown,
+  source?: DragBackendEnvironmentSource,
+): DragBackendKind {
+  if (value === "pointer" || value === "native") return value;
+  return selectDragBackendForEnvironment(source);
 }
 
-export interface InteractionConfig {
-  /** Drag start distance in px. Default 4. */
-  dragThreshold?: number;
-  /** Which elements start a pane drag: pane header (default) or the whole pane. */
-  dragSource?: "header" | "pane";
-  /**
-   * Drag preview: `"label"` (default) shows a compact title chip; `"element"`
-   * clones the whole pane/pipe DOM as a floating preview.
-   */
-  dragPreview?: "label" | "element";
-  /** Edge auto-scroll while dragging/resizing. Default enabled. */
-  autoScroll?: { edge?: number; maxSpeed?: number } | false;
-  /** Keyboard resize step in px. Default 40. */
-  resizeStep?: number;
-  /** Primary keyboard modifier for layout shortcuts. Default "Alt". */
-  keymapModifier?: "Alt" | "Control" | "Meta";
-  /** Touch/pen long-press delay (ms) before a strip chip starts dragging. Default 320. */
-  chipLongPressMs?: number;
-  /** Hold delay (ms) on a splitter to toggle extend/resize on release. Default 500. */
-  splitterLongPressMs?: number;
-  /**
-   * Runtime exclusive-input toggle combo (layout shortcuts/gestures yield to
-   * the active pane until toggled back). Default `"Control+Shift+Enter"`;
-   * `null` disables the shortcut (still available via handle.controls).
-   */
-  exclusiveShortcut?: string | null;
-  /** Middle mouse button closes the hovered tab chip. Default true. */
-  middleClickClose?: boolean;
-  /** Enable 3-finger touch scroll of the root pipe. Default true. */
-  threeFingerScroll?: boolean;
-  drag?: boolean;
-  resize?: boolean;
-  keyboard?: boolean;
-  /** Optional translator (defaults to bundled en_US); see @niri-layout/i18n. */
-  i18n?: LayoutI18n;
-  /**
-   * Host callback when a pane/pipe/tab is dropped outside the layout root and
-   * the document's global `dragOutPopout` is not `"none"`. Return `true` when
-   * the host opened the requested pop-out surface (the pointer adapter then
-   * skips the default in-layout detach/wrap); return false/undefined to fall
-   * back to the default behavior.
-   */
-  onDragOut?: (info: {
-    nodeId: NodeId;
-    isPipe: boolean;
-    sourcePipeId: NodeId | null;
-    popout: "layer" | "pip" | "window" | "tab";
-  }) => boolean | void;
+/**
+ * Resolve the effective backend for a document: explicit `doc.dragBackend`
+ * (`"pointer"`/`"native"`) always wins; when the document is `"auto"` use an
+ * explicit host `interaction.dragBackend` if given, otherwise the environment
+ * default.
+ */
+export function resolveEffectiveDragBackend(
+  doc: LayoutDoc,
+  configured?: DragBackendKind | "auto",
+  source?: DragBackendEnvironmentSource,
+): DragBackendKind {
+  const preference = resolveDragBackend(doc);
+  if (preference === "pointer" || preference === "native") return preference;
+  return normalizeDragBackend(configured, source);
 }
 
-export interface Interactions {
-  destroy(): void;
-  cancel(): boolean;
-  readonly dragging: boolean;
-  readonly resizing: boolean;
-  /** Runtime exclusive input mode (all layout shortcuts/gestures yield to pane). */
-  readonly inputExclusive: boolean;
-  setInputExclusive(enabled: boolean): void;
-  toggleInputExclusive(): void;
-  /** Switch drag preview at runtime (also available through mount option `interactive.dragPreview`). */
-  setDragPreview(mode: "label" | "element"): void;
-}
-
-type PaneDropDirection = "top" | "right" | "bottom" | "left";
-type PaneDropZone = "inner" | "outer";
-
-type DropTarget =
-  | { kind: "pipe"; parentId: NodeId; index: number }
-  | {
-      kind: "strip";
-      parentId: NodeId;
-      index: number;
-      /** Global single tabs bar: target may be a nested group inside root strip. */
-      singleBar?: true;
-      rootPipeId?: NodeId;
-      anchorId?: NodeId | null;
-      after?: boolean;
-      /** Visual fallback anchor when the logical anchor is collapsed/hidden. */
-      visualAnchorEl?: HTMLElement;
-    }
-  | { kind: "detach" }
-  | {
-      kind: "pane";
-      mode: "move" | "group";
-      parentId: NodeId;
-      index: number;
-      targetPaneId: PaneId;
-      direction: PaneDropDirection;
-      zone: PaneDropZone;
-      hoist: boolean;
-    };
-
-type DragSource = "pane" | "chip" | "label";
 type DragMode = "mouse" | "pending" | "scroll" | "ignore" | "drag";
 
-interface NodeDragState {
+interface NodeDragState extends DragFeedbackState {
   pointerId: number;
   pointerType: string;
-  source: DragSource;
-  nodeId: NodeId;
-  isPipe: boolean;
-  sourcePipeId: NodeId;
   grabEl: HTMLElement;
-  label: string;
   startClientX: number;
   startClientY: number;
-  lastClientX: number;
-  lastClientY: number;
   started: boolean;
   mode: DragMode;
   dragEnabled: boolean;
@@ -229,18 +137,7 @@ interface NodeDragState {
   longPressDragStarted: boolean;
   /** Pointer actually moved after the gesture began (cancels long-press-to-settings). */
   movedAfterDragStart: boolean;
-  ghost: HTMLElement | null;
-  ghostOffsetX: number;
-  ghostOffsetY: number;
-  dropLine: HTMLElement | null;
-  dropLineParent: HTMLElement | null;
-  indicator: HTMLElement | null;
-  indicatorParent: HTMLElement | null;
-  highlighted: HTMLElement | null;
-  hint: HTMLElement | null;
-  popoutHint: HTMLElement | null;
-  target: DropTarget | null;
-  hoist: boolean;
+  preview: PointerDragPreviewHandle | null;
 }
 
 interface ResizeState {
@@ -327,26 +224,16 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   const scrollers = new Map<HTMLElement, AutoScroller>();
   const CHIPS = ".nl-pipe-strip-tab";
 
-  function dropOffsetInPipe(
-    pipeId: NodeId,
-    box: NodeBox,
-    clientX: number,
-    clientY: number,
-  ): number {
-    const pipeEl = host.getNodeElement(pipeId);
-    const scroller = host.getScrollElement(pipeId) ?? pipeEl;
-    const rect = (scroller ?? pipeEl)?.getBoundingClientRect();
-    if (!rect) return 0;
-    return box.flowAxis === "x"
-      ? clientX - rect.left + (scroller?.scrollLeft ?? 0)
-      : clientY - rect.top + (scroller?.scrollTop ?? 0);
-  }
-
   let drag: NodeDragState | null = null;
+  let dragBackend: DragBackendKind = normalizeDragBackend(config.dragBackend);
+  let nativeBackend: NativeDragBackend | null = null;
+  let lastPointerType = "mouse";
+  host.root.dataset.dragBackend = dragBackend;
   let resize: ResizeState | null = null;
   let cornerResize: CornerResizeState | null = null;
   let stripSwipe: StripSwipeState | null = null;
   let inputExclusive = false;
+  let presentation: PresentationMode = "layout";
   let suppressClick = false;
   let suppressTimer: number | null = null;
   const layoutDoubleClick = createDoubleClickTracker({
@@ -410,6 +297,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       suppressTimer = null;
     }, 0);
   }
+
+  const dragCore = createDragCore({
+    host,
+    t,
+    autoScroll: autoScrollConfig,
+    ...(config.onDragOut !== undefined ? { onDragOut: config.onDragOut } : {}),
+    announce,
+    onDetachChange: (detach, popout) => {
+      drag?.preview?.setDetach(detach, popout);
+    },
+  });
 
   // --- resize edge highlighting ------------------------------------------
   // Visual state lives as classes/attrs on the real pane/pipe nodes; CSS
@@ -577,6 +475,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onPointerOver = (event: PointerEvent): void => {
+    if (presentation === "document") return;
     if (event.pointerType === "touch") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -587,6 +486,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onPointerOut = (event: PointerEvent): void => {
+    if (presentation === "document") return;
     if (event.pointerType === "touch") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -851,18 +751,32 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     setInputExclusive(!inputExclusive);
   }
 
-  function gesturesYieldToPane(target: Element, docNow: LayoutDoc): boolean {
-    const priority = resolveInputPriority(docNow);
-    if (priority.gestures[0] === "host") return true;
-    if (priority.gestures[0] === "pane") {
-      return Boolean(target.closest(".nl-pane-body, .nl-pane-content"));
+  function setPresentation(mode: PresentationMode): void {
+    if (presentation === mode) return;
+    presentation = mode;
+    if (mode === "document") {
+      // Drop any in-flight gesture so no pointer capture / preview survives
+      // switching into the read-only document projection.
+      nativeBackend?.cancel();
+      finishDrag(false);
+      finishResize(false);
+      finishCornerResize(false);
+      stripSwipe = null;
+      threeFinger = null;
+      hoveredEdge = null;
+      applyEdgeHighlight();
+      host.root.classList.remove("is-dragging", "is-resizing", "is-edge-active");
+      delete host.root.dataset.edgeMode;
     }
-    return false;
+    // Native marks (draggable) must reflect presentation immediately even
+    // before the next render: clear them in document mode, restore in layout.
+    nativeBackend?.syncAfterRender();
   }
 
   // --- pointer down -------------------------------------------------------
 
   const onPointerDown = (event: PointerEvent): void => {
+    if (presentation === "document") return;
     const earlyTarget = event.target as Element | null;
     if (earlyTarget instanceof Element && event.button === 1) {
       if (middleClickClose) {
@@ -881,6 +795,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
     if (event.button !== 0 || !event.isPrimary) return;
+    lastPointerType = event.pointerType || "mouse";
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     if (inputExclusive) return;
@@ -919,7 +834,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           startClientX: event.clientX,
           startClientY: event.clientY,
           mode: pointerType === "mouse" ? "mouse" : "pending",
-          dragEnabled,
+          dragEnabled: dragEnabled && (dragBackend === "pointer" || pointerType !== "mouse"),
           scrollEl: null,
           scrollAxis: "x",
           startScroll: 0,
@@ -965,7 +880,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         startClientX: event.clientX,
         startClientY: event.clientY,
         mode: pointerType === "mouse" ? "mouse" : "pending",
-        dragEnabled,
+        dragEnabled: dragEnabled && (dragBackend === "pointer" || pointerType !== "mouse"),
         scrollEl: tabs,
         scrollAxis,
         startScroll: tabs ? (scrollAxis === "x" ? tabs.scrollLeft : tabs.scrollTop) : 0,
@@ -1058,7 +973,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       startClientX: event.clientX,
       startClientY: event.clientY,
       mode: "mouse",
-      dragEnabled,
+      dragEnabled:
+        dragEnabled &&
+        (dragBackend === "pointer" || (event.pointerType || "mouse") !== "mouse"),
       scrollEl: null,
       scrollAxis: "x",
       startScroll: 0,
@@ -1172,9 +1089,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       longPressTimer: null,
       longPressDragStarted: false,
       movedAfterDragStart: false,
-      ghost: null,
-      ghostOffsetX: 24,
-      ghostOffsetY: 16,
+      preview: null,
       dropLine: null,
       dropLineParent: null,
       indicator: null,
@@ -1208,763 +1123,29 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (state.source !== "pane") suppressNextClick();
     capturePointer(state.grabEl, state.pointerId);
     state.grabEl.classList.add("is-drag-source");
-    const sourceEl =
-      state.source === "pane"
-        ? (host.getPaneElement(state.nodeId) ?? state.grabEl)
-        : (host.getNodeElement(state.nodeId) ?? state.grabEl);
-    const preview = createDragGhost({
-      doc,
-      sourceEl,
-      label: state.label,
-      mode: dragPreview,
-      pointerX: state.lastClientX,
-      pointerY: state.lastClientY,
-      theme: host.root.dataset.theme,
-      density: host.root.dataset.density,
-      splitters: host.root.dataset.splitters,
-    });
-    state.ghost = preview.ghost;
-    state.ghostOffsetX = preview.offsetX;
-    state.ghostOffsetY = preview.offsetY;
+    state.preview = createPointerDragPreview(
+      createDragPreviewScene({
+        doc,
+        host,
+        source: state,
+        grabEl: state.grabEl,
+        mode: dragPreview,
+        pointerX: state.lastClientX,
+        pointerY: state.lastClientY,
+      }),
+      t,
+    );
     host.setDragging(true);
     updateDrag();
   }
 
-  function dragValidParent(
-    docNow: LayoutDoc,
-    pipeId: NodeId,
-    nodeId: NodeId,
-    isPipe: boolean,
-  ): boolean {
-    const pipe = docNow.nodes[pipeId];
-    if (!pipe || pipe.kind !== "pipe") return false;
-    if (!isPipe) return true;
-    return pipeId !== nodeId && !isAncestor(docNow, nodeId, pipeId);
-  }
-
-  function setDragGhostDetach(
-    state: NodeDragState,
-    detach: boolean,
-    popout: "layer" | "pip" | "window" | "tab" | null = null,
-  ): void {
-    const ghost = state.ghost;
-    if (!ghost) return;
-    ghost.classList.toggle("is-detach", detach);
-    if (ghost.classList.contains("is-element")) return;
-    const detachLabel = popout
-      ? `${t("dom.drop.popout")} · ${t(`dom.drop.popoutKinds.${popout}`)}`
-      : t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane");
-    ghost.textContent = detach ? `${state.label} · ${detachLabel}` : state.label;
-  }
-
-  function ensureDragDropLine(state: NodeDragState, tabs: HTMLElement): HTMLElement {
-    if (state.dropLine && state.dropLineParent === tabs) return state.dropLine;
-    state.dropLine?.remove();
-    const line = doc.createElement("div");
-    line.className = "nl-drop-line";
-    line.setAttribute("aria-hidden", "true");
-    tabs.appendChild(line);
-    state.dropLine = line;
-    state.dropLineParent = tabs;
-    return line;
-  }
-
-  function positionDragDropLine(
-    line: HTMLElement,
-    tabs: HTMLElement,
-    index: number,
-    draggedId: NodeId,
-  ): void {
-    const chips = stripChips(tabs, draggedId);
-    const vertical = stripScrollAxis(tabs) === "y";
-    let offset = 2;
-    if (chips.length > 0) {
-      if (index >= chips.length) {
-        const last = chips.at(-1)!;
-        offset = vertical
-          ? last.offsetTop + last.offsetHeight + 1
-          : last.offsetLeft + last.offsetWidth + 1;
-      } else {
-        const next = chips[Math.max(0, index)]!;
-        offset = (vertical ? next.offsetTop : next.offsetLeft) - 1;
-      }
-    }
-    line.style.transform = vertical ? `translateY(${offset}px)` : `translateX(${offset}px)`;
-  }
-
-  function removeDragDropLine(state: NodeDragState): void {
-    if (state.dropLine) {
-      delete state.dropLine.dataset.dropKind;
-      delete state.dropLine.dataset.dropPipeId;
-      delete state.dropLine.dataset.dropIndex;
-      delete state.dropLine.dataset.dropScope;
-      delete state.dropLine.dataset.dropAnchorId;
-      delete state.dropLine.dataset.dropAfter;
-      state.dropLine.remove();
-    }
-    state.dropLine = null;
-    state.dropLineParent = null;
-  }
-
-  function ensureDragIndicator(state: NodeDragState, track: HTMLElement): HTMLElement {
-    if (state.indicator && state.indicatorParent === track) return state.indicator;
-    state.indicator?.remove();
-    const indicator = doc.createElement("div");
-    indicator.className = "nl-drop-indicator";
-    indicator.setAttribute("aria-hidden", "true");
-    track.appendChild(indicator);
-    state.indicator = indicator;
-    state.indicatorParent = track;
-    return indicator;
-  }
-
-  function removeDragIndicator(state: NodeDragState): void {
-    state.indicator?.remove();
-    state.indicator = null;
-    state.indicatorParent = null;
-  }
-
-  function highlightDrag(
-    state: NodeDragState,
-    element: HTMLElement | null,
-    kind = "",
-  ): void {
-    if (state.highlighted === element) {
-      if (element) element.dataset.dropTargetKind = kind;
-      return;
-    }
-    state.highlighted?.classList.remove("is-drop-target");
-    if (state.highlighted) delete state.highlighted.dataset.dropTargetKind;
-    if (element) {
-      element.classList.add("is-drop-target");
-      element.dataset.dropTargetKind = kind;
-    }
-    state.highlighted = element;
-  }
-
-  function hideDragHint(state: NodeDragState): void {
-    state.hint?.remove();
-    state.hint = null;
-  }
-
-  function hidePopoutHint(state: NodeDragState): void {
-    state.popoutHint?.remove();
-    state.popoutHint = null;
-  }
-
-  function showPopoutHint(
-    state: NodeDragState,
-    popout: "layer" | "pip" | "window" | "tab",
-  ): void {
-    let hint = state.popoutHint;
-    if (!hint) {
-      hint = doc.createElement("div");
-      hint.className = "nl-popout-hint";
-      hint.setAttribute("aria-hidden", "true");
-      hint.dataset.dropKind = "popout";
-      const icon = doc.createElement("span");
-      icon.className = "nl-popout-hint-icon";
-      icon.textContent = "↗";
-      const text = doc.createElement("span");
-      text.className = "nl-popout-hint-text";
-      const kind = doc.createElement("span");
-      kind.className = "nl-popout-hint-kind";
-      hint.append(icon, text, kind);
-      host.root.appendChild(hint);
-      state.popoutHint = hint;
-    }
-    hint.dataset.popout = popout;
-    const text = hint.querySelector<HTMLElement>(".nl-popout-hint-text");
-    const kind = hint.querySelector<HTMLElement>(".nl-popout-hint-kind");
-    if (text) text.textContent = t("dom.drop.popoutHint");
-    if (kind) kind.textContent = t(`dom.drop.popoutKinds.${popout}`);
-  }
-
-  function ensureDragHint(
-    state: NodeDragState,
-    pointerX: number,
-    pointerY: number,
-  ): HTMLElement {
-    if (!state.hint) {
-      const hint = doc.createElement("div");
-      hint.className = "nl-drop-hint";
-      hint.setAttribute("aria-hidden", "true");
-      if (host.root.dataset.theme) hint.dataset.theme = host.root.dataset.theme;
-      if (host.root.dataset.density) hint.dataset.density = host.root.dataset.density;
-      doc.body.appendChild(hint);
-      state.hint = hint;
-    }
-    const hint = state.hint;
-    hint.style.transform = `translate3d(${pointerX - 18}px, ${pointerY + 18}px, 0) translateX(-100%)`;
-    return hint;
-  }
-
-  function showPipeDragHint(
-    state: NodeDragState,
-    parentId: NodeId,
-    docNow: LayoutDoc,
-    pointerX: number,
-    pointerY: number,
-  ): void {
-    const hint = ensureDragHint(state, pointerX, pointerY);
-    hint.dataset.zone = "pipe";
-    hint.dataset.kind = "pipe";
-    const targetPipe = docNow.nodes[parentId];
-    const pipeName =
-      targetPipe?.kind === "pipe" ? (targetPipe.label ?? targetPipe.id) : parentId;
-    hint.textContent = t("dom.drop.intoPipe", { pipe: pipeName });
-  }
-
-  function paneDropText(
-    state: NodeDragState,
-    target: Extract<DropTarget, { kind: "pane" }>,
-    docNow: LayoutDoc,
-  ): string {
-    const targetPipe = docNow.nodes[target.parentId];
-    const pipeName =
-      targetPipe?.kind === "pipe" ? (targetPipe.label ?? targetPipe.id) : target.parentId;
-    const sourcePos = findNodePosition(docNow, state.nodeId);
-    const sameParent = sourcePos?.parentId === target.parentId;
-    if (target.hoist) return t("dom.drop.hoist", { pipe: pipeName });
-    if (target.mode === "group") {
-      const vertical = target.direction === "top" || target.direction === "bottom";
-      return t("dom.drop.newPipe", {
-        orientation: t(vertical ? "dom.drop.orientations.vertical" : "dom.drop.orientations.horizontal"),
-        pipe: pipeName,
-      });
-    }
-    const before = target.direction === "top" || target.direction === "left";
-    const position = t(before ? "dom.drop.positions.before" : "dom.drop.positions.after");
-    return sameParent
-      ? t("dom.drop.reorder", { pipe: pipeName, position })
-      : t("dom.drop.join", { pipe: pipeName, position });
-  }
-
-  function showDragHint(
-    state: NodeDragState,
-    target: Extract<DropTarget, { kind: "pane" }>,
-    docNow: LayoutDoc,
-    pointerX: number,
-    pointerY: number,
-  ): void {
-    const hint = ensureDragHint(state, pointerX, pointerY);
-    hint.dataset.zone = target.zone;
-    hint.dataset.kind = target.hoist ? "hoist" : target.mode;
-    hint.textContent = paneDropText(state, target, docNow);
-  }
-
-  function resetIndicator(indicator: HTMLElement): void {
-    indicator.className = "nl-drop-indicator";
-    indicator.removeAttribute("data-direction");
-    delete indicator.dataset.zone;
-    delete indicator.dataset.kind;
-    delete indicator.dataset.highlight;
-    delete indicator.dataset.dropKind;
-    delete indicator.dataset.dropPipeId;
-    delete indicator.dataset.dropIndex;
-    delete indicator.dataset.dropTargetPaneId;
-    delete indicator.dataset.dropMode;
-    if (indicator.childElementCount > 0) indicator.replaceChildren();
-  }
-
-  /** Central diamond threshold in normalized pane coords (nx,ny in -1..1). */
-  const PANE_DIAMOND_THRESHOLD = 0.75;
-
-  function placePaneZoneIndicator(
-    indicator: HTMLElement,
-    parentBox: NodeBox,
-    targetPaneBox: NodeBox,
-    target: Extract<DropTarget, { kind: "pane" }>,
-  ): void {
-    if (!indicator.querySelector(".nl-pane-drop-diamond")) {
-      indicator.replaceChildren();
-      for (const zone of ["top", "right", "bottom", "left"] as const) {
-        const wedge = doc.createElement("span");
-        wedge.className = `nl-pane-drop-zone is-${zone}`;
-        wedge.dataset.zone = zone;
-        indicator.appendChild(wedge);
-      }
-      const diamond = doc.createElement("span");
-      diamond.className = "nl-pane-drop-diamond";
-      for (const part of ["top", "right", "bottom", "left"] as const) {
-        const segment = doc.createElement("span");
-        segment.className = `nl-pane-drop-diamond-part is-${part}`;
-        segment.dataset.part = part;
-        diamond.appendChild(segment);
-      }
-      indicator.appendChild(diamond);
-    }
-    indicator.className = "nl-drop-indicator is-pane-zone";
-    indicator.removeAttribute("data-axis");
-    indicator.dataset.direction = target.direction;
-    indicator.dataset.zone = target.zone;
-    indicator.dataset.kind = target.hoist ? "hoist" : target.mode;
-    const directionAxis = target.direction === "top" || target.direction === "bottom" ? "y" : "x";
-    const outerAction = directionAxis === parentBox.flowAxis ? "move" : "group";
-    indicator.dataset.highlight = outerAction === target.mode ? "wedge" : "kite";
-    const width = Math.max(0, targetPaneBox.width);
-    const height = Math.max(0, targetPaneBox.height);
-    indicator.style.width = `${width}px`;
-    indicator.style.height = `${height}px`;
-    indicator.style.transform = `translate3d(${Math.max(0, targetPaneBox.x - parentBox.inner.x)}px, ${Math.max(0, targetPaneBox.y - parentBox.inner.y)}px, 0)`;
-  }
-
-  function placePipeIndicator(
-    indicator: HTMLElement,
-    targetBox: NodeBox,
-    index: number,
-    draggedId: NodeId,
-    geometry: LayoutGeometry,
-  ): void {
-    resetIndicator(indicator);
-    const axis = targetBox.flowAxis ?? "x";
-    const inner = targetBox.inner;
-    const gap = targetBox.gap ?? geometry.options.gap;
-    const children = targetBox.childIds
-      .map((childId) => geometry.byId.get(childId))
-      .filter((child): child is NodeBox => child !== undefined && child.id !== draggedId);
-    let offset: number;
-    if (children.length === 0) {
-      offset = 0;
-    } else if (index >= children.length) {
-      const last = children.at(-1)!;
-      offset =
-        (axis === "x" ? last.x + last.width - inner.x : last.y + last.height - inner.y) + gap / 2;
-    } else {
-      const next = children[Math.max(0, index)]!;
-      offset = (axis === "x" ? next.x - inner.x : next.y - inner.y) - gap / 2;
-    }
-    indicator.dataset.axis = axis;
-    if (axis === "x") {
-      indicator.style.width = "3px";
-      indicator.style.height = `${Math.max(0, inner.height)}px`;
-      indicator.style.transform = `translate3d(${Math.max(0, offset - 1)}px, 0, 0)`;
-    } else {
-      indicator.style.width = `${Math.max(0, inner.width)}px`;
-      indicator.style.height = "3px";
-      indicator.style.transform = `translate3d(0, ${Math.max(0, offset - 1)}px, 0)`;
-    }
-  }
-
-  function dropZone(
-    clientX: number,
-    clientY: number,
-    rect: DOMRect,
-  ): { zone: PaneDropZone; direction: PaneDropDirection } {
-    const width = Math.max(1, rect.width);
-    const height = Math.max(1, rect.height);
-    const dx = clientX - (rect.left + width / 2);
-    const dy = clientY - (rect.top + height / 2);
-    const nx = dx / Math.max(1, width / 2);
-    const ny = dy / Math.max(1, height / 2);
-    const direction: PaneDropDirection =
-      Math.abs(ny) > Math.abs(nx)
-        ? dy < 0
-          ? "top"
-          : "bottom"
-        : dx < 0
-          ? "left"
-          : dx > 0
-            ? "right"
-            : "bottom";
-    const zone: PaneDropZone =
-      Math.abs(nx) + Math.abs(ny) <= PANE_DIAMOND_THRESHOLD ? "inner" : "outer";
-    return { zone, direction };
-  }
-
-  function resolveDragTarget(state: NodeDragState, clientX: number, clientY: number): DropTarget | null {
-    const rect = host.root.getBoundingClientRect();
-    if (
-      clientX < rect.left ||
-      clientX > rect.right ||
-      clientY < rect.top ||
-      clientY > rect.bottom
-    ) {
-      return { kind: "detach" };
-    }
-    const docNow = host.getDoc();
-    const geometry = host.getGeometry();
-    const under = doc.elementFromPoint(clientX, clientY);
-    if (!(under instanceof Element) || !host.root.contains(under)) return null;
-    if (under.closest(".nl-pipe-settings") || under.closest(".nl-settings-panel")) return null;
-
-    // Tabs bar / strip: both title drags and chip drags insert at the strip index.
-    const stripEl = under.closest<HTMLElement>(".nl-pipe-strip");
-    if (stripEl) {
-      const pipeId = stripEl.dataset.pipeId;
-      if (!pipeId) return null;
-      const tabs = stripEl.querySelector<HTMLElement>(".nl-pipe-strip-tabs");
-      if (tabs?.classList.contains("nl-single-tabs-track")) {
-        // Global single tabs bar projects the whole pipe tree into the root
-        // strip. Resolve the semantic target pipe + anchor from the hit element
-        // so small moves inside a nested group never ungroup to root.
-        return resolveSingleBarStripTarget(
-          docNow,
-          tabs,
-          pipeId,
-          under,
-          state,
-          clientX,
-          clientY,
-          dragValidParent,
-        );
-      }
-      if (!dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
-      return {
-        kind: "strip",
-        parentId: pipeId,
-        index: chipIndexFromStrip(tabs, clientX, clientY, state.nodeId),
-      };
-    }
-
-    const pipeEl = under.closest<HTMLElement>(".nl-pipe");
-    const pipeId = pipeEl?.dataset.nodeId;
-    if (!pipeEl || !pipeId) return null;
-    const box = geometry.byId.get(pipeId);
-    if (!box || box.flowAxis === null) return null;
-    if (!dragValidParent(docNow, pipeId, state.nodeId, state.isPipe)) return null;
-
-    const paneEl = under.closest<HTMLElement>(".nl-pane");
-    if (!state.isPipe && paneEl) {
-      const targetPaneId = paneEl.dataset.nodeId ?? paneEl.dataset.paneId;
-      if (targetPaneId && targetPaneId !== state.nodeId) {
-        const position = findNodePosition(docNow, targetPaneId);
-        const targetPipe = docNow.nodes[pipeId];
-        if (position && position.parentId === pipeId && targetPipe?.kind === "pipe") {
-          const paneRect = paneEl.getBoundingClientRect();
-          const { zone, direction } = dropZone(clientX, clientY, paneRect);
-          const remaining = targetPipe.children.filter((childId) => childId !== state.nodeId);
-          const targetIndex = remaining.indexOf(targetPaneId);
-          if (targetIndex >= 0) {
-            const after = direction === "bottom" || direction === "right";
-            const axis = direction === "top" || direction === "bottom" ? "y" : "x";
-            const wantsGroup = zone === "inner" || axis !== targetPipe.flowAxis;
-            if (!wantsGroup) {
-              return {
-                kind: "pane",
-                mode: "move",
-                parentId: pipeId,
-                index: targetIndex + (after ? 1 : 0),
-                targetPaneId,
-                direction,
-                zone,
-                hoist: false,
-              };
-            }
-            if (state.hoist) {
-              let currentId: NodeId | null = pipeId;
-              let branchId: NodeId | null = null;
-              let ancestor: Pipe | null = null;
-              const seen = new Set<NodeId>();
-              while (currentId && !seen.has(currentId)) {
-                seen.add(currentId);
-                const currentPos = findNodePosition(docNow, currentId);
-                if (!currentPos) break;
-                const parent = docNow.nodes[currentPos.parentId];
-                if (!parent || parent.kind !== "pipe") break;
-                branchId = currentId;
-                if (parent.flowAxis === axis) {
-                  ancestor = parent;
-                  break;
-                }
-                currentId = currentPos.parentId;
-              }
-              if (ancestor && branchId) {
-                const ancestorRemaining = ancestor.children.filter(
-                  (childId) => childId !== state.nodeId,
-                );
-                const branchIndex = ancestorRemaining.indexOf(branchId);
-                if (branchIndex >= 0) {
-                  return {
-                    kind: "pane",
-                    mode: "move",
-                    parentId: ancestor.id,
-                    index: branchIndex + (after ? 1 : 0),
-                    targetPaneId,
-                    direction,
-                    zone,
-                    hoist: true,
-                  };
-                }
-              }
-            }
-            const grouped = new Set<NodeId>([state.nodeId, targetPaneId]);
-            const targetIndexAll = targetPipe.children.indexOf(targetPaneId);
-            const index = targetPipe.children
-              .slice(0, targetIndexAll)
-              .filter((childId) => !grouped.has(childId)).length;
-            return {
-              kind: "pane",
-              mode: "group",
-              parentId: pipeId,
-              index,
-              targetPaneId,
-              direction,
-              zone,
-              hoist: false,
-            };
-          }
-        }
-      }
-    }
-
-    const offset = dropOffsetInPipe(pipeId, box, clientX, clientY);
-    const index = dropIndexInPipe(geometry, pipeId, offset, state.nodeId);
-    return { kind: "pipe", parentId: pipeId, index };
-  }
+  const pointerHitTest: DragHitTest = (clientX, clientY) => doc.elementFromPoint(clientX, clientY);
 
   function updateDrag(): void {
     const state = drag;
     if (!state?.started) return;
-    const pointerX = state.lastClientX;
-    const pointerY = state.lastClientY;
-    positionDragGhost(state.ghost, state.ghostOffsetX, state.ghostOffsetY, pointerX, pointerY);
-
-    const target = resolveDragTarget(state, pointerX, pointerY);
-    state.target = target;
-    const detachPopout =
-      target?.kind === "detach" ? resolveDragOutPopout(host.getDoc()) : "none";
-    const detachPopoutKind =
-      detachPopout === "none" ? null : (detachPopout as "layer" | "pip" | "window" | "tab");
-    if (!target) announce("");
-    else if (target.kind === "detach") {
-      announce(
-        detachPopoutKind
-          ? t("dom.drop.popoutHint")
-          : t(state.isPipe ? "dom.drop.detachPipe" : "dom.drop.detachPane"),
-      );
-    } else if (target.kind === "strip" || target.kind === "pipe") {
-      const pipe = host.getDoc().nodes[target.parentId];
-      const pipeName = pipe?.kind === "pipe" ? (pipe.label ?? pipe.id) : target.parentId;
-      announce(t("dom.drop.intoPipe", { pipe: pipeName }));
-    } else announce(paneDropText(state, target, host.getDoc()));
-    host.root.classList.remove("is-detaching", "is-detaching-popout");
-    setDragGhostDetach(state, false);
-    // Keep indicator/line/hint elements alive across frames; only remove the
-    // visuals the current target does not use.
-    let keepLine = false;
-    let keepIndicator = false;
-    let keepHint = false;
-    let keepPopoutHint = false;
-    const trimVisuals = (): void => {
-      if (!keepLine) removeDragDropLine(state);
-      if (!keepIndicator) removeDragIndicator(state);
-      if (!keepHint) hideDragHint(state);
-      if (!keepPopoutHint) hidePopoutHint(state);
-    };
-
-    if (!target) {
-      highlightDrag(state, null);
-      stopAutoScroll();
-      trimVisuals();
-      return;
-    }
-    if (target.kind === "detach") {
-      highlightDrag(state, null);
-      host.root.classList.add("is-detaching");
-      stopAutoScroll();
-      if (detachPopoutKind) {
-        host.root.classList.add("is-detaching-popout");
-        setDragGhostDetach(state, true, detachPopoutKind);
-        showPopoutHint(state, detachPopoutKind);
-        keepPopoutHint = true;
-      } else {
-        setDragGhostDetach(state, true);
-        hidePopoutHint(state);
-      }
-      trimVisuals();
-      return;
-    }
-
-    const geometry = host.getGeometry();
-    const docNow = host.getDoc();
-
-    if (target.kind === "strip") {
-      if (target.singleBar) {
-        const rootPipeId = target.rootPipeId ?? target.parentId;
-        const rootPipeEl = host.getNodeElement(rootPipeId);
-        const stripEl = rootPipeEl?.querySelector<HTMLElement>(":scope > .nl-pipe-strip") ?? null;
-        const tabs = stripEl?.querySelector<HTMLElement>(".nl-single-tabs-track") ?? null;
-        if (!stripEl || !tabs) return;
-        highlightDrag(state, stripEl, "strip");
-        keepLine = true;
-        const line = ensureDragDropLine(state, tabs);
-        positionSingleBarDropLine(line, tabs, target, docNow);
-        line.dataset.dropKind = "strip";
-        line.dataset.dropPipeId = target.parentId;
-        line.dataset.dropIndex = String(target.index);
-        if (target.anchorId) line.dataset.dropAnchorId = target.anchorId;
-        else delete line.dataset.dropAnchorId;
-        if (target.after !== undefined) line.dataset.dropAfter = target.after ? "true" : "false";
-        else delete line.dataset.dropAfter;
-        trimVisuals();
-        autoScrollInto([tabs]);
-        return;
-      }
-      const pipeEl = host.getNodeElement(target.parentId);
-      const stripEl = pipeEl?.querySelector<HTMLElement>(":scope > .nl-pipe-strip") ?? null;
-      const tabs = stripEl?.querySelector<HTMLElement>(".nl-pipe-strip-tabs") ?? null;
-      if (!stripEl || !tabs) return;
-      highlightDrag(state, stripEl, "strip");
-      keepLine = true;
-      const line = ensureDragDropLine(state, tabs);
-      positionDragDropLine(line, tabs, target.index, state.nodeId);
-      line.dataset.dropKind = "strip";
-      line.dataset.dropPipeId = target.parentId;
-      line.dataset.dropIndex = String(target.index);
-      trimVisuals();
-      autoScrollInto([tabs, host.getScrollElement(target.parentId)]);
-      return;
-    }
-
-    if (target.kind === "pipe") {
-      const box = geometry.byId.get(target.parentId);
-      const pipeEl = host.getNodeElement(target.parentId);
-      const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
-      if (!box || !pipeEl || !track) return;
-      highlightDrag(state, pipeEl, "pipe");
-      keepIndicator = true;
-      const indicator = ensureDragIndicator(state, track);
-      placePipeIndicator(indicator, box, target.index, state.nodeId, geometry);
-      indicator.dataset.dropKind = "pipe";
-      indicator.dataset.dropPipeId = target.parentId;
-      indicator.dataset.dropIndex = String(target.index);
-      indicator.dataset.dropMode = state.isPipe ? "pipe" : "pane";
-      // An edge insertion line under the pointer (e.g. splitter hit band) is
-      // already precise; only add a text hint when the target is background /
-      // empty/gap space away from an edge.
-      const underPointer = doc.elementFromPoint(pointerX, pointerY);
-      if (underPointer?.closest(".nl-splitter")) {
-        keepHint = false;
-      } else {
-        keepHint = true;
-        showPipeDragHint(state, target.parentId, docNow, pointerX, pointerY);
-      }
-      trimVisuals();
-      autoScrollInto([
-        host.getScrollElement(target.parentId),
-        ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
-      ]);
-      return;
-    }
-
-    if (target.mode === "move") {
-      // Move/reorder/hoist uses the destination pipe's own edge insertion line.
-      const destBox = geometry.byId.get(target.parentId);
-      const pipeEl = host.getNodeElement(target.parentId);
-      const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
-      if (!destBox || !pipeEl || !track) return;
-      highlightDrag(state, pipeEl, target.hoist ? "hoist" : "move");
-      keepIndicator = true;
-      const indicator = ensureDragIndicator(state, track);
-      placePipeIndicator(indicator, destBox, target.index, state.nodeId, geometry);
-      indicator.dataset.dropKind = target.hoist ? "pane-hoist" : "pane-move";
-      indicator.dataset.dropPipeId = target.parentId;
-      indicator.dataset.dropIndex = String(target.index);
-      indicator.dataset.dropTargetPaneId = target.targetPaneId;
-      indicator.dataset.dropMode = target.mode;
-      trimVisuals();
-      autoScrollInto([
-        host.getScrollElement(target.parentId),
-        ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
-      ]);
-      return;
-    }
-
-    const targetPosition = findNodePosition(docNow, target.targetPaneId);
-    const visualParentId = targetPosition?.parentId ?? target.parentId;
-    const visualParentBox = geometry.byId.get(visualParentId);
-    const targetPaneBox = geometry.byId.get(target.targetPaneId);
-    const pipeEl = host.getNodeElement(visualParentId);
-    const track = pipeEl?.querySelector<HTMLElement>(".nl-pipe-track") ?? null;
-    if (!visualParentBox || !targetPaneBox || !pipeEl || !track) return;
-    highlightDrag(state, pipeEl, "group");
-    keepIndicator = true;
-    keepHint = true;
-    const indicator = ensureDragIndicator(state, track);
-    placePaneZoneIndicator(indicator, visualParentBox, targetPaneBox, target);
-    indicator.dataset.dropKind = "pane-group";
-    indicator.dataset.dropPipeId = visualParentId;
-    indicator.dataset.dropIndex = String(target.index);
-    indicator.dataset.dropTargetPaneId = target.targetPaneId;
-    indicator.dataset.dropMode = target.mode;
-    showDragHint(state, target, docNow, pointerX, pointerY);
-    trimVisuals();
-    autoScrollInto([
-      host.getScrollElement(visualParentId),
-      ...(state.isPipe ? [] : host.getParentScrollChain(state.nodeId)),
-    ]);
-  }
-
-  function makeFreshPipe(
-    docNow: LayoutDoc,
-    flowAxis: "x" | "y",
-    parentId: NodeId,
-  ): Pipe {
-    let id = "";
-    do {
-      id = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    } while (docNow.nodes[id]);
-    const identity = autoPipeIdentity({
-      id,
-      takenLabels: siblingPipeLabels(docNow, parentId),
-      colorNames: PIPE_HUE_COLOR_KEYS.map((key) => t(`dom.pipeHueColors.${key}`)),
-    });
-    return {
-      kind: "pipe",
-      id,
-      flowAxis,
-      label: identity.label,
-      color: identity.color,
-      children: [],
-    };
-  }
-
-  function detachPaneIntoNewPipe(paneId: PaneId): boolean {
-    const docNow = host.getDoc();
-    const panePos = findNodePosition(docNow, paneId);
-    if (!panePos) return false;
-    const sourcePipe = docNow.nodes[panePos.parentId];
-    if (!sourcePipe || sourcePipe.kind !== "pipe") return false;
-    const sourcePos = findNodePosition(docNow, sourcePipe.id);
-    let parentId: NodeId;
-    let index: number;
-    if (sourcePos) {
-      parentId = sourcePos.parentId;
-      index = sourcePos.index + (sourcePipe.children.length > 1 ? 1 : 0);
-    } else if (isRootPipe(docNow, sourcePipe.id)) {
-      parentId = sourcePipe.id;
-      index = panePos.index;
-    } else {
-      return false;
-    }
-    const pipe = makeFreshPipe(docNow, sourcePipe.flowAxis, parentId);
-    const paneNode = docNow.nodes[paneId];
-    const paneBox = host.getGeometry().byId.get(paneId);
-    const paneSize =
-      !paneNode || paneNode.kind !== "pane" || paneNode.size !== undefined || paneBox === undefined
-        ? undefined
-        : sourcePipe.flowAxis === "x"
-          ? paneBox.width
-          : paneBox.height;
-    host.emit({
-      type: "wrap-pane",
-      paneId,
-      pipe,
-      parentId,
-      index,
-      ...(paneSize !== undefined ? { paneSize } : {}),
-    });
-    return true;
-  }
-
-  function activateAfterDrag(paneId: PaneId): void {
-    host.activate(paneId, {
-      by: "drag",
-      camera: "nearest",
-      focusDom: false,
-      emitCommand: false,
-    });
+    state.preview?.position(state.lastClientX, state.lastClientY);
+    dragCore.update(state, state.lastClientX, state.lastClientY, pointerHitTest);
   }
 
   function finishDrag(commit: boolean): void {
@@ -1977,8 +1158,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     }
     scheduler.cancel();
     frameQueued = false;
-    stopAutoScroll();
-    announce("");
+    dragCore.clearFeedback(state);
     try {
       if (state.grabEl.hasPointerCapture(state.pointerId)) {
         state.grabEl.releasePointerCapture(state.pointerId);
@@ -1986,106 +1166,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     } catch {
       // already released
     }
-    state.ghost?.remove();
-    removeDragDropLine(state);
-    removeDragIndicator(state);
-    hideDragHint(state);
-    hidePopoutHint(state);
-    state.highlighted?.classList.remove("is-drop-target");
-    host.root.classList.remove("is-detaching", "is-detaching-popout");
+    state.preview?.destroy();
+    state.preview = null;
     state.grabEl.classList.remove("is-drag-source");
     host.setDragging(false);
     if (!state.started) return;
     if (state.source !== "pane") suppressNextClick();
     if (!commit || !state.target) return;
-    const target = state.target;
-    if (target.kind === "detach") {
-      const popout = resolveDragOutPopout(host.getDoc());
-      if (popout !== "none") {
-        const handled = config.onDragOut?.({
-          nodeId: state.nodeId,
-          isPipe: state.isPipe,
-          sourcePipeId: state.sourcePipeId,
-          popout,
-        });
-        if (handled === true) return;
-      }
-      if (state.isPipe) {
-        const docNow = host.getDoc();
-        const geometry = host.getGeometry();
-        const layerGeo = geometry.layers.find((layer) =>
-          layer.boxes.some((box) => box.id === state.nodeId),
-        );
-        const rootId = layerGeo?.root.id;
-        if (!rootId || rootId === state.nodeId || rootId === state.sourcePipeId) return;
-        const root = docNow.nodes[rootId];
-        if (!root || root.kind !== "pipe") return;
-        const parentPos = findNodePosition(docNow, state.sourcePipeId);
-        const index =
-          parentPos && parentPos.parentId === rootId ? parentPos.index + 1 : root.children.length;
-        host.emit({ type: "move-pipe", pipeId: state.nodeId, parentId: rootId, index });
-        return;
-      }
-      if (detachPaneIntoNewPipe(state.nodeId)) activateAfterDrag(state.nodeId);
-      return;
-    }
-    if (target.kind === "pane" && target.mode === "group") {
-      const docNow = host.getDoc();
-      const geometry = host.getGeometry();
-      const vertical = target.direction === "top" || target.direction === "bottom";
-      const flowAxis = vertical ? "y" : "x";
-      const draggedFirst = target.direction === "top" || target.direction === "left";
-      const paneIds = draggedFirst
-        ? [state.nodeId, target.targetPaneId]
-        : [target.targetPaneId, state.nodeId];
-      const paneSizes: Record<PaneId, Size> = {};
-      for (const paneId of paneIds) {
-        const position = findNodePosition(docNow, paneId);
-        const source = position ? docNow.nodes[position.parentId] : undefined;
-        const paneNode = docNow.nodes[paneId];
-        if (!source || source.kind !== "pipe" || source.flowAxis !== flowAxis) continue;
-        if (!paneNode || paneNode.kind !== "pane" || paneNode.size !== undefined) continue;
-        const box = geometry.byId.get(paneId);
-        if (!box) continue;
-        const extent = flowAxis === "x" ? box.width : box.height;
-        if (Number.isFinite(extent) && extent >= 0) paneSizes[paneId] = extent;
-      }
-      host.emit({
-        type: "group-panes",
-        paneIds,
-        pipe: makeFreshPipe(docNow, flowAxis, target.parentId),
-        parentId: target.parentId,
-        index: target.index,
-        anchorPaneId: target.targetPaneId,
-        ...(Object.keys(paneSizes).length > 0 ? { paneSizes } : {}),
-      });
-      return;
-    }
-    if (state.isPipe) {
-      const sourcePos = findNodePosition(host.getDoc(), state.nodeId);
-      if (sourcePos?.parentId === target.parentId && sourcePos.index === target.index) {
-        return;
-      }
-      host.emit({
-        type: "move-pipe",
-        pipeId: state.nodeId,
-        parentId: target.parentId,
-        index: target.index,
-      });
-      return;
-    }
-    const sourcePos = findNodePosition(host.getDoc(), state.nodeId);
-    if (sourcePos?.parentId === target.parentId && sourcePos.index === target.index) {
-      activateAfterDrag(state.nodeId);
-      return;
-    }
-    host.emit({
-      type: "move-pane",
-      paneId: state.nodeId,
-      parentId: target.parentId,
-      index: target.index,
-    });
-    activateAfterDrag(state.nodeId);
+    dragCore.commit(state, state.target);
   }
 
   // --- resize -------------------------------------------------------------
@@ -2365,6 +1453,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- clicks (label, chip, + button) -------------------------------------
 
   const onClick = (event: MouseEvent): void => {
+    if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     if (suppressClick) {
@@ -2500,6 +1589,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onWheel = (event: WheelEvent): void => {
+    if (presentation === "document") return;
     if (event.ctrlKey) return; // pinch-zoom, not strip scroll
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -2630,7 +1720,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (presentation === "document") return;
     if (event.key === "Escape") {
+      if (nativeBackend?.cancel()) {
+        event.preventDefault();
+        return;
+      }
       if (drag?.started || resize || drag || cornerResize) {
         finishDrag(false);
         finishResize(false);
@@ -2720,6 +1815,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onFocusIn = (event: FocusEvent): void => {
+    if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     const paneEl = target.closest<HTMLElement>(".nl-pane");
@@ -2780,6 +1876,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onDoubleClick = (event: Event): void => {
+    if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     const splitter = target.closest<HTMLElement>(".nl-splitter");
@@ -2860,6 +1957,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onTouchStart = (event: TouchEvent): void => {
+    if (presentation === "document") return;
     if (!threeFingerScroll || inputExclusive) return;
     if (resolveInputPriority(host.getDoc()).gestures[0] !== "layout") return;
     if (event.touches.length !== 3) {
@@ -2886,6 +1984,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onTouchMove = (event: TouchEvent): void => {
+    if (presentation === "document") return;
     if (!threeFinger) return;
     if (event.touches.length !== 3) {
       if (event.touches.length < 3) threeFinger = null;
@@ -2906,6 +2005,47 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   // --- wiring -------------------------------------------------------------
+
+  nativeBackend = createNativeDragBackend({
+    host,
+    core: dragCore,
+    t,
+    ...(config.nativeDrag !== undefined ? { config: config.nativeDrag } : {}),
+    dragSource,
+    dragEnabled,
+    getDragPreviewMode: () => dragPreview,
+    isInputExclusive: () => inputExclusive,
+    shouldYieldNativeDrag: () =>
+      Boolean(drag?.started) || lastPointerType === "touch" || lastPointerType === "pen",
+    isDocumentMode: () => presentation === "document",
+    cancelPointerGesture: () => {
+      finishDrag(false);
+      stripSwipe = null;
+    },
+    suppressNextClick,
+    announce,
+  });
+  if (dragBackend === "native") nativeBackend.attach();
+
+  function setDragBackend(kind: DragBackendKind): void {
+    const next = normalizeDragBackend(kind);
+    if (next === dragBackend) return;
+    finishDrag(false);
+    finishResize(false);
+    finishCornerResize(false);
+    setCornerCursor(null);
+    stripSwipe = null;
+    threeFinger = null;
+    hoveredEdge = null;
+    applyEdgeHighlight();
+    if (next === "pointer") nativeBackend?.detach();
+    dragBackend = next;
+    host.root.dataset.dragBackend = dragBackend;
+    if (next === "native") {
+      nativeBackend?.attach();
+      nativeBackend?.syncAfterRender();
+    }
+  }
 
   host.root.addEventListener("pointerdown", onPointerDown);
   host.root.addEventListener("pointerover", onPointerOver);
@@ -2939,7 +2079,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   return {
     get dragging() {
-      return Boolean(drag?.started);
+      return Boolean(drag?.started) || Boolean(nativeBackend?.dragging);
     },
     get resizing() {
       return resize !== null || cornerResize !== null;
@@ -2947,10 +2087,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     get inputExclusive() {
       return inputExclusive;
     },
+    get presentation() {
+      return presentation;
+    },
+    setPresentation,
     setInputExclusive,
     toggleInputExclusive,
     cancel() {
-      const had = Boolean(drag || resize || cornerResize);
+      const nativeHad = nativeBackend?.cancel() ?? false;
+      const had = Boolean(drag || resize || cornerResize) || nativeHad;
       finishDrag(false);
       finishResize(false);
       finishCornerResize(false);
@@ -2958,6 +2103,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return had;
     },
     destroy() {
+      nativeBackend?.detach();
       finishDrag(false);
       finishResize(false);
       finishCornerResize(false);
@@ -2983,12 +2129,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       host.root.removeEventListener("keydown", onKeyDown);
       host.root.removeEventListener("focusin", onFocusIn);
       win.removeEventListener("blur", onWindowBlur);
+      delete host.root.dataset.dragBackend;
     },
     setDragPreview(mode) {
       dragPreview = mode;
+    },
+    get dragBackend() {
+      return dragBackend;
+    },
+    setDragBackend,
+    syncAfterRender() {
+      nativeBackend?.syncAfterRender();
     },
   };
 }
 
 /** Exported for tests / hosts that mirror the drop logic. */
-export type { DropTarget, NodeBox };
+export type { NodeBox };

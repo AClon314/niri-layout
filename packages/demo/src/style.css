@@ -718,74 +718,66 @@ body {
   --layout-scroll-padding: 0px;
 }
 
-#layout[data-overflow="visible"] {
+/* Runtime document/print preview: page scrolls, sticky exit toolbar. */
+html[data-nl-presentation="document"],
+html[data-nl-presentation="document"] body {
+  height: auto;
+  min-height: 100%;
   overflow: visible;
 }
+html[data-nl-presentation="document"] body {
+  background: var(--bg);
+}
+html[data-nl-presentation="document"] #app {
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+html[data-nl-presentation="document"] #app > #stage {
+  flex: none;
+  display: block;
+  overflow: visible;
+  min-height: 0;
+}
+html[data-nl-presentation="document"] #app > .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+html[data-nl-presentation="document"] .toolbar .toolbar-group:not([data-toolbar-group="presentation"]) {
+  display: none;
+}
+html[data-nl-presentation="document"] #chip,
+html[data-nl-presentation="document"] .status,
+html[data-nl-presentation="document"] #layers,
+html[data-nl-presentation="document"] #help,
+html[data-nl-presentation="document"] #empty-hint,
+html[data-nl-presentation="document"] .nl-floating-root {
+  display: none !important;
+}
 
-.preferences-panel {
-  display: flex;
-  flex-direction: column;
+/* Host preferences render as native Global fields; only the switch row is inline. */
+.nl-root .nl-pipe-settings-field.preference-toggle {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--layout-ui-gap, 6px);
+  min-height: var(--layout-control-size, 32px);
+  padding-inline-end: calc(var(--layout-edge-hit-size, 20px) / 2);
+  cursor: pointer;
 }
 
-.host-preferences-panel {
-  margin-top: calc(var(--layout-ui-gap, 6px) * 1.5);
-  padding-top: calc(var(--layout-ui-gap, 6px) * 1.5);
-  border-top: 1px solid var(--layout-pane-border);
-}
-
-.preferences-heading {
+.nl-root .preference-toggle input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
   margin: 0;
-  font: 600 var(--layout-font-size, 12px) / 1.35 var(--layout-font-family);
-  color: var(--text-strong, var(--fg));
+  accent-color: var(--layout-accent);
 }
 
 .import-copy-status {
   align-self: center;
   font-size: var(--layout-font-size-xs, 10px);
-}
-
-.preferences-note {
-  margin: 0 0 2px;
-  font-size: var(--layout-font-size-xs, 10px);
-  line-height: 1.45;
-}
-
-.preference-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--layout-ui-gap, 6px);
-  min-height: var(--layout-control-size, 32px);
-}
-
-.preference-radio-row .preference-radio-group {
-  flex: 1 1 auto;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.preference-label {
-  font-size: var(--layout-font-size, 12px);
-  color: var(--fg);
-}
-
-.preference-select {
-  min-width: 160px;
-  min-height: calc(var(--layout-control-size, 32px) - 4px);
-  padding: 2px calc(var(--layout-ui-gap, 6px) + 2px);
-  border: 1px solid var(--field-border);
-  border-radius: var(--layout-radius);
-  background: var(--field-bg);
-  color: var(--fg);
-  font: 500 var(--layout-font-size-sm, 11px)/1.35 var(--layout-font-family);
-}
-
-.preference-toggle input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
 }
 
 #root {
@@ -1527,6 +1519,25 @@ body.popout-body {
   padding: 24px;
   background: var(--backdrop);
   backdrop-filter: blur(3px);
+}
+
+/* Help is also a manual top-layer popover so it stays above fullPage. */
+.overlay[popover] {
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  background: var(--backdrop);
+  color: inherit;
+  overflow: auto;
+}
+
+.overlay[popover]:not(:popover-open) {
+  display: none;
 }
 
 .sheet {
@@ -2455,4 +2466,141 @@ kbd {
   margin: 0;
   color: var(--fg-dim);
   font: var(--ui-font) / 1.5 var(--sans);
+}
+
+/* --- print / PDF projection ------------------------------------------- */
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  /* Printed documents are always light/day for readable contrast, even when
+     the interactive workspace uses the night or warm theme. */
+  :root,
+  :root[data-theme],
+  :root:not([data-theme]) {
+  --bg: oklch(1 0 0);
+  --body-glow: oklch(1 0 0);
+  --panel: oklch(1 0 0);
+  --panel-2: oklch(0.9731 0 0);
+  --line: oklch(0.8761 0 0);
+  --line-2: oklch(0.7984 0 0);
+  --fg: oklch(0.1776 0 0);
+  --fg-dim: oklch(0.3867 0 0);
+  --fg-faint: oklch(0.5382 0 0);
+  --accent: oklch(0.1776 0 0);
+  --accent-2: oklch(0.3211 0 0);
+  --warn: oklch(0.5098 0.1079 74.22);
+  --err: oklch(0.4776 0.193 23.59);
+  --ok: oklch(0.4674 0.1157 148.13);
+  --toolbar-bg: oklch(1 0 0);
+  --toolbar-bg-2: oklch(0.9851 0 0);
+  --surface-0: oklch(0.9761 0 0);
+  --surface-1: oklch(0.9521 0 0);
+  --surface-2: oklch(0.931 0 0);
+  --active-bg: oklch(0.9189 0 0);
+  --active-fg: oklch(0.1776 0 0);
+  --border: oklch(0.8359 0 0);
+  --border-soft: oklch(0.9067 0 0);
+  --border-strong: oklch(0.6993 0 0);
+  --border-accent: oklch(0.4495 0 0);
+  --text-strong: oklch(0.1776 0 0);
+  --text-soft: oklch(0.3012 0 0);
+  --text-dim: oklch(0.4165 0 0);
+  --btn-bg: oklch(1 0 0);
+  --btn-border: oklch(0.7984 0 0);
+  --btn-fg: oklch(0.252 0 0);
+  --btn-hover-bg: oklch(0.9581 0 0);
+  --btn-hover-border: oklch(0.6434 0 0);
+  --btn-hover-fg: oklch(0 0 0);
+  --btn-active-bg: oklch(0.934 0 0);
+  --btn-on-bg: oklch(0.9128 0 0);
+  --btn-on-border: oklch(0.5693 0 0);
+  --btn-on-fg: oklch(0.1776 0 0);
+  --btn-primary-bg: oklch(0.1776 0 0);
+  --btn-primary-border: oklch(0.1776 0 0);
+  --btn-primary-fg: oklch(1 0 0);
+  --btn-primary-hover-bg: oklch(0.3211 0 0);
+  --btn-primary-hover-border: oklch(0.3211 0 0);
+  --field-bg: oklch(1 0 0);
+  --field-border: oklch(0.7984 0 0);
+  --chip-warn-bg: oklch(0.9517 0.0218 92.51);
+  --chip-warn-fg: oklch(0.3923 0.0806 83.75);
+  --chip-warn-border: oklch(0.7897 0.0758 90.36);
+  --chip-info-bg: oklch(0.9582 0.0067 233.64);
+  --chip-info-fg: oklch(0.3442 0.0455 233.53);
+  --chip-info-border: oklch(0.8238 0.0199 230.76);
+  --hover-tint: color-mix(in oklab, oklch(0 0 0) 8%, transparent);
+  --scroll-thumb: oklch(0.7572 0 0);
+  --mock-tag-bg: oklch(0.9612 0 0);
+  --mock-border: oklch(0.8359 0 0);
+  --mock-border-soft: oklch(0.9128 0 0);
+  --mock-grid-dot: oklch(0.8822 0 0);
+  --mock-line: oklch(0.7984 0 0);
+  --mock-line-strong: oklch(0.5693 0 0);
+  --mock-bg: oklch(1 0 0);
+  --mock-node-bg: oklch(0.9761 0 0);
+  --mock-node-border: oklch(0.7731 0 0);
+  --mock-node-fg: oklch(0.3012 0 0);
+  --mock-node-active-bg: oklch(0.9219 0 0);
+  --mock-node-active-border: oklch(0.3211 0 0);
+  --mock-node-active-fg: oklch(0.1776 0 0);
+  --mock-text: oklch(0.252 0 0);
+  --mock-text-soft: oklch(0.3715 0 0);
+  --mock-text-faint: oklch(0.5103 0 0);
+  --mock-dim: oklch(0.5103 0 0);
+  --mock-dot: oklch(0.738 0 0);
+  --code-text: oklch(0.3867 0 0);
+  --code-num: oklch(0.6268 0 0);
+  --syntax-kw: oklch(0.252 0 0);
+  --syntax-fn: oklch(0.1776 0 0);
+  --syntax-str: oklch(0.4303 0.0959 143.69);
+  --syntax-num: oklch(0.4544 0.0996 68.13);
+  --syntax-type: oklch(0.3211 0 0);
+  --syntax-com: oklch(0.6268 0 0);
+  --syntax-punct: oklch(0.5103 0 0);
+  --syntax-id: oklch(0.1776 0 0);
+  --palette-bg: oklch(1 0 0);
+  --palette-border: oklch(0.7921 0 0);
+  --palette-shadow: 0 24px 60px -30px oklch(0 0 0 / 0.35);
+  --panel-glass: oklch(1 0 0 / 0.95);
+  --panel-shadow: 0 18px 40px -20px oklch(0 0 0 / 0.3);
+  --sheet-bg: oklch(1 0 0);
+  --sheet-border: oklch(0.8359 0 0);
+  --sheet-shadow: 0 24px 60px -30px oklch(0 0 0 / 0.35);
+  --backdrop: oklch(0 0 0 / 0.25);
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color-scheme: light;
+  }
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: oklch(1 0 0) !important;
+  }
+  #app {
+    height: auto !important;
+    min-height: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+  #app > #stage {
+    display: block !important;
+    overflow: visible !important;
+    min-height: 0 !important;
+  }
+  #layout {
+    min-height: 0 !important;
+  }
+  .toolbar,
+  .chip,
+  .status,
+  #layers,
+  #help,
+  #empty-hint,
+  .nl-floating-root {
+    display: none !important;
+  }
 }

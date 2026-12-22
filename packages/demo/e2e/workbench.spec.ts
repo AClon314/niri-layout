@@ -1,10 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clearLayout, replaceShellCode } from "./helpers.ts";
+import { clearLayout, replaceShellCode, useDesktopCodeMirrorKeys } from "./helpers.ts";
 
 async function open(page: Page): Promise<void> {
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();
   await page.waitForTimeout(250);
+  // Keep the boot-time mobile pointer default while letting lazy CodeMirror
+  // mount with desktop key handling.
+  await useDesktopCodeMirrorKeys(page);
 }
 
 test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", async ({ page }) => {
@@ -46,7 +49,14 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
       dividers: actions.querySelectorAll(".divider").length,
     };
   });
-  expect(toolbarLayout.groups).toEqual(["state", "layout", "context", "popout"]);
+  expect(toolbarLayout.groups).toEqual([
+    "state",
+    "layout",
+    "context",
+    "floating",
+    "popout",
+    "presentation",
+  ]);
   expect(toolbarLayout.flexWrap).toBe("nowrap");
   expect(toolbarLayout.overflowX).toBe("auto");
   expect(toolbarLayout.firstAction).toBe("pipe-flow");
@@ -58,17 +68,33 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   await expect(dragButton).toHaveText("Drag: title");
   await dragButton.click();
   await expect(dragButton).toHaveText("Drag: whole DOM");
-  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("element");
+  expect(
+    await page.evaluate(() => window.__niriDemo.doc().ui?.dragPreview ?? null),
+  ).toBe("element");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBeNull();
   // Drag-preview shortcut is unassigned in the simplified keymap.
   await page.keyboard.press("Alt+g");
   await expect(dragButton).toHaveText("Drag: whole DOM");
   await dragButton.click();
   await expect(dragButton).toHaveText("Drag: title");
-  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBe("label");
+  expect(
+    await page.evaluate(() => window.__niriDemo.doc().ui?.dragPreview ?? null),
+  ).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBeNull();
 });
 
 test("drag preview updates existing and newly mounted floating mini layouts", async ({ page }) => {
   await open(page);
+  // open() swaps the UA to desktop for CodeMirror keys after the main mount
+  // selected its mobile pointer backend. Newly mounted floating mini layouts
+  // re-resolve environment defaults, so pin the document dragBackend field to
+  // pointer to exercise the pointer drag preview in both mounts.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-drag-backend", mode: "pointer" }, "test-pointer");
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
   await page.keyboard.press("Alt+v");
   await expect(page.locator(".nl-floating-window")).toHaveCount(1);
 
@@ -96,7 +122,7 @@ test("drag preview updates existing and newly mounted floating mini layouts", as
   expect(await dragGhostIsElement(firstBox)).toBe(true);
 
   // A floating mini layout mounted after the toggle reads the current preview
-  // through popoutMountOptions.
+  // from doc.ui through its filtered layout slice.
   expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
   const secondWindow = page.locator(".nl-floating-window").filter({
     has: page.locator('.nl-pane[data-pane-id="source"]'),
@@ -434,7 +460,8 @@ test("shell editor toggle falls back to the native plain textarea for new JS she
   await expect(toggle).toContainText("CodeMirror");
   await toggle.click();
   await expect(toggle).toContainText("plain textarea");
-  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shellEditor"))).toBe("plain");
+  expect(await page.evaluate(() => window.__niriDemo.doc().ui?.shellEditor)).toBe("plain");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shellEditor"))).toBeNull();
   await page.keyboard.press("Alt+R");
   const shellPane = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shellPane).toBeVisible();

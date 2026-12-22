@@ -14,6 +14,7 @@ import {
   isRootPipe,
   layerOfNode,
   resolveDoubleClickInterval,
+  resolveDragBackend,
   resolveDragOutPopout,
   resolveInputPriority,
   resolveLongPressDuration,
@@ -411,6 +412,11 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
           resolveResizeMode(currentDoc),
           resolveTitleDoubleClick(currentDoc),
           resolveDragOutPopout(currentDoc),
+          resolveDragBackend(currentDoc),
+          currentDoc.dragBackend,
+          pipe.autoCloseEmpty,
+          traits.autoCloseEmpty,
+          parent.autoCloseEmpty,
           (() => {
             const priority = resolveInputPriority(currentDoc);
             return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;

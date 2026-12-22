@@ -28,7 +28,7 @@ export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = 
   "layer-next": ["Alt+PageUp"],
   overlay: ["Alt+L"],
   layers: ["Alt+Shift+L"],
-  "popout-layer": ["Alt+P"],
+  "popout": ["Alt+Shift+V"],
   shortcuts: ["Alt+/"],
   help: ["F1"],
 };

@@ -1,0 +1,553 @@
+import { describe, expect, test } from "bun:test";
+import {
+  DEFAULT_AUTO_CLOSE_EMPTY,
+  DEFAULT_LAYOUT_OPTIONS,
+  LAYOUT_VERSION,
+  applyCommand,
+  clone,
+  computeGeometry,
+  createHistory,
+  createLayout,
+  createPipe,
+  defaultPipeTraits,
+  describeCommand,
+  deserialize,
+  intrinsicExtent,
+  isGapValue,
+  isHistoryNeutralCommand,
+  parseBranchPayload,
+  repair,
+  resolveDragBackend,
+  resolveGapPx,
+  resolvePipeTraits,
+  serialize,
+  serializeBranch,
+  validate,
+  validateBranchPayload,
+  validateCommand,
+  type GapValue,
+  type LayoutDoc,
+  type Pipe,
+} from "../src/index.ts";
+
+const GEOM = {
+  ...DEFAULT_LAYOUT_OPTIONS,
+  gap: 7,
+  padding: 0,
+  scrollPadding: 0,
+  viewportWidth: 1000,
+  viewportHeight: 500,
+  headerSize: 20,
+  minPipeSize: 0,
+  minPaneWidth: 0,
+  minPaneHeight: 0,
+  defaultPaneExtent: 100,
+};
+
+describe("autoCloseEmpty inherited pipe trait", () => {
+  test("defaults to true, inherits, overrides and resets null to the default", () => {
+    expect(DEFAULT_AUTO_CLOSE_EMPTY).toBe(true);
+    expect(defaultPipeTraits().autoCloseEmpty).toBe(true);
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            autoCloseEmpty: false,
+            children: [
+              { kind: "pipe", id: "inherit", flowAxis: "y", children: [{ kind: "pane", id: "a" }] },
+              {
+                kind: "pipe",
+                id: "override",
+                flowAxis: "y",
+                autoCloseEmpty: true,
+                children: [{ kind: "pane", id: "b" }],
+              },
+              {
+                kind: "pipe",
+                id: "reset",
+                flowAxis: "y",
+                autoCloseEmpty: null,
+                children: [{ kind: "pane", id: "c" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect((doc.nodes.root as Pipe).autoCloseEmpty).toBe(false);
+    expect(resolvePipeTraits(doc, "root").autoCloseEmpty).toBe(false);
+    expect(resolvePipeTraits(doc, "inherit").autoCloseEmpty).toBe(false);
+    expect(resolvePipeTraits(doc, "override").autoCloseEmpty).toBe(true);
+    expect(resolvePipeTraits(doc, "reset").autoCloseEmpty).toBe(true);
+    expect((doc.nodes.reset as Pipe).autoCloseEmpty).toBeNull();
+    expect(validate(doc).ok).toBe(true);
+    expect(repair(serialize(doc)).nodes.reset).toMatchObject({ autoCloseEmpty: null });
+    expect(deserialize(serialize(doc)).doc.nodes.override).toMatchObject({
+      autoCloseEmpty: true,
+    });
+  });
+
+  test("createPipe and createLayout preserve false/null and drop invalid values", () => {
+    expect(createPipe({ id: "p", flowAxis: "x", autoCloseEmpty: false })).toMatchObject({
+      autoCloseEmpty: false,
+    });
+    expect(createPipe({ id: "p", flowAxis: "x", autoCloseEmpty: null })).toMatchObject({
+      autoCloseEmpty: null,
+    });
+    expect(
+      createPipe({ id: "p", flowAxis: "x", autoCloseEmpty: "no" as never }),
+    ).not.toHaveProperty("autoCloseEmpty");
+  });
+
+  test("set-pipe-traits supports values, explicit null, inherit and no-op resolution", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            autoCloseEmpty: false,
+            children: [{ kind: "pipe", id: "child", flowAxis: "y", children: [] }],
+          },
+        },
+      ],
+    });
+    // Setting the already-resolved inherited value is a no-op (same doc).
+    expect(
+      applyCommand(doc, {
+        type: "set-pipe-traits",
+        pipeId: "child",
+        patches: [{ trait: "autoCloseEmpty", value: false }],
+      }),
+    ).toBe(doc);
+    const stored = applyCommand(doc, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "autoCloseEmpty", value: true }],
+    });
+    expect((stored.nodes.child as Pipe).autoCloseEmpty).toBe(true);
+    expect(resolvePipeTraits(stored, "child").autoCloseEmpty).toBe(true);
+    expect(
+      applyCommand(stored, {
+        type: "set-pipe-traits",
+        pipeId: "child",
+        patches: [{ trait: "autoCloseEmpty", value: true }],
+      }),
+    ).toBe(stored);
+    const reset = applyCommand(stored, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "autoCloseEmpty", value: null }],
+    });
+    expect((reset.nodes.child as Pipe).autoCloseEmpty).toBeNull();
+    expect(resolvePipeTraits(reset, "child").autoCloseEmpty).toBe(true);
+    const inherited = applyCommand(reset, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "autoCloseEmpty", inherit: true }],
+    });
+    expect(inherited.nodes.child).not.toHaveProperty("autoCloseEmpty");
+    expect(resolvePipeTraits(inherited, "child").autoCloseEmpty).toBe(false);
+    expect(
+      validateCommand(doc, {
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "autoCloseEmpty", value: "yes" as never }],
+      }),
+    ).toBe("set-pipe-traits: autoCloseEmpty must be boolean or null");
+    expect(describeCommand({
+      type: "set-pipe-traits",
+      pipeId: "root",
+      patches: [{ trait: "autoCloseEmpty", value: false }],
+    })).toBe("set-pipe-traits root autoCloseEmpty=false");
+  });
+
+  test("validation/repair and geometry boxes carry resolved autoCloseEmpty", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            flow: "tabs",
+            autoCloseEmpty: false,
+            children: [
+              {
+                kind: "pipe",
+                id: "active",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "a" }],
+              },
+              {
+                kind: "pipe",
+                id: "hiddenPipe",
+                flowAxis: "y",
+                autoCloseEmpty: null,
+                children: [{ kind: "pane", id: "b" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const geo = computeGeometry(doc, GEOM);
+    expect(geo.byId.get("root")?.autoCloseEmpty).toBe(false);
+    expect(geo.byId.get("active")?.autoCloseEmpty).toBe(false);
+    expect(geo.byId.get("hiddenPipe")?.hidden).toBe(true);
+    expect(geo.byId.get("hiddenPipe")?.autoCloseEmpty).toBe(true);
+
+    const raw = JSON.parse(serialize(doc)) as {
+      nodes: Record<string, Record<string, unknown>>;
+    };
+    raw.nodes.root!.autoCloseEmpty = "yes";
+    const errors = validate(raw).errors;
+    expect(errors.join("\n")).toContain("nodes.root.autoCloseEmpty: expected boolean or null");
+    expect((repair(raw).nodes.root as Pipe).autoCloseEmpty).toBeUndefined();
+  });
+
+  test("branch payloads carry autoCloseEmpty through validation and cloning", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            autoCloseEmpty: false,
+            children: [
+              {
+                kind: "pipe",
+                id: "child",
+                flowAxis: "y",
+                autoCloseEmpty: null,
+                children: [{ kind: "pane", id: "a" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const payload = serializeBranch(doc, "child")!;
+    expect((payload.nodes.child as Pipe).autoCloseEmpty).toBeNull();
+    expect(validateBranchPayload(payload).ok).toBe(true);
+    expect(parseBranchPayload(JSON.stringify(payload)).ok).toBe(true);
+    const bad = structuredClone(payload) as unknown as {
+      nodes: Record<string, Record<string, unknown>>;
+    };
+    bad.nodes.child!.autoCloseEmpty = 1;
+    const result = validateBranchPayload(bad);
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("global dragBackend document property", () => {
+  test("defaults to auto, omits auto on create/serialize, and persists pointer/native", () => {
+    const base = createLayout();
+    expect(base.dragBackend).toBeUndefined();
+    expect(resolveDragBackend(base)).toBe("auto");
+    expect(createLayout({ dragBackend: "auto" }).dragBackend).toBeUndefined();
+
+    const pointer = createLayout({ dragBackend: "pointer" });
+    expect(pointer.dragBackend).toBe("pointer");
+    expect(resolveDragBackend(pointer)).toBe("pointer");
+    expect(serialize(pointer)).toContain('"dragBackend":"pointer"');
+    expect(clone(pointer).dragBackend).toBe("pointer");
+    expect(deserialize(serialize(pointer)).doc.dragBackend).toBe("pointer");
+    expect(repair(pointer).dragBackend).toBe("pointer");
+
+    const native = createLayout({ dragBackend: "native" });
+    expect(resolveDragBackend(native)).toBe("native");
+
+    const autoOnly = { ...pointer, dragBackend: "auto" } as LayoutDoc;
+    expect(validate(autoOnly).ok).toBe(true);
+    expect(serialize(autoOnly)).not.toContain("dragBackend");
+    expect(repair(autoOnly).dragBackend).toBeUndefined();
+  });
+
+  test("is forbidden on nodes and invalid values are rejected/repaired", () => {
+    const doc = createLayout() as LayoutDoc;
+    const nodes = {
+      ...doc.nodes,
+      root: { ...doc.nodes[doc.layers[0]!.rootId]!, dragBackend: "pointer" } as unknown as Pipe,
+    };
+    const errors = validate({ ...doc, nodes }).errors;
+    expect(errors).toContain("nodes.root.dragBackend: dragBackend is a global document property");
+    expect((repair({ ...doc, nodes }).nodes.root as Pipe)).not.toHaveProperty(
+      "dragBackend",
+    );
+
+    const bad = { ...doc, dragBackend: "touch" };
+    expect(validate(bad).errors).toContain(
+      'dragBackend: expected "auto" | "pointer" | "native"',
+    );
+    expect(repair(bad).dragBackend).toBeUndefined();
+
+    const payload = serializeBranch(doc, doc.layers[0]!.rootId)! as unknown as {
+      nodes: Record<string, Record<string, unknown>>;
+    };
+    payload.nodes[doc.layers[0]!.rootId]!.dragBackend = "pointer";
+    expect(validateBranchPayload(payload).ok).toBe(false);
+  });
+
+  test("set-drag-backend command validates, applies, resets to omitted auto and is undoable", () => {
+    const base = createLayout();
+    expect(
+      validateCommand(base, { type: "set-drag-backend", mode: "touch" as never }),
+    ).toBe('set-drag-backend: mode must be "auto" | "pointer" | "native"');
+    const pointer = applyCommand(base, { type: "set-drag-backend", mode: "pointer" });
+    expect(pointer.dragBackend).toBe("pointer");
+    expect(describeCommand({ type: "set-drag-backend", mode: "pointer" })).toBe(
+      "set-drag-backend pointer",
+    );
+    expect(applyCommand(pointer, { type: "set-drag-backend", mode: "pointer" })).toBe(pointer);
+    const native = applyCommand(pointer, { type: "set-drag-backend", mode: "native" });
+    expect(native.dragBackend).toBe("native");
+    const auto = applyCommand(native, { type: "set-drag-backend", mode: "auto" });
+    expect(auto.dragBackend).toBeUndefined();
+    expect(applyCommand(auto, { type: "set-drag-backend", mode: "auto" })).toBe(auto);
+    // Explicitly stored "auto" is cleared by an auto command.
+    const explicitAuto = { ...native, dragBackend: "auto" } as LayoutDoc;
+    expect(
+      applyCommand(explicitAuto, { type: "set-drag-backend", mode: "auto" }),
+    ).not.toHaveProperty("dragBackend");
+
+    expect(isHistoryNeutralCommand({ type: "set-drag-backend", mode: "pointer" })).toBe(false);
+    const history = createHistory(base);
+    expect(history.apply({ type: "set-drag-backend", mode: "native" })).toBe(true);
+    expect(history.doc.dragBackend).toBe("native");
+    expect(history.undo()).toBe(true);
+    expect(history.doc.dragBackend).toBeUndefined();
+    expect(history.redo()).toBe(true);
+    expect(history.doc.dragBackend).toBe("native");
+  });
+});
+
+describe("CSS string gap values", () => {
+  test("isGapValue accepts px numbers, CSS length tokens and the root gap alias", () => {
+    for (const value of [0, 8, 12.5, "0", "8px", "2cqmin", "50%", "1vw", "var(--layout-gap)"]) {
+      expect(isGapValue(value)).toBe(true);
+    }
+    for (const value of [-1, Number.NaN, Infinity, "", "none", "-2px", "8em", "calc(1px)", null, {}]) {
+      expect(isGapValue(value)).toBe(false);
+    }
+  });
+
+  test("resolveGapPx resolves px, null, root alias, percentages, container and viewport units", () => {
+    expect(resolveGapPx(12, GEOM, 400)).toBe(12);
+    expect(resolveGapPx(0, GEOM, 400)).toBe(0);
+    expect(resolveGapPx(null, GEOM, 400)).toBe(7);
+    expect(resolveGapPx(undefined, GEOM, 400)).toBe(7);
+    expect(resolveGapPx("var(--layout-gap)", GEOM, 400)).toBe(7);
+    expect(resolveGapPx("8px", GEOM, 400)).toBe(8);
+    expect(resolveGapPx("0", GEOM, 400)).toBe(0);
+    expect(resolveGapPx("50%", GEOM, 400)).toBe(200);
+    expect(resolveGapPx("10vw", GEOM, 400)).toBe(100);
+    expect(resolveGapPx("10vh", GEOM, 400)).toBe(50);
+    expect(resolveGapPx("10cqmin", GEOM, 400, { width: 300, height: 200 })).toBe(20);
+    expect(resolveGapPx("10cqmax", GEOM, 400, { width: 300, height: 200 })).toBe(30);
+  });
+
+  test("geometry resolves string gaps to px on boxes and child spacing", () => {
+    const percent = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "y",
+            gap: "10%",
+            children: [
+              { kind: "pane", id: "a", size: 50 },
+              { kind: "pane", id: "b", size: 50 },
+            ],
+          },
+        },
+      ],
+    });
+    const percentGeo = computeGeometry(percent, GEOM);
+    const root = percentGeo.byId.get("root")!;
+    expect(root.gap).toBe(50);
+    const a = percentGeo.byId.get("a")!;
+    const b = percentGeo.byId.get("b")!;
+    expect(b.y - (a.y + a.height)).toBe(50);
+
+    const alias = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "y",
+            gap: "var(--layout-gap)",
+            children: [
+              { kind: "pane", id: "a", size: 50 },
+              { kind: "pane", id: "b", size: 50 },
+            ],
+          },
+        },
+      ],
+    });
+    const aliasGeo = computeGeometry(alias, GEOM);
+    expect(aliasGeo.byId.get("root")!.gap).toBe(7);
+    const aliasA = aliasGeo.byId.get("a")!;
+    const aliasB = aliasGeo.byId.get("b")!;
+    expect(aliasB.y - (aliasA.y + aliasA.height)).toBe(7);
+
+    const intrinsic = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            gap: "10px",
+            children: [
+              { kind: "pane", id: "a" },
+              { kind: "pane", id: "b" },
+            ],
+          },
+        },
+      ],
+    });
+    expect(intrinsicExtent(intrinsic, intrinsic.nodes.root!, "x", GEOM, {})).toBe(210);
+    const intrinsicAlias = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            gap: "var(--layout-gap)",
+            children: [
+              { kind: "pane", id: "a" },
+              { kind: "pane", id: "b" },
+            ],
+          },
+        },
+      ],
+    });
+    expect(intrinsicExtent(intrinsicAlias, intrinsicAlias.nodes.root!, "x", GEOM, {})).toBe(207);
+  });
+
+  test("schema validate/repair, commands, no-op resolution and serialization support string gaps", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            gap: "2cqmin",
+            children: [
+              {
+                kind: "pipe",
+                id: "child",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "a" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect((doc.nodes.root as Pipe).gap).toBe("2cqmin");
+    expect(resolvePipeTraits(doc, "root").gap).toBe("2cqmin");
+    expect(resolvePipeTraits(doc, "child").gap).toBe("2cqmin");
+    expect(validate(doc).ok).toBe(true);
+    expect(validate(deserialize(serialize(doc)).doc).ok).toBe(true);
+    expect((repair(deserialize(serialize(doc)).doc).nodes.root as Pipe).gap).toBe("2cqmin");
+
+    const updated = applyCommand(doc, {
+      type: "set-pipe-traits",
+      pipeId: "root",
+      patches: [{ trait: "gap", value: "var(--layout-gap)" as GapValue }],
+    });
+    expect((updated.nodes.root as Pipe).gap).toBe("var(--layout-gap)");
+    expect(
+      applyCommand(updated, {
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "gap", value: "var(--layout-gap)" }],
+      }),
+    ).toBe(updated);
+    // Inherited explicit value matching the resolved chain is a no-op.
+    expect(
+      applyCommand(updated, {
+        type: "set-pipe-traits",
+        pipeId: "child",
+        patches: [{ trait: "gap", value: "var(--layout-gap)" }],
+      }),
+    ).toBe(updated);
+    const cleared = applyCommand(updated, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "gap", value: null }],
+    });
+    expect((cleared.nodes.child as Pipe).gap).toBeNull();
+    expect(resolvePipeTraits(cleared, "child").gap).toBeNull();
+    const inherited = applyCommand(cleared, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "gap", inherit: true }],
+    });
+    expect(inherited.nodes.child).not.toHaveProperty("gap");
+    expect(resolvePipeTraits(inherited, "child").gap).toBe("var(--layout-gap)");
+
+    expect(
+      validateCommand(doc, {
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "gap", value: "12em" as never }],
+      }),
+    ).toBe("set-pipe-traits: gap must be a non-negative finite number, CSS length, or null");
+
+    const raw = JSON.parse(serialize(doc)) as {
+      nodes: Record<string, Record<string, unknown>>;
+    };
+    raw.nodes.root!.gap = "bad-gap";
+    expect(validate(raw).errors.join("\n")).toContain("nodes.root.gap");
+    expect((repair(raw).nodes.root as Pipe).gap).toBeUndefined();
+  });
+
+  test("branch payloads validate and carry string gap tokens", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            gap: "50%",
+            children: [{ kind: "pane", id: "a" }],
+          },
+        },
+      ],
+    });
+    const payload = serializeBranch(doc, "root")!;
+    expect((payload.nodes.root as Pipe).gap).toBe("50%");
+    expect(validateBranchPayload(payload).ok).toBe(true);
+    const bad = structuredClone(payload) as unknown as {
+      nodes: Record<string, Record<string, unknown>>;
+    };
+    bad.nodes.root!.gap = "bad-gap";
+    expect(validateBranchPayload(bad).ok).toBe(false);
+
+    // Branch validation works independently of the document version field.
+    expect(payload.layoutVersion).toBe(LAYOUT_VERSION);
+  });
+});

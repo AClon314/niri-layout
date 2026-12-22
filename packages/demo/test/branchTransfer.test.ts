@@ -3,6 +3,7 @@ import {
   applyCommands,
   createLayout,
   getLayer,
+  resolvePipeTraits,
   validate,
   type LayoutCommand,
   type LayoutDoc,
@@ -13,6 +14,7 @@ import {
   planActiveRootBranchDetach,
   planBranchDetach,
   planBranchRestore,
+  shouldAutoCloseCarrier,
   type BranchCarrier,
   type BranchOrigin,
 } from "../src/branchTransfer.ts";
@@ -346,6 +348,119 @@ describe("branch transfer plans", () => {
     const popoutOnly = apply(sourceGone, planBranchRestore(sourceGone, plan2.origin));
     expect(getLayer(popoutOnly, "carrier")).toBeNull();
     expect((popoutOnly.nodes["m-root"] as Pipe).children).toEqual([]);
+  });
+
+  test("carrier root inherits resolved autoCloseEmpty false and omits default true", () => {
+    const makeDoc = (autoCloseEmpty?: boolean | null) =>
+      createLayout({
+        layers: [
+          {
+            id: "L",
+            activePaneId: "p",
+            root: {
+              kind: "pipe",
+              id: "root",
+              flowAxis: "x",
+              ...(autoCloseEmpty !== undefined ? { autoCloseEmpty } : {}),
+              children: [
+                {
+                  kind: "pipe",
+                  id: "group",
+                  flowAxis: "y",
+                  children: [{ kind: "pane", id: "p" }],
+                },
+              ],
+            },
+          },
+        ],
+      });
+
+    // Default true: carrier root omits the explicit trait and resolves true.
+    const defaultDoc = makeDoc();
+    const defaultPlan = planActiveRootBranchDetach(defaultDoc, {
+      layerId: "popout",
+      rootId: "popout-root",
+      label: "popout",
+    })!;
+    expect(defaultPlan.rootPipe).not.toHaveProperty("autoCloseEmpty");
+    const defaultDetached = apply(defaultDoc, defaultPlan.commands);
+    expect((defaultDetached.nodes["popout-root"] as Pipe).autoCloseEmpty).toBeUndefined();
+    expect(resolvePipeTraits(defaultDetached, "popout-root").autoCloseEmpty).toBe(true);
+    expect(shouldAutoCloseCarrier(defaultDetached, "popout")).toBe(false);
+    expect(shouldAutoCloseCarrier(apply(defaultDetached, [
+      { type: "remove-pane", paneId: "p" },
+    ]), "popout")).toBe(true);
+
+    // Source pipe resolves false: carrier root carries explicit false, so an
+    // emptied carrier stays open (helper reports false).
+    const falseDoc = makeDoc(false);
+    const falsePlan = planActiveRootBranchDetach(falseDoc, {
+      layerId: "popout",
+      rootId: "popout-root",
+      label: "popout",
+    })!;
+    expect(falsePlan.rootPipe.autoCloseEmpty).toBe(false);
+    const falseDetached = apply(falseDoc, falsePlan.commands);
+    expect((falseDetached.nodes["popout-root"] as Pipe).autoCloseEmpty).toBe(false);
+    expect(resolvePipeTraits(falseDetached, "popout-root").autoCloseEmpty).toBe(false);
+    const emptied = apply(falseDetached, [{ type: "remove-pane", paneId: "p" }]);
+    // autoCloseEmpty false: empty carrier stays open (helper reports false).
+    expect(shouldAutoCloseCarrier(emptied, "popout")).toBe(false);
+    // Restore still removes the carrier regardless of its trait.
+    const restored = apply(emptied, planBranchRestore(emptied, falsePlan.origin));
+    expect(getLayer(restored, "popout")).toBeNull();
+  });
+
+  test("pipe branch uses its own resolved autoCloseEmpty trait for the carrier root", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            autoCloseEmpty: false,
+            children: [
+              {
+                kind: "pipe",
+                id: "own-true",
+                flowAxis: "y",
+                autoCloseEmpty: true,
+                children: [{ kind: "pane", id: "p1" }],
+              },
+              {
+                kind: "pipe",
+                id: "inherits-false",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "p2" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    // Branch pipe explicitly true overrides the root false → carrier omits.
+    const truePlan = planBranchDetach(doc, "own-true", {
+      layerId: "c1",
+      rootId: "c1-root",
+      label: "floating",
+      detached: true,
+    })!;
+    expect(truePlan.rootPipe).not.toHaveProperty("autoCloseEmpty");
+
+    // Branch pipe inherits root false → carrier root gets explicit false.
+    const falsePlan = planBranchDetach(doc, "inherits-false", {
+      layerId: "c2",
+      rootId: "c2-root",
+      label: "floating",
+      detached: true,
+    })!;
+    expect(falsePlan.rootPipe.autoCloseEmpty).toBe(false);
+    const detached = apply(doc, falsePlan.commands);
+    expect(resolvePipeTraits(detached, "c2-root").autoCloseEmpty).toBe(false);
   });
 
   test("combined history records float and dock as single undo steps", () => {

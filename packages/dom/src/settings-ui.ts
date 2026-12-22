@@ -1,4 +1,5 @@
 import type {
+  GapValue,
   LayoutDoc,
   LayoutGeometry,
   NodeId,
@@ -44,7 +45,7 @@ export interface SettingsRenderKey {
   flow: string;
   resizeMode: string;
   titleDoubleClick: string;
-  gap: number | null;
+  gap: GapValue | null;
   maxLength: string | null;
   defaultLength: string;
   minLength: string | null;

@@ -115,7 +115,7 @@ test("floating focus routes close/global keys to the focused window and never mu
     "Alt+PageDown",
     "Alt+PageUp",
     "Alt+l",
-    "Alt+p",
+    "Alt+Shift+v",
   ]) {
     await page.keyboard.press(key);
     expect(await layoutJson(page)).toBe(baselineLayout);

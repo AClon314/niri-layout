@@ -21,6 +21,7 @@ import {
   getPipe,
   isAncestor,
   isDefaultLengthValue,
+  isGapValue,
   isInputPriority,
   isLayerLive,
   isMaxLengthValue,
@@ -32,17 +33,27 @@ import {
   nextRootPipeLabel,
   parentPipeOf,
   resolvePipeTraits,
+  resolveDragBackend,
   resolveDragOutPopout,
   resolveInputPriority,
   resolveResizeMode,
   resolveSingleTabsBar,
+  resolveUiPreferences,
+  isUiPreferenceKey,
+  isUiPreferenceValue,
+  uiPreferenceValidationError,
+  DEFAULT_DRAG_BACKEND,
   DEFAULT_DRAG_OUT_POPOUT,
   DEFAULT_DOUBLE_CLICK_INTERVAL,
   DEFAULT_INPUT_PRIORITY,
   DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_NEW_PANE_TYPE,
   DEFAULT_DEFAULT_LENGTH,
+  DEFAULT_UI_PREFERENCES,
+  UI_PREFERENCE_KEYS,
   type DefaultLength,
+  type DocDragBackend,
+  type GapValue,
   type MinLength,
   type TitleDoubleClickAction,
   type DragOutPopoutAction,
@@ -61,21 +72,24 @@ import {
   type ResizeMode,
   type Size,
   type StripPosition,
+  type UiPreferences,
 } from "./doc.ts";
 import { sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
 import { validate } from "./validate.ts";
+import { validateBranchNodes } from "./branch.ts";
 
 /** Tagged trait patch for the single `set-pipe-trait` command. */
 export type PipeTraitPatch =
   | { trait: "label"; value: string | null }
   | { trait: "color"; value: string | null }
   | { trait: "flow"; value: "scroll" | "tabs" | null }
-  | { trait: "gap"; value: number | null }
+  | { trait: "gap"; value: GapValue | null }
   | { trait: "stripPosition"; value: StripPosition | null }
   | { trait: "maxLength"; value: MaxLength | null }
   | { trait: "defaultLength"; value: DefaultLength | null }
   | { trait: "minLength"; value: MinLength | null }
   | { trait: "newPaneType"; value: string | null }
+  | { trait: "autoCloseEmpty"; value: boolean | null }
   | {
       trait:
         | "flow"
@@ -84,7 +98,8 @@ export type PipeTraitPatch =
         | "maxLength"
         | "defaultLength"
         | "minLength"
-        | "newPaneType";
+        | "newPaneType"
+        | "autoCloseEmpty";
       inherit: true;
     };
 
@@ -140,12 +155,22 @@ export type LayoutCommand =
   | { type: "set-resize-mode"; mode: ResizeMode }
   | { type: "set-title-double-click"; mode: TitleDoubleClickAction }
   | { type: "set-drag-out-popout"; popout: DragOutPopoutAction }
+  | { type: "set-drag-backend"; mode: DocDragBackend }
   | { type: "set-single-tabs-bar"; enabled: boolean }
   | { type: "set-double-click-interval"; interval: number }
   | { type: "set-long-press-duration"; duration: number }
   | { type: "set-input-priority"; inputPriority: InputPriority }
+  | { type: "set-ui-preferences"; patch: Partial<UiPreferences> }
   | { type: "reset-layout"; doc: LayoutDoc }
   | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
+  | {
+      type: "insert-branch";
+      parentId: NodeId;
+      /** Required insertion slot: finite integer in `0..parent.children.length`. */
+      index: number;
+      rootId: NodeId;
+      nodes: Record<NodeId, LayoutNode>;
+    }
   | { type: "remove-pipe"; pipeId: PipeId }
   | { type: "dissolve-pipe"; pipeId: PipeId }
   | {
@@ -273,6 +298,14 @@ export function isRuntimeCommand(command: unknown): command is LayoutRuntimeComm
 /** Focus-only commands: they can be excluded from undo history. */
 export function isFocusCommand(command: LayoutCommand): boolean {
   return command.type === "focus-pane" || command.type === "focus-layer";
+}
+
+/**
+ * History-neutral commands: applied to the document without creating an undo
+ * step, clearing redo, or being replayed by undo/redo (UI preferences).
+ */
+export function isHistoryNeutralCommand(command: LayoutCommand): boolean {
+  return command.type === "set-ui-preferences";
 }
 
 function isValidCommandSize(value: unknown): value is Size {
@@ -506,6 +539,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "defaultLength",
         "minLength",
         "newPaneType",
+        "autoCloseEmpty",
       ]);
       const inheritable = new Set([
         "flow",
@@ -515,6 +549,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "defaultLength",
         "minLength",
         "newPaneType",
+        "autoCloseEmpty",
       ]);
       const seen = new Set<string>();
       for (const rawPatch of command.patches) {
@@ -560,10 +595,9 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
             break;
           case "gap":
             error =
-              value === null ||
-              (typeof value === "number" && Number.isFinite(value) && value >= 0)
+              value === null || isGapValue(value)
                 ? null
-                : "set-pipe-traits: gap must be a non-negative finite number or null";
+                : "set-pipe-traits: gap must be a non-negative finite number, CSS length, or null";
             break;
           case "stripPosition":
             error =
@@ -599,6 +633,12 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
                 ? null
                 : "set-pipe-traits: newPaneType must be a non-empty string or null";
             break;
+          case "autoCloseEmpty":
+            error =
+              value === null || typeof value === "boolean"
+                ? null
+                : "set-pipe-traits: autoCloseEmpty must be boolean or null";
+            break;
         }
         if (error) return error;
       }
@@ -617,12 +657,16 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
     case "set-drag-out-popout":
       if (
         command.popout !== "none" &&
-        command.popout !== "layer" &&
         command.popout !== "pip" &&
         command.popout !== "window" &&
         command.popout !== "tab"
       ) {
-        return 'set-drag-out-popout: popout must be "none" | "layer" | "pip" | "window" | "tab"';
+        return 'set-drag-out-popout: popout must be "none" | "pip" | "window" | "tab"';
+      }
+      return null;
+    case "set-drag-backend":
+      if (command.mode !== "auto" && command.mode !== "pointer" && command.mode !== "native") {
+        return 'set-drag-backend: mode must be "auto" | "pointer" | "native"';
       }
       return null;
     case "set-single-tabs-bar":
@@ -645,6 +689,23 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       return isInputPriority(command.inputPriority)
         ? null
         : 'set-input-priority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
+    case "set-ui-preferences": {
+      const patch = command.patch as unknown;
+      if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
+        return "set-ui-preferences: patch must be an object";
+      }
+      for (const key of Object.keys(patch as Record<string, unknown>)) {
+        if (!isUiPreferenceKey(key)) return `set-ui-preferences: unknown key ${key}`;
+        const value = (patch as Record<string, unknown>)[key];
+        if (value === undefined) {
+          return `set-ui-preferences: ${key} must not be undefined`;
+        }
+        if (!isUiPreferenceValue(key, value)) {
+          return `set-ui-preferences: ${key} ${uiPreferenceValidationError(key, value)}`;
+        }
+      }
+      return null;
+    }
     case "reset-layout": {
       if (!command.doc || typeof command.doc !== "object") {
         return "reset-layout: doc must be a valid LayoutDoc";
@@ -672,6 +733,37 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         }
       }
       if (incoming.size) return `insert-pipe: pane ${incoming.values().next().value} is not listed in children`;
+      return null;
+    }
+    case "insert-branch": {
+      if (typeof command.parentId !== "string" || command.parentId.length === 0) {
+        return "insert-branch: parentId is required";
+      }
+      const parent = getPipe(doc, command.parentId);
+      if (!parent) return `insert-branch: parent ${command.parentId} is not a pipe`;
+      if (
+        typeof command.index !== "number" ||
+        !Number.isFinite(command.index) ||
+        !Number.isInteger(command.index)
+      ) {
+        return "insert-branch: index must be a finite integer";
+      }
+      if (command.index < 0 || command.index > parent.children.length) {
+        return `insert-branch: index ${command.index} is out of range (0..${parent.children.length})`;
+      }
+      if (typeof command.rootId !== "string" || command.rootId.length === 0) {
+        return "insert-branch: rootId is required";
+      }
+      if (typeof command.nodes !== "object" || command.nodes === null || Array.isArray(command.nodes)) {
+        return "insert-branch: nodes must be an object";
+      }
+      const branch = validateBranchNodes(command.nodes, command.rootId);
+      if (!branch.ok) return `insert-branch: ${branch.error}`;
+      for (const id of Object.keys(branch.nodes)) {
+        if (Object.prototype.hasOwnProperty.call(doc.nodes, id)) {
+          return `insert-branch: node ${id} already exists`;
+        }
+      }
       return null;
     }
     case "remove-pipe": {
@@ -812,6 +904,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-title-double-click ${command.mode}`;
     case "set-drag-out-popout":
       return `set-drag-out-popout ${command.popout}`;
+    case "set-drag-backend":
+      return `set-drag-backend ${command.mode}`;
     case "set-single-tabs-bar":
       return `set-single-tabs-bar ${command.enabled ? "on" : "off"}`;
     case "set-double-click-interval":
@@ -820,10 +914,19 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-long-press-duration ${Math.round(command.duration)}ms`;
     case "set-input-priority":
       return `set-input-priority shortcuts=${command.inputPriority.shortcuts.join(">")} gestures=${command.inputPriority.gestures.join(">")}`;
+    case "set-ui-preferences": {
+      const patch = command.patch ?? {};
+      const parts = UI_PREFERENCE_KEYS.flatMap((key) =>
+        patch[key] === undefined ? [] : [`${key}=${String(patch[key])}`],
+      );
+      return parts.length > 0 ? `set-ui-preferences ${parts.join(" ")}` : "set-ui-preferences";
+    }
     case "reset-layout":
       return "reset-layout";
     case "insert-pipe":
       return `insert-pipe ${command.pipe.id}@${command.index ?? "end"}`;
+    case "insert-branch":
+      return `insert-branch ${command.rootId} → ${command.parentId}@${command.index}`;
     case "remove-pipe":
       return `remove-pipe ${command.pipeId}`;
     case "dissolve-pipe":
@@ -966,6 +1069,8 @@ function applyCommandInternal(
       return setTitleDoubleClick(doc, command.mode);
     case "set-drag-out-popout":
       return setDragOutPopout(doc, command.popout);
+    case "set-drag-backend":
+      return setDragBackend(doc, command.mode);
     case "set-single-tabs-bar":
       return setSingleTabsBar(doc, command.enabled);
     case "set-double-click-interval":
@@ -984,10 +1089,14 @@ function applyCommandInternal(
       );
     case "set-input-priority":
       return setInputPriority(doc, command.inputPriority);
+    case "set-ui-preferences":
+      return setUiPreferences(doc, command.patch);
     case "reset-layout":
       return command.doc === doc ? doc : command.doc;
     case "insert-pipe":
       return insertPipe(doc, command.pipe, command.parentId, command.index, command.panes ?? []);
+    case "insert-branch":
+      return insertBranch(doc, command);
     case "remove-pipe":
       return removePipe(doc, command.pipeId, bounds);
     case "dissolve-pipe":
@@ -1492,8 +1601,11 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
       break;
     }
     case "gap": {
-      const gap = value as number | null;
-      if (gap !== null && (typeof gap !== "number" || !Number.isFinite(gap) || gap < 0)) {
+      const gap = value as GapValue | null;
+      if (gap !== null && !isGapValue(gap)) return doc;
+      if (gap === null) {
+        if (pipe.gap === null) return doc;
+      } else if (resolvePipeTraits(doc, pipeId).gap === gap) {
         return doc;
       }
       next.gap = gap;
@@ -1542,6 +1654,17 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
       next.newPaneType = newPaneType;
       break;
     }
+    case "autoCloseEmpty": {
+      const autoCloseEmpty = value as boolean | null;
+      if (autoCloseEmpty === null) {
+        if (pipe.autoCloseEmpty === null) return doc;
+      } else {
+        if (typeof autoCloseEmpty !== "boolean") return doc;
+        if (resolvePipeTraits(doc, pipeId).autoCloseEmpty === autoCloseEmpty) return doc;
+      }
+      next.autoCloseEmpty = autoCloseEmpty;
+      break;
+    }
   }
   if (
     (pipe.label ?? null) === (next.label ?? null) &&
@@ -1552,7 +1675,8 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
     pipe.maxLength === next.maxLength &&
     pipe.defaultLength === next.defaultLength &&
     pipe.minLength === next.minLength &&
-    pipe.newPaneType === next.newPaneType
+    pipe.newPaneType === next.newPaneType &&
+    pipe.autoCloseEmpty === next.autoCloseEmpty
   ) {
     return doc;
   }
@@ -1589,6 +1713,17 @@ function setDragOutPopout(doc: LayoutDoc, popout: DragOutPopoutAction): LayoutDo
   return { ...doc, dragOutPopout: popout };
 }
 
+function setDragBackend(doc: LayoutDoc, mode: DocDragBackend): LayoutDoc {
+  if (mode === DEFAULT_DRAG_BACKEND) {
+    if (doc.dragBackend === undefined) return doc;
+    const next = { ...doc };
+    delete next.dragBackend;
+    return next;
+  }
+  if (resolveDragBackend(doc) === mode) return doc;
+  return { ...doc, dragBackend: mode };
+}
+
 function setInputPriority(doc: LayoutDoc, inputPriority: InputPriority): LayoutDoc {
   if (!isInputPriority(inputPriority)) return doc;
   const current = resolveInputPriority(doc);
@@ -1608,6 +1743,39 @@ function setInputPriority(doc: LayoutDoc, inputPriority: InputPriority): LayoutD
     };
   }
   return next;
+}
+
+function setUiPreferences(doc: LayoutDoc, patch: Partial<UiPreferences>): LayoutDoc {
+  const current = resolveUiPreferences(doc);
+  const existing = doc.ui;
+  const nextUi: UiPreferences = {};
+  let changed = false;
+  for (const key of UI_PREFERENCE_KEYS) {
+    const hasPatch = Object.prototype.hasOwnProperty.call(patch, key);
+    const stored = existing?.[key];
+    let finalValue: unknown = stored;
+    if (hasPatch) {
+      const patchValue = patch[key];
+      if (patchValue !== current[key]) {
+        finalValue =
+          patchValue === DEFAULT_UI_PREFERENCES[key as keyof typeof DEFAULT_UI_PREFERENCES]
+            ? undefined
+            : patchValue;
+      }
+    }
+    if (finalValue !== stored) changed = true;
+    if (finalValue !== undefined) {
+      (nextUi as Record<string, unknown>)[key] = finalValue;
+    }
+  }
+  if (!changed) return doc;
+  if (Object.keys(nextUi).length === 0) {
+    if (doc.ui === undefined) return doc;
+    const next = { ...doc };
+    delete next.ui;
+    return next;
+  }
+  return { ...doc, ui: nextUi };
 }
 
 function setSingleTabsBar(doc: LayoutDoc, enabled: boolean): LayoutDoc {
@@ -1658,6 +1826,41 @@ function insertPipe(
           : item,
       )
     : doc.layers;
+  return { ...doc, nodes, layers };
+}
+
+function insertBranch(
+  doc: LayoutDoc,
+  command: Extract<LayoutCommand, { type: "insert-branch" }>,
+): LayoutDoc {
+  const parent = getPipe(doc, command.parentId);
+  if (!parent) return doc;
+  if (
+    !Number.isInteger(command.index) ||
+    command.index < 0 ||
+    command.index > parent.children.length
+  ) {
+    return doc;
+  }
+  const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
+  for (const [id, node] of Object.entries(command.nodes)) {
+    nodes[id] =
+      node.kind === "pipe"
+        ? sanitizePipeRecord(node as unknown as Record<string, unknown>, id)
+        : sanitizePaneRecord(node as unknown as Record<string, unknown>, id);
+  }
+  replacePipeChildren(
+    nodes,
+    parent.id,
+    withInserted(parent.children, command.index, command.rootId),
+  );
+  const layer = layerOfNode(doc, parent.id);
+  if (!layer) return { ...doc, nodes };
+  const layers = doc.layers.map((item) =>
+    item.id === layer.id && !item.activePaneId
+      ? { ...item, activePaneId: firstPaneInNodes(nodes, command.rootId) }
+      : item,
+  );
   return { ...doc, nodes, layers };
 }
 

@@ -64,6 +64,7 @@ describe("TUI / Web keymap parity", () => {
       "layer-prev",
       "layer-next",
       "overlay",
+      "popout",
       "help",
     ] as const) {
       if (DEFAULT_ACTION_KEYS[action]) {

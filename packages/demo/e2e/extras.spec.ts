@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { clearLayout } from "./helpers.ts";
 
+import { ANDROID_CHROME_USER_AGENT } from "./testEnv.ts";
 /**
  * New interaction layer:
  * - horizontal root pipe always has a tab bar (settings tab + child tabs);
@@ -399,6 +400,7 @@ test("three-finger touch scrolls the horizontal root pipe", async ({ browser }: 
     baseURL: "http://localhost:4173",
     viewport: { width: 1280, height: 820 },
     hasTouch: true,
+    userAgent: ANDROID_CHROME_USER_AGENT,
   });
   await context.addInitScript(() => {
     try {

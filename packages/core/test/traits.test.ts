@@ -92,6 +92,7 @@ describe("inherited pipe traits", () => {
       defaultLength: "50%",
       minLength: null,
       newPaneType: "shell",
+      autoCloseEmpty: true,
     });
     expect(resolvePipeTraits(doc, "inherit")).toEqual({
       flow: "tabs",
@@ -101,6 +102,7 @@ describe("inherited pipe traits", () => {
       defaultLength: "fit",
       minLength: null,
       newPaneType: "shell",
+      autoCloseEmpty: true,
     });
     expect(resolvePipeTraits(doc, "override")).toEqual({
       flow: "scroll",
@@ -110,6 +112,7 @@ describe("inherited pipe traits", () => {
       defaultLength: "fit",
       minLength: null,
       newPaneType: "shell",
+      autoCloseEmpty: true,
     });
     expect(resolvePipeTraits(doc, "grand")).toEqual({
       flow: "scroll",
@@ -119,6 +122,7 @@ describe("inherited pipe traits", () => {
       defaultLength: "50%",
       minLength: null,
       newPaneType: "shell",
+      autoCloseEmpty: true,
     });
     expect(resolvePipeTraits(doc, "reset")).toEqual({
       flow: "scroll",
@@ -128,6 +132,7 @@ describe("inherited pipe traits", () => {
       defaultLength: "fit",
       minLength: null,
       newPaneType: "shell",
+      autoCloseEmpty: true,
     });
     // Computed values are cached per immutable document, not stored on nodes.
     expect(resolvePipeTraits(doc, "inherit")).toBe(resolvePipeTraits(doc, "inherit"));
@@ -261,13 +266,14 @@ describe("inherited pipe traits", () => {
       defaultLength: "fit",
       minLength: null,
       newPaneType: "shell",
+      autoCloseEmpty: true,
     });
     const reset = applyCommand(inserted, { type: "set-pipe-traits", pipeId: "child", patches: [{ trait: "gap", value: null }] });
     expect(resolvePipeTraits(reset, "child").gap).toBeNull();
     expect((reset.nodes.child as Pipe).gap).toBeNull();
     expect(
       validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "gap", value: -1 }] }),
-    ).toBe("set-pipe-traits: gap must be a non-negative finite number or null");
+    ).toBe("set-pipe-traits: gap must be a non-negative finite number, CSS length, or null");
     const withGap = applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "gap", value: 22 }] });
     expect(resolvePipeTraits(withGap, "root").gap).toBe(22);
     expect(applyCommand(withGap, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "gap", value: 22 }] })).toBe(withGap);
@@ -850,30 +856,38 @@ describe("global drag-out popout and tagged trait patches", () => {
     const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
     expect(doc.dragOutPopout).toBeUndefined();
     expect(resolveDragOutPopout(doc)).toBe("pip");
-    const layer = applyCommand(doc, { type: "set-drag-out-popout", popout: "layer" });
-    expect(layer.dragOutPopout).toBe("layer");
-    expect(resolveDragOutPopout(layer)).toBe("layer");
-    expect(applyCommand(layer, { type: "set-drag-out-popout", popout: "layer" })).toBe(layer);
-    const noPopout = applyCommand(layer, { type: "set-drag-out-popout", popout: "none" });
+    const windowMode = applyCommand(doc, { type: "set-drag-out-popout", popout: "window" });
+    expect(windowMode.dragOutPopout).toBe("window");
+    expect(resolveDragOutPopout(windowMode)).toBe("window");
+    expect(applyCommand(windowMode, { type: "set-drag-out-popout", popout: "window" })).toBe(windowMode);
+    const noPopout = applyCommand(windowMode, { type: "set-drag-out-popout", popout: "none" });
     expect(noPopout.dragOutPopout).toBe("none");
     expect(resolveDragOutPopout(noPopout)).toBe("none");
     const reset = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "pip" });
     expect(reset.dragOutPopout).toBeUndefined();
     expect(reset).toEqual(doc);
     expect(applyCommand(reset, { type: "set-drag-out-popout", popout: "pip" })).toBe(reset);
-    const roundtrip = repair(JSON.parse(serialize(layer)) as unknown);
-    expect(roundtrip.dragOutPopout).toBe("layer");
+    const roundtrip = repair(JSON.parse(serialize(windowMode)) as unknown);
+    expect(roundtrip.dragOutPopout).toBe("window");
     const roundtripNone = repair(JSON.parse(serialize(noPopout)) as unknown);
     expect(roundtripNone.dragOutPopout).toBe("none");
     expect(validate({ ...doc, dragOutPopout: "bogus" }).errors).toContain(
-      'dragOutPopout: expected "none" | "layer" | "pip" | "window" | "tab"',
+      'dragOutPopout: expected "none" | "pip" | "window" | "tab"',
     );
+    // Removed legacy "layer" mode is rejected and repaired away.
+    expect(validateCommand(doc, { type: "set-drag-out-popout", popout: "layer" as never })).toContain(
+      'set-drag-out-popout: popout must be "none" | "pip" | "window" | "tab"',
+    );
+    expect(validate({ ...doc, dragOutPopout: "layer" as never }).errors).toContain(
+      'dragOutPopout: expected "none" | "pip" | "window" | "tab"',
+    );
+    expect(repair({ ...doc, dragOutPopout: "layer" as never }).dragOutPopout).toBeUndefined();
     expect(
       validate({
         ...doc,
         nodes: {
           ...doc.nodes,
-          root: { ...doc.nodes.root!, dragOutPopout: "layer" } as never,
+          root: { ...doc.nodes.root!, dragOutPopout: "window" } as never,
         },
       }).errors,
     ).toContain("nodes.root.dragOutPopout: dragOutPopout is a global document property");

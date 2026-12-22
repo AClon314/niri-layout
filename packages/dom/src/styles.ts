@@ -89,6 +89,297 @@ const WARM_THEME = `
   --_nl-group-c: 0.125;
 `;
 
+/**
+ * Read-only document / print projection: flatten the interactive niri canvas
+ * back into ordinary document flow (no clones, no second renderer). Shared by
+ * runtime `data-nl-presentation="document"` and `@media print`.
+ */
+function presentationProjectionCss(root: string, mode: "screen" | "print"): string {
+  const isPrint = mode === "print";
+  const strips = isPrint
+    ? `${root} .nl-pipe-strip { display: none !important; }`
+    : `${root} .nl-pipe:not(.is-root) > .nl-pipe-strip { display: none !important; }
+${root} .nl-pipe.is-root > .nl-pipe-strip {
+  display: flex !important;
+  position: sticky !important;
+  top: 0 !important;
+  inset: auto !important;
+  order: 0 !important;
+  z-index: 20 !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: calc(var(--layout-header-size) - 2px) !important;
+  max-height: none !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--layout-pane-border) !important;
+  border-radius: 0 !important;
+  background: var(--layout-pane-header-bg) !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
+${root} .nl-pipe.is-root > .nl-pipe-strip > .nl-pipe-strip-tabs { overflow: hidden !important; }`;
+  return `
+${root} {
+  position: static !important;
+  inset: auto !important;
+  display: block !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--layout-bg) !important;
+  color: var(--layout-fg) !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  box-shadow: none !important;
+  isolation: auto !important;
+  z-index: auto !important;
+  ${isPrint ? "" : "pointer-events: none !important;"}
+}
+${root} > .nl-background,
+${root} > .nl-live-region,
+${root} .nl-floating-root,
+${root} .nl-splitter,
+${root} .nl-pipe-settings,
+${root} .nl-settings-panel,
+${root} .nl-settings-detector,
+${root} .nl-drop-indicator,
+${root} .nl-drop-line,
+${root} .nl-dnd-shield,
+${root} .nl-popout-hint,
+${root} .nl-pipe-strip-add,
+${root} .nl-pane-header-actions,
+${root} .nl-pane-header-tail,
+${root} .nl-pane-title-slot {
+  display: none !important;
+}
+${root} .nl-layer {
+  display: none !important;
+  position: static !important;
+  inset: auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  background: transparent !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+  z-index: auto !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+${root} .nl-layer.is-active:not([data-layer-hidden="true"]) {
+  display: block !important;
+}
+${root} .nl-layer[data-layer-hidden="true"] {
+  display: none !important;
+}
+${root} .nl-layer-track {
+  display: block !important;
+  position: static !important;
+  inset: auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+}
+${root} .nl-pipe {
+  position: static !important;
+  inset: auto !important;
+  display: block !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+  will-change: auto !important;
+  break-inside: auto !important;
+  page-break-inside: auto !important;
+}
+${root} .nl-pipe.is-root {
+  display: flex !important;
+  flex-direction: column !important;
+}
+${strips}
+${root} .nl-pipe-body {
+  position: static !important;
+  display: block !important;
+  flex: none !important;
+  order: 1 !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+${root} .nl-pipe-track {
+  display: block !important;
+  position: static !important;
+  inset: auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+}
+${root} .nl-pane {
+  position: static !important;
+  inset: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+  will-change: auto !important;
+  z-index: auto !important;
+  opacity: 1 !important;
+  break-inside: auto !important;
+  page-break-inside: auto !important;
+}
+${root} .nl-pane.is-active {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+${root} .nl-pane.is-active::before,
+${root} .nl-pane.is-edge-target::after,
+${root} .nl-pipe.is-edge-target::after {
+  display: none !important;
+  content: none !important;
+}
+${root} .nl-pane-header {
+  position: static !important;
+  display: flex !important;
+  order: 0 !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: var(--layout-ui-gap) 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--layout-pane-border) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--layout-pane-header-fg) !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  cursor: auto !important;
+  touch-action: auto !important;
+  user-select: text !important;
+  white-space: normal !important;
+  break-after: avoid !important;
+  break-inside: avoid !important;
+  page-break-after: avoid !important;
+  page-break-inside: avoid !important;
+}
+${root} .nl-pane-title {
+  color: inherit !important;
+  overflow: visible !important;
+  white-space: normal !important;
+}
+${root} .nl-pane-title-text {
+  display: inline !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  text-overflow: clip !important;
+}
+${root} .nl-pane-body {
+  position: static !important;
+  display: block !important;
+  order: 1 !important;
+  flex: none !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+${root} .nl-pane-content {
+  position: static !important;
+  display: block !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+`;
+}
+
 export const LAYOUT_STYLES = `
 /* Low-specificity variable block: a host rule on .nl-root loaded before mount
    still overrides defaults, while density/theme selectors keep their higher
@@ -227,6 +518,47 @@ export const LAYOUT_STYLES = `
 }
 .nl-root:focus-visible { outline: 2px solid var(--layout-accent); outline-offset: -2px; }
 .nl-root[data-splitters="visible"] { --layout-splitter-opacity: .55; }
+
+/* Full-page mode: the root becomes a fixed top-layer popover frame covering
+   the browser viewport, escaping ancestor overflow/transform/contain. Popover
+   UA defaults (margin/border/padding/background/color/overflow) are reset to
+   the host theme; internal layout scrolling still happens in pipe bodies. */
+.nl-root[data-full-page="true"] {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--layout-bg);
+  color: var(--layout-fg);
+  box-shadow: none;
+  overflow: clip;
+  z-index: 2147483647;
+}
+.nl-root[data-full-page="true"]:popover-open {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--layout-bg);
+  color: var(--layout-fg);
+  overflow: clip;
+}
 
 /* --- layers (z stack) --------------------------------------------------- */
 
@@ -1483,11 +1815,52 @@ export const LAYOUT_STYLES = `
   flex-direction: column;
   align-items: flex-start;
 }
+.nl-root .nl-pipe-settings-pane-types > .nl-pipe-settings-radio-row {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 .nl-root .nl-pipe-settings-radio-row {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--layout-ui-gap) * .65);
   min-width: 0;
+}
+.nl-root .nl-pipe-settings-check-field {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--layout-ui-gap) * .65);
+}
+.nl-root .nl-pipe-settings-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--layout-ui-gap) * .55);
+  min-height: var(--layout-control-size);
+  min-width: 0;
+  cursor: pointer;
+  user-select: none;
+}
+.nl-root .nl-pipe-settings-check-row .nl-pipe-settings-field-label {
+  opacity: .85;
+}
+.nl-root .nl-pipe-settings-reset-trait {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: calc(var(--layout-control-size) * .75);
+  padding: 0 calc(var(--layout-ui-gap) * .8);
+  border: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-radius);
+  background: var(--layout-tab-bg);
+  color: inherit;
+  font: 500 var(--layout-font-size-xs)/1.35 var(--layout-font-family);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.nl-root .nl-pipe-settings-reset-trait:hover,
+.nl-root .nl-pipe-settings-reset-trait:focus-visible {
+  border-color: color-mix(in oklab, var(--layout-accent) 55%, var(--layout-pane-border));
+  background: var(--layout-tab-active);
+  outline: none;
 }
 .nl-root .nl-pipe-settings-radio {
   position: relative;
@@ -1835,6 +2208,17 @@ export const LAYOUT_STYLES = `
 
 /* --- gesture overlays --------------------------------------------------- */
 
+.nl-root .nl-dnd-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  background: transparent;
+  pointer-events: auto;
+}
+.nl-root.is-native-dragging .nl-pipe,
+.nl-root.is-native-dragging .nl-pane,
+.nl-root.is-native-dragging .nl-pane::before { transition: none !important; }
+
 .nl-root.is-dragging,
 .nl-root.is-dragging * { user-select: none !important; cursor: grabbing !important; }
 .nl-root.is-detaching { cursor: alias; }
@@ -2104,6 +2488,43 @@ export const LAYOUT_STYLES = `
 @keyframes nl-popout-hint-in {
   from { opacity: 0; transform: translate(-50%, -46%) scale(.96); }
   to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* --- document / print projection --------------------------------------- */
+
+${presentationProjectionCss(".nl-root[data-nl-presentation=\"document\"]", "screen")}
+
+@media print {
+${presentationProjectionCss(".nl-root", "print")}
+  .nl-floating-root,
+  .nl-drag-ghost,
+  .nl-drop-hint {
+    display: none !important;
+  }
+  /* Printed documents always use the light/day layout tokens, even when the
+     interactive workspace is in night or warm theme. */
+  .nl-root,
+  .nl-root[data-theme] {
+    color-scheme: light;
+    --layout-bg: oklch(1 0 0);
+    --layout-fg: oklch(0.1776 0 0);
+    --layout-layer-bg: transparent;
+    --layout-pipe-bg: oklch(1 0 0);
+    --layout-pane-bg: oklch(1 0 0);
+    --layout-pane-border: oklch(0.8328 0 0);
+    --layout-pane-header-bg: oklch(0.9702 0 0);
+    --layout-pane-header-fg: oklch(0.3867 0 0);
+    --layout-tab-bg: oklch(0.9491 0 0);
+    --layout-accent: oklch(0.1776 0 0);
+    --layout-exclusive-color: oklch(0.55 0.2 305);
+    --_nl-tab-active-mix: 4%;
+    --_nl-settings-active-mix: 9%;
+    --_nl-splitter-mix: 22%;
+    --_nl-splitter-active-mix: 100%;
+    --_nl-resize-border-mix: 100%;
+    --_nl-group-l: 0.57;
+    --_nl-group-c: 0.15;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

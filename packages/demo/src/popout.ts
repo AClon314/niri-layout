@@ -16,6 +16,7 @@ import {
   createPipe,
   insertionCommands,
   planPaneInsertion,
+  resolveUiPreferences,
   rootBranchInsertIndex,
   siblingPipeLabels,
   type LayoutCommand,
@@ -24,6 +25,8 @@ import {
 } from "@niri-layout/core";
 import {
   mountPopoutPage,
+  resolveDensity,
+  resolveTheme,
   type DensityMode,
   type DensityName,
   type LayoutHandle,
@@ -38,7 +41,6 @@ import {
 import {
   ALL_PANE_KINDS,
   DEMO_BOUNDS,
-  loadShellEditorMode,
   makePane,
   resolveNewPaneKind,
   type PaneKind,
@@ -53,47 +55,19 @@ syncDocumentLocale(i18n);
 document.title = i18n.t("demo.app.popoutTitle");
 root.setAttribute("aria-label", i18n.t("demo.app.popoutRootAria"));
 
-const THEME_STORAGE_KEY = "niri-layout-demo/theme";
-function loadThemeMode(): ThemeMode {
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === "auto" || raw === "day" || raw === "night" || raw === "warm") return raw;
-  } catch {
-    // ignore storage errors
-  }
-  return "auto";
-}
-function resolveDocumentTheme(mode: ThemeMode): ThemeName {
-  if (mode !== "auto") return mode;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day";
-}
-const themeMode = loadThemeMode();
-const DENSITY_STORAGE_KEY = "niri-layout-demo/density";
-function loadDensityMode(): DensityMode {
-  try {
-    const raw = window.localStorage.getItem(DENSITY_STORAGE_KEY);
-    if (raw === "auto" || raw === "compact" || raw === "default" || raw === "touch") return raw;
-  } catch {
-    // ignore storage errors
-  }
-  return "auto";
-}
-function resolveDocumentDensity(mode: DensityMode): DensityName {
-  if (mode !== "auto") return mode;
-  return window.matchMedia("(pointer: coarse)").matches ? "touch" : "default";
-}
-const densityMode = loadDensityMode();
-function applyDocumentDensity(density: DensityName): void {
-  document.documentElement.dataset.density = density;
-  document.documentElement.dataset.densityMode = densityMode;
-}
-applyDocumentDensity(resolveDocumentDensity(densityMode));
-function applyDocumentTheme(theme: ThemeName): void {
+function applyDocumentTheme(theme: ThemeName, mode: ThemeMode): void {
   document.documentElement.dataset.theme = theme;
-  document.documentElement.dataset.themeMode = themeMode;
+  document.documentElement.dataset.themeMode = mode;
   document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
 }
-applyDocumentTheme(resolveDocumentTheme(themeMode));
+function applyDocumentDensity(density: DensityName, mode: DensityMode): void {
+  document.documentElement.dataset.density = density;
+  document.documentElement.dataset.densityMode = mode;
+}
+// Initial defaults until the main window sends the layout slice with doc.ui.
+applyDocumentTheme(resolveTheme("auto"), "auto");
+applyDocumentDensity(resolveDensity("auto"), "auto");
+let shellEditorMode = "auto";
 
 const params = new URLSearchParams(window.location.search);
 const channel = params.get("channel") ?? "";
@@ -242,7 +216,7 @@ const hooks = createDemoPaneHooks({
   shellStore: createMemoryShellStateStore(),
   shellHost,
   loadEditor,
-  shouldLoadEditor: () => loadShellEditorMode() === "auto",
+  shouldLoadEditor: () => shellEditorMode === "auto",
   closePane: (paneId) => postCommand({ type: "remove-pane", paneId }),
   paneTypeLabel: (kind) => (i18n.has(`demo.panes.kinds.${kind}.label`) ? i18n.t(`demo.panes.kinds.${kind}.label`) : kind),
 });
@@ -267,19 +241,28 @@ function renamePipe(pipeId: NodeId): void {
   postCommand({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: label }] });
 }
 
+const interaction = {
+  dragThreshold: 4,
+  dragSource: "header" as const,
+  resizeStep: 40,
+};
+
 mountPopoutPage(root, {
   geometry: { bounds: DEMO_BOUNDS },
-  appearance: { theme: themeMode, density: densityMode, i18n },
-  interaction: { dragThreshold: 4, dragSource: "header", resizeStep: 40 },
+  appearance: { i18n },
+  interaction,
   hooks: {
     paneTypeRegistry: hooks.registry,
   },
+  onDoc(doc) {
+    shellEditorMode = resolveUiPreferences(doc).shellEditor;
+  },
   callbacks: {
-    onThemeChange(theme) {
-      applyDocumentTheme(theme);
+    onThemeChange(theme, mode) {
+      applyDocumentTheme(theme, mode);
     },
-    onDensityChange(density) {
-      applyDocumentDensity(density);
+    onDensityChange(density, mode) {
+      applyDocumentDensity(density, mode);
     },
     onAddPane: ({ pipeId }) => addPaneToPipe(pipeId),
     onPipeRenameRequest: (pipeId) => renamePipe(pipeId),
@@ -287,9 +270,4 @@ mountPopoutPage(root, {
   onHandle(next) {
     handle = next;
   },
-});
-
-window.addEventListener("pagehide", () => {
-  bridge?.close();
-  bridge = null;
 });

@@ -1,9 +1,10 @@
-import type { LayoutCommand, LayoutDoc, NodeId, Pipe } from "@niri-layout/core";
+import type { GapValue, LayoutCommand, LayoutDoc, NodeId, Pipe } from "@niri-layout/core";
 import {
   DEFAULT_DEFAULT_LENGTH,
   DEFAULT_NEW_PANE_TYPE,
   isRootPipe,
   resolveDoubleClickInterval,
+  resolveDragBackend,
   resolveLongPressDuration,
   resolveDragOutPopout,
   resolveParentPipeTraits,
@@ -48,6 +49,11 @@ export function renderPipeFieldsPane(
     ctx.t("dom.settings.fields.inheritPlaceholder", { value });
   const traitToken = (value: string | null | undefined): string =>
     value === null || value === undefined ? unlimited : String(value);
+  const formatGapValue = (value: GapValue | null | undefined): string => {
+    if (value === null || value === undefined) return `${Math.round(ctx.gap)}px`;
+    if (typeof value === "string") return value;
+    return `${value}px`;
+  };
   const form = el("form", {
     className: "nl-pipe-settings-form",
     attrs: { novalidate: "true", "data-settings-form": "pipe" },
@@ -400,18 +406,37 @@ export function renderPipeFieldsPane(
         text: ctx.t("dom.settings.fields.inputPriorityNote"),
       }),
     );
+    const dragOutPopout = resolveDragOutPopout(ctx.doc());
+    // `"none"` is host-only (not offered as a choice), but reflect it when
+    // an existing/imported doc resolves to it so the radio group stays honest.
+    const dragOutOptions: Array<[string, string]> = [
+      ...(dragOutPopout === "none"
+        ? ([["none", ctx.t("dom.settings.fields.dragOutPopoutOptions.none")]] as Array<
+            [string, string]
+          >)
+        : []),
+      ["pip", ctx.t("dom.settings.fields.dragOutPopoutOptions.pip")],
+      ["window", ctx.t("dom.settings.fields.dragOutPopoutOptions.window")],
+      ["tab", ctx.t("dom.settings.fields.dragOutPopoutOptions.tab")],
+    ];
     globalSection.appendChild(
       radioRow(
         "dragOutPopout",
         ctx.t("dom.settings.fields.dragOutPopout"),
+        dragOutOptions,
+        dragOutPopout,
+      ),
+    );
+    globalSection.appendChild(
+      radioRow(
+        "dragBackend",
+        ctx.t("dom.settings.fields.dragBackend"),
         [
-          ["none", ctx.t("dom.settings.fields.dragOutPopoutOptions.none")],
-          ["layer", ctx.t("dom.settings.fields.dragOutPopoutOptions.layer")],
-          ["pip", ctx.t("dom.settings.fields.dragOutPopoutOptions.pip")],
-          ["window", ctx.t("dom.settings.fields.dragOutPopoutOptions.window")],
-          ["tab", ctx.t("dom.settings.fields.dragOutPopoutOptions.tab")],
+          ["auto", ctx.t("dom.settings.fields.dragBackendOptions.auto")],
+          ["pointer", ctx.t("dom.settings.fields.dragBackendOptions.pointer")],
+          ["native", ctx.t("dom.settings.fields.dragBackendOptions.native")],
         ],
-        resolveDragOutPopout(ctx.doc()),
+        resolveDragBackend(ctx.doc()),
       ),
     );
     globalSection.appendChild(
@@ -463,12 +488,6 @@ export function renderPipeFieldsPane(
         createDurationDetector("longPressDuration", longPressInput),
       ),
     );
-    globalSection.appendChild(
-      el("p", {
-        className: "nl-pipe-settings-note muted",
-        text: ctx.t("dom.settings.fields.sections.globalNote"),
-      }),
-    );
     if (ctx.renderPreferences) {
       const preferences = el("div", {
         className: "nl-pipe-settings-preferences",
@@ -477,6 +496,12 @@ export function renderPipeFieldsPane(
       globalSection.appendChild(preferences);
       preferencesCleanup = ctx.renderPreferences(preferences);
     }
+    globalSection.appendChild(
+      el("p", {
+        className: "nl-pipe-settings-note muted",
+        text: ctx.t("dom.settings.fields.sections.globalNote"),
+      }),
+    );
     form.appendChild(globalSection);
   }
   const inheritedSection = section(
@@ -499,23 +524,65 @@ export function renderPipeFieldsPane(
   inheritedSection.appendChild(
     radioRow("flow", ctx.t("dom.settings.fields.flow"), flow.options, flow.value),
   );
+  const gapListId = `${idBase}-gap-list`;
   const gapInput = el("input", {
     className: "nl-pipe-settings-field-control",
     attrs: {
-      type: "number",
-      min: "0",
-      step: "1",
-      inputmode: "numeric",
+      type: "text",
+      inputmode: "text",
+      spellcheck: "false",
+      autocomplete: "off",
       placeholder: rootPipe
         ? ctx.t("dom.settings.fields.gapPlaceholder", {
-            gap: Math.round(ctx.gap),
+            gap: `${Math.round(ctx.gap)}px`,
           })
-        : inheritLabel(String(parentTraits.gap ?? ctx.gap)),
+        : inheritLabel(formatGapValue(parentTraits.gap ?? ctx.gap)),
     },
   }) as HTMLInputElement;
+  gapInput.setAttribute("list", gapListId);
   gapInput.value =
     pipe.gap === undefined || pipe.gap === null ? "" : String(pipe.gap);
-  inheritedSection.appendChild(fieldRow("gap", ctx.t("dom.settings.fields.gap"), gapInput));
+  const gapWrap = fieldRow("gap", ctx.t("dom.settings.fields.gap"), gapInput);
+  const gapList = document.createElement("datalist");
+  gapList.id = gapListId;
+  for (const value of ["var(--layout-gap)", "8px", "2cqmin", "12px"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    gapList.appendChild(option);
+  }
+  gapWrap.appendChild(gapList);
+  inheritedSection.appendChild(gapWrap);
+  const autoCloseInput = el("input", {
+    className: "nl-pipe-settings-check",
+    attrs: { type: "checkbox" },
+  }) as HTMLInputElement;
+  autoCloseInput.dataset.settingsField = "autoCloseEmpty";
+  autoCloseInput.checked = traits.autoCloseEmpty;
+  const autoCloseWrap = el("div", {
+    className: "nl-pipe-settings-field nl-pipe-settings-check-field",
+  });
+  const autoCloseLabel = el("label", {
+    className: "nl-pipe-settings-check-row",
+  });
+  const autoCloseText = el("span", {
+    className: "nl-pipe-settings-field-label",
+    text: ctx.t("dom.settings.fields.autoCloseEmpty"),
+  });
+  autoCloseLabel.append(autoCloseInput, autoCloseText);
+  autoCloseWrap.appendChild(autoCloseLabel);
+  if (!rootPipe && pipe.autoCloseEmpty !== undefined) {
+    const resetAutoClose = el("button", {
+      className: "nl-pipe-settings-reset-trait",
+      text: ctx.t("dom.settings.fields.autoCloseEmptyInherit"),
+      attrs: {
+        type: "button",
+        "data-settings-reset-trait": "autoCloseEmpty",
+        title: ctx.t("dom.settings.fields.autoCloseEmptyInheritTitle"),
+      },
+    }) as HTMLButtonElement;
+    autoCloseWrap.appendChild(resetAutoClose);
+  }
+  inheritedSection.appendChild(autoCloseWrap);
   const strip = inheritedOptions(
     (["bottom", "top", "left", "right"] as const).map((position) => [
       position,
@@ -651,10 +718,15 @@ export function renderPipeFieldsPane(
     addPaneChoice({ id: traits.newPaneType, label: traits.newPaneType });
   }
   const paneRows: Array<{ row: string; options: Array<[string, string]> }> = [];
-  if (!rootPipe) {
-    paneRows.push({ row: "inherit", options: [["", inheritLabel(parentTraits.newPaneType)]] });
-  }
-  paneRows.push({ row: "builtin", options: builtinPaneChoices });
+  paneRows.push({
+    row: "builtin",
+    options: [
+      ...(!rootPipe
+        ? ([["", inheritLabel(parentTraits.newPaneType)]] as Array<[string, string]>)
+        : []),
+      ...builtinPaneChoices,
+    ],
+  });
   paneRows.push({ row: "host", options: hostPaneChoices });
   const paneTypeValue = rootPipe
     ? builtinPaneChoices.some(([value]) => value === traits.newPaneType) ||

@@ -138,8 +138,8 @@
         "colorPlaceholder": "留空 = 主题强调色",
         "flow": "流动模式",
         "resizeMode": "调整模式",
-        "gap": "间距 (px)",
-        "gapPlaceholder": "默认 ({gap})",
+        "gap": "间距",
+        "gapPlaceholder": "默认 (var(--layout-gap) = {gap})",
         "stripPosition": "条带边缘",
         "maxLength": "最大长度",
         "maxLengthPlaceholder": "例如 100%、100cqmin、400px · 留空 = 无限制",
@@ -151,7 +151,7 @@
         "minLengthInvalid": "请输入合法 CSS 长度，或留空表示不限制最小",
         "inheritPlaceholder": "继承:{value}",
         "unlimited": "无限制",
-        "gapInvalid": "请输入非负数，或留空使用默认值",
+        "gapInvalid": "请输入非负数或合法 CSS 长度（8px、2cqmin、var(--layout-gap)…），或留空使用默认值",
         "maxLengthInvalid": "请输入合法 CSS 长度（100%、100cqmin、400px…），或留空表示无限制",
         "note": "子组默认继承父组设置，也可单独指定。最小和最大长度同样限制手动调整的窗格。",
         "sections": {
@@ -168,14 +168,22 @@
           "web": "Web 铺满",
           "screen": "屏幕全屏（原生 Fullscreen）"
         },
-        "dragOutPopout": "拖出布局",
+        "dragOutPopout": "独立弹窗（拖出浏览器）",
         "dragOutPopoutOptions": {
-          "none": "布局内脱离",
-          "layer": "图层",
+          "none": "已禁用（宿主）",
           "pip": "画中画",
-          "window": "新窗口",
+          "window": "独立窗口",
           "tab": "新标签页"
         },
+        "dragBackend": "拖拽方式",
+        "dragBackendOptions": {
+          "auto": "自动",
+          "pointer": "指针",
+          "native": "原生 DnD"
+        },
+        "autoCloseEmpty": "空独立窗口自动关闭",
+        "autoCloseEmptyInherit": "继承",
+        "autoCloseEmptyInheritTitle": "继承父管道",
         "newPaneType": "新标签页类型",
         "noteNonRoot": "留空的字段继承父管道当前计算值（见 placeholder）。填写显式值覆盖父级；再次清空即恢复继承。修改立即生效且可撤销。",
         "rootLink": "根设置",
@@ -238,9 +246,11 @@
       "popout": "独立弹窗",
       "popoutKinds": {
         "pip": "画中画",
-        "layer": "布局内图层",
-        "window": "新窗口",
+        "window": "独立窗口",
         "tab": "新标签页"
+      },
+      "native": {
+        "invalid": "已忽略放置：拖拽数据不是有效的布局分支。"
       }
     },
     "pipeHueColors": {
@@ -254,7 +264,7 @@
     }
   },
   "floating": {
-    "region": "浮动窗口",
+    "region": "悬浮窗",
     "defaultTitle": "窗口",
     "resize": "调整窗口大小",
     "actions": {
@@ -262,11 +272,11 @@
       "maximize": "最大化",
       "restore": "还原",
       "close": "关闭",
-      "popout": "弹出",
+      "popout": "独立窗口",
       "dockBack": "停靠回布局"
     },
     "dock": {
-      "region": "最小化窗口",
+      "region": "最小化悬浮窗",
       "restore": "还原 {title}"
     }
   },
@@ -441,8 +451,8 @@
   "demo": {
     "app": {
       "title": "niri-layout — 代码图表工作台",
-      "popoutTitle": "niri-layout — 浮出图层",
-      "popoutRootAria": "浮出的图层",
+      "popoutTitle": "niri-layout — 独立弹窗",
+      "popoutRootAria": "独立弹窗内容",
       "toolbarAria": "布局操作",
       "layoutAria": "可滚动窗格布局",
       "statusAria": "布局状态",
@@ -490,6 +500,17 @@
       "button": "拖拽预览：{label}",
       "buttonTitle": "切换拖拽预览：紧凑标题标签 ↔ 整个窗格/管道 DOM 克隆（G）"
     },
+    "dragBackend": {
+      "auto": "自动",
+      "autoWith": "自动（{mode}）",
+      "button": "拖拽：{mode}",
+      "buttonTitle": "循环切换拖拽后端偏好：自动 → 指针事件 → 原生 HTML5 拖放（全局文档属性，写入布局 JSON 且可撤销）。自动按环境解析：Chromium 移动端 → 指针事件（Chromium issue 363930156），其他环境 → 原生 DnD。",
+      "buttonAria": "拖拽后端：{mode}。点击循环切换。",
+      "chromiumMobileIssue": "Chromium 移动端：原生 DnD 受 Chromium issue 363930156 影响，因此此环境默认使用指针事件（{issueUrl}）。提交新 bug：{reportUrl}",
+      "pointer": "指针",
+      "native": "原生 DnD",
+      "notification": "拖拽后端：{mode}"
+    },
     "groups": {
       "newGroup": "新分组",
       "presets": {
@@ -510,15 +531,15 @@
     "floating": {
       "button": {
         "labelCount": "悬浮窗 ({count})",
-        "hint": "显示或隐藏浮动窗口。按 Alt+V 浮出当前窗格。",
-        "hintCount": "{count} 个浮动窗口（{minimized} 个已最小化）— 点击显示或隐藏"
+        "hint": "显示或隐藏悬浮窗。按 Alt+V 悬浮当前窗格。",
+        "hintCount": "{count} 个悬浮窗（{minimized} 个已最小化）— 点击显示或隐藏"
       },
       "empty": {
-        "title": "还没有浮动窗口",
-        "body": "按 Alt+V 浮出当前窗格，或加载两个示例窗口来试试拖动、吸附、停靠和撤销。",
+        "title": "还没有悬浮窗",
+        "body": "按 Alt+V 悬浮当前窗格，或加载两个示例窗口来试试拖动、吸附、停靠和撤销。",
         "loadDemo": "加载示例窗口",
-        "loadDemoHint": "在当前浮动层添加两个示例窗口，不改布局；撤销可移除。",
-        "close": "关闭浮动层"
+        "loadDemoHint": "在当前悬浮层添加两个示例窗口，不改布局；撤销可移除。",
+        "close": "关闭悬浮层"
       }
     },
     "toolbar": {
@@ -528,13 +549,13 @@
         "ariaLabel": "当前窗格尺寸",
         "auto": "自动"
       },
-      "popOutLabel": "浮出",
+      "popOutLabel": "独立弹窗",
       "categories": {
         "layout": "布局",
         "history": "历史",
         "panes": "窗格",
         "view": "视图",
-        "popOut": "浮出",
+        "popOut": "独立弹窗",
         "help": "帮助"
       },
       "actions": {
@@ -599,12 +620,12 @@
         },
         "copy": {
           "label": "复制 JSON",
-          "hint": "把布局与偏好 JSON 复制到剪贴板",
+          "hint": "把布局 JSON（含 UI 偏好与悬浮窗）复制到剪贴板",
           "category": "布局"
         },
         "import": {
           "label": "加载 JSON",
-          "hint": "粘贴并加载布局文档（含偏好）",
+          "hint": "粘贴并加载布局 JSON 文档",
           "category": "布局"
         },
         "overlay": {
@@ -617,25 +638,28 @@
           "hint": "显示图层 z 栈（Alt+Shift+L）",
           "category": "视图"
         },
-        "popout-layer": {
-          "label": "浮出图层",
-          "hint": "浮出当前活动根分支（拖出布局默认为 PiP）",
-          "category": "浮出"
-        },
-        "popout-pip": {
-          "label": "PiP",
-          "hint": "浮出：把叠层图层放入文档画中画窗口",
-          "category": "浮出"
-        },
-        "popout-window": {
-          "label": "窗口",
-          "hint": "浮出：把叠层图层放入独立窗口（BroadcastChannel 桥接）",
-          "category": "浮出"
-        },
-        "popout-tab": {
-          "label": "标签页",
-          "hint": "浮出：把叠层图层放入浏览器标签页（BroadcastChannel 桥接）",
-          "category": "浮出"
+        "popout": {
+          "label": "独立弹窗",
+          "hint": "按当前独立弹窗方式打开活动根分支（{mode}）",
+          "category": "独立弹窗",
+          "modes": {
+            "pip": {
+              "label": "画中画弹窗",
+              "hint": "以当前方式（画中画）打开活动根分支的独立弹窗"
+            },
+            "window": {
+              "label": "独立窗口",
+              "hint": "以当前方式（独立窗口）打开活动根分支为独立窗口（BroadcastChannel 桥接）"
+            },
+            "tab": {
+              "label": "新标签页",
+              "hint": "以当前方式（新标签页）打开活动根分支为浏览器新标签页（BroadcastChannel 桥接）"
+            },
+            "none": {
+              "label": "独立弹窗（已禁用）",
+              "hint": "当前“独立弹窗（拖出浏览器）”方式为禁用；在根设置偏好中切换"
+            }
+          }
         },
         "theme": {
           "label": "主题：自动",
@@ -650,6 +674,11 @@
         "drag-preview": {
           "label": "拖拽：标题",
           "hint": "循环切换拖拽预览：标题 chip ↔ 整个 pane/pipe DOM 克隆",
+          "category": "视图"
+        },
+        "drag-backend": {
+          "label": "拖拽：自动",
+          "hint": "循环切换拖拽后端偏好：自动 → 指针事件 → 原生 HTML5 拖放（全局文档属性，写入布局 JSON 且可撤销）。自动按环境解析：Chromium 移动端 → 指针，其他环境 → 原生 DnD。",
           "category": "视图"
         },
         "shortcuts": {
@@ -687,14 +716,22 @@
           "hint": "为当前活动窗格切换运行时独占输入",
           "category": "窗格"
         },
+        "print-preview": {
+          "label": "打印预览",
+          "hint": "切换只读文档投影，用于预览与打印（仅运行时）",
+          "exitLabel": "退出预览",
+          "exitHint": "返回交互式布局",
+          "ariaLabel": "切换打印预览",
+          "category": "视图"
+        },
         "floating-windows": {
           "label": "悬浮窗",
-          "hint": "显示或隐藏浮动窗口；已保存的窗口会在刷新后保留",
+          "hint": "显示或隐藏悬浮窗；已保存的窗口会在刷新后保留",
           "category": "视图"
         },
         "toggle-floating": {
-          "label": "浮动 / 取消浮动",
-          "hint": "浮出当前窗格，或将选中的布局浮窗停靠回去",
+          "label": "悬浮 / 取消悬浮",
+          "hint": "悬浮当前窗格到页面内悬浮窗，或将选中的悬浮窗停靠回布局",
           "category": "布局"
         }
       },
@@ -727,7 +764,7 @@
       "heading": "z 栈",
       "top": "顶部 ↓",
       "listAria": "图层",
-      "note": "只有活动且可见的图层接收输入；隐藏图层保留挂载与状态但不命中；分离图层位于浮出窗口，不在此处显示。",
+      "note": "只有活动且可见的图层接收输入；隐藏图层保留挂载与状态但不命中；分离图层位于独立弹窗，不在此处显示。",
       "toggle": {
         "show": "显示叠层",
         "hide": "隐藏叠层",
@@ -737,8 +774,8 @@
         "active": "活动",
         "hidden": "隐藏",
         "inert": "惰性",
-        "detached": "浮出 · {kind}",
-        "popoutFallback": "浮出"
+        "detached": "分离 · {kind}",
+        "popoutFallback": "独立弹窗"
       }
     },
     "status": {
@@ -772,14 +809,16 @@
       "imported": "布局已导入。",
       "importedWithIssues": "已导入，修复了 {count} 个问题：{first}",
       "noOverlay": "此文档没有叠层图层。",
-      "layerDetached": "图层 {layer} 已在 {kind} 表面中分离。",
-      "popoutDidNotOpen": "浮出 {kind} 未打开（被阻止或不可用）。",
-      "popoutFailed": "浮出 {kind} 失败：{message}",
+      "layerDetached": "图层 {layer} 已在 {kind} 中分离。",
+      "popoutDidNotOpen": "独立弹窗（{kind}）未打开（被阻止或不可用）。",
+      "popoutFailed": "独立弹窗（{kind}）失败：{message}",
       "restoredWithIssues": "已恢复，修复了 {count} 个问题：{first}",
       "scenarioRestored": "场景已恢复：{scenario}。",
       "scenarioLoaded": "已加载场景：{scenario}。",
       "noOtherLayer": "该方向没有其它图层。",
-      "shellEditor": "新 shell 编辑器：{mode}"
+      "shellEditor": "新 shell 编辑器：{mode}",
+      "printPreviewOn": "打印预览已开启 — 只读文档视图。可从吸顶工具栏退出。",
+      "printPreviewOff": "打印预览已关闭 — 已恢复交互式布局。"
     },
     "historyPane": {
       "tag": "历史",
@@ -833,7 +872,7 @@
     "importSheet": {
       "title": "导入布局 JSON",
       "closeAria": "关闭导入",
-      "note": "加载会替换工作区并清空撤销历史。建议先导出备份。导出包含偏好和浮窗，不含自定义快捷键。",
+      "note": "加载会替换工作区并清空撤销历史。建议先导出备份。导出包含布局文档（含 UI 偏好）和悬浮窗，不含自定义快捷键。",
       "apply": "加载",
       "fill": "导出并复制",
       "copied": "已导出并复制 JSON。",
@@ -879,12 +918,12 @@
           "body": "打开根设置中的“偏好”可更换主题或调整密度。选择“触控”可放大控件。"
         },
         "popouts": {
-          "title": "浮动窗口与浮出",
-          "body": "按 Alt+V 让活动窗格浮动，再按一次停靠回布局。工具栏的“悬浮窗”按钮在刷新后会显示已保存的浮动窗口；浮层为空时可加载两个示例窗口。按 Alt+P 将窗格或其所在的顶层分组浮出到临时图层。Alt+Shift+L 打开图层面板。拖出布局默认打开画中画（PiP）。"
+          "title": "悬浮窗与独立弹窗",
+          "body": "按 Alt+V 悬浮活动窗格，再按一次停靠回布局。工具栏的“悬浮窗”按钮在刷新后会显示已保存的悬浮窗；悬浮层为空时可加载两个示例窗口。按 Alt+Shift+V 按当前方式把窗格或其顶层分组打开为独立弹窗（默认画中画 PiP，可在根设置偏好中改为独立窗口或新标签页）。拖出布局也使用当前“独立弹窗（拖出浏览器）”方式。Alt+Shift+L 打开图层面板。"
         },
         "demo": {
           "title": "保存与恢复",
-          "body": "浏览器会自动保存工作区。导出 JSON 可备份布局、浮动窗口和偏好。要恢复备份，请在根设置中选择“导入 JSON”。"
+          "body": "浏览器会自动保存工作区。可导出 JSON 备份布局、UI 偏好与悬浮窗，并在根设置的加载 JSON 中恢复。"
         }
       }
     },
@@ -1011,7 +1050,6 @@
       "buttonTitle": "切换新 JS shell 窗格的编辑器：可用时 CodeMirror 6 ↔ 回退原生纯文本 textarea"
     },
     "preferences": {
-      "note": "这些偏好对所有分组生效，保存在本机浏览器中，并随 JSON 导出。",
       "theme": "主题",
       "density": "密度",
       "dragPreview": "拖拽预览",
@@ -1021,9 +1059,8 @@
       "dragElement": "整个 DOM",
       "flush": "铺满布局边缘",
       "flushHint": "移除 niri 实例四周的布局 padding 与滚动内边距。",
-      "overflow": "允许布局溢出",
-      "overflowHint": "允许布局根越过舞台而不是裁剪（调试/解除裁切的逃生口）。",
-      "heading": "演示偏好"
+      "fullPage": "全页模式",
+      "fullPageHint": "让布局根铺满整页而不是裁剪。"
     }
   }
 }

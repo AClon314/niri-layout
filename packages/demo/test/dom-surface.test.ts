@@ -7,6 +7,7 @@ describe("DOM surface layer slice", () => {
     const doc = createLayout({
       resizeMode: "resize",
       titleDoubleClick: "screen",
+      ui: { theme: "warm", density: "compact", dragPreview: "element", flush: true },
       layers: [
         {
           id: "L",
@@ -23,6 +24,12 @@ describe("DOM surface layer slice", () => {
     const slice = filterDocForLayer(doc, "L");
     expect(slice.resizeMode).toBe("resize");
     expect(slice.titleDoubleClick).toBe("screen");
+    expect(slice.ui).toEqual({
+      theme: "warm",
+      density: "compact",
+      dragPreview: "element",
+      flush: true,
+    });
     expect(slice.activeLayerId).toBe("L");
     expect(slice.nodes.root).toBeDefined();
     expect(slice.nodes.p).toBeDefined();
@@ -31,7 +38,56 @@ describe("DOM surface layer slice", () => {
     const missing = filterDocForLayer(doc, "missing");
     expect(missing.resizeMode).toBe("resize");
     expect(missing.titleDoubleClick).toBe("screen");
+    expect(missing.ui).toEqual(slice.ui);
     expect(missing.layers).toEqual([]);
     expect(missing.nodes).toEqual({});
+  });
+
+  test("filterDocForLayer forces fullPage off without mutating shared doc.ui", () => {
+    const doc = createLayout({
+      ui: { theme: "night", density: "compact", flush: true, fullPage: true },
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [{ kind: "pane", id: "p", title: "Pane" }],
+          },
+        },
+      ],
+    });
+    const slice = filterDocForLayer(doc, "L");
+    expect(slice.ui).toEqual({
+      theme: "night",
+      density: "compact",
+      flush: true,
+      fullPage: false,
+    });
+    expect(slice.ui).not.toBe(doc.ui);
+    // Shared document preferences are untouched; false stays same reference.
+    expect(doc.ui).toEqual({
+      theme: "night",
+      density: "compact",
+      flush: true,
+      fullPage: true,
+    });
+    const alreadyOff = createLayout({
+      ui: { theme: "warm", fullPage: false },
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [{ kind: "pane", id: "p", title: "Pane" }],
+          },
+        },
+      ],
+    });
+    expect(filterDocForLayer(alreadyOff, "L").ui).toBe(alreadyOff.ui);
+    expect(filterDocForLayer(doc, "missing").ui?.fullPage).toBe(false);
   });
 });

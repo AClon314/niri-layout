@@ -15,6 +15,7 @@ import type { LayoutI18n } from "./i18n.ts";
 import type { InteractionConfig } from "./pointer.ts";
 import type { PaneTypeRegistry, PaneTypeOption } from "./pane-types.ts";
 import type { DensityMode, ThemeMode } from "./styles.ts";
+import type { PresentationMode } from "./layout-handle.ts";
 import type { LayoutGeometry } from "@niri-layout/core";
 
 /** Stable DOM parts of a rendered pane for progressive host customization. */
@@ -231,6 +232,12 @@ export interface MountCallbacks {
   onThemeChange?: (theme: ThemeName, mode: ThemeMode) => void;
   /** Called when the resolved density changes (initial mount included). */
   onDensityChange?: (density: DensityName, mode: DensityMode) => void;
+  /**
+   * Called whenever the host-controlled presentation projection actually
+   * changes (controls.setPresentation or automatic beforeprint/afterprint
+   * document switching). Hosts sync their own chrome/state here.
+   */
+  onPresentationChange?: (mode: PresentationMode) => void;
   /** Group strip "+" button: host adds a pane to that pipe. */
   onAddPane?: (context: { pipeId: NodeId }) => void;
   /** Group strip name tab (pipeName) click: host notification (settings tab opens automatically). */
