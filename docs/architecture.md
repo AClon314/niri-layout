@@ -11,34 +11,89 @@ audits and research notes live in [`UX.md`](./UX.md).
   plus ordered `layers` and `activeLayerId`. There is no persisted `parentId` or
   index; tree position is derived by `LayoutIndex` (`layoutIndex(doc)`, cached
   per immutable doc with a `WeakMap`).
-- A `Layer` is one full-viewport niri workspace:
-  `{ id, rootId, activePaneId, visible?, detached? }` (array order = bottom→top
-  z; no `Layer.style`/CSS semantics in the doc). `visible:false` hides the layer
-  while keeping its mounted DOM and state; `detached:true` means it lives in a
-  pop-out surface. Live = `visible !== false && !detached`; `activeLayerId`
-  always names a live layer and documents always retain at least one live layer
-  (construction/repair normalize; hide/detach/remove of the last live layer is
-  rejected; hiding active falls back to the topmost live layer; showing never
-  focuses). `focus-layer` rejects hidden/detached; `focus-pane` updates the
-  owning layer's `activePaneId` but never points `activeLayerId` at a hidden or
-  detached layer. `insert-layer` accepts an optional `index` (default append);
-  hidden inserts do not steal the active layer. Hidden layers stay mounted with
+- A `Layer` is one viewport-sized niri workspace sitting on a world canvas,
+  optionally styled as a first-class **window layer**:
+  `{ id, rootId, activePaneId, visible?, detached?, name?, opacity?, pointerEvents?: "auto" | "none", world?: { x, y }, window?: { width, height, state?: "minimized" | "maximized" } }`
+  (array order = bottom→top z; no `Layer.style`/CSS semantics in the doc).
+  `visible:false` hides the layer while keeping its mounted DOM and state;
+  `detached:true` means it lives in a pop-out surface (window/tab/PiP), NOT a
+  window layer; `name` is a trimmed non-empty display name (omitted = id);
+  `opacity` is 0..1 (omitted = 1); `pointerEvents:"none"` locks a visible layer
+  for pointer-through input; `world` is its finite world-space frame origin
+  (omitted = 0,0); `window` marks a window layer: positive finite
+  `width`/`height` are its normal frame size, omitted `state` = normal,
+  `"minimized"` and `"maximized"` are the other display states; omitting
+  `window` keeps a full viewport canvas layer. Serialization/repair canonicalize
+  defaults away (`name` empty, `opacity:1`, `pointerEvents:"auto"`,
+  `world:(0,0)`, normal window state omitted) and drop invalid/unknown fields.
+  Helpers: `resolveLayerOpacity`, `resolveLayerPointerEvents`,
+  `resolveLayerWorld`, `resolveLayerWindow` (fresh copy or null),
+  `isLayerWindow`, `isLayerWindowMinimized`, `isLayerWindowMaximized`,
+  `isLayerInteractive`; `isLayerLive` is
+  `visible !== false && !detached && !minimized`;
+  `interactiveActiveLayerId` / `ensureInteractiveLiveLayer` carry the
+  active-layer invariant (historical `liveActiveLayerId` / `ensureLiveLayer`
+  remain as interactive-semantics aliases). A live interactive layer = live and
+  not pointer-through. `activeLayerId` always names an interactive live layer
+  and documents always retain at least one interactive live layer
+  (construction/repair normalize; locking/hiding/detaching/minimizing/removing
+  the last interactive live layer is rejected; hiding or locking active falls
+  back to the topmost interactive live layer; showing/unlocking never focuses).
+  If every visible non-detached layer is locked, repair clears `pointerEvents`
+  on the topmost live layer; if none is live, the topmost layer becomes
+  visible/non-detached/interactive and a minimized topmost window becomes
+  normal while preserving `width`/`height`.
+  `focus-layer` and relative layer actions reject/skip hidden, detached,
+  pointer-through and minimized layers; `focus-pane` updates a
+  hidden/detached/through/minimized owning layer's `activePaneId` but never
+  points `activeLayerId` at it.
+  `insert-layer` accepts an optional `index` (default append), validates and
+  canonicalizes the new fields (including `window`), and hidden/through/
+  minimized inserts do not steal the active layer. Hidden layers stay mounted with
   `data-layer-hidden="true"`/`.is-layer-hidden`, `inert`, `aria-hidden="true"`,
   `visibility:hidden`, `opacity:0`, `pointer-events:none` so scroll/editor/
-  iframe state survives hide/show. `move-layer` changes z/order only; DOM layer
+  iframe state survives hide/show; pointer-through layers remain visible but
+  get `pointer-events:none`, `inert` and `aria-hidden`, and clicks fall through
+  to the lower active layer. `move-layer` changes z/order only; DOM layer
   order and `zIndex` (array index + 1, background slot z0) follow `layers` and
   DOM nodes are only moved when the order actually differs (moving an ordered
-  layer would release pointer capture). `filterDocForLayer` strips `visible`
-  so a detached pop-out renders its own layer independently of main visibility,
-  preserves every other global field and `ui` field, but forces
-  `ui.fullPage=false` (without mutating the shared `doc.ui`) so nested/slice
-  mounts never open a competing top-layer popover.
+  layer would release pointer capture). New layer commands are all undoable,
+  validated, no-op same-reference and described by `describeCommand`:
+  `set-layer-name { layerId, name: null | string }` (trim; empty/null clears),
+  `set-layer-opacity { layerId, opacity: null | number }` (`null`/`1` clears),
+  `set-layer-pointer-events { layerId, pointerEvents }` (`auto` clears; locking
+  the last interactive layer is rejected), and
+  `set-layer-world { layerId, world: null | { x, y } }` (`null`/`(0,0)`
+  clears), `set-layer-window { layerId, window: LayerWindow | null }` (`null`
+  turns the layer back into a canvas layer; strict window shape accepts only
+  `state: "minimized" | "maximized"` and normal is encoded by omitting `state`;
+  rejects changes that would leave no interactive live layer), and
+  `set-layer-window-state { layerId, state: "normal" | "minimized" | "maximized" }`
+  (requires an existing valid `window`; `"normal"` removes `state`; validates
+  the same interactive-live invariant, falls back active when minimized, and
+  no-ops identical states). All are undoable, validated, return the same doc
+  reference on no-op and are described by `describeCommand`.
+  `ViewLayer` adds `name?`, `opacity`, `pointerEvents`, `interactive`, fresh
+  `world` and resolved `window`; shell `LayerInfo` exposes resolved
+  `name?`/`opacity`/`pointerEvents`/`interactive`, `LayerSearchQuery` supports
+  `name`/`opacity`/`pointerEvents`/`interactive`, and
+  `ShellLayerPatch`/`layer.set` dispatch the matching layer commands
+  (`name:null`/`opacity:null`/`pointerEvents:"auto"` clear; locking does not
+  steal active, locked layers cannot be activated); shell API does not expose
+  window fields yet. TUI shows the display name, active/hidden/through/out
+  state and non-default opacity, and skips hidden/detached layers.
+  `filterDocForLayer` removes `detached`/`visible` and the canvas presentation
+  fields `world`/`opacity`/`pointerEvents`/`window` so a detached pop-out renders
+  its own layer independently of main visibility, always interactive and
+  starting at the local origin; it preserves `name`, every other global field
+  and `ui` but forces `ui.fullPage=false` (without mutating the shared
+  `doc.ui`) so nested/slice mounts never open a competing top-layer popover.
+  The main document keeps its original layer values.
   Hosts attach wallpaper/background via `hooks.renderBackground(slot, { root })`
   in the `.nl-background` slot beneath every layer; it never enters `LayoutDoc`,
   focus, or undo. `Layer` has no custom renderer/factory closure: arbitrary
-  content uses `paneType` registries/hooks or host slots. `ViewLayer.visible`,
-  shell `LayerInfo.visible` + `layer.set(...)`, and TUI hidden skipping stay in
-  sync.
+  content uses `paneType` registries/hooks or host slots. `ViewLayer`,
+  shell `LayerInfo` + `layer.set(...)`, and TUI stay in sync.
 - `Pipe` is both a tab group and a scroll tunnel. `flowAxis` is the flowing axis;
   `flow: "scroll" | "tabs"` controls whether children stack/scroll or only the
   active tab is presented. Nested pipes are nested groups; there is no `Tabs`
@@ -139,6 +194,39 @@ audits and research notes live in [`UX.md`](./UX.md).
   measurement feedback is pane content height for `"fit"`.
 - `NodeBox.childIds` is flat; `Geometry.layer.boxes` is a preorder flat list and
   `geometry.byId` indexes every box. No recursive `children` boxes.
+- `LayerGeometry.frame: CanvasRect` is the world-space layer frame:
+  `canvasFrameForLayer` returns `world` + viewport size for canvas layers,
+  `world` + `window.width`/`height` for normal window layers, and
+  `{ x: 0, y: 0, width: viewportWidth, height: viewportHeight }` for maximized
+  window layers; `NodeBox` coordinates stay layer-local (no world offset).
+  `LayoutGeometry.canvasBounds` is the union of frames of every live layer
+  (`visible && !detached && !minimized`; pointer-through visible layers and
+  normal/maximized window layers included; hidden/detached/minimized excluded;
+  `null` when empty).
+- Infinite-canvas pure helpers live in `packages/core/src/canvas.ts` (zero
+  DOM/side effects): `computeCanvasBounds`, `resolveCameraBounds`,
+  `clampCanvasCamera`, `panCanvasCamera`, `canvasFrameForLayer`,
+  `canvasCameraForRect` with `CanvasRect`/`CanvasBounds`/`CanvasCamera`/
+  `CanvasCameraBounds`. Camera viewport `[x,x+vw]×[y,y+vh]` must lie fully
+  inside the content bbox expanded by 100% of the viewport on every side:
+  `minX=left-vw`, `maxX=right`, `minY=top-vh`, `maxY=bottom` (each direction
+  allows at most one viewport of pan so all content can just leave the screen);
+  empty content falls back to the viewport rect `{0,0,vw,vh}` with the same
+  clamp; non-finite inputs clamp to finite values and never produce NaN.
+  `canvasCameraForRect` centers a rect (clamped; optional explicit content
+  bounds), used by fit/reveal.
+- Architecture decision **B**: layers (canvas layers and built-in window layers)
+  own persisted world coordinates/window geometry, host/runtime camera lives
+  outside `LayoutDoc`, and core exposes shared pure spatial helpers. Window
+  geometry, z order, undo, persistence and rendering all use the single
+  `LayoutDoc`; there is no second document, combined history or mini-layout
+  sync path. If a wider scene projection is needed later, move to
+  shared spatial/scene helpers without changing the document/command model.
+  The current "infinite canvas" is **pan-only** (no zoom); canvas layers are
+  positioned only by new-layer auto placement or explicit commands, while
+  normal window layers can also be moved/resized via DOM pointer gestures;
+  simultaneous cross-layer interaction is still closed (single active
+  interactive input model).
 - `size` is along the parent pipe's `flowAxis`: fixed number, `"fit"`, or
   `"fill"`. Missing `size` uses the pipe's resolved `defaultLength` (% of the
   visible flow extent after strip and scroll padding). `minLength`/`maxLength`
@@ -171,14 +259,43 @@ audits and research notes live in [`UX.md`](./UX.md).
 
 ## 3. DOM adapter
 
-- Every pipe (including the root) scrolls inside its own `.nl-pipe-body`; the
-  layer is a fixed viewport frame. Strips live outside `.nl-pipe-body` and stay
-  fixed while content scrolls. Splitter hit boxes belong to the parent pipe's
-  track, not the pipe element.
+- Every pipe (including the root) scrolls inside its own `.nl-pipe-body`. The
+  DOM stage is `.nl-root > .nl-canvas > .nl-layer`: each layer element is
+  absolutely positioned from its `LayerGeometry.frame` (`left`/`top`, width/
+  height) and `.nl-canvas` applies the runtime camera transform
+  `translate3d(-cam.x, -cam.y, 0)`. Layer elements carry inline opacity plus
+  `data-layer-opacity`, `data-layer-pointer-events`, `data-layer-name`,
+  non-zero `data-layer-world-x`/`y` and optional `aria-label`; hidden layers
+  keep `data-layer-hidden="true"`/`.is-layer-hidden`, `inert`, `aria-hidden`,
+  `visibility`/`opacity:0!important` and `pointer-events:none!important`;
+  pointer-through layers also force `pointer-events:none`.
+  Window layers additionally get `.is-window`,
+  `data-layer-window="true"`, `data-window-state="normal" | "minimized" |
+  "maximized"`, and minimized windows get `data-layer-minimized="true"`/
+  `.is-layer-minimized` with `inert`/`aria-hidden`/pointer-events none while
+  retaining their DOM/editor state. Their root pipe is always given a strip
+  (`computeGeometry` passes `forceStrip` for any layer with `window` and keeps
+  the resolved `stripPosition`); the root strip blank area is the pointer drag
+  bar, and each layer mounts `.nl-window-resize[data-window-resize="e"|"s"|"se"]`
+  (CSS displays handles only for normal interactive window layers). A maximized
+  window layer's world frame is `(0,0,vw,vh)`; because the canvas is translated
+  by `-camera`, `syncMaximizedWindowLayers()` pins its `left`/`top` to the
+  current camera origin and its track to viewport size whenever camera/output
+  changes. Strips live outside `.nl-pipe-body` and stay fixed while content
+  scrolls. Splitter hit boxes belong to the parent pipe's track, not the pipe
+  element.
 - `MountOptions` is grouped: `{ doc, geometry, camera, appearance, interaction,
-  hooks, callbacks }`; interaction adds `dragBackend` (`"auto"` default, or
-  explicit `"pointer"` | `"native"`) and optional `nativeDrag` config (MIME
-  overrides, `origin` resolver, `onExternalDrop`, `reservedNodeIds`).
+  hooks, callbacks }`; `PaneRenderContext` includes `layerId` and the owning
+  `layer` snapshot (alongside `paneId`/`pane`/`root`/`titleText`/`titleSlot`)
+  and pane chrome/actions are rebuilt when the pane or its layer identity/name/
+  window state key changes, so hosts can render window controls per pane from
+  `context.layer.window`. Interaction adds `dragBackend` (`"auto"` default, or
+  explicit `"pointer"` | `"native"`), `modifierKey` (`"Alt"` default |
+  `"Control"` | `"Meta"` | `null` to disable the standalone Mod+ gesture layer),
+  and optional `nativeDrag` config (MIME overrides, `origin` resolver,
+  `onExternalDrop`, `reservedNodeIds`). `DEFAULT_MODIFIER_KEY` is exported;
+  `resolveMountOptions` defaults omitted `modifierKey` to Alt while preserving
+  explicit `null`.
   `resolveEffectiveDragBackend(doc, configured?, source?)` resolves the effective
   backend: explicit `doc.dragBackend` wins; when the doc is `"auto"`, explicit
   host `interaction.dragBackend` applies next; otherwise the environment default
@@ -187,9 +304,20 @@ audits and research notes live in [`UX.md`](./UX.md).
   runtime `controls.setDragBackend` remains available until the document field
   changes again (then the doc wins). `LayoutHandle` exposes
   `{ element, layout, dom, controls, overlays, destroy }`; controls include
-  `setDragBackend` / `dragBackend`, `setPresentation` / `presentation`,
-  `setDragPreview`, theme/density, input exclusive and activation controls;
-  internals (scheduler/scroller/interactions) are not root exports. Pane
+  `setDragBackend` / `dragBackend`, `modifierKey` / `setModifierKey`,
+  `setPresentation` / `presentation`, `setDragPreview`, theme/density, input
+  exclusive, activation controls, and the runtime canvas camera API
+  `getCamera()`, `setCamera(camera, { animate? })`,
+  `panCamera(dx, dy, { animate? })`, `fitCamera({ animate? })`,
+  `revealLayer(layerId, { animate? })`, `getCanvasBounds()` (fresh copies;
+  camera is runtime-only and never enters doc/undo). Runtime camera is
+  re-clamped and re-rendered whenever geometry/doc/viewport changes; rAF
+  animation honors camera animation config, `prefers-reduced-motion` and
+  `data-camera-motion="off"`, and document/print presentation cancels animation
+  and writes `.nl-canvas { transform: none }` until layout mode returns.
+  Maximized window layers are re-pinned to the visual viewport after every
+  camera transform update.
+  Internals (scheduler/scroller/interactions) are not root exports. Pane
   factories use `createPaneTypeRegistry(definitions, options)`. Pane type
   definitions are host factories returning cleanup; instances never enter
   `LayoutDoc`.
@@ -197,8 +325,8 @@ audits and research notes live in [`UX.md`](./UX.md).
   and `dragPreview` resolve from explicit `doc.ui` fields first, falling back to
   `appearance`/`interaction` mount options only when the field is absent; runtime
   `controls.set*` can override until the document's own field changes again.
-  `ui` updates propagate to main mounts, pop-out/PiP mounts and floating mini
-  layouts. `flush` is a host/CSS consumer (the demo applies `data-flush` and
+  `ui` updates propagate to main mounts and pop-out/PiP mounts; window layers
+  stay part of the main mount. `flush` is a host/CSS consumer (the demo applies `data-flush` and
   the zeroed `--layout-padding`/`--layout-scroll-padding` before calling
   `layout.update`, so geometry reads the new values in the same update);
   `fullPage` is applied by `mountLayout` and is forced off on
@@ -210,8 +338,8 @@ audits and research notes live in [`UX.md`](./UX.md).
   document presentation is active. `controls.setPresentation("document" |
   "layout")` (runtime-only, not persisted and not in `doc.ui`) toggles a
   read-only flowing document projection over the same DOM: interactive chrome
-  (settings, splitters, floating overlay, hints, drop indicators, pane action
-  buttons/title slot) is hidden, root strip becomes sticky in screen preview and
+  (settings, splitters, window resize handles/controls, hints, drop indicators,
+  pane action buttons/title slot) is hidden, root strip becomes sticky in screen preview and
   hidden in print, and print/media rules force readable light/day tokens even in
   night/warm themes. Pane headers are ordered before pane bodies with
   page-break avoidance; the content of custom iframes/canvas/CodeMirror panes
@@ -230,6 +358,40 @@ audits and research notes live in [`UX.md`](./UX.md).
   The demo Help sheet is shown as its own manual top-layer popover above a
   full-page layout (with `#app` inert), removes the popover attribute on close,
   and restores the prior focus.
+- Canvas pan and Mod+ gestures (runtime interactions): mouse `Alt+middle`
+  starts a pan (only mouse, always Alt regardless of `modifierKey`), content
+  follows the cursor (`camera = start - pointer delta`, clamped through the
+  host), sets root `data-canvas-panning="true"` and grabbing cursors; it is
+  ignored/cleaned on pointerup/pointercancel/Escape/blur/destroy, explicit
+  inputExclusive, document presentation, non-layout gesture priority, pane
+  exclusivity, interactive controls/settings and `.layers-panel`; non-Alt
+  middle keeps the legacy chip-close path and ordinary wheel still scrolls
+  pipes (unless a Mod+ modifier is held). The Mod+ layer is a standalone
+  single-key modifier (`Alt`/`Control`/`Meta`, default Alt, `null` disables;
+  `controls.setModifierKey` clears active state) that activates only when
+  layout gestures are highest priority, not inputExclusive, not document mode,
+  and not over settings/panels/typing controls/CodeMirror/layers panel. While held on the active interactive live layer it creates
+  `.nl-mod-shield` inside that layer (blocks iframe/content pointer hits) and
+  root `data-mod-active="true"`, selects the deepest pane/pipe under the
+  pointer (or last pointer position on keydown) and highlights it with
+  node-local `.is-mod-target`; pointer moves keep a still-valid selected node
+  on the new path and otherwise reset to deepest. Wheel events are one step
+  each, always `preventDefault()` even at boundaries, up (deltaY<0) walks to
+  ancestor pipes stopping at a direct child of root (root itself is never
+  selected) and down goes deeper. Left drag uses the existing drag core on the
+  current target (starting from pane content without focusing/clicking it),
+  with `DragSource` `"mod"` and move/group/wrap/detach/`onDragOut`; it forces
+  the pointer backend even when `dragBackend="native"` (native dragstart is
+  suppressed; cross-window drops remain native-only). Right drag relatively
+  resizes the target from the pointer-down baseline: dx/dy map to the parent
+  flow axis' `size` and cross-axis `crossSize`, clamped by `nodeSizeLimits`
+  and parent.inner cross extent, previewed with `previewSizes`, and committed
+  on release as one `resize-nodes` command containing only changed fields (an
+  unchanged fit/fill/CSS token is never materialized); neighbors, resize pairs
+  and `resizeMode` are untouched and `contextmenu` is suppressed. Cancel/Esc/
+  blur/keyup/pointercancel/inputExclusive/document/destroy clear modifier and
+  resize state without committing. Modifier gestures are mouse-only for
+  left/right buttons; keyboard resize remains splitter-driven.
 - Native HTML5 drag backend: environment defaults are selected through
   `selectDragBackendForEnvironment()` / `isChromiumMobileEnvironment()` (accepts
   an optional `DragBackendEnvironmentSource`): Chromium-family mobile browsers
@@ -289,8 +451,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   when the carrier root becomes empty with resolved `autoCloseEmpty=true`
   appending `remove-layer` in the same batch and closing the popup without
   restore (false keeps the empty popup); all as one undo/redo step. Other drops
-  across windows, layouts or floating mini layouts still fall back to copy
-  import. Pointer cross-window limitation: separate windows/documents have no
+  across windows or layouts still fall back to copy import. Pointer cross-window limitation: separate windows/documents have no
   shared Pointer Event drop target (pointer capture is bound to the source
   document and `elementFromPoint` only sees the current document), so the
   pointer backend cannot detect cross-window drops; cross-window drop
@@ -341,9 +502,10 @@ audits and research notes live in [`UX.md`](./UX.md).
   host advertised `dockBack:true` in the snapshot, while PiP wires
   `onDockRequest` directly into its same-realm `onDragOut`. Closed surfaces
   restore surviving branches into their source slots and remove carrier layers.
-  Optional `@niri-layout/floating` windows live in the same page and share the
-  host's combined history; a future transport such as penpal can replace
-  BroadcastChannel without changing the command/snapshot/dock protocol.
+  Window layers are ordinary main-document layers (`Layer.window`), never
+  detached carriers and never sent through the BroadcastChannel bridge; a
+  future transport such as penpal can replace BroadcastChannel without changing
+  the command/snapshot/dock protocol.
 - Number of splitter DOM nodes per pipe is capped (`maxSplitterChildren`, default
   12) for the 2000-pane performance target; longer pipes still support keyboard
   resizing.
@@ -444,8 +606,7 @@ audits and research notes live in [`UX.md`](./UX.md).
 - Keys settings only lists actions with `inKeys !== false`: assigned actions,
   the exclusive toggle, CodeMirror commands, and four deliberately Unassigned
   actions (Copy JSON, Import, Theme, Density). Toolbar/shell-only actions
-  (add pipe, reset, floating overlay, print preview, drag preview, drag backend,
-  shell editor) remain in the action map for UI/shell use but are filtered out
+  (add pipe, reset, print preview, drag preview, drag backend, shell editor) remain in the action map for UI/shell use but are filtered out
   of the shortcut registry; empty default-key entries were removed from the
   shared keymap tables.
 - The demo keeps one `popout` action (default `Alt+Shift+V`) instead of separate
@@ -456,15 +617,14 @@ audits and research notes live in [`UX.md`](./UX.md).
   when the current doc resolves to it.
 - Demo-host action shortcuts (`alt+T` add pane, `alt+Q` remove pane, etc.) run in
   a capture listener before the layout keymap. `actionTarget.ts` routes each
-action by the visible focus surface (layout vs floating):
+  action on the single layout focus surface (window layers live inside the main
+  layout, so there is no separate window focus route):
   typing targets (`input`, `textarea`, `select`, contenteditable, `.cm-content`)
   keep their keys; the modal help sheet only allows `help`; `input-exclusive`
   and `toggle-floating` remain available in explicit-exclusive and host-first
   modes; explicit runtime exclusive or non-layout shortcut priority blocks
-  ordinary actions. While a floating window owns focus, global host actions
-  (undo/redo, preferences, layers, floating toggle, help) run, close closes the
-  focused floating window, and layout-scoped actions are claimed/skipped so the
-  background layout never changes. `Alt+T` is add-pane, so pipe flow is `Alt+W`
+  ordinary actions. Window-layer panes share focus, shortcuts and layout-scoped
+  actions with ordinary panes. `Alt+T` is add-pane, so pipe flow is `Alt+W`
   (canonical combos are case-insensitive).
 - Drag out of the layout root calls `InteractionConfig.onDragOut({ nodeId,
   isPipe, sourcePipeId, popout })` when `dragOutPopout !== "none"`. Default is
@@ -499,7 +659,7 @@ action by the visible focus surface (layout vs floating):
   immediately on dragend/cancel/destroy. Ghost clones remove identity
   attributes/ids and apply the root layout/theme variables; settings drags reuse
   the same primitives. The demo stores the preference in `doc.ui.dragPreview`;
-  updates sync existing floating mini layouts and new same-realm pop-out mounts,
+  updates sync new same-realm pop-out mounts and all window layers in the main mount,
   and both backends read it per drag start. document mode disables preview/drag.
 - Demo toolbar actions with no default shortcut are not in Keys
   (`inKeys:false`): `drag-backend` cycles the document-global preference
@@ -508,8 +668,8 @@ action by the visible focus surface (layout vs floating):
   field); the toolbar button shows preference plus resolved result (e.g.
   `Drag: Auto (Native DnD)`) and `data-drag-backend` reflects the actually
   resolved backend. The old `niri-layout-demo/dragBackend` localStorage key and
-  `storage` sync are gone (clean-room, no migration); pop-out/PiP/floating mini
-  mounts follow the doc snapshot/updates. DOM settings Global offers the three
+  `storage` sync are gone (clean-room, no migration); pop-out/PiP mounts follow
+  the doc snapshot/updates; window layers stay in the main doc. DOM settings Global offers the three
   radios Auto/Pointer/Native DnD (default Auto). In Chromium mobile environments
   the button tooltip and aria-label include both the Chromium issue 363930156
   link and the new-bug form link. `print-preview` explicitly toggles the
@@ -548,7 +708,12 @@ action by the visible focus surface (layout vs floating):
 - Optional packages: `@niri-layout/shell-web` (zero external runtime deps;
   textarea-first editor with optional async `loadEditor`, `ShellHost` bridge,
   `ShellStateStore`, safe console inspector, launcher primitives
-  `niri.pane/pipe/layer/action/help`) and `@niri-layout/shell-codemirror` (only
+  `niri.pane/pipe/layer/action/help`; `LayerInfo` resolves `name?`/`opacity`/
+  `pointerEvents`/`interactive`, `LayerSearchQuery` accepts
+  `name`/`opacity`/`pointerEvents`/`interactive`, `ShellLayerPatch` accepts
+  `name`/`opacity`/`pointerEvents`, and `layer.set` dispatches the matching
+  `set-layer-*` commands with no-op suppression while locked layers cannot be
+  activated) and `@niri-layout/shell-codemirror` (only
   package importing CodeMirror 6; CM packages are peer dependencies and loaded
   via dynamic import). Shell single full-bleed surface puts output inline at the
   end of the editor block widget; expression-first browser evaluation; CodeMirror
@@ -583,42 +748,123 @@ action by the visible focus surface (layout vs floating):
   remains a host-runtime preference (`Auto` browser detection, explicit
   persistence key `niri-layout-demo/locale`) and never enters `doc.ui`.
   `dragBackend` is a document-global field (see below), not `ui`/localStorage.
+  The Keys panel embeds the `Mod+ modifier` row inside `#shortcuts-list` as a
+  normal `.shortcut-row[data-shortcut-id="modifier"]` whose right-side trigger
+  is a `<select id="modifier-preference-select" class="shortcut-key-btn
+  shortcut-modifier-select">` (Gesture category, Alt default / Control / Meta;
+  participates in search filtering by category/title/hint/option text, no
+  clear button/conflict badge). It is stored in host localStorage
+  `niri-layout-demo/modifier` (never in LayoutDoc/undo; Reset all restores Alt;
+  the main window updates immediately; pop-out window/tab
+  mounts read localStorage and listen to `storage`; a newly opened PiP reads
+  the current value, live-syncing an already open PiP is a known boundary).
+  Demo JSON exports include top-level `modifierKey` and full effective
+  `shortcuts`; imports apply them and sync both localStorage keys. The Photoshop-style Layers panel (`layersPanel.ts`, `#layers.layers-panel`
+  inside `#stage` as a sibling of `#layout`/`.nl-root`, z-index 3000 above
+  canvas/window layers and `#window-dock` 2500, not moved by the camera, hidden
+  in document/print and toggleable via `Alt+Shift+L` or the root settings Layers
+  button — there is no toolbar layers button) lists layers top-first from
+  reversed `doc.layers` with a runtime `selectedLayerId` separate from active;
+  rows provide visibility eye, pointer-through lock, geometry-thumbnail blocks
+  (up to 12 percent-positioned pane boxes, no DOM clone), name button/inline
+  rename, z/active/hidden/through/detached/window/minimized/maximized/opacity
+  badges (`data-window`/`data-window-state` on window rows); the properties
+  strip previews opacity live on the layer DOM and commits one command on
+  change, with slider/number/%/100% reset and invalid/clamped handling; the
+  footer has New (empty root pipe with unique ids, `niri N` label, world at live
+  bbox right +64, topmost active + reveal), Duplicate (deep-copied tree with
+  fresh ids, preserved traits/fields/world/deep-copied `window`/`<name> copy`,
+  no detached flag, inserted above source), Delete (guards last interactive
+  layer and detached layers with an open surface), and Fit (`fitCamera`).
+  Activating a minimized window row batches `set-layer-window-state normal` +
+  `focus-layer`, then reveals/focuses it; `surfaceInfo` only inspects external
+  pop-out surface records. The panel header `.layer-panel-head` moves the HUD,
+  bottom handles `[data-layer-resize="se"|"sw"]` resize it, frames clamp inside
+  the stage (margin 8, minimum 260×220, shrink for small stages) and re-clamp
+  on stage resize; the frame persists in host localStorage
+  `niri-layout-demo/layers-panel` (runtime chrome only — never doc/JSON/undo).
+  Pointer-events row drag (no HTML5 DnD; insertion lines; auto-scroll) and
+  Alt+ArrowUp/Down reorder emit single `move-layer` commands;
+  Eye/Lock/Opacity/Rename/New/Duplicate/Delete/Reorder all commit core commands
+  as one undo step. Keyboard/ARIA: roving tabindex, Arrow/Home/End, Enter/Space
+  activate an interactive live layer (or restore a minimized window),
+  F2/double-click rename, Delete/Backspace, Ctrl/Cmd+D duplicate,
+  Ctrl/Cmd+Shift+N new, Alt+ArrowUp/Down reorder, Esc cancels or closes; panel
+  keydown stops propagation and demo capture ignores panel-originated actions
+  except `layers`, while pointer/mod/canvas handlers ignore `.layers-panel`;
+  open focuses the selected row, close restores prior focus, selection/scroll
+  survive sync/history updates, and `refreshFromHistory` never steals panel
+  focus; narrow/touch layouts, theme/density/OKLCH layout tokens, reduced motion
+  and document/print hiding are covered. The panel replaces the old
+  z-stack/overlay toggle UI; `Alt+Shift+L` is the panel shortcut and `Alt+L`
+  still toggles the demo overlay layer.
   Help opens as an independent manual top-layer popover (works above
   `fullPage`), making `#app` inert; closing removes the popover attribute and
   restores the prior focus. Demo mocks, built-in shell and settings
   keys/history/import/preferences use layout/ui density font tokens so
   typography follows `data-density`.
-- Copy/Export JSON produces a pure `LayoutDoc` (including `doc.ui` and global
-  `dragBackend`) plus a top-level `floating` object; there is no top-level
-  `preferences` envelope. Import first checks that at least one layer resolves
-  to a pipe root, then destructures `floating` and passes the rest through
-  `validate`/`repair`; legacy top-level `preferences` are ignored (no
-  migration), and the imported doc's `ui` (or defaults) becomes active. Missing
-  `floating` keeps the current floating doc. Shortcut overrides and language
-  stay in their independent host keys and never round-trip through JSON;
-  `dragBackend` round-trips with the document. Reset and scenario switching
-  preserve current `ui` via `preserveUiPreferences`; redo of a `reset-layout`
-  entry also keeps current `ui`. Import UI buttons are `Load` and
-  `Export & Copy` (fills the textarea and copies the JSON). Runtime pop-out
-  carrier layers and transient sizes are excluded from exported/stored documents
-  by `docForStorage`.
-- Demo host code is split by responsibility: `main.ts` orchestrates, `actionTarget.ts`
-  routes shortcuts/focus, `branchTransfer.ts` plans detach/dock and
-  `shouldAutoCloseCarrier`, `popout.ts` is the pop-out page, `demoHooks.ts` owns
-  pane hooks, `demoHistory.ts` combines layout+floating snapshots,
-  `dragBackend.ts` owns the pure preference cycle and environment helper
-  re-exports (the preference itself lives in `LayoutDoc.dragBackend`, with no
-  localStorage). `floatingDemo.ts` owns floating boot/storage
-  (`bootFloatingDoc` defaults to an empty doc), explicit `demo-float-*` samples
-  (`demoFloatingCommands` adds only missing samples), `floatingWindowSummary` for
-  toolbar discovery, `restoreWorkspace` ownership, and `mountFloatingEmptyState`.
+- Copy/Export JSON produces a pure `LayoutDoc` (including `doc.ui`, global
+  `dragBackend`, window layers with `window`/`world` states and their pane
+  trees) plus top-level `modifierKey` (Alt/Control/Meta always emitted) and
+  `shortcuts` (full effective `Record<actionId, string[]>` including defaults,
+  overrides and cleared empty arrays in stable definition order); there is no
+  top-level `preferences` or `floating` envelope. `layoutJson()`,
+  `docForStorage()` and `serialize(docForStorage())` stay pure LayoutDoc
+  (`docForStorage()` restores open pop-out carriers out of the stored copy).
+  Layer `name`/`opacity`/`pointerEvents`/`world`/`window` round-trip with the
+  document; `filterDocForLayer` slices strip the canvas/through/opacity/window
+  presentation fields while keeping `name`. Import first checks that at least
+  one layer resolves to a pipe root, then destructures `shortcuts`/
+  `modifierKey` and passes the rest through `validate`/`repair`; legacy
+  top-level `preferences` are ignored (no migration), legacy top-level
+  `floating` is reported as an error and not migrated (window state lives only
+  in `layers`), and the imported doc's `ui` (or defaults) becomes active.
+  `reattachDetachedLayers` reattaches non-window detached layers on
+  boot/import/reset/scenario. `shortcuts` as a plain object replaces all known
+  actions once (`replaceAll`: string arrays are normalized/filtered, empty array
+  clears, missing/non-array resets to default, unknown ids ignored); a
+  non-object field records an import error and keeps current shortcuts; a
+  missing field keeps current shortcuts. Valid `modifierKey` applies via host
+  preference (persisting localStorage); invalid values record an import error
+  and keep the current value; a missing field keeps current. Imports also
+  refresh the empty hint/Keys panel and sync `niri-layout-demo/shortcuts` and
+  `niri-layout-demo/modifier`. Language stays in its independent host key and
+  never round-trips through JSON; `dragBackend` and window layers round-trip
+  with the document. Reset and scenario switching preserve current `ui` via
+  `preserveUiPreferences`; redo of a `reset-layout` entry also keeps current
+  `ui`. Import UI buttons are `Load` and `Export & Copy` (fills the textarea and
+  copies the JSON). Runtime pop-out carrier layers and transient sizes are
+  excluded from exported/stored documents by `docForStorage`; window layers are
+  ordinary doc layers and always stay in place.
+- Demo host code is split by responsibility: `main.ts` orchestrates,
+  `actionTarget.ts` routes shortcuts/focus, `branchTransfer.ts` plans
+  detach/dock and `shouldAutoCloseCarrier`, `windowLayer.ts` owns pure window
+  placement helpers (`windowLayerPlacement`/`withWindowLayerPlacement`),
+  `popout.ts` is the pop-out page, `demoHooks.ts` owns pane hooks (including
+  window title-bar controls driven by `PaneRenderContext.layer.window`),
+  `demoHistory.ts` is the single-layout history wrapper, `dragBackend.ts` owns
+  the pure preference cycle and environment helper re-exports (the preference
+  itself lives in `LayoutDoc.dragBackend`, with no localStorage), `modifier.ts`
+  owns the host-only Mod+ modifier storage/preference helpers, and
+  `layersPanel.ts` owns the layers HUD pure planning/frame persistence helpers
+  and DOM controller. New demo layers are placed to the right of the live layer
+  bbox (+64px); `focusLayer` and `toggleOverlay` call `revealLayer`, and the
+  panel Fit button calls `fitCamera`. `syncEmptyHint` relocates `#empty-hint`
+  into the live workbench (non-window/non-detached) layer DOM only while that
+  root has no children. Window layers are created by `toggleFloatingNode`/
+  `floatNodeFromLayout` (`planBranchDetach` + placement) and docked by
+  `dockFloatingLayer` (`planBranchRestore`, runtime session origins
+  `floatingLayoutOrigins`); the `#window-dock` HUD in `#stage` lists
+  non-detached minimized windows for focus/restore.
 - Svelte 5 hosts use the existing `createHistory` + `mountLayout` /
   `createPaneTypeRegistry` + serialize/deserialize/validate/repair APIs; real
   consumer verification lives in [`svelte-integration.md`](./svelte-integration.md)
   and requires no additional public API.
 - Pop-outs: `openSurface`/`mountPopoutPage` support PiP (same-realm mount in
   Document PiP, no serialization), window and tab (separate JS heap pages mount
-  one filtered layer with `ui.fullPage` forced off; `BroadcastChannel` carries
+  one filtered layer (slice strips `visible`/`detached`/`world`/`opacity`/
+  `pointerEvents`/`window`, keeps `name`, forces `ui.fullPage` off); `BroadcastChannel`
+  carries
   single-layer doc snapshots including the full document's `reservedNodeIds`
   plus command batches; the main validates and applies batches atomically).
   `surface.ts` automatically injects `nativeDrag.origin` for PiP and
@@ -630,114 +876,176 @@ action by the visible focus surface (layout vs floating):
   the demo moves the existing node preserving ids: original slot/size for a top
   branch when its source layer is still live and parent exists, otherwise before
   the active pane in the active live layer (root pipe index 0 when no valid
-  active pane); `dragOutPopout="none"` keeps the popup's fallback. Empty
-  carriers with resolved `autoCloseEmpty=true` are auto-closed: the demo
+  active pane); `dragOutPopout="none"` keeps the popup's fallback. Window/tab
+  pop-out pages read the host Mod+ modifier preference from localStorage and
+  follow `storage` events; a newly opened PiP inherits the current mount
+  options, while hot-syncing an already-open PiP remains a known boundary.
+  Empty carriers with resolved `autoCloseEmpty=true` are auto-closed: the demo
   pre-simulates the batch, appends `remove-layer` for each emptied pop-out
   carrier, and closes the popup record without restoring the branch (single
   undo step); `false` leaves the empty popup open for adding content. Closing
   restores surviving branch nodes to their original source slot/size and
-  removes temporary in-doc carrier layers; detached layers are reattached on
-  reload unless still owned by a restored floating window.
+  removes temporary in-doc carrier layers; `reattachDetachedLayers` reattaches
+  non-window detached layers on boot/import/reset/scenario. Window layers are
+  never pop-out carriers and stay in the main document across reload/import.
 
-## 6. Optional floating windows (`@niri-layout/floating`)
+## 6. Unified window layers & HUD
 
-- Phase 2 adopts an in-house optional package instead of a third-party window
-  manager. Pure entry exports `FloatingDoc`/`FloatingWindow`/reducer/geometry;
-  `/dom` exports `mountFloating` and `createFloatingFocusArbiter`; `/styles`
-  exports `FLOATING_STYLES`/`ensureFloatingStyles`. The package has no runtime
-  dependency on core/dom (only internal i18n for default DOM messages) and its
-  state never enters `LayoutDoc` or core history.
-- Model: `windows` array is the bottom→top z stack (no numeric z persisted);
-  `bounds` is always the normal restore rect; `state` omitted = normal;
-  `focusedId` is null or an existing non-minimized window; minimizing/closing
-  the focused window falls back to the topmost remaining non-minimized window;
-  focus on a minimized window restores it and raises it. `validateFloatingDoc`/
-  `repairFloatingDoc`/`serializeFloatingDoc`/`deserializeFloatingDoc` follow the
-  same pure/immutable/no-op-same-reference rules as core. Commands:
-  `add-window`, `remove-window`, `focus-window`, `blur-window`,
-  `move-window-in-stack`, `set-window-bounds`, `set-window-state`,
-  `update-window`. `isFloatingFocusCommand` lets hosts keep focus/raise/blur out
-  of undo when `recordFocus` is false.
-- Geometry: `resolveFloatingGeometry(doc, { workAreas | getWorkArea, minWidth,
-  minHeight })` clamps normal windows fully inside their work area with
-  `minSize` (or per-window defaults), renders maximized windows as the work
-  area, and keeps minimized windows in geometry with `visible:false`.
-  `moveFloatingRect` / `resizeFloatingRect` implement clamped drag and 8-way
-  resize; `resolveFloatingSnapTarget` detects left/right half-screen and top
-  maximize snaps.
-- DOM controller: controlled mount (`doc` + `onCommand`, host calls `update`).
-  Creates `.nl-floating-root` inside a positioned host (normally
-  `.nl-root`), one `<section role="dialog" aria-modal="false">` per window with
-  titlebar/action buttons/body/8 resize handles, a snap preview, and a minimized
-  dock. Window DOM is created once per id and retained while minimized or
-  hidden (`hidden`/`inert`/`aria-hidden`), preserving host content such as
-  iframe/CodeMirror state; `renderWindow(id, slot, window)` gets one cleanup
-  call on close/destroy. The floating root stops pointer/key/wheel/focus
-  propagation so the layout underneath never interprets its gestures, and
-  layout `focusin` handlers in hosts call `blurWindow`/focus arbiter when focus
-  returns to layout.
-- Interaction: pointerdown focuses/raises the window; titlebar drag (4px
-  threshold) and 8-way resize use `setPointerCapture`; previews coalesce in rAF
-  and commit one `set-window-bounds`/`set-window-state` on pointerup;
-  pointercancel/blur/Escape cancel. Titlebar double-click toggles maximize;
-  arrows move (Shift 1px, default 16px), Ctrl+arrows resize. Minimize retains
-  DOM and falls back focus; dock restores+focuses; close delegates to
-  `onRequestClose` or emits remove-window; optional popout/dockBack buttons
-  only appear when callbacks are provided. Theme/density inherit `.nl-root`
-  tokens or use explicit `theme`/`density` attrs; own CSS tokens are OKLCH.
-- Host history/persistence: the demo composes `DemoHistory` snapshots of
-  `{layout, floating}` so a single drag/resize, sample load or dock-back is one
-  undo step; `floating` starts empty, persists under
-  `niri-layout-demo/v0.1.0/floating` and is included as the top-level `floating` field in exported JSON.
-  Sample windows use `demo-float-*` ids and are only added explicitly from the
-  empty overlay (`demoFloatingCommands`, one floating undo); user floated windows
-  use `float-N`. `mountFloatingEmptyState` adds a close button and only shows the
-  empty card when the overlay was explicitly opened; the overlay never auto-opens
-  on load/reload. When the last window disappears (close or undo) the overlay
-  auto-closes instead of showing the empty card; undo/redo with 0→N windows
-  reopens it and restores focus. `floatingWindowSummary` feeds the toolbar
-  `Floating (n)` count and minimized hint so saved windows are discoverable after
-  reload without opening the overlay. Minimized windows keep their DOM/state and
-  restore with focus on reload. Floating mini layouts also follow `doc.ui`
-  theme/density/dragPreview and the document-global `dragBackend` preference
-  (synced through their doc slice/updates), while standalone floating-window
-  drag/resize/snap/minimize operations never mutate the layout document.
-- Layout-node ↔ floating toggle (`Alt+V` demo action `toggle-floating`, also
-  `window.__niriDemo.toggleFloating(nodeId)` for any pane/pipe) and pop-out/dock
-  share the pure plans in `branchTransfer.ts`: `planBranchDetach` (move pane/pipe
-  into a `detached: true` carrier with `keepSourcePipe: true`, `size: "fill"`,
-  focus, and the source pipe's resolved `autoCloseEmpty` copied onto the carrier
-  root — only explicit `false` stored, default `true` omitted),
-  `planActiveRootBranchDetach` (pop-out active root branch), and
-  `planBranchRestore` (restore survivors to source parent/index/size and numeric
-  `crossSize`, fallback through surviving ancestor anchors, remove the carrier,
-  focus the restored pane/layer). On cross-axis restore the original CSS-length
-  token cannot be written back by current commands (`resize-nodes` writes numeric
-  `crossSize` only); only same-axis `size` and numeric `crossSize` restore. Plans
-  emit only core `LayoutCommand`s and never mutate docs/DOM. The floating window renderer mounts an isolated `mountLayout`
-  over `filterDocForLayer(doc, carrierId)` (with `singleTabsBar` cleared) and
-  resyncs mini mounts from the main doc; inner commands land in the main history.
-  Docking is a combined layout+floating history entry. Runtime docking origins are
-  session-only and not persisted across reload/import: they resolve against the
-  active live layer root (`fallbackToLiveLayer` for floating docking) while the
-  carrier preserves branch content. Closing a layout-derived window removes both
-  carrier layer and window atomically.
-- Focus routing in the demo uses `actionTarget.ts`: typing surfaces keep keys;
-  help is modal; floating focus still allows global host actions (undo/redo etc.),
-  `Alt+Q` closes the focused floating window, `Alt+V` docks only the focused
-  layout-origin floating window, layout-scoped actions are claimed without
-  touching the background layout, and standalone floating windows never fall
-  through to the layout. Explicit exclusive/host-first block ordinary actions;
-  `input-exclusive` and `toggle-floating` remain available as escape hatches.
-  Closing Help restores the originating focus (including floating panes) without
-  changing the background active pane; the global Escape fallback skips
-  floating-owned surfaces and host-first/explicit exclusive while layout-owned
-  open settings still exit on Esc.
-- On reload/import, `restoreWorkspace` keeps a floating window attached only to
-  a detached carrier. Unclaimed detached layers rejoin the main layout. Reset
-  removes orphaned windows in the same history entry; standalone windows stay.
-  Import parses and checks for a usable root before replacing the workspace.
-  New imports discard old window mounts and runtime docking origins.
+- **Why unified**: the old dual-document floating overlay was removed (已移除旧
+  FloatingDoc / 独立 floating 覆盖层). Keeping windows in a second document
+  split screen coordinates/lenses, z-order, focus, undo, persistence and reload
+  restoration across two stores; making `window` a first-class `Layer` field
+  gives one document, one history and one geometry/DOM pipeline. `Layer.window`
+  is optional: omitted = full-viewport canvas layer; present = window layer
+  with positive finite `width`/`height` and optional `state` (`"minimized"` |
+  `"maximized"`; omitted = normal). `Layer.world` positions it on the canvas;
+  `doc.layers` order is z. Validation/repair/serialization enforce the strict
+  plain-object shape, normalize normal state away, and default other layer
+  fields away. `window` is not part of branch payloads (branch snapshots carry
+  only pane/pipe subtrees and traits, not layers/globals/UI); window layers are
+  document-level copies, not branch snapshots.
+- **Invariants & helpers**: `resolveLayerWindow` returns a fresh copy or
+  `null`; `isLayerWindow`, `isLayerWindowMinimized`, `isLayerWindowMaximized`
+  check shape/state. `isLayerLive` = `visible !== false && !detached &&
+  !minimized`; `isLayerInteractive` = live and `pointerEvents !== "none"`.
+  `activeLayerId` must always name an interactive live layer; documents retain
+  at least one. `ensureInteractiveLiveLayer` (construction/repair) clears
+  pointer-through on the topmost live layer when all are locked, and when no
+  layer is live/visible/interactive it restores the topmost layer (removing
+  visible/detached/pointerEvents and turning a minimized window back to normal
+  while preserving `width`/`height`). Locking/hiding/detaching/minimizing/
+  removing the last interactive live layer is rejected. Hiding or locking the
+  active layer falls back to the topmost interactive live layer; showing/
+  unlocking/minimizing another layer does not steal focus. `focus-layer` and
+  relative layer actions skip hidden/detached/pointer-through/minimized layers;
+  `focus-pane` may update the owning layer's `activePaneId` even for
+  non-interactive layers but never points `activeLayerId` at them.
+  `insert-layer` validates/normalizes `window`; a visible interactive insert
+  becomes active, while hidden/through/minimized inserts leave the current
+  active untouched.
+- **Commands**: `set-layer-window { layerId, window: LayerWindow | null }`
+  (null clears back to canvas; normalized; validates the interactive-live
+  invariant; no-op same reference), `set-layer-window-state { layerId, state:
+  "normal" | "minimized" | "maximized" }` (requires an existing valid window;
+  normal removes `state`; validates the same invariant; active fallback when a
+  minimized active layer loses interactivity; no-op same reference). Both are
+  undoable/validated/described; invalid/no-op reducer calls return the same doc
+  reference. `ViewLayer.window` exposes a resolved copy (or null).
+  `filterDocForLayer` deletes `window` along with `world`/`opacity`/
+  `pointerEvents`/`visible`/`detached` so pop-out/PiP slices always render
+  interactive at the local origin; name/globals/ui survive with
+  `ui.fullPage=false`.
+- **Geometry/DOM**: `canvasFrameForLayer` gives canvas layers world+viewport,
+  normal windows world+window size, maximized windows `(0,0,vw,vh)`.
+  `canvasBounds` unions live frames (pointer-through included, hidden/detached/
+  minimized excluded). DOM renders window layers inside `.nl-canvas > .nl-layer`
+  (not a separate overlay): `.is-window[data-layer-window="true"]
+  [data-window-state="normal"|"minimized"|"maximized"]`; window root pipe always
+  gets a strip (`forceStrip` in geometry, resolved `stripPosition` respected)
+  even with singleton/vertical/tabs roots. Minimized windows keep DOM/iframe/
+  editor/scroll state but are `data-layer-minimized="true"`/`.is-layer-minimized`,
+  `inert`, `aria-hidden`, hidden and pointer-transparent; they are not live/
+  interactive and do not enter `canvasBounds`. Maximized windows use the
+  viewport world frame and DOM pinning (`left/top = camera`, viewport size) so
+  they visually fill the viewport while `.nl-canvas` translates by `-camera`.
+  Normal interactive windows expose `.nl-window-resize[data-window-resize="e"|
+  "s"|"se"]` (CSS hidden for maximized/minimized/non-window layers) and use the
+  root strip blank area as a drag bar: pointer drag skips buttons/tabs/labels/
+  add/no-drag controls, focuses a non-active layer first, tracks `world` with
+  root `data-window-drag="true"`, restores styles on cancel/lost capture/blur/
+  exclusive/document, and commits one `set-layer-world` on release (rounded,
+  no commit if unchanged). Resize drag is pointer-capture based, only for normal
+  interactive windows, clamps to 160×120, previews `width`/`height`/track size,
+  restores on cancel, and commits one `set-layer-window { width, height }` when
+  changed. Neither gesture triggers strip swipe. `PaneRenderContext` includes
+  `layerId` and the owning `layer`; pane chrome/actions rebuild when the pane
+  or layer identity/name/window-state key changes. Document/print projection
+  resets window frames/styles (static flow, borders/background transparent,
+  handles hidden, minimized hidden, maximized geometry flattened). Layer slices
+  strip `window`; background slot remains host-owned.
+- **Window layer vs detached pop-out**: window layers are normal layers in the
+  main `LayoutDoc` (`detached` omitted), follow `doc.layers` z/active/focus/
+  shortcuts, are always rendered by the main `mountLayout`, persist in storage/
+  JSON/undo and can be minimized/maximized/restored/docked/closed by core/
+  demo commands. Detached pop-out carriers keep `detached:true`, are excluded
+  from the main DOM, mounted by `openSurface`/`mountPopoutPage` (PiP same
+  realm; window/tab via BroadcastChannel command batches + single-layer
+  snapshots), and only those carriers use the `autoCloseEmpty` auto-close rule.
+  Dragging inside/out of a window layer in the canvas is layout interaction;
+  `dragOutPopout` still applies when dragging a branch out of the layout root.
+  `reattachDetachedLayers` on boot/import/reset/scenario reattaches non-window
+  detached layers (external pop-out residue), leaving window layers intact;
+  `docForStorage()` restores open pop-out carriers out of the serialized/stored
+  copy first.
+- **Demo integration**: `Alt+V` (Keys action `toggle-floating`, rebindable;
+  English label "Float / unfloat", Chinese "浮动 / 停靠") / `toggleFloating`
+  floats the active pane (or a specified pane/pipe via
+  `window.__niriDemo.toggleFloating(nodeId)`) into a new carrier layer with
+  `window` placement and no `detached` flag, or docks the active/window layer
+  when it is already a window layer. `windowLayer.ts` pure helpers
+  `windowLayerPlacement(bounds, camera)` / `withWindowLayerPlacement(commands,
+  bounds, camera)` convert viewport-space bounds into `window:{width,height}`
+  and `world = camera + bounds` (world omitted at 0,0, dimensions rounded,
+  non-finite fallbacks), mapping only `insert-layer` commands.
+  `floatNodeFromLayout` uses `planBranchDetach` (`keepSourcePipe` preserves the
+  source slot, carrier root inherits resolved `autoCloseEmpty` storing only
+  `false`), applies placement, commits one history batch, records the runtime
+  `BranchOrigin` in session-only `floatingLayoutOrigins`, and focuses the branch
+  pane. `dockFloatingLayer` uses `planBranchRestore` with `carrierLayerId` and
+  `fallbackToLiveLayer: true` (origin missing/invalid after reload/import falls
+  back to the active/fallback live layer root; same-axis `size`/numeric
+  `crossSize` restore, cross-axis/CSS-length values cannot be written back),
+  removes the carrier and updates history in one step; `closeWindowLayer` uses
+  `remove-layer` while respecting the last-interactive invariant. Window-layer
+  panes render title-bar controls from `demoHooks.ts` when
+  `context.layer.window` exists: `.pane-window-action[data-window-action=
+  "minimize"|"maximize"|"dock"|"close"][data-layer-id]`; maximize toggles
+  normal↔maximized and shows restore icon/label/aria while maximized; minimize
+  emits `set-layer-window-state minimized`; dock/close call the planners.
+  `#window-dock.window-dock` is a `#stage` HUD (sibling of `#layout`, outside
+  `.nl-canvas`, not camera-transformed, z-index 2500, below `#layers` 3000,
+  hidden in document/print) listing non-detached minimized window layers as
+  `.window-dock-btn[data-window-restore]`; clicking restores normal and focuses/
+  reveals the layer (batch), hidden when no minimized windows. `#layers.layers-panel`
+  is likewise a `#stage` HUD outside `.nl-root` (z-index 3000, not transformed,
+  document/print hidden), opened by `Alt+Shift+L` or the root settings Layers
+  button; `.layer-panel-head` drags the panel, `[data-layer-resize="se"|"sw"]`
+  resizes it, frames clamp in stage coordinates (margin 8, min 260×220, shrink
+  for small stages), and persist to host localStorage
+  `niri-layout-demo/layers-panel` (never doc/JSON/undo). Rows expose
+  window/minimized/maximized badges via `LayerRowState.window/minimized/
+  maximized`; duplicate deep-copies `window`; minimized-row activation first
+  restores normal then focuses/reveals; `surfaceInfo` queries only external
+  pop-out surface records. `#empty-hint` is mounted into the live workbench
+  layer DOM (`LAYER_WORKBENCH` or first non-window/non-detached layer) only when
+  that layer's root has no children; if the active layer is a window layer the
+  hint still lives below it and clicks on non-window blank space still create a
+  pane. The toolbar has no layer-toggle group; only the single `popout`
+  (`Alt+Shift+V`) action remains for detached surfaces.
+- **Persistence/JSON**: `docForStorage()`/`layoutJson()`/`serialize(doc)` emit
+  pure LayoutDoc containing full layers (window/world/state and pane trees),
+  so window positions/sizes/minimize/maximize and inner layouts reload
+  automatically from `niri-layout-demo/v0.1.0`; there is no separate window
+  storage key or JSON field. Demo `exportJson()` adds only top-level
+  `modifierKey` and full `shortcuts` map (no `preferences`, no `floating`).
+  Import destructures `shortcuts`/`modifierKey`, validates/repairs the layout
+  (legacy top-level `preferences` ignored; legacy top-level `floating` reported
+  as an error and not migrated), reattaches non-window detached layers, and
+  applies shortcuts/modifier preferences to localStorage. `window.__niriDemo`
+  exposes `{ handle, history, doc(), serialize(), layoutJson(), runAction(),
+  toggleFloating(nodeId?), surface(), scenario(), dragBackend(),
+  dragBackendPreference(), dragBackendDefault(), setDragBackend(mode),
+  presentation(), setPresentation(mode) }`; legacy independent-window document/
+  overlay hooks are gone.
+- **HUD vs scene layers**: `.nl-canvas > .nl-layer` (including window layers)
+  lives in the camera-translated scene and follows `doc.layers` z order; window
+  layers' resize handles and root-strip drag bar are scene affordances.
+  `#window-dock` and `#layers` are fixed stage chrome positioned outside
+  `.nl-canvas`, never camera-translated and never stored in `LayoutDoc` (only
+  the panel frame localStorage is host chrome); `#layers` sits above
+  `#window-dock`, both hidden in document/print, and `#empty-hint` belongs to
+  the workbench layer DOM below window layers. This split keeps scene layers
+  document-owned/undoable while task-manager-like HUD stays host-owned.
 
 ## 7. Testing / repository conventions
 
@@ -745,13 +1053,18 @@ action by the visible focus surface (layout vs floating):
   DOM, i18n, shell packages and demo tests; `bun run demo:build` builds all
   packages plus Vite; `bun run e2e` runs Playwright against preview :4173;
   `bun run perf` drives `packages/demo/perf.html`.
-- Current verification baseline: **523 unit / 212 e2e**. Core properties: random
+- Current verification baseline: **591 unit tests / 43 test files**; **245 e2e tests / 22 spec files**. Core properties: random
   docs/commands must preserve id uniqueness, acyclic trees, pane uniqueness,
   valid active focus, non-overlapping geometry and serialize→repair stability.
   Pure reducer commands return the same doc reference on invalid/no-op input.
   Runtime `scroll` is separated from undo history.
 - DOM/fixture tests cover settings runtime state (`settings-state.test.ts`), UI
-  preference schema/neutral history (`ui-preferences.test.ts`), model extensions
+  preference schema/neutral history (`ui-preferences.test.ts`), layer model
+  fields/window fields/helpers/validation/repair/commands/view/branch (`layer-model.test.ts`),
+  canvas bounds/camera/frames including window/maximized/minimized (`canvas.test.ts`),
+  modifier gestures/canvas runtime bridge/window-layer DOM frames, drag/resize/
+  min-size/cancel/projection (`modifier-canvas.test.ts`), shell layer primitives
+  (`layer-primitives.test.ts`), model extensions
   (`model-extensions.test.ts`: `autoCloseEmpty` inheritance/validation/geometry/
   branch payload, global `dragBackend` default/undo/serialization, CSS string
   gaps + `resolveGapPx`), branch serialize/validate/remap/import
@@ -761,14 +1074,23 @@ action by the visible focus surface (layout vs floating):
   print presentation transitions (`mount-print.test.ts`), shared drag preview
   scene/build/token/scrub/detach and pointer/native presenter lifecycle
   (`drag-preview.test.ts`), demo branch transfer plans including carrier
-  `autoCloseEmpty` inheritance (`branchTransfer.test.ts`), combined history UI
-  neutrality (`demoHistory.test.ts`), floating boot/sample/ownership helpers
-  (`floatingDemo.test.ts`), and layer-slice `ui` preservation with forced
+  `autoCloseEmpty` inheritance (`branchTransfer.test.ts`), demo window placement/
+  float-dock plans (`windowLayer.test.ts`), single-layout history UI neutrality
+  (`demoHistory.test.ts`), and layer-slice `ui` preservation with forced
   `fullPage:false` (`dom-surface.test.ts`). Demo unit coverage includes
-  doc-level `dragBackend` defaults/effective resolution/undo and environment fallback
-  without localStorage (`dragBackend.test.ts`).
+  doc-level `dragBackend` defaults/effective resolution/undo and environment
+  fallback without localStorage (`dragBackend.test.ts`), shortcut manager
+  `exportKeys`/`replaceAll`/`parseShortcutSettings` full-map import/export and
+  storage roundtrip (`shortcuts.test.ts`), Mod+ modifier storage helpers
+  (`modifier.test.ts`), and layers panel pure helpers/HUD frame persistence/
+  window-row states/window duplication/styles (`layersPanel.test.ts`).
 - DOM e2e covers arbitrary pane focus, X-zone drag semantics, edge mouse/touch
-  long-press/double-click, corner resize, four strip positions, settings embed
+  long-press/double-click, corner resize, four strip positions, infinite-canvas
+  stage/bounds/Alt+middle pan/clamp/fit/reveal/guards (`canvas.spec.ts`),
+  Mod+ modifier row selection/filtering/persistence/wheel/drag/relative resize/guards/pop-out
+  storage sync (`modifier.spec.ts`), Photoshop-style layers panel
+  open/focus/selection-vs-active/pointer-through/opacity/rename/CRUD/keyboard/
+  reorder/isolation/responsive (`layers-panel.spec.ts`), settings embed
   resize/reorder/scroll memory/focus, merged Global preferences + `doc.ui`
   round-trip/legacy preference ignoring, dragBackend radio writes doc/undo/JSON,
   autoCloseEmpty checkbox + non-root inherit reset, gap string/datalist/invalid
@@ -779,15 +1101,15 @@ action by the visible focus surface (layout vs floating):
   and auto-closes, nested pane inserts before the active pane in its parent pipe,
   hidden source layer falls back to active live layer, `autoCloseEmpty=false`
   keeps the empty popup, PiP synthetic pointer drag-out) (`interactions.spec.ts`),
-  floating focus routing (global
-  undo/redo, close, dock, typing/exclusive/help/host-first gating), empty
-  overlay sample loading, toolbar count discovery after reload, floating
-  overlay drag/resize/snap/maximize/keyboard/minimize-dock/DOM
-  retention/dock-back/reload behavior, native DnD doc preference cycle +
+  window layers (Alt+V creation/docking with world/window/no detached, root
+  strip drag, e/s/se resize with 160×120 clamp/cancel, minimize/maximize/
+  restore/dock/close header controls, `#window-dock` restore, layer persistence
+  through reload/import, single-step undo/redo, workbench empty hint placement,
+  document/print window reset), native DnD doc preference cycle +
   custom `setDragImage` `.nl-drag-ghost` (label/element via
   `doc.ui.dragPreview`, transient DOM cleanup, disabled in document mode) + real
   drag + cross-window copy + invalid payload/origin rejection + iframe shield +
-  floating/pop-out import id avoidance, native drag-out to in-page root chrome
+  pop-out import id avoidance, native drag-out to in-page root chrome
   (immediate cue, PiP/window drop, Escape cancel, pop-out failure wrap fallback),
   pop-out→main move (origin MIME/match, preserved ids, restored same-axis
   size/numeric crossSize, one undo with the known orphan-carrier limitation),
@@ -797,8 +1119,9 @@ action by the visible focus surface (layout vs floating):
   no-localStorage/legacy-key-unused override/clear fallback plus Chromium-mobile
   issue links (`drag-backend-default.spec.ts`; the default Playwright project
   uses an Android Chrome UA so existing pointer regressions stay stable, while
-  desktop Chrome/Android Firefox cases create explicit-UA contexts), floating
-  mini backend following doc `dragBackend` (`workbench.spec.ts`),
+  desktop Chrome/Android Firefox cases create explicit-UA contexts), doc
+  `dragBackend`/window layers following updates across mounts
+  (`workbench.spec.ts`),
   fullPage/Help top-layer/document preview/print projection with preserved
   DOM/state, inert/native-drag disable-restore, multi-page PDF,
   beforeprint/afterprint automatic document switching + restore, fullPage popover

@@ -142,6 +142,12 @@ export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   // A pop-out surface is the layer's own viewport: main-stack visibility is
   // orthogonal and must not hide the detached content inside the pop-out.
   delete copy.visible;
+  // Slices are always interactive and start at the local world origin: drop
+  // canvas/through/opacity/window presentation fields but keep the layer name.
+  delete copy.world;
+  delete copy.opacity;
+  delete copy.pointerEvents;
+  delete copy.window;
   return {
     ...globals,
     version: doc.version ?? LAYOUT_VERSION,

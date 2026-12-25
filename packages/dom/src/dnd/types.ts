@@ -6,10 +6,12 @@
  */
 import type {
   BranchPayload,
+  CanvasCamera,
   CommandBounds,
   LayoutCommand,
   LayoutDoc,
   LayoutGeometry,
+  LayoutModifier,
   LayerId,
   NodeId,
   PaneId,
@@ -95,6 +97,10 @@ export interface InteractionHost {
   clampSize(value: number): number;
   /** Host hook: this pane owns raw input (e.g. iframe game/editor). */
   isPaneExclusive(paneId: PaneId): boolean;
+  /** Optional runtime world-camera bridge used by Alt+middle pan gestures. */
+  getCanvasCamera?(): CanvasCamera;
+  setCanvasCamera?(camera: CanvasCamera): void;
+  cancelCanvasCameraAnimation?(): void;
 }
 
 export interface InteractionConfig {
@@ -124,6 +130,12 @@ export interface InteractionConfig {
   resizeStep?: number;
   /** Primary keyboard modifier for layout shortcuts. Default "Alt". */
   keymapModifier?: "Alt" | "Control" | "Meta";
+  /**
+   * Standalone modifier key that temporarily enables pointer selection/depth
+   * wheel, modifier drag and relative right-button resize. Default `"Alt"`,
+   * `null` disables the whole modifier gesture layer.
+   */
+  modifierKey?: LayoutModifier | null;
   /** Touch/pen long-press delay (ms) before a strip chip starts dragging. Default 320. */
   chipLongPressMs?: number;
   /** Hold delay (ms) on a splitter to toggle extend/resize on release. Default 500. */
@@ -178,6 +190,10 @@ export interface Interactions {
   setDragBackend(kind: DragBackendKind): void;
   /** Sync backend-specific DOM markers after a render (native draggable attrs). */
   syncAfterRender(): void;
+  /** Configured standalone modifier key (null when disabled). */
+  readonly modifierKey: LayoutModifier | null;
+  /** Update the standalone modifier key at runtime (clears active modifier state). */
+  setModifierKey(key: LayoutModifier | null): void;
 }
 
 export type PaneDropDirection = "top" | "right" | "bottom" | "left";
@@ -209,7 +225,7 @@ export type DropTarget =
       hoist: boolean;
     };
 
-export type DragSource = "pane" | "chip" | "label";
+export type DragSource = "pane" | "chip" | "label" | "mod";
 
 export interface DragSourceInfo {
   source: DragSource;

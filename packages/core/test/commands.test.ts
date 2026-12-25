@@ -5,8 +5,10 @@ import {
   applyCommand,
   applyCommands,
   clampPipeSize,
+  createHistory,
   createLayout,
   currentPane,
+  describeCommand,
   isFocusCommand,
   isRuntimeCommand,
   layerRootPipe,
@@ -21,6 +23,7 @@ import {
   type Layer,
   type LayoutCommand,
   type LayoutDoc,
+  type LayerWindow,
   type LayoutNode,
   type Pane,
   type Pipe,
@@ -696,7 +699,7 @@ describe("layers", () => {
     expect(hideNext.activeLayerId).toBe("l0");
     expect(
       validateCommand(hideNext, { type: "set-layer-visible", layerId: "l0", visible: false }),
-    ).toContain("no visible, non-detached layer");
+    ).toContain("no interactive live layer");
     expect(applyCommand(hideNext, { type: "set-layer-visible", layerId: "l0", visible: false })).toBe(hideNext);
     // Hidden layers keep their own activePaneId and never become active.
     const updated = applyCommand(hideNext, { type: "focus-pane", paneId: "p2" });
@@ -732,7 +735,7 @@ describe("layers", () => {
       ],
     });
     expect(validateCommand(doc, { type: "remove-layer", layerId: "live" })).toContain(
-      "no visible, non-detached layer",
+      "no interactive live layer",
     );
     expect(applyCommand(doc, { type: "remove-layer", layerId: "live" })).toBe(doc);
     const withoutHidden = applyCommand(doc, { type: "remove-layer", layerId: "hidden" });
@@ -860,7 +863,7 @@ describe("invalid commands return the same document", () => {
     expect(validateCommand(extra, { type: "set-layer-detached", layerId: "aux", detached: true })).toBeNull();
     expect(
       validateCommand(doc, { type: "set-layer-detached", layerId: "L", detached: true }),
-    ).toContain("no visible, non-detached layer");
+    ).toContain("no interactive live layer");
   });
 });
 
@@ -1522,4 +1525,343 @@ describe("cross-axis size commands and serialization", () => {
     ).toBe("move-pipe: keepSourcePipe must be boolean");
   });
 
+});
+
+
+describe("layer window commands", () => {
+  test("set-layer-window validates, sets/resizes/clears, no-ops and is undoable", () => {
+    const doc = threeLayerDoc();
+    expect(
+      validateCommand(doc, { type: "set-layer-window", layerId: "missing", window: null }),
+    ).toContain("unknown layer");
+    const invalidWindows: unknown[] = [
+      { width: 0, height: 100 },
+      { width: 100, height: -1 },
+      { width: Number.NaN, height: 100 },
+      { width: 100, height: 100, extra: true },
+      { width: 100, height: 100, state: "normal" },
+      { width: 100 },
+      "bad",
+    ];
+    for (const bad of invalidWindows) {
+      const command: LayoutCommand = {
+        type: "set-layer-window",
+        layerId: "l0",
+        window: bad as LayerWindow,
+      };
+      expect(validateCommand(doc, command)).toContain("window must be a plain object");
+      expect(applyCommand(doc, command)).toBe(doc);
+    }
+
+    const inputWindow = { width: 400, height: 300 };
+    const set = applyCommand(doc, {
+      type: "set-layer-window",
+      layerId: "l0",
+      window: inputWindow,
+    });
+    expect(set.layers[0]!.window).toEqual({ width: 400, height: 300 });
+    expect(set.layers[0]!.window).not.toBe(inputWindow);
+    expect(set.activeLayerId).toBe("l2");
+    expect(validate(set).ok).toBe(true);
+    expect(
+      applyCommand(set, {
+        type: "set-layer-window",
+        layerId: "l0",
+        window: { width: 400, height: 300 },
+      }),
+    ).toBe(set);
+
+    const max = applyCommand(set, {
+      type: "set-layer-window",
+      layerId: "l0",
+      window: { width: 500, height: 310, state: "maximized" },
+    });
+    expect(max.layers[0]!.window).toEqual({
+      width: 500,
+      height: 310,
+      state: "maximized",
+    });
+    expect(max.activeLayerId).toBe("l2");
+    expect(
+      applyCommand(max, {
+        type: "set-layer-window",
+        layerId: "l0",
+        window: { width: 500, height: 310, state: "maximized" },
+      }),
+    ).toBe(max);
+
+    const minimized = applyCommand(max, {
+      type: "set-layer-window",
+      layerId: "l0",
+      window: { width: 500, height: 310, state: "minimized" },
+    });
+    expect(minimized.layers[0]!.window).toEqual({
+      width: 500,
+      height: 310,
+      state: "minimized",
+    });
+    expect(minimized.activeLayerId).toBe("l2");
+    expect(validate(minimized).ok).toBe(true);
+
+    const cleared = applyCommand(minimized, {
+      type: "set-layer-window",
+      layerId: "l0",
+      window: null,
+    });
+    expect("window" in cleared.layers[0]!).toBe(false);
+    expect(cleared.activeLayerId).toBe("l2");
+    expect(
+      applyCommand(cleared, { type: "set-layer-window", layerId: "l0", window: null }),
+    ).toBe(cleared);
+
+    // Moving the layer world keeps the window frame size/state intact.
+    const moved = applyCommand(max, {
+      type: "set-layer-world",
+      layerId: "l0",
+      world: { x: 11, y: -22 },
+    });
+    expect(moved.layers[0]!.window).toEqual(max.layers[0]!.window);
+    expect(moved.layers[0]!.world).toEqual({ x: 11, y: -22 });
+
+    expect(describeCommand({ type: "set-layer-window", layerId: "l0", window: null })).toBe(
+      "set-layer-window l0 default",
+    );
+    expect(
+      describeCommand({
+        type: "set-layer-window",
+        layerId: "l0",
+        window: { width: 400, height: 300 },
+      }),
+    ).toBe("set-layer-window l0 400x300");
+    expect(
+      describeCommand({
+        type: "set-layer-window",
+        layerId: "l0",
+        window: { width: 400, height: 300, state: "minimized" },
+      }),
+    ).toBe("set-layer-window l0 400x300 minimized");
+
+    const history = createHistory(doc);
+    expect(
+      history.apply({
+        type: "set-layer-window",
+        layerId: "l1",
+        window: { width: 420, height: 320 },
+      }),
+    ).toBe(true);
+    expect(history.doc.layers[1]!.window).toEqual({ width: 420, height: 320 });
+    expect(history.undo()).toBe(true);
+    expect(history.doc).toBe(doc);
+    expect(history.redo()).toBe(true);
+    expect(history.doc.layers[1]!.window).toEqual({ width: 420, height: 320 });
+  });
+
+  test("set-layer-window-state transitions, no-ops, active fallback and last-live protection", () => {
+    const doc = threeLayerDoc();
+    expect(
+      validateCommand(doc, { type: "set-layer-window-state", layerId: "missing", state: "normal" }),
+    ).toContain("unknown layer");
+    expect(
+      validateCommand(doc, { type: "set-layer-window-state", layerId: "l0", state: "minimized" }),
+    ).toContain("no window");
+    expect(
+      validateCommand(doc, {
+        type: "set-layer-window-state",
+        layerId: "l0",
+        state: "collapsed" as unknown as "normal",
+      }),
+    ).toContain('state must be "normal" | "minimized" | "maximized"');
+
+    const withWindow = applyCommand(doc, {
+      type: "set-layer-window",
+      layerId: "l0",
+      window: { width: 400, height: 300 },
+    });
+    expect(
+      applyCommand(withWindow, {
+        type: "set-layer-window-state",
+        layerId: "l0",
+        state: "normal",
+      }),
+    ).toBe(withWindow);
+
+    const maximized = applyCommand(withWindow, {
+      type: "set-layer-window-state",
+      layerId: "l0",
+      state: "maximized",
+    });
+    expect(maximized.layers[0]!.window).toEqual({
+      width: 400,
+      height: 300,
+      state: "maximized",
+    });
+    expect(maximized.activeLayerId).toBe("l2");
+    expect(
+      applyCommand(maximized, {
+        type: "set-layer-window-state",
+        layerId: "l0",
+        state: "maximized",
+      }),
+    ).toBe(maximized);
+
+    const normal = applyCommand(maximized, {
+      type: "set-layer-window-state",
+      layerId: "l0",
+      state: "normal",
+    });
+    expect(normal.layers[0]!.window).toEqual({ width: 400, height: 300 });
+    expect("state" in normal.layers[0]!.window!).toBe(false);
+    expect(
+      applyCommand(normal, {
+        type: "set-layer-window-state",
+        layerId: "l0",
+        state: "normal",
+      }),
+    ).toBe(normal);
+
+    // Minimizing the active layer falls back to the topmost remaining interactive live layer.
+    const activeWindow = applyCommand(doc, {
+      type: "set-layer-window",
+      layerId: "l2",
+      window: { width: 300, height: 200 },
+    });
+    const minimized = applyCommand(activeWindow, {
+      type: "set-layer-window-state",
+      layerId: "l2",
+      state: "minimized",
+    });
+    expect(minimized.layers[2]!.window).toEqual({
+      width: 300,
+      height: 200,
+      state: "minimized",
+    });
+    expect(minimized.activeLayerId).toBe("l1");
+    expect(validate(minimized).ok).toBe(true);
+
+    const maxAgain = applyCommand(minimized, {
+      type: "set-layer-window-state",
+      layerId: "l2",
+      state: "maximized",
+    });
+    expect(maxAgain.layers[2]!.window).toEqual({
+      width: 300,
+      height: 200,
+      state: "maximized",
+    });
+    // Restoring/maximizing does not steal active focus.
+    expect(maxAgain.activeLayerId).toBe("l1");
+
+    // The last interactive live layer cannot be minimized into hiding.
+    const single = singlePaneDoc;
+    const singleWindow = applyCommand(single, {
+      type: "set-layer-window",
+      layerId: "L",
+      window: { width: 400, height: 300 },
+    });
+    expect(
+      validateCommand(single, {
+        type: "set-layer-window",
+        layerId: "L",
+        window: { width: 400, height: 300, state: "minimized" },
+      }),
+    ).toContain("no interactive live layer");
+    expect(
+      applyCommand(single, {
+        type: "set-layer-window",
+        layerId: "L",
+        window: { width: 400, height: 300, state: "minimized" },
+      }),
+    ).toBe(single);
+    expect(
+      validateCommand(singleWindow, {
+        type: "set-layer-window-state",
+        layerId: "L",
+        state: "minimized",
+      }),
+    ).toContain("no interactive live layer");
+    expect(
+      applyCommand(singleWindow, {
+        type: "set-layer-window-state",
+        layerId: "L",
+        state: "minimized",
+      }),
+    ).toBe(singleWindow);
+
+    expect(
+      describeCommand({
+        type: "set-layer-window-state",
+        layerId: "l0",
+        state: "minimized",
+      }),
+    ).toBe("set-layer-window-state l0 minimized");
+
+    const history = createHistory(singleWindow);
+    expect(
+      history.apply({
+        type: "set-layer-window-state",
+        layerId: "L",
+        state: "maximized",
+      }),
+    ).toBe(true);
+    expect(history.undo()).toBe(true);
+    expect(history.doc).toBe(singleWindow);
+    expect(history.redo()).toBe(true);
+    expect(history.doc.layers[0]!.window!.state).toBe("maximized");
+  });
+
+  test("insert-layer validates/sanitizes window and minimized window layers do not steal active", () => {
+    const doc = baseDoc();
+    expect(
+      validateCommand(doc, {
+        type: "insert-layer",
+        layer: {
+          id: "win",
+          rootId: "win-root",
+          activePaneId: null,
+          window: { width: 0, height: 10 } as unknown as LayerWindow,
+        },
+        nodes: {
+          "win-root": { kind: "pipe", id: "win-root", flowAxis: "x", children: [] },
+        },
+      }),
+    ).toContain("window must be a plain object");
+
+    const minimized = applyCommand(doc, {
+      type: "insert-layer",
+      layer: {
+        id: "min-win",
+        rootId: "min-root",
+        activePaneId: null,
+        window: { width: 320, height: 240, state: "minimized" },
+      },
+      nodes: {
+        "min-root": { kind: "pipe", id: "min-root", flowAxis: "x", children: ["mp"] },
+        mp: pane("mp"),
+      },
+    });
+    expect(minimized.layers[1]!.window).toEqual({
+      width: 320,
+      height: 240,
+      state: "minimized",
+    });
+    expect(minimized.activeLayerId).toBe("L");
+    expect(validate(minimized).ok).toBe(true);
+
+    const normal = applyCommand(minimized, {
+      type: "insert-layer",
+      layer: {
+        id: "normal-win",
+        rootId: "normal-root",
+        activePaneId: null,
+        window: { width: 500, height: 300 },
+      },
+      nodes: {
+        "normal-root": { kind: "pipe", id: "normal-root", flowAxis: "x", children: ["np"] },
+        np: pane("np"),
+      },
+    });
+    expect(normal.layers[2]!.window).toEqual({ width: 500, height: 300 });
+    expect(normal.activeLayerId).toBe("normal-win");
+    expect(validate(normal).ok).toBe(true);
+  });
 });

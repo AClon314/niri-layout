@@ -14,7 +14,12 @@
  */
 
 import corePackage from "../package.json";
-import { pickDocGlobalFields, sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
+import {
+  pickDocGlobalFields,
+  sanitizeLayerAttributes,
+  sanitizePaneRecord,
+  sanitizePipeRecord,
+} from "./schema.ts";
 
 export {
   LAYOUT_GAP_TOKEN,
@@ -497,6 +502,35 @@ export interface Pipe {
 
 export type LayoutNode = Pipe | Pane;
 
+/** World-space position of a layer on the infinite canvas (default 0,0). */
+export interface LayerWorld {
+  x: number;
+  y: number;
+}
+
+/** Layer pointer routing; `"none"` locks the layer for pointer-through input. */
+export type LayerPointerEvents = "auto" | "none";
+
+/** Window display state: omitted = normal, `"maximized"` fills viewport, `"minimized"` hidden. */
+export type LayerWindowState = "minimized" | "maximized";
+
+/**
+ * Window geometry of a first-class window layer. `width`/`height` are the
+ * restored frame size in world pixels; position remains `Layer.world`.
+ * Omitting `Layer.window` keeps the layer as a full-canvas/viewport layer.
+ */
+export interface LayerWindow {
+  /** Normal (restored) window frame width in world px, positive finite. */
+  width: number;
+  /** Normal (restored) window frame height in world px, positive finite. */
+  height: number;
+  /** Omitted = normal. `"maximized"` fills the viewport; `"minimized"` is hidden. */
+  state?: LayerWindowState;
+}
+
+export const DEFAULT_LAYER_OPACITY = 1;
+export const DEFAULT_LAYER_POINTER_EVENTS: LayerPointerEvents = "auto";
+
 /** One niri workspace instance in the z stack (array order = bottom → top). */
 export interface Layer {
   id: LayerId;
@@ -516,6 +550,142 @@ export interface Layer {
    * The main renderer hides detached layers; the pop-out renders only its own.
    */
   detached?: boolean;
+  /** Human-readable layer name (trimmed non-empty); omitted = display id. */
+  name?: string;
+  /** Layer opacity in 0..1 (omitted = 1). */
+  opacity?: number;
+  /**
+   * Pointer routing mode (omitted = "auto"). `"none"` makes the layer
+   * pointer-through / locked: it receives no input and is not interactive.
+   */
+  pointerEvents?: LayerPointerEvents;
+  /** World-space frame origin on the infinite canvas (omitted = 0,0). */
+  world?: LayerWorld;
+  /**
+   * Present when the layer is a window layer: normal frame size in world px
+   * plus optional minimized/maximized state. Omitted = full viewport layer.
+   */
+  window?: LayerWindow;
+}
+
+/** True for a finite opacity in [0, 1]. */
+export function isLayerOpacity(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+export function isLayerPointerEvents(value: unknown): value is LayerPointerEvents {
+  return value === "auto" || value === "none";
+}
+
+/** True for a trimmed non-empty layer name string. */
+export function isLayerName(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Strict LayerWorld validation: plain object containing only finite `x`/`y`
+ * numbers (no extra keys, no prototype-pollution keys, no inherited values).
+ */
+export function isLayerWorld(value: unknown): value is LayerWorld {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "x" && key !== "y") return false;
+  }
+  if (
+    !Object.prototype.hasOwnProperty.call(record, "x") ||
+    !Object.prototype.hasOwnProperty.call(record, "y")
+  ) {
+    return false;
+  }
+  return (
+    typeof record.x === "number" &&
+    Number.isFinite(record.x) &&
+    typeof record.y === "number" &&
+    Number.isFinite(record.y)
+  );
+}
+
+/**
+ * Strict LayerWindow validation: plain object with only `width`/`height`
+ * (positive finite numbers) and optional `state` (`"minimized" | "maximized"`),
+ * no extra keys, no prototype-pollution keys and no inherited values.
+ */
+export function isLayerWindow(value: unknown): value is LayerWindow {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "width" && key !== "height" && key !== "state") return false;
+  }
+  if (
+    !Object.prototype.hasOwnProperty.call(record, "width") ||
+    !Object.prototype.hasOwnProperty.call(record, "height")
+  ) {
+    return false;
+  }
+  if (
+    typeof record.width !== "number" ||
+    !Number.isFinite(record.width) ||
+    record.width <= 0 ||
+    typeof record.height !== "number" ||
+    !Number.isFinite(record.height) ||
+    record.height <= 0
+  ) {
+    return false;
+  }
+  if (Object.prototype.hasOwnProperty.call(record, "state")) {
+    return record.state === "minimized" || record.state === "maximized";
+  }
+  return true;
+}
+
+/** Resolve layer window; returns a fresh copy or `null` for omitted/invalid. */
+export function resolveLayerWindow(layer: Pick<Layer, "window">): LayerWindow | null {
+  const value = layer?.window;
+  if (!isLayerWindow(value)) return null;
+  return value.state === undefined
+    ? { width: value.width, height: value.height }
+    : { width: value.width, height: value.height, state: value.state };
+}
+
+/** True when the layer has a valid window in the minimized state. */
+export function isLayerWindowMinimized(layer: Pick<Layer, "window">): boolean {
+  const value = layer?.window;
+  return isLayerWindow(value) && value.state === "minimized";
+}
+
+/** True when the layer has a valid window in the maximized state. */
+export function isLayerWindowMaximized(layer: Pick<Layer, "window">): boolean {
+  const value = layer?.window;
+  return isLayerWindow(value) && value.state === "maximized";
+}
+
+/** Resolve layer opacity with default 1 for omitted/invalid values. */
+export function resolveLayerOpacity(layer: Pick<Layer, "opacity">): number {
+  const value = layer?.opacity;
+  return isLayerOpacity(value) ? value : DEFAULT_LAYER_OPACITY;
+}
+
+/** Resolve layer pointer mode with default `"auto"`. */
+export function resolveLayerPointerEvents(
+  layer: Pick<Layer, "pointerEvents">,
+): LayerPointerEvents {
+  return layer?.pointerEvents === "none" ? "none" : DEFAULT_LAYER_POINTER_EVENTS;
+}
+
+/** Resolve layer world origin; always returns a fresh object with finite x/y. */
+export function resolveLayerWorld(layer: Pick<Layer, "world">): LayerWorld {
+  const world = layer?.world;
+  if (typeof world !== "object" || world === null) return { x: 0, y: 0 };
+  const x =
+    typeof world.x === "number" && Number.isFinite(world.x) ? world.x : 0;
+  const y =
+    typeof world.y === "number" && Number.isFinite(world.y) ? world.y : 0;
+  return { x, y };
 }
 
 /** True unless a layer is explicitly hidden from the main layout stack. */
@@ -523,22 +693,35 @@ export function isLayerVisible(layer: Layer): boolean {
   return layer.visible !== false;
 }
 
-/** A layer that is both visible in the main stack and not detached. */
+/**
+ * A layer that is visible in the main stack, not detached and not a minimized
+ * window. Minimized windows are excluded from canvas bounds, focus and active.
+ */
 export function isLayerLive(layer: Layer): boolean {
-  return isLayerVisible(layer) && layer.detached !== true;
+  return isLayerVisible(layer) && layer.detached !== true && !isLayerWindowMinimized(layer);
+}
+
+/** A live layer whose pointerEvents is not `"none"` (can receive input). */
+export function isLayerInteractive(layer: Layer): boolean {
+  return isLayerLive(layer) && resolveLayerPointerEvents(layer) !== "none";
 }
 
 /**
- * Resolve a valid live active layer id: keep `preferred` when it names a live
- * layer, otherwise pick the topmost (last) live layer, or `preferred`/last
- * layer if no live layer exists in malformed input.
+ * Resolve a valid interactive live active layer id: keep `preferred` when it
+ * names an interactive live layer, otherwise pick the topmost interactive live
+ * layer. Malformed input with no interactive layer falls back to the topmost
+ * live layer, or `preferred`/last layer.
  */
-export function liveActiveLayerId(
+export function interactiveActiveLayerId(
   layers: readonly Layer[],
   preferred: LayerId,
 ): LayerId {
   const current = layers.find((layer) => layer.id === preferred);
-  if (current && isLayerLive(current)) return preferred;
+  if (current && isLayerInteractive(current)) return preferred;
+  for (let index = layers.length - 1; index >= 0; index -= 1) {
+    const layer = layers[index];
+    if (layer && isLayerInteractive(layer)) return layer.id;
+  }
   for (let index = layers.length - 1; index >= 0; index -= 1) {
     const layer = layers[index];
     if (layer && isLayerLive(layer)) return layer.id;
@@ -547,22 +730,52 @@ export function liveActiveLayerId(
 }
 
 /**
- * Make sure a document has at least one live layer. When every layer is hidden
- * or detached, the topmost non-detached layer loses `visible:false`; if all
- * layers are detached, the topmost one also loses `detached`. Mutates copies
- * produced by construction/repair only.
+ * Historical name kept for compatibility: active-layer resolution now always
+ * targets an interactive live layer (pointerEvents none layers never win).
  */
-export function ensureLiveLayer(layers: Layer[]): void {
-  if (layers.some(isLayerLive)) return;
+export function liveActiveLayerId(
+  layers: readonly Layer[],
+  preferred: LayerId,
+): LayerId {
+  return interactiveActiveLayerId(layers, preferred);
+}
+
+/**
+ * Make sure a document has at least one interactive live layer. When every
+ * live layer is pointer-through, the topmost one loses `pointerEvents`. When
+ * every layer is hidden/detached/minimized, the topmost layer loses
+ * `visible`/`detached`/`pointerEvents` and a minimized window state becomes
+ * normal (preserving valid `width`/`height`). Mutates copies produced by
+ * construction/repair only.
+ */
+export function ensureInteractiveLiveLayer(layers: Layer[]): void {
+  if (layers.some(isLayerInteractive)) return;
+  for (let index = layers.length - 1; index >= 0; index -= 1) {
+    const layer = layers[index];
+    if (!layer || !isLayerLive(layer)) continue;
+    const next: Layer = { ...layer };
+    delete next.pointerEvents;
+    layers[index] = next;
+    if (isLayerInteractive(next)) return;
+  }
   for (let index = layers.length - 1; index >= 0; index -= 1) {
     const layer = layers[index];
     if (!layer) continue;
     const next: Layer = { ...layer };
     delete next.visible;
     delete next.detached;
+    delete next.pointerEvents;
+    if (isLayerWindow(next.window) && next.window.state === "minimized") {
+      next.window = { width: next.window.width, height: next.window.height };
+    }
     layers[index] = next;
-    return;
+    if (isLayerInteractive(next)) return;
   }
+}
+
+/** Historical alias ensuring the upgraded interactive live-layer invariant. */
+export function ensureLiveLayer(layers: Layer[]): void {
+  ensureInteractiveLiveLayer(layers);
 }
 
 /** The complete serializable layout state. */
@@ -643,8 +856,18 @@ export interface LayerInput {
   root: PipeInput;
   activePaneId?: PaneId | null;
   /** Omitted = true; false hides the layer in the main stack. */
-  visible?: boolean;
-  detached?: boolean;
+  visible?: boolean | undefined;
+  detached?: boolean | undefined;
+  /** Omitted/empty = display id. */
+  name?: string | undefined;
+  /** Omitted/1 = default opacity. */
+  opacity?: number | undefined;
+  /** Omitted/"auto" = default pointer routing. */
+  pointerEvents?: LayerPointerEvents | undefined;
+  /** Omitted/(0,0) = default world origin. */
+  world?: LayerWorld | undefined;
+  /** Omitted = full viewport layer; otherwise window frame size/state. */
+  window?: LayerWindow | undefined;
 }
 
 export interface CreateLayoutInput {
@@ -830,9 +1053,10 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       requested && nodes[requested]?.kind === "pane"
         ? requested
         : firstPaneInSubtree({ version: LAYOUT_VERSION, layers: [], nodes, activeLayerId: "" }, rootId);
-    const layer: Layer = { id: layerId, rootId, activePaneId: active };
-    if (layerInput.visible === false) layer.visible = false;
-    if (layerInput.detached) layer.detached = true;
+    const layer = sanitizeLayerAttributes(
+      { id: layerId, rootId, activePaneId: active },
+      layerInput as unknown as Record<string, unknown>,
+    );
     layers.push(layer);
   }
 
@@ -849,13 +1073,13 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
     if (pipe && pipe.kind === "pipe") pipe.label = nextPipeLabel(nodes);
   }
 
-  ensureLiveLayer(layers);
+  ensureInteractiveLiveLayer(layers);
   const preferred = input.activeLayerId;
   const requestedActive =
     preferred && layers.some((layer) => layer.id === preferred)
       ? preferred
       : (layers.at(-1)?.id ?? "layer1");
-  const activeLayerId = liveActiveLayerId(layers, requestedActive);
+  const activeLayerId = interactiveActiveLayerId(layers, requestedActive);
 
   return {
     version: LAYOUT_VERSION,

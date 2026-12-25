@@ -43,4 +43,5 @@ export type {
   PipeInfo,
   LayerInfo,
   ShellPipePatch,
+  ShellLayerPatch,
 } from "./types.ts";

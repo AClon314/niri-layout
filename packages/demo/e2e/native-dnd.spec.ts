@@ -11,7 +11,7 @@ import {
  * toolbar/doc JSON/undo/persistence, real mouse same-window native drag,
  * synthetic cross-window branch copy/invalid payloads, same-window move
  * (no copy), pop-out -> main move + autoCloseEmpty, iframe shield/drop and
- * same-origin popout/floating synchronization from the owning LayoutDoc.
+ * same-origin popout/window-layer synchronization from the owning LayoutDoc.
  */
 
 const NATIVE_MIME = "application/x-niri-layout+branch+json";
@@ -914,7 +914,7 @@ test("invalid, unknown and oversized native payloads are rejected without touchi
   await dispatchNativeDrop(page, '.nl-pane[data-pane-id="source"]', null, {
     rawJson: "{not valid json",
   });
-  await expect(page.locator('.nl-root [role="status"]')).toContainText("Drop ignored");
+  await expect(page.locator(".nl-root .nl-live-region")).toContainText("Drop ignored");
   // Wrong envelope, unknown node fields and an oversized payload are rejected.
   await dispatchNativeDrop(page, '.nl-pane[data-pane-id="source"]', null, {
     rawJson: JSON.stringify({
@@ -1011,7 +1011,7 @@ test("native drag over an iframe pane is shielded and drops into the layout", as
   expect(nodesAfter).toContain("source");
 });
 
-test("dragBackend stays an independent doc field per tab and syncs popout/floating layouts without localStorage", async ({
+test("dragBackend stays an independent doc field per tab and syncs popout and window layers without localStorage", async ({
   page,
   context,
 }) => {
@@ -1051,42 +1051,54 @@ test("dragBackend stays an independent doc field per tab and syncs popout/floati
   await popup.close();
   await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toBeVisible();
 
-  // Existing floating mini layouts follow doc updates; newly mounted ones start
-  // from the current doc preference.
-  await mainButton.click(); // auto → pointer (Android still pointer)
+  // Window layers live inside the same .nl-root, so the doc dragBackend field
+  // applies automatically to every window without a separate nested mount.
+  await mainButton.click(); // auto → pointer
   await mainButton.click(); // pointer → native
   await expect(mainButton).toHaveText("Drag: Native DnD");
   expect(await page.evaluate(() => window.__niriDemo.toggleFloating())).toBe(true);
-  await expect(page.locator(".nl-floating-window .nl-root")).toHaveCount(1);
-  await expect(page.locator(".nl-floating-window .nl-root")).toHaveAttribute(
-    "data-drag-backend",
-    "native",
-  );
+  const windowLayers = page.locator('.nl-layer[data-layer-window="true"]');
+  await expect(windowLayers).toHaveCount(1);
+  await expect(page.locator(".nl-root")).toHaveCount(1);
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
+  expect(
+    await page.evaluate(() => {
+      const mainRoot = document.querySelector(".nl-root")!;
+      const win = document.querySelector(".nl-layer[data-layer-window='true']")!;
+      return {
+        inSameRoot: win.closest(".nl-root") === mainRoot,
+        nestedRoots: win.querySelectorAll(".nl-root").length,
+        backend: mainRoot.getAttribute("data-drag-backend"),
+      };
+    }),
+  ).toEqual({ inSameRoot: true, nestedRoots: 0, backend: "native" });
   await mainButton.click(); // native → auto (pointer)
-  await expect(page.locator(".nl-floating-window .nl-root")).toHaveAttribute(
-    "data-drag-backend",
-    "pointer",
-  );
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
+  await expect(windowLayers).toHaveCount(1);
   await mainButton.click(); // auto → pointer
   await mainButton.click(); // pointer → native
-  await expect(page.locator(".nl-floating-window .nl-root")).toHaveAttribute(
-    "data-drag-backend",
-    "native",
-  );
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
   expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
-  await expect(page.locator(".nl-floating-window .nl-root")).toHaveCount(2);
-  const floatingRoots = page.locator(".nl-floating-window .nl-root");
-  await expect(floatingRoots.nth(0)).toHaveAttribute("data-drag-backend", "native");
-  await expect(floatingRoots.nth(1)).toHaveAttribute("data-drag-backend", "native");
+  await expect(windowLayers).toHaveCount(2);
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
+  await expect(page.locator(".nl-root")).toHaveCount(1);
   await mainButton.click(); // native → auto (pointer)
-  await expect(floatingRoots.nth(0)).toHaveAttribute("data-drag-backend", "pointer");
-  await expect(floatingRoots.nth(1)).toHaveAttribute("data-drag-backend", "pointer");
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
+  await expect(windowLayers).toHaveCount(2);
+  expect(
+    await page.evaluate(() => {
+      const mainRoot = document.querySelector(".nl-root")!;
+      return Array.from(
+        document.querySelectorAll<HTMLElement>(".nl-layer[data-layer-window='true']"),
+      ).every((win) => win.closest(".nl-root") === mainRoot && win.querySelectorAll(".nl-root").length === 0);
+    }),
+  ).toBe(true);
   expect(await page.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   expect(await second.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   await second.close();
 });
 
-test("native drop into floating mini avoids main-document import id collisions", async ({
+test("native drop into a window layer avoids main-document import id collisions", async ({
   page,
 }) => {
   await open(page);
@@ -1100,18 +1112,28 @@ test("native drop into floating mini avoids main-document import id collisions",
   await expect
     .poll(async () => (await snapshot(page)).nodeIds)
     .toContain("import-pane-1");
-  // Float a different pane whose slice cannot see the main layer's import-pane-1.
+  // Float source into a window layer; main doc still owns import-pane-1 in
+  // the remaining workbench pipe-source slice.
   expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
-  const floatingTarget = page.locator('.nl-floating-window .nl-pane[data-pane-id="source"]');
-  await expect(floatingTarget).toBeVisible();
-  await expect(page.locator(".nl-floating-window .nl-root")).toHaveAttribute(
-    "data-drag-backend",
-    "native",
-  );
+  const windowLayer = page.locator('.nl-layer[data-layer-window="true"]');
+  await expect(windowLayer).toHaveCount(1);
+  await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
+  const windowTarget = windowLayer.locator('.nl-pane[data-pane-id="source"]');
+  await expect(windowTarget).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const win = document.querySelector(".nl-layer[data-layer-window='true']")!;
+      return {
+        rootCount: document.querySelectorAll(".nl-root").length,
+        nestedRoots: win.querySelectorAll(".nl-root").length,
+        backend: document.querySelector(".nl-root")!.getAttribute("data-drag-backend"),
+      };
+    }),
+  ).toEqual({ rootCount: 1, nestedRoots: 0, backend: "native" });
   const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
   await dispatchNativeDrop(
     page,
-    '.nl-floating-window .nl-pane[data-pane-id="source"]',
+    '.nl-layer[data-layer-window="true"] .nl-pane[data-pane-id="source"]',
     payload,
   );
   await expect
@@ -1125,8 +1147,12 @@ test("native drop into floating mini avoids main-document import id collisions",
     entriesBefore + 1,
   );
   await expect(
-    page.locator('.nl-floating-window .nl-pane[data-pane-id="import-pane-2"]'),
+    windowLayer.locator('.nl-pane[data-pane-id="import-pane-2"]'),
   ).toBeVisible();
+  // The main-document import stays in workbench; only the new copy is in the window.
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="import-pane-2"]'),
+  ).toHaveCount(0);
 });
 
 test("native drop into a pop-out window avoids main-document import id collisions", async ({

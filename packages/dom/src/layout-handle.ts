@@ -1,7 +1,10 @@
 import type {
+  CanvasBounds,
+  CanvasCamera,
   LayerId,
   LayoutDoc,
   LayoutGeometry,
+  LayoutModifier,
   LayoutOptions,
   NodeId,
   PaneId,
@@ -29,6 +32,12 @@ export interface CameraAnimationOptions {
   enabled: boolean;
   duration: number;
   easing: string;
+}
+
+/** Options for runtime infinite-canvas camera moves. */
+export interface CanvasCameraOptions {
+  /** Animate the camera with rAF when motion is enabled (default false). */
+  animate?: boolean;
 }
 
 /** Document, geometry, measurement and subscription surface. */
@@ -74,6 +83,10 @@ export interface LayoutControlsHandle {
   /** Switch drag backend (pointer default; native HTML5 DnD for mouse). */
   setDragBackend(kind: DragBackendKind): void;
   readonly dragBackend: DragBackendKind;
+  /** Configured standalone modifier gesture key (null when disabled). */
+  readonly modifierKey: LayoutModifier | null;
+  /** Update the standalone modifier key at runtime (clears active modifier state). */
+  setModifierKey(key: LayoutModifier | null): void;
   /** Runtime exclusive input mode: layout shortcuts/gestures yield to the active pane. */
   setInputExclusive(enabled: boolean): void;
   toggleInputExclusive(): void;
@@ -107,6 +120,16 @@ export interface LayoutControlsHandle {
    * `by: "api"`, `camera: "none"` (preserve scroll), DOM focus + `focus-pane` on.
    */
   activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
+  /** Runtime infinite-canvas camera (world top-left at the viewport origin). */
+  getCamera(): CanvasCamera;
+  setCamera(camera: CanvasCamera, options?: CanvasCameraOptions): void;
+  panCamera(deltaX: number, deltaY: number, options?: CanvasCameraOptions): void;
+  /** Center the live-layer canvas bbox in the viewport (clamped); 0,0 when empty. */
+  fitCamera(options?: CanvasCameraOptions): void;
+  /** Reveal a live visible layer's viewport frame if it is not fully in view. */
+  revealLayer(layerId: LayerId, options?: CanvasCameraOptions): void;
+  /** Current live-layer world bounds (copy), or null when there are no live layers. */
+  getCanvasBounds(): CanvasBounds | null;
 }
 
 /** Built-in pipe settings and runtime fill/expand overlays. */

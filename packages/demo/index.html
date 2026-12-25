@@ -25,15 +25,10 @@
       <main id="stage">
         <div id="layout" aria-label="Scrolling pane layout"></div>
 
-        <div id="layers" class="layers-panel" aria-label="Layer stack">
-          <h2><span>z stack</span><span>top ↓</span></h2>
-          <div id="layer-list" class="layer-list" role="group" aria-label="Layers"></div>
-          <div class="layer-actions">
-            <button id="overlay-toggle" class="btn" type="button" title="Animate the overlay layer (O)">
-              Show overlay
-            </button>
-          </div>
-          <p class="layers-note">Only the active layer receives input; detached layers live in a pop-out surface and are hidden here.</p>
+        <div id="window-dock" class="window-dock" hidden></div>
+
+        <div id="layers" class="layers-panel" data-layers-panel="true" hidden aria-label="Layers">
+          <div id="layer-list" class="layer-list" role="list" aria-label="Layers"></div>
         </div>
 
         <div id="empty-hint" class="empty-hint" hidden>

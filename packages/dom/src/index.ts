@@ -31,6 +31,7 @@ export type {
 } from "./mount-options.ts";
 export type {
   CameraAnimationOptions,
+  CanvasCameraOptions,
   FillMode,
   FillState,
   LayoutControlsHandle,
@@ -40,6 +41,7 @@ export type {
   LayoutOverlaysHandle,
   PresentationMode,
 } from "./layout-handle.ts";
+export type { CanvasBounds, CanvasCamera, LayoutModifier } from "@niri-layout/core";
 export {
   createPaneTypeRegistry,
   type PaneTypeDefinition,
@@ -79,6 +81,7 @@ export type {
   NativeDragOrigin,
 } from "./pointer.ts";
 export {
+  DEFAULT_MODIFIER_KEY,
   normalizeDragBackend,
   resolveEffectiveDragBackend,
 } from "./pointer.ts";

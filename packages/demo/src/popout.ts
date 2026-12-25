@@ -47,6 +47,7 @@ import {
 } from "./layoutDoc.ts";
 import { createDemoPaneHooks } from "./demoHooks.ts";
 import { createAppI18n, loadLocale, syncDocumentLocale } from "./i18n.ts";
+import { MODIFIER_STORAGE_KEY, loadModifierPreference } from "./modifier.ts";
 
 const root = document.getElementById("root");
 if (!(root instanceof HTMLElement)) throw new Error("popout: missing #root");
@@ -241,11 +242,22 @@ function renamePipe(pipeId: NodeId): void {
   postCommand({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: label }] });
 }
 
+let modifierPreference = loadModifierPreference();
+
 const interaction = {
   dragThreshold: 4,
   dragSource: "header" as const,
   resizeStep: 40,
+  modifierKey: modifierPreference,
 };
+
+// Main window is the preference owner (localStorage + storage event); keep an
+// already-open pop-out window/tab handle in sync without reloading it.
+window.addEventListener("storage", (event) => {
+  if (event.key !== MODIFIER_STORAGE_KEY && event.key !== null) return;
+  modifierPreference = loadModifierPreference();
+  handle?.controls.setModifierKey(modifierPreference);
+});
 
 mountPopoutPage(root, {
   geometry: { bounds: DEMO_BOUNDS },
@@ -269,5 +281,6 @@ mountPopoutPage(root, {
   },
   onHandle(next) {
     handle = next;
+    handle.controls.setModifierKey(modifierPreference);
   },
 });

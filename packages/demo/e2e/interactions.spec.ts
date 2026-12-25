@@ -716,7 +716,7 @@ test("drag-out PiP treats a pending async request as handled and mounts after de
       value: (opts: { width: number; height: number }) => {
         const pending = original(opts);
         return new Promise<Window>((resolve, reject) => {
-          window.setTimeout(() => pending.then(resolve, reject), 180);
+          window.setTimeout(() => pending.then(resolve, reject), 1000);
         });
       },
     });

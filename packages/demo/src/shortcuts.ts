@@ -34,6 +34,10 @@ export interface ShortcutManager {
   conflicts(): ShortcutConflict[];
   onChange(listener: () => void): () => void;
   exportOverrides(): Record<string, string[]>;
+  /** Full effective key map (defaults + overrides + cleared empty arrays), copied. */
+  exportKeys(): Record<string, string[]>;
+  /** Replace all known actions from an imported effective map in one save/emit. */
+  replaceAll(keys: Record<string, unknown>): void;
 }
 
 const STORAGE_KEY = "niri-layout-demo/shortcuts";
@@ -81,6 +85,14 @@ export function normalizeCombo(input: string): string {
   return out.join("+");
 }
 
+/** Accept a plain object (not null/array) as an imported shortcut map. */
+export function parseShortcutSettings(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
+  return value as Record<string, unknown>;
+}
+
 export function comboFromEvent(event: KeyboardEvent): string {
   const key = normalizeKey(event.key);
   if (!key || key === "Dead" || key === "Unidentified") return "";
@@ -119,6 +131,10 @@ export function createShortcutManager(definitions: readonly ShortcutDefinition[]
     });
   }
   const listeners = new Set<() => void>();
+
+  function resetRecord(record: ShortcutRecord): void {
+    record.keys = record.defaultKeys.map(normalizeCombo).filter(Boolean);
+  }
 
   function load(): void {
     try {
@@ -185,11 +201,9 @@ export function createShortcutManager(definitions: readonly ShortcutDefinition[]
       if (id) {
         const record = records.get(id);
         if (!record) return;
-        record.keys = record.defaultKeys.map(normalizeCombo).filter(Boolean);
+        resetRecord(record);
       } else {
-        for (const record of records.values()) {
-          record.keys = record.defaultKeys.map(normalizeCombo).filter(Boolean);
-        }
+        for (const record of records.values()) resetRecord(record);
       }
       save();
       emit();
@@ -231,6 +245,28 @@ export function createShortcutManager(definitions: readonly ShortcutDefinition[]
         }
       }
       return overrides;
+    },
+    exportKeys() {
+      const keys: Record<string, string[]> = {};
+      for (const record of records.values()) {
+        keys[record.id] = [...record.keys];
+      }
+      return keys;
+    },
+    replaceAll(keys) {
+      for (const record of records.values()) {
+        const value = Object.prototype.hasOwnProperty.call(keys, record.id) ? keys[record.id] : undefined;
+        if (Array.isArray(value)) {
+          record.keys = value
+            .filter((item): item is string => typeof item === "string")
+            .map(normalizeCombo)
+            .filter(Boolean);
+        } else {
+          resetRecord(record);
+        }
+      }
+      save();
+      emit();
     },
   };
 }

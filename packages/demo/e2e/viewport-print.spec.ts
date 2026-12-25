@@ -51,6 +51,13 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
 }) => {
   await open(page);
   await focusPane(page, "source");
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("graph"))).toBe(true);
+  const windowLayerId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.window !== undefined)!.id;
+  });
+  // Keep workbench/source active while the window layer stays mounted.
+  await focusPane(page, "source");
   const settings = await openRootSettings(page);
   // Make the embedded settings body scrollable and scroll it.
   await settings.locator('[data-settings-embed-tab="keys"]').click();
@@ -61,18 +68,17 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
   });
   const settingsScroll = await settingsBody.evaluate((el) => el.scrollTop);
   expect(settingsScroll).toBeGreaterThan(0);
-  await page.evaluate(() => window.__niriDemo.runAction("floating-windows"));
-  expect(await page.evaluate(() => window.__niriDemo.floatingOpen())).toBe(true);
 
-  const before = await page.evaluate(() => {
+  const before = await page.evaluate((windowId) => {
     const root = document.querySelector<HTMLElement>("#layout")!;
     const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
     const settingsEl = document.querySelector<HTMLElement>(
       '.nl-pipe[data-node-id="root"] > .nl-pipe-settings',
     )!;
+    const windowEl = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${windowId}"]`)!;
     const demo = window.__niriDemo;
     const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
-    (window as unknown as { __fpNodes: unknown }).__fpNodes = { pane, settingsEl };
+    (window as unknown as { __fpNodes: unknown }).__fpNodes = { pane, settingsEl, windowEl, windowId };
     const rect = root.getBoundingClientRect();
     return {
       activePaneId: layer.activePaneId,
@@ -80,8 +86,9 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
       height: rect.height,
       left: rect.left,
       top: rect.top,
+      windowCount: demo.doc().layers.filter((item) => item.window !== undefined).length,
     };
-  });
+  }, windowLayerId);
 
   // Ancestor transform/contain/overflow must not clip or shift the top-layer root.
   await page.evaluate(() => {
@@ -104,9 +111,16 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
     const rect = root.getBoundingClientRect();
     const demo = window.__niriDemo;
     const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
-    const nodes = (window as unknown as { __fpNodes: { pane: Element; settingsEl: Element } }).__fpNodes;
+    const nodes = (
+      window as unknown as {
+        __fpNodes: { pane: Element; settingsEl: Element; windowEl: Element; windowId: string };
+      }
+    ).__fpNodes;
     const settingsBody = document.querySelector<HTMLElement>(
       '.nl-pipe[data-node-id="root"] > .nl-pipe-settings .nl-pipe-settings-pipe > .nl-pipe-body',
+    );
+    const windowEl = document.querySelector<HTMLElement>(
+      `.nl-layer[data-layer-id="${nodes.windowId}"]`,
     );
     return {
       position: style.position,
@@ -124,7 +138,9 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
       settingsSame: nodes.settingsEl === document.querySelector('.nl-pipe[data-node-id="root"] > .nl-pipe-settings'),
       settingsVisible: getComputedStyle(nodes.settingsEl).display !== "none",
       settingsScrollTop: settingsBody?.scrollTop ?? -1,
-      floatingOpen: demo.floatingOpen(),
+      windowSame: nodes.windowEl === windowEl,
+      windowCount: demo.doc().layers.filter((item) => item.window !== undefined).length,
+      windowVisible: windowEl ? getComputedStyle(windowEl).visibility !== "hidden" : false,
     };
   });
   expect(expanded).toMatchObject({
@@ -137,15 +153,18 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
     settingsSame: true,
     settingsVisible: true,
     settingsScrollTop: settingsScroll,
-    floatingOpen: true,
+    windowSame: true,
+    windowCount: before.windowCount,
+    windowVisible: true,
   });
+  expect(expanded.windowCount).toBe(1);
   expect(Math.abs(expanded.left)).toBeLessThan(1);
   expect(Math.abs(expanded.top)).toBeLessThan(1);
   expect(Math.abs(expanded.width - expanded.viewportWidth)).toBeLessThan(1);
   expect(Math.abs(expanded.height - expanded.viewportHeight)).toBeLessThan(1);
 
   // Leaving full-page restores the embedded frame (still under the wrapper
-  // transform, so compare dimensions) and keeps active pane/settings/floating.
+  // transform, so compare dimensions) and keeps active pane/settings/window.
   await setFullPage(page, false);
   await expect(page.locator("#layout")).not.toHaveAttribute("data-full-page");
   expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
@@ -156,7 +175,14 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
     const rect = root.getBoundingClientRect();
     const demo = window.__niriDemo;
     const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
-    const nodes = (window as unknown as { __fpNodes: { pane: Element; settingsEl: Element } }).__fpNodes;
+    const nodes = (
+      window as unknown as {
+        __fpNodes: { pane: Element; settingsEl: Element; windowEl: Element; windowId: string };
+      }
+    ).__fpNodes;
+    const windowEl = document.querySelector<HTMLElement>(
+      `.nl-layer[data-layer-id="${nodes.windowId}"]`,
+    );
     return {
       position: style.position,
       overflow: style.overflow,
@@ -165,7 +191,8 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
       activePaneId: layer.activePaneId,
       paneSame: nodes.pane === document.querySelector('.nl-pane[data-pane-id="source"]'),
       settingsVisible: getComputedStyle(nodes.settingsEl).display !== "none",
-      floatingOpen: demo.floatingOpen(),
+      windowSame: nodes.windowEl === windowEl,
+      windowCount: demo.doc().layers.filter((item) => item.window !== undefined).length,
     };
   });
   expect(restored.position).toBe("relative");
@@ -176,7 +203,8 @@ test("fullPage uses top-layer popover, escapes clipping ancestors and restores e
     activePaneId: "source",
     paneSame: true,
     settingsVisible: true,
-    floatingOpen: true,
+    windowSame: true,
+    windowCount: before.windowCount,
   });
 
   // Restore page wrapper before checking exact embedded coordinates.
@@ -222,19 +250,68 @@ test("document presentation is a read-only flowing projection that preserves DOM
   await page.locator("#add-count-button").click();
   await expect(page.locator('.nl-pane[data-pane-type="iframe"] iframe')).toHaveCount(1);
   await page.waitForTimeout(150);
-  await openRootSettings(page);
-  await page.evaluate(() => window.__niriDemo.runAction("floating-windows"));
 
+  // Window layer 1: graph, minimized so it must stay hidden in projection.
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("graph"))).toBe(true);
+  const minimizedWindowId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.window !== undefined)!.id;
+  });
+  await page.evaluate((id) => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-layer-window-state", layerId: id, state: "minimized" });
+    demo.handle.layout.update(demo.history.doc);
+  }, minimizedWindowId);
+  // Window layer 2: source, active and rendered as document flow.
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
+  const activeWindowId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.window?.state === undefined && layer.activePaneId === "source")!.id;
+  });
+  // Give the active window layer's source pane tall content so the document
+  // projection spans more than one viewport and scrolls naturally.
+  await page.evaluate(() => {
+    const content = document.querySelector<HTMLElement>(
+      '.nl-pane[data-pane-id="source"] .nl-pane-content',
+    )!;
+    const filler = document.createElement("div");
+    filler.id = "doc-flow-filler";
+    for (let index = 0; index < 48; index += 1) {
+      const line = document.createElement("p");
+      line.textContent = `DOC-FLOW-${String(index).padStart(2, "0")} · long projection content line`;
+      line.style.margin = "0 0 8px";
+      line.style.lineHeight = "20px";
+      filler.appendChild(line);
+    }
+    content.appendChild(filler);
+  });
   await focusPane(page, "source");
-  const before = await page.evaluate(() => {
+  await page.evaluate(() => window.__niriDemo.handle.overlays.openPipeSettings("root"));
+  await page.keyboard.press("Alt+Shift+L");
+  await expect(page.locator("#layers")).toBeVisible();
+  await expect(page.locator("#window-dock")).toBeVisible();
+
+  const before = await page.evaluate(({ activeId, minimizedId }) => {
     const demo = window.__niriDemo;
     const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
     const root = document.querySelector<HTMLElement>("#layout")!;
     const iframe = document.querySelector<HTMLIFrameElement>('.nl-pane[data-pane-type="iframe"] iframe')!;
     const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
-    (window as unknown as { __presNodes: unknown }).__presNodes = { iframe, pane };
+    const windowEl = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${activeId}"]`)!;
+    (window as unknown as { __presNodes: unknown }).__presNodes = {
+      iframe,
+      pane,
+      windowEl,
+      activeId,
+      minimizedId,
+    };
     return {
       activePaneId: layer.activePaneId,
+      activeLayerId: layer.id,
+      windowIds: demo
+        .doc()
+        .layers.filter((item) => item.window !== undefined)
+        .map((item) => item.id),
       iframeSrc: iframe.getAttribute("srcdoc") ?? iframe.getAttribute("src"),
       rootRect: (() => {
         const rect = root.getBoundingClientRect();
@@ -242,8 +319,10 @@ test("document presentation is a read-only flowing projection that preserves DOM
       })(),
       geometryWidth: demo.handle.layout.geometry.options.viewportWidth,
     };
-  });
+  }, { activeId: activeWindowId, minimizedId: minimizedWindowId });
   expect(before.activePaneId).toBe("source");
+  expect(before.activeLayerId).toBe(activeWindowId);
+  expect(before.windowIds).toEqual([minimizedWindowId, activeWindowId]);
 
   await page.locator('[data-action="print-preview"]').click();
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
@@ -256,10 +335,11 @@ test("document presentation is a read-only flowing projection that preserves DOM
   await expect(page.locator(".toolbar")).toHaveCSS("position", "sticky");
   await expect(page.locator(".status")).toBeHidden();
   await expect(page.locator("#layers")).toBeHidden();
+  await expect(page.locator("#window-dock")).toBeHidden();
   await expect(page.locator("#help")).toBeHidden();
   await expect(page.locator("#empty-hint")).toBeHidden();
 
-  const projection = await page.evaluate(() => {
+  const projection = await page.evaluate(({ activeId, minimizedId }) => {
     const root = document.querySelector<HTMLElement>("#layout")!;
     const activeLayer = document.querySelector<HTMLElement>(".nl-layer.is-active")!;
     const track = activeLayer.querySelector<HTMLElement>(".nl-layer-track")!;
@@ -294,13 +374,23 @@ test("document presentation is a read-only flowing projection that preserves DOM
       '.nl-pipe.is-root > .nl-pipe-strip',
     )!;
     const splitter = document.querySelector<HTMLElement>(".nl-splitter")!;
-    const floating = document.querySelector<HTMLElement>(".nl-floating-root")!;
+    const activeWindow = document.querySelector<HTMLElement>(
+      `.nl-layer[data-layer-id="${activeId}"]`,
+    )!;
+    const minimizedWindow = document.querySelector<HTMLElement>(
+      `.nl-layer[data-layer-id="${minimizedId}"]`,
+    )!;
+    const windowStyle = getComputedStyle(activeWindow);
+    const resizeHandle = activeWindow.querySelector<HTMLElement>("[data-window-resize]")!;
+    const windowActionGroup = activeWindow.querySelector<HTMLElement>(".nl-pane-header-actions")!;
+    const windowAction = activeWindow.querySelector<HTMLElement>(".pane-window-action")!;
     return {
       root: styles(root),
       rootPointerEvents: getComputedStyle(root).pointerEvents,
       layer: styles(activeLayer),
       layerDisplay: getComputedStyle(activeLayer).display,
       overlayDisplay: getComputedStyle(overlayLayer).display,
+      minimizedWindowDisplay: getComputedStyle(minimizedWindow).display,
       track: styles(track),
       pipe: styles(pipe),
       pipeBody: styles(body),
@@ -313,11 +403,25 @@ test("document presentation is a read-only flowing projection that preserves DOM
       rootStripPosition: getComputedStyle(rootStrip).position,
       rootStripDisplay: getComputedStyle(rootStrip).display,
       splitterDisplay: getComputedStyle(splitter).display,
-      floatingDisplay: getComputedStyle(floating).display,
+      windowProjection: {
+        display: windowStyle.display,
+        position: windowStyle.position,
+        width: windowStyle.width,
+        height: windowStyle.height,
+        border: windowStyle.borderTopWidth,
+        boxShadow: windowStyle.boxShadow,
+        transform: windowStyle.transform,
+        overflow: windowStyle.overflow,
+        resizeDisplay: getComputedStyle(resizeHandle).display,
+        actionDisplay: getComputedStyle(windowActionGroup).display,
+        actionRects: windowAction.getClientRects().length,
+      },
+      layersDisplay: getComputedStyle(document.querySelector<HTMLElement>("#layers")!).display,
+      dockDisplay: getComputedStyle(document.querySelector<HTMLElement>("#window-dock")!).display,
       scrollHeight: document.scrollingElement?.scrollHeight ?? 0,
       innerHeight: window.innerHeight,
     };
-  });
+  }, { activeId: activeWindowId, minimizedId: minimizedWindowId });
   expect(projection.root).toMatchObject({
     position: "static",
     transform: "none",
@@ -328,6 +432,7 @@ test("document presentation is a read-only flowing projection that preserves DOM
   expect(projection.layer).toMatchObject({ position: "static", transform: "none", overflow: "visible" });
   expect(projection.layerDisplay).toBe("block");
   expect(projection.overlayDisplay).toBe("none");
+  expect(projection.minimizedWindowDisplay).toBe("none");
   expect(projection.track).toMatchObject({ position: "static", transform: "none", overflow: "visible" });
   expect(projection.pipe).toMatchObject({ transform: "none", overflow: "visible", contain: "none" });
   expect(projection.pipeBody).toMatchObject({
@@ -345,7 +450,20 @@ test("document presentation is a read-only flowing projection that preserves DOM
   expect(projection.rootStripPosition).toBe("sticky");
   expect(projection.rootStripDisplay).toBe("flex");
   expect(projection.splitterDisplay).toBe("none");
-  expect(projection.floatingDisplay).toBe("none");
+  expect(projection.windowProjection).toMatchObject({
+    display: "block",
+    position: "static",
+    border: "0px",
+    boxShadow: "none",
+    transform: "none",
+    overflow: "visible",
+    resizeDisplay: "none",
+    actionDisplay: "none",
+    actionRects: 0,
+  });
+  expect(Number.parseFloat(projection.windowProjection.width)).toBeGreaterThan(1000);
+  expect(projection.layersDisplay).toBe("none");
+  expect(projection.dockDisplay).toBe("none");
   expect(projection.scrollHeight).toBeGreaterThan(projection.innerHeight + 150);
 
   // Read-only projection: page itself scrolls, layout shortcuts do not mutate.
@@ -358,7 +476,11 @@ test("document presentation is a read-only flowing projection that preserves DOM
     await page.evaluate(() => {
       const demo = window.__niriDemo;
       const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
-      const nodes = (window as unknown as { __presNodes: { iframe: Element; pane: Element } }).__presNodes;
+      const nodes = (
+        window as unknown as {
+          __presNodes: { iframe: Element; pane: Element; windowEl: Element };
+        }
+      ).__presNodes;
       return {
         activePaneId: layer.activePaneId,
         iframeSame: nodes.iframe === document.querySelector('.nl-pane[data-pane-type="iframe"] iframe'),
@@ -369,7 +491,10 @@ test("document presentation is a read-only flowing projection that preserves DOM
         paneSame: nodes.pane === document.querySelector('.nl-pane[data-pane-id="source"]'),
         geometryWidth: demo.handle.layout.geometry.options.viewportWidth,
         settingsOpen: document.querySelector('.nl-pipe[data-node-id="root"] > .nl-pipe-settings') !== null,
-        floatingOpen: demo.floatingOpen(),
+        windowIds: demo
+          .doc()
+          .layers.filter((item) => item.window !== undefined)
+          .map((item) => item.id),
       };
     }),
   ).toMatchObject({
@@ -379,7 +504,7 @@ test("document presentation is a read-only flowing projection that preserves DOM
     paneSame: true,
     geometryWidth: before.geometryWidth,
     settingsOpen: true,
-    floatingOpen: true,
+    windowIds: before.windowIds,
   });
 
   // Exit restores page scroll, embedded layout styling, settings and interactions.
@@ -394,13 +519,19 @@ test("document presentation is a read-only flowing projection that preserves DOM
   if (await page.locator("#chip-dismiss").isVisible()) {
     await page.locator("#chip-dismiss").click();
   }
-  const exited = await page.evaluate(() => {
+  const exited = await page.evaluate(({ activeId, minimizedId }) => {
     const root = document.querySelector<HTMLElement>("#layout")!;
     const style = getComputedStyle(root);
     const pane = document.querySelector<HTMLElement>('.nl-pane[data-pane-id="source"]')!;
     const demo = window.__niriDemo;
     const layer = demo.doc().layers.find((item) => item.id === demo.doc().activeLayerId)!;
-    const nodes = (window as unknown as { __presNodes: { iframe: Element; pane: Element } }).__presNodes;
+    const nodes = (
+      window as unknown as {
+        __presNodes: { iframe: Element; pane: Element; windowEl: Element };
+      }
+    ).__presNodes;
+    const activeWindow = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${activeId}"]`)!;
+    const minimizedWindow = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${minimizedId}"]`)!;
     const rect = root.getBoundingClientRect();
     return {
       position: style.position,
@@ -415,10 +546,21 @@ test("document presentation is a read-only flowing projection that preserves DOM
       settingsVisible: getComputedStyle(
         document.querySelector<HTMLElement>('.nl-pipe[data-node-id="root"] > .nl-pipe-settings')!,
       ).display !== "none",
-      floatingOpen: demo.floatingOpen(),
+      windowIds: demo
+        .doc()
+        .layers.filter((item) => item.window !== undefined)
+        .map((item) => item.id),
+      windowSame: nodes.windowEl === activeWindow,
+      activeWindowPosition: getComputedStyle(activeWindow).position,
+      activeWindowResize: getComputedStyle(
+        activeWindow.querySelector<HTMLElement>("[data-window-resize]")!,
+      ).display,
+      minimizedWindowVisibility: getComputedStyle(minimizedWindow).visibility,
+      layersVisible: getComputedStyle(document.querySelector<HTMLElement>("#layers")!).display !== "none",
+      dockHidden: document.querySelector<HTMLElement>("#window-dock")!.hidden,
       presentation: demo.handle.controls.presentation,
     };
-  });
+  }, { activeId: activeWindowId, minimizedId: minimizedWindowId });
   expect(exited).toMatchObject({
     position: "relative",
     overflow: "clip",
@@ -427,22 +569,31 @@ test("document presentation is a read-only flowing projection that preserves DOM
     paneSame: true,
     iframeSame: true,
     settingsVisible: true,
-    floatingOpen: true,
+    windowIds: before.windowIds,
+    windowSame: true,
+    activeWindowResize: "block",
+    minimizedWindowVisibility: "hidden",
+    layersVisible: true,
+    dockHidden: false,
     presentation: "layout",
   });
+  expect(exited.activeWindowPosition).toBe("absolute");
   expect(Math.abs(exited.width - before.rootRect.width)).toBeLessThan(1);
   expect(Math.abs(exited.height - before.rootRect.height)).toBeLessThan(1);
 
-  // Close settings/floating and verify layout transforms + pointer activation return.
+  // Close settings/dock the active window layer and verify layout transforms +
+  // pointer activation return. The minimized graph window stays reachable.
   await page.evaluate(() => {
-    window.__niriDemo.handle.overlays.openPipeSettings(null);
-    window.__niriDemo.runAction("floating-windows");
+    const demo = window.__niriDemo;
+    demo.handle.overlays.openPipeSettings(null);
+    demo.toggleFloating();
   });
   await expect
     .poll(() =>
       page.locator('.nl-pane[data-pane-id="source"]').evaluate((el) => getComputedStyle(el).transform),
     )
     .not.toBe("none");
+  await expect(page.locator("#window-dock")).toBeVisible();
   await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header').click();
   await expect(page.locator('.nl-pane[data-pane-id="source"]')).toHaveClass(/is-active/);
   // Presentation is runtime-only: absent from LayoutDoc and export.
@@ -673,6 +824,125 @@ test("print media hides chrome, flattens document flow and page.pdf spans multip
   const pageCount = countPdfPages(pdf);
   expect(pageCount).toBeGreaterThan(1);
   await page.emulateMedia({ media: "screen" });
+});
+
+test("print media projects the active window layer as document flow and hides window chrome, handles, minimized layers and HUDs", async ({
+  page,
+}) => {
+  await open(page);
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("graph"))).toBe(true);
+  const minimizedWindowId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.window !== undefined)!.id;
+  });
+  await page.evaluate((id) => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "set-layer-window-state", layerId: id, state: "minimized" });
+    demo.handle.layout.update(demo.history.doc);
+  }, minimizedWindowId);
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
+  const activeWindowId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((layer) => layer.window?.state === undefined && layer.activePaneId === "source")!.id;
+  });
+  await page.keyboard.press("Alt+Shift+L");
+  await expect(page.locator("#layers")).toBeVisible();
+  await expect(page.locator("#window-dock")).toBeVisible();
+
+  await page.emulateMedia({ media: "print" });
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const layer = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${id}"]`)!;
+        return getComputedStyle(layer).position;
+      }, activeWindowId),
+    )
+    .toBe("static");
+  const projected = await page.evaluate(({ activeId, minimizedId }) => {
+    const active = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${activeId}"]`)!;
+    const minimized = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${minimizedId}"]`)!;
+    const style = getComputedStyle(active);
+    const resize = active.querySelector<HTMLElement>("[data-window-resize]")!;
+    const actionGroup = active.querySelector<HTMLElement>(".nl-pane-header-actions")!;
+    const action = active.querySelector<HTMLElement>(".pane-window-action")!;
+    const strip = active.querySelector<HTMLElement>(".nl-pipe.is-root > .nl-pipe-strip")!;
+    return {
+      activeDisplay: getComputedStyle(active).display,
+      position: style.position,
+      width: style.width,
+      height: style.height,
+      border: style.borderTopWidth,
+      boxShadow: style.boxShadow,
+      transform: style.transform,
+      overflow: style.overflow,
+      resizeDisplay: getComputedStyle(resize).display,
+      actionDisplay: getComputedStyle(actionGroup).display,
+      actionRects: action.getClientRects().length,
+      stripDisplay: getComputedStyle(strip).display,
+      minimizedDisplay: getComputedStyle(minimized).display,
+      minimizedHidden: minimized.dataset.layerMinimized,
+      layersDisplay: getComputedStyle(document.querySelector<HTMLElement>("#layers")!).display,
+      dockHiddenProp: document.querySelector<HTMLElement>("#window-dock")!.hidden,
+      dockDisplay: getComputedStyle(document.querySelector<HTMLElement>("#window-dock")!).display,
+      sourceHiddenLayerId:
+        document
+          .querySelector<HTMLElement>(".nl-layer.is-active")
+          ?.getAttribute("data-layer-id") ?? null,
+    };
+  }, { activeId: activeWindowId, minimizedId: minimizedWindowId });
+  expect(projected).toMatchObject({
+    activeDisplay: "block",
+    position: "static",
+    border: "0px",
+    boxShadow: "none",
+    transform: "none",
+    overflow: "visible",
+    resizeDisplay: "none",
+    actionDisplay: "none",
+    actionRects: 0,
+    stripDisplay: "none",
+    minimizedDisplay: "none",
+    minimizedHidden: "true",
+    layersDisplay: "none",
+    dockHiddenProp: false,
+    dockDisplay: "none",
+    sourceHiddenLayerId: activeWindowId,
+  });
+  expect(Number.parseFloat(projected.width)).toBeGreaterThan(1000);
+
+  await page.emulateMedia({ media: "screen" });
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const layer = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${id}"]`)!;
+        return getComputedStyle(layer).position;
+      }, activeWindowId),
+    )
+    .toBe("absolute");
+  const restored = await page.evaluate(({ activeId, minimizedId }) => {
+    const active = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${activeId}"]`)!;
+    const minimized = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${minimizedId}"]`)!;
+    const style = getComputedStyle(active);
+    const resize = active.querySelector<HTMLElement>("[data-window-resize]")!;
+    return {
+      position: style.position,
+      border: style.borderTopWidth,
+      resizeDisplay: getComputedStyle(resize).display,
+      minimizedVisibility: getComputedStyle(minimized).visibility,
+      layersDisplay: getComputedStyle(document.querySelector<HTMLElement>("#layers")!).display,
+      dockHidden: document.querySelector<HTMLElement>("#window-dock")!.hidden,
+      dockDisplay: getComputedStyle(document.querySelector<HTMLElement>("#window-dock")!).display,
+    };
+  }, { activeId: activeWindowId, minimizedId: minimizedWindowId });
+  expect(restored).toMatchObject({
+    position: "absolute",
+    resizeDisplay: "block",
+    minimizedVisibility: "hidden",
+    dockHidden: false,
+  });
+  expect(restored.border).not.toBe("0px");
+  expect(restored.layersDisplay).not.toBe("none");
+  expect(restored.dockDisplay).not.toBe("none");
 });
 
 test("Help stays in the top layer above fullPage, is clickable and restores focus", async ({

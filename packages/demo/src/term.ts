@@ -47,7 +47,9 @@ import {
   getPipe,
   insertionCommands,
   isAncestor,
+  isLayerInteractive,
   isLayerLive,
+  isLayerName,
   isLayerVisible,
   moveCommandFor,
   nextId,
@@ -55,6 +57,8 @@ import {
   planLayoutAction,
   planPaneInsertion,
   resizeCommandFor,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
   resolvePipeTraits,
   rootBranchInsertIndex,
   siblingPipeLabels,
@@ -1254,14 +1258,22 @@ function layersScreen(doc: LayoutDoc, cols: number, rows: number): string {
   doc.layers.forEach((layer, index) => {
     if (index + 2 >= rows) return;
     const hidden = !isLayerVisible(layer);
+    const through = resolveLayerPointerEvents(layer) === "none";
     const state = layer.detached
       ? "out"
-      : index === activeIndex
-        ? "active"
-        : hidden
-          ? "hidden"
-          : "inert";
-    const row = ` ${index + 1}. ${layer.id} · ${state} · activePane ${layer.activePaneId ?? "-"}`;
+      : hidden
+        ? "hidden"
+        : through
+          ? "through"
+          : index === activeIndex
+            ? "active"
+            : !isLayerInteractive(layer)
+              ? "locked"
+              : "inert";
+    const title = isLayerName(layer.name) ? `${layer.name.trim()} (${layer.id})` : layer.id;
+    const opacity = resolveLayerOpacity(layer);
+    const opacityText = opacity === 1 ? "" : ` · opacity ${Math.round(opacity * 100)}%`;
+    const row = ` ${index + 1}. ${title} · ${state}${opacityText}${through ? " · pointer-through" : ""} · activePane ${layer.activePaneId ?? "-"}`;
     canvas.text(1, index + 2, truncate(row, cols - 2), index === activeIndex ? "activeTitle" : "title");
   });
   canvas.text(
@@ -1445,7 +1457,7 @@ export function createTermSession(
       commands.push({ type: "focus-layer", layerId: "overlay" });
     } else {
       const fallback = doc.layers.find(
-        (layer) => layer.id !== "overlay" && isLayerLive(layer),
+        (layer) => layer.id !== "overlay" && isLayerInteractive(layer),
       );
       commands.push({ type: "focus-layer", layerId: fallback?.id ?? doc.activeLayerId });
     }

@@ -263,23 +263,6 @@
       "purple": "紫"
     }
   },
-  "floating": {
-    "region": "悬浮窗",
-    "defaultTitle": "窗口",
-    "resize": "调整窗口大小",
-    "actions": {
-      "minimize": "最小化",
-      "maximize": "最大化",
-      "restore": "还原",
-      "close": "关闭",
-      "popout": "独立窗口",
-      "dockBack": "停靠回布局"
-    },
-    "dock": {
-      "region": "最小化悬浮窗",
-      "restore": "还原 {title}"
-    }
-  },
   "shell": {
     "tag": "js",
     "runtime": {
@@ -528,20 +511,6 @@
     "dialogs": {
       "pipeName": "管道名称"
     },
-    "floating": {
-      "button": {
-        "labelCount": "悬浮窗 ({count})",
-        "hint": "显示或隐藏悬浮窗。按 Alt+V 悬浮当前窗格。",
-        "hintCount": "{count} 个悬浮窗（{minimized} 个已最小化）— 点击显示或隐藏"
-      },
-      "empty": {
-        "title": "还没有悬浮窗",
-        "body": "按 Alt+V 悬浮当前窗格，或加载两个示例窗口来试试拖动、吸附、停靠和撤销。",
-        "loadDemo": "加载示例窗口",
-        "loadDemoHint": "在当前悬浮层添加两个示例窗口，不改布局；撤销可移除。",
-        "close": "关闭悬浮层"
-      }
-    },
     "toolbar": {
       "size": {
         "caption": "尺寸",
@@ -620,7 +589,7 @@
         },
         "copy": {
           "label": "复制 JSON",
-          "hint": "把布局 JSON（含 UI 偏好与悬浮窗）复制到剪贴板",
+          "hint": "复制布局 JSON（含 UI 偏好与窗口图层）到剪贴板",
           "category": "布局"
         },
         "import": {
@@ -724,14 +693,9 @@
           "ariaLabel": "切换打印预览",
           "category": "视图"
         },
-        "floating-windows": {
-          "label": "悬浮窗",
-          "hint": "显示或隐藏悬浮窗；已保存的窗口会在刷新后保留",
-          "category": "视图"
-        },
         "toggle-floating": {
-          "label": "悬浮 / 取消悬浮",
-          "hint": "悬浮当前窗格到页面内悬浮窗，或将选中的悬浮窗停靠回布局",
+          "label": "浮动 / 停靠",
+          "hint": "将活动窗格/管道浮动为窗口图层，或将活动窗口图层停靠回布局（Alt+V）",
           "category": "布局"
         }
       },
@@ -756,27 +720,78 @@
     "hostSettingsActions": {
       "layers": {
         "label": "图层",
-        "title": "显示/隐藏图层 z 栈（Alt+Shift+O）"
+        "title": "显示/隐藏图层面板（Alt+Shift+L）"
       }
     },
     "layers": {
-      "ariaLabel": "图层栈",
-      "heading": "z 栈",
-      "top": "顶部 ↓",
-      "listAria": "图层",
-      "note": "只有活动且可见的图层接收输入；隐藏图层保留挂载与状态但不命中；分离图层位于独立弹窗，不在此处显示。",
-      "toggle": {
-        "show": "显示叠层",
-        "hide": "隐藏叠层",
-        "title": "动画显示/隐藏 overlay 图层（Alt+O）"
+      "title": "图层",
+      "ariaLabel": "图层面板",
+      "listAria": "图层（从上到下）",
+      "close": "关闭图层面板",
+      "rename": "重命名图层",
+      "propertiesAria": "所选图层属性",
+      "selectedNone": "未选择图层",
+      "opacity": "不透明度",
+      "opacityAria": "{name} 的不透明度",
+      "opacityRangeAria": "图层不透明度",
+      "opacityReset": "重置不透明度为 100%",
+      "detachedOpacityHint": "分离图层会保存该值，但独立弹窗不应用透明度。",
+      "count": "{count} 个图层",
+      "countAria": "文档中共 {count} 个图层",
+      "new": "新建",
+      "duplicate": "复制",
+      "delete": "删除",
+      "fit": "适应",
+      "fitTitle": "将全部可见图层居中显示",
+      "footerAria": "图层操作",
+      "hints": "↑↓ 选择 · Enter 激活 · F2 重命名 · Del 删除 · Alt+↑↓ 重排",
+      "hintClose": "Alt+Shift+L / Esc 关闭",
+      "empty": "没有图层",
+      "renameInputAria": "{name} 的图层名称",
+      "actions": {
+        "visibility": "切换图层 {name} 的显示状态",
+        "show": "显示图层",
+        "hide": "隐藏图层",
+        "lock": "锁定图层 {name}（鼠标穿透）",
+        "unlock": "解锁图层 {name}",
+        "select": "选择图层 {name}",
+        "drag": "拖动以重排图层 {name}"
       },
       "state": {
         "active": "活动",
         "hidden": "隐藏",
-        "inert": "惰性",
+        "through": "穿透",
         "detached": "分离 · {kind}",
-        "popoutFallback": "独立弹窗"
-      }
+        "popoutFallback": "独立弹窗",
+        "window": "窗口",
+        "minimized": "最小化",
+        "maximized": "最大化"
+      },
+      "errors": {
+        "cannotHideLast": "不能隐藏最后一个可交互图层",
+        "cannotLockLast": "不能锁定最后一个可交互图层",
+        "cannotDeleteLast": "不能删除最后一个可交互图层",
+        "deleteDetachedBlocked": "请先关闭该图层的独立弹窗再删除",
+        "lockDetached": "分离图层不接收主布局输入"
+      },
+      "live": {
+        "selected": "已选择图层 {name}",
+        "selectedInactive": "已选择图层 {name}（不可交互）",
+        "activated": "已激活图层 {name}",
+        "shown": "图层 {name} 已显示",
+        "hidden": "图层 {name} 已隐藏",
+        "locked": "图层 {name} 已锁定（鼠标穿透）",
+        "unlocked": "图层 {name} 已解锁",
+        "opacity": "图层 {name} 不透明度 {percent}%",
+        "renamed": "图层已重命名为 {name}",
+        "renameCleared": "已清除图层名称",
+        "moved": "图层 {name} 已移动",
+        "created": "已新建图层 {name}",
+        "duplicated": "已复制图层 {name}",
+        "deleted": "已删除图层 {name}"
+      },
+      "dragHint": "拖动移动图层面板",
+      "resizeHint": "拖动调整图层面板大小"
     },
     "status": {
       "labels": {
@@ -818,7 +833,9 @@
       "noOtherLayer": "该方向没有其它图层。",
       "shellEditor": "新 shell 编辑器：{mode}",
       "printPreviewOn": "打印预览已开启 — 只读文档视图。可从吸顶工具栏退出。",
-      "printPreviewOff": "打印预览已关闭 — 已恢复交互式布局。"
+      "printPreviewOff": "打印预览已关闭 — 已恢复交互式布局。",
+      "windowActionFailed": "窗口操作失败。",
+      "windowDockFailed": "无法将此窗口停靠回布局。"
     },
     "historyPane": {
       "tag": "历史",
@@ -838,7 +855,18 @@
         "ariaLabel": "筛选快捷键"
       },
       "reset": "全部重置",
-      "note": "搜索操作，点击对应的快捷键，再按下新组合。更改会保存在当前浏览器中。要使用布局快捷键，请先点击编辑器或输入框以外的区域。",
+      "modifier": {
+        "category": "手势",
+        "label": "Mod+ 修饰键",
+        "hint": "Mod+ 指针手势使用的独立修饰键（默认 Alt）。保存在当前浏览器，并随快捷键一同导出；不进入 LayoutDoc。",
+        "ariaLabel": "Mod+ 指针手势修饰键",
+        "options": {
+          "alt": "Alt / Option",
+          "control": "Control / Ctrl",
+          "meta": "Meta / Cmd"
+        }
+      },
+      "note": "搜索操作，点击对应的快捷键，再按下新组合。更改会保存在当前浏览器中并包含在 JSON 导出内。要使用布局快捷键，请先点击编辑器或输入框以外的区域。",
       "empty": "没有匹配此筛选的快捷键。",
       "key": {
         "title": "点击后按下按键组合（Esc 取消）",
@@ -872,7 +900,7 @@
     "importSheet": {
       "title": "导入布局 JSON",
       "closeAria": "关闭导入",
-      "note": "加载会替换工作区并清空撤销历史。建议先导出备份。导出包含布局文档（含 UI 偏好）和悬浮窗，不含自定义快捷键。",
+      "note": "加载会替换工作区并清空撤销历史。建议先导出备份。导出包含布局文档（含 UI 偏好与窗口图层）、全部快捷键和 Mod+ 修饰键；加载会连同工作区一起替换这些设置。",
       "apply": "加载",
       "fill": "导出并复制",
       "copied": "已导出并复制 JSON。",
@@ -918,12 +946,12 @@
           "body": "打开根设置中的“偏好”可更换主题或调整密度。选择“触控”可放大控件。"
         },
         "popouts": {
-          "title": "悬浮窗与独立弹窗",
-          "body": "按 Alt+V 悬浮活动窗格，再按一次停靠回布局。工具栏的“悬浮窗”按钮在刷新后会显示已保存的悬浮窗；悬浮层为空时可加载两个示例窗口。按 Alt+Shift+V 按当前方式把窗格或其顶层分组打开为独立弹窗（默认画中画 PiP，可在根设置偏好中改为独立窗口或新标签页）。拖出布局也使用当前“独立弹窗（拖出浏览器）”方式。Alt+Shift+L 打开图层面板。"
+          "title": "窗口图层与独立弹窗",
+          "body": "按 Alt+V 将活动窗格放入页内窗口图层（位于同一无限画布，随相机移动）；再按一次，或点窗格标题栏的停靠按钮即可归还布局。窗口图层复用布局的 tabs 栏（可拖动移动窗口、边缘缩放），可最小化/最大化并在 HUD 恢复，随布局一起保存。按 Alt+Shift+V 按当前方式把活动窗格或其顶层分组打开为独立弹窗（默认画中画 PiP，可在根设置偏好中改为独立窗口或新标签页）；拖出布局也使用当前方式。Alt+Shift+L 打开图层面板 HUD（拖动标题移动、角落缩放）。"
         },
         "demo": {
           "title": "保存与恢复",
-          "body": "浏览器会自动保存工作区。可导出 JSON 备份布局、UI 偏好与悬浮窗，并在根设置的加载 JSON 中恢复。"
+          "body": "浏览器会自动保存工作区（含窗口图层）。可导出 JSON 备份布局、UI 偏好、窗口图层、快捷键与 Mod+ 修饰键，并在根设置的导入 JSON 中恢复。"
         }
       }
     },
@@ -1061,6 +1089,25 @@
       "flushHint": "移除 niri 实例四周的布局 padding 与滚动内边距。",
       "fullPage": "全页模式",
       "fullPageHint": "让布局根铺满整页而不是裁剪。"
+    },
+    "window": {
+      "actions": {
+        "minimize": "最小化",
+        "maximize": "最大化",
+        "restore": "还原",
+        "dock": "停靠回布局",
+        "close": "关闭窗口",
+        "minimizeAria": "最小化窗口 {title}",
+        "maximizeAria": "最大化窗口 {title}",
+        "restoreAria": "还原窗口 {title}",
+        "dockAria": "将窗口 {title} 停靠回布局",
+        "closeAria": "关闭窗口 {title}"
+      },
+      "dock": {
+        "region": "最小化窗口",
+        "restore": "还原 {title}",
+        "restoreAria": "还原最小化窗口 {title}"
+      }
     }
   }
 }

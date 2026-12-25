@@ -52,7 +52,7 @@ function entryLabel(
   describe: (command: LayoutCommand) => string,
 ): string {
   if (entry.label !== undefined) return entry.label;
-  return entry.command ? describe(entry.command) : "floating";
+  return entry.command ? describe(entry.command) : "edit";
 }
 
 export function renderHistoryPane(id: string, slot: HTMLElement, env: HistoryPaneEnv): (() => void) | void {

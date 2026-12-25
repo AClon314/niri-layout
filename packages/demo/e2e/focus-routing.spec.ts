@@ -10,136 +10,181 @@ async function layoutJson(page: Page): Promise<string> {
   return page.evaluate(() => window.__niriDemo.layoutJson());
 }
 
-async function floatingDoc(page: Page) {
-  return page.evaluate(() => window.__niriDemo.floating());
+async function windowLayers(page: Page) {
+  return page.evaluate(() =>
+    window.__niriDemo.doc().layers.filter((layer) => layer.window !== undefined),
+  );
 }
 
-async function addStandaloneFloatingWindow(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const demo = window.__niriDemo;
-    const used = new Set(demo.floating().windows.map((window) => window.id));
-    let id = "focus-routing-standalone";
-    let suffix = 1;
-    while (used.has(id)) {
-      suffix += 1;
-      id = `focus-routing-standalone-${suffix}`;
-    }
-    const changed = demo.history.applyFloating({
-      type: "add-window",
-      window: {
-        id,
-        title: "focus routing standalone",
-        paneType: "list",
-        bounds: { x: 90, y: 80, width: 280, height: 190 },
-      },
-    });
-    if (!changed) throw new Error("failed to add standalone floating window");
-    return id;
-  });
-}
-
-test("Alt+V float stays undoable with Alt+Z / redo shortcuts and restores floating focus", async ({
+test("Alt+V window layers stay undoable with Alt+Z / redo shortcuts and restore active window focus", async ({
   page,
 }) => {
   await open(page);
   const baselineLayout = await layoutJson(page);
-  const baselineWindows = (await floatingDoc(page)).windows.map((window) => window.id);
+  expect(await windowLayers(page)).toEqual([]);
 
-  await page.locator(".nl-layer.is-active .nl-pane-body").first().click({ position: { x: 24, y: 20 } });
+  await page.locator(".nl-layer.is-active .nl-pane-body").first().click({
+    position: { x: 24, y: 20 },
+  });
   await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-root")).toBeVisible();
-  const floated = await floatingDoc(page);
-  expect(floated.windows).toHaveLength(baselineWindows.length + 1);
-  const floatedId = floated.windows.find((window) => !baselineWindows.includes(window.id))?.id;
-  expect(floatedId).toBeTruthy();
-  expect(floated.focusedId).toBe(floatedId);
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  const layers = await windowLayers(page);
+  expect(layers).toHaveLength(1);
+  const floatedId = layers[0]!.id;
+  const floatedPaneId = layers[0]!.activePaneId!;
+  expect(floatedPaneId).toBeTruthy();
+  expect(
+    await page.evaluate(() => window.__niriDemo.doc().activeLayerId),
+  ).toBe(floatedId);
   const floatedLayout = await layoutJson(page);
   expect(floatedLayout).not.toBe(baselineLayout);
-  await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${floatedId}"]`);
+  await expect(windowLayer).toBeVisible();
+  await expect(windowLayer).toHaveClass(/is-active/);
+  await expect(
+    windowLayer.locator(`.nl-pane[data-pane-id="${floatedPaneId}"]`),
+  ).toHaveClass(/is-active/);
+  // Pane DOM focus moved into the new window layer.
+  expect(
+    await page.evaluate(
+      (id) => {
+        const layer = document.querySelector(`.nl-layer[data-layer-id="${id}"]`);
+        return Boolean(layer && document.activeElement && layer.contains(document.activeElement));
+      },
+      floatedId,
+    ),
+  ).toBe(true);
 
-  // Undo/redo use the host's combined history even though floating focus
-  // drives the layout adapter's automatic exclusive input.
+  // Undo/redo use the host's layout history and restore the window layer.
   await page.keyboard.press("Alt+z");
-  expect((await floatingDoc(page)).windows.map((window) => window.id)).toEqual(baselineWindows);
+  await expect(windowLayer).toHaveCount(0);
+  expect(await windowLayers(page)).toEqual([]);
   expect(await layoutJson(page)).toBe(baselineLayout);
+  await expect(page.locator(".nl-floating-root, .nl-floating-window")).toHaveCount(0);
 
   await page.keyboard.press("Alt+Shift+z");
-  const redone = await floatingDoc(page);
-  expect(redone.windows).toHaveLength(baselineWindows.length + 1);
-  expect(redone.focusedId).toBe(floatedId);
+  await expect(windowLayer).toHaveCount(1);
+  const redone = await windowLayers(page);
+  expect(redone.map((layer) => layer.id)).toEqual([floatedId]);
+  expect(await page.evaluate(() => window.__niriDemo.doc().activeLayerId)).toBe(floatedId);
+  await expect(windowLayer).toHaveClass(/is-active/);
+  await expect(
+    windowLayer.locator(`.nl-pane[data-pane-id="${floatedPaneId}"]`),
+  ).toHaveClass(/is-active/);
   expect(await layoutJson(page)).toBe(floatedLayout);
-  await expect(page.locator(`.nl-floating-window[data-window-id="${floatedId}"]`)).toHaveAttribute(
-    "data-floating-active",
-    "true",
-  );
-  await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
 
-  // Focus target after redo matches the restored floating window, so Alt+V
-  // docks that window again instead of acting on a stale window or layout pane.
+  // Alt+V targets the restored active window layer and docks it back.
   await page.keyboard.press("Alt+v");
-  expect((await floatingDoc(page)).windows.map((window) => window.id)).toEqual(baselineWindows);
+  await expect(windowLayer).toHaveCount(0);
+  expect(await windowLayers(page)).toEqual([]);
   expect(await layoutJson(page)).toBe(baselineLayout);
 });
 
-test("floating focus routes close/global keys to the focused window and never mutates the background layout", async ({
+test("window layer focus routes layout shortcuts and pane close to the active window layer, keeping the background layout intact", async ({
   page,
 }) => {
   await open(page);
-  const standaloneId = await addStandaloneFloatingWindow(page);
-  await page.locator('#actions button[data-action="floating-windows"]').click();
-  const windowEl = page.locator(`.nl-floating-window[data-window-id="${standaloneId}"]`);
-  await expect(windowEl).toBeVisible();
-  await expect(windowEl).toHaveAttribute("data-floating-active", "true");
-  await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
+  // Float the whole pipe-source branch so it has multiple panes.
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("pipe-source"))).toBe(true);
+  const layer = (await windowLayers(page))[0]!;
+  expect(layer.activePaneId).toBe("source");
+  const backgroundBefore = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const workbench = doc.layers.find((item) => item.id === "workbench")!;
+    return {
+      rootChildren: [...(doc.nodes[workbench.rootId] as { children: string[] }).children],
+      activePaneId: workbench.activePaneId,
+    };
+  });
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${layer.id}"]`);
+  await windowLayer.locator('.nl-pane[data-pane-id="source"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
+  await expect(windowLayer).toHaveClass(/is-active/);
 
-  const baselineLayout = await layoutJson(page);
-  const baselineFloating = await floatingDoc(page);
-  const baselineBounds = baselineFloating.windows.find((window) => window.id === standaloneId)!.bounds;
-
-  // Standalone floating focus must not fall through to the background pane.
-  await page.keyboard.press("Alt+v");
-  expect(await layoutJson(page)).toBe(baselineLayout);
-  const afterToggle = await floatingDoc(page);
-  expect(afterToggle.windows.map((window) => window.id)).toEqual(
-    baselineFloating.windows.map((window) => window.id),
-  );
-  expect(afterToggle.focusedId).toBe(standaloneId);
-
-  // Layout-scoped actions and navigation are claimed without touching layout.
-  for (const key of [
-    "Alt+t",
-    "Alt+Shift+q",
-    "Alt+w",
-    "Alt+Shift+r",
-    "Alt+Shift+t",
-    "Alt+PageDown",
-    "Alt+PageUp",
-    "Alt+l",
-    "Alt+Shift+v",
-  ]) {
-    await page.keyboard.press(key);
-    expect(await layoutJson(page)).toBe(baselineLayout);
-  }
-
-  // Layout move/resize chords do not leak to the background; the floating
-  // window's own arrow keys move only the focused floating window.
-  for (const key of ["Alt+Shift+ArrowLeft", "Alt+Equal", "Alt+Minus"]) {
-    await page.keyboard.press(key);
-    expect(await layoutJson(page)).toBe(baselineLayout);
-  }
-  await page.keyboard.press("ArrowRight");
+  // Layout add-pane inserts into the active pane's pipe inside the window layer.
+  await page.keyboard.press("Alt+t");
   await expect
-    .poll(async () => (await floatingDoc(page)).windows.find((window) => window.id === standaloneId)!.bounds.x)
-    .toBeCloseTo(baselineBounds.x + 16, 0);
-  expect(await layoutJson(page)).toBe(baselineLayout);
+    .poll(() =>
+      page.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        return (doc.nodes["pipe-source"] as { children: string[] }).children.length;
+      }),
+    )
+    .toBe(4);
+  const addedPaneId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes["pipe-source"] as { children: string[] }).children.find((id) =>
+      id.startsWith("shell-"),
+    )!;
+  });
+  expect(addedPaneId).toBeTruthy();
+  expect(
+    await page.evaluate((rootId) => {
+      const doc = window.__niriDemo.doc();
+      const root = doc.nodes[rootId] as { children: string[] };
+      return root.children;
+    }, layer.rootId),
+  ).toEqual(["pipe-source"]);
+  // Undo removes the inserted pane from the window layer only.
+  await page.keyboard.press("Alt+z");
+  await expect
+    .poll(() =>
+      page.evaluate((id) => Boolean(window.__niriDemo.doc().nodes[id]), addedPaneId),
+    )
+    .toBe(false);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return (doc.nodes["pipe-source"] as { children: string[] }).children;
+    }),
+  ).toEqual(["source", "diagnostics", "imports"]);
 
-  // Close targets the focused floating window, never the background pane.
+  // Re-focus source and close the active pane inside the window layer.
+  await windowLayer.locator('.nl-pane[data-pane-id="source"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
   await page.keyboard.press("Alt+q");
-  await expect(
-    page.locator(`.nl-floating-window[data-window-id="${standaloneId}"]`),
-  ).toHaveCount(0);
-  expect(await layoutJson(page)).toBe(baselineLayout);
-  expect((await floatingDoc(page)).windows.some((window) => window.id === standaloneId)).toBe(false);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__niriDemo.doc().nodes.source)))
+    .toBe(false);
+  const afterClose = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const workbench = doc.layers.find((item) => item.id === "workbench")!;
+    return {
+      layers: doc.layers.map((item) => item.id),
+      rootChildren: [...(doc.nodes[workbench.rootId] as { children: string[] }).children],
+      activeLayerId: doc.activeLayerId,
+      activePaneId: doc.layers.find((item) => item.window)?.activePaneId ?? null,
+      pipeChildren: (doc.nodes["pipe-source"] as { children: string[] }).children,
+    };
+  });
+  expect(afterClose.layers).toContain(layer.id);
+  expect(afterClose.activeLayerId).toBe(layer.id);
+  expect(afterClose.pipeChildren).toEqual(["diagnostics", "imports"]);
+  expect(afterClose.activePaneId).toBeTruthy();
+  expect(afterClose.activePaneId).not.toBe("source");
+  // Background workbench root/active pane were not mutated by window-layer actions.
+  expect(afterClose.rootChildren).toEqual(backgroundBefore.rootChildren);
+  expect(afterClose.rootChildren).not.toContain("pipe-source");
+
+  // Undo restores source inside the window layer, not the background.
+  await page.keyboard.press("Alt+z");
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__niriDemo.doc().nodes.source)))
+    .toBe(true);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return (doc.nodes["pipe-source"] as { children: string[] }).children;
+    }),
+  ).toEqual(["source", "diagnostics", "imports"]);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return (doc.nodes.root as { children: string[] }).children;
+    }),
+  ).toEqual(backgroundBefore.rootChildren);
 });
 
 test("typing, explicit exclusive, Help modal and host-first still gate shortcuts", async ({ page }) => {
@@ -157,7 +202,7 @@ test("typing, explicit exclusive, Help modal and host-first still gate shortcuts
   await page.keyboard.press("Alt+q");
   await page.keyboard.press("Alt+v");
   expect(await layoutJson(page)).toBe(beforeTyping);
-  await expect(page.locator(".nl-floating-root")).toHaveCount(0);
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
 
   // Explicit runtime exclusive blocks ordinary actions, including host undo,
   // while the exclusive toggle itself stays available.
@@ -212,13 +257,14 @@ test("typing, explicit exclusive, Help modal and host-first still gate shortcuts
     await page.keyboard.press(key);
     expect(await layoutJson(page)).toBe(beforeHelp);
   }
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator("#help")).toBeHidden();
   expect(await layoutJson(page)).toBe(beforeHelp);
   expect(await layoutJson(page)).not.toBe(baselineLayout);
 });
 
-test("rebound close shortcut targets the focused floating window instead of the background pane", async ({
+test("rebound close shortcut and global add/undo target the active window pane, not the background pane", async ({
   page,
 }) => {
   await open(page);
@@ -232,60 +278,109 @@ test("rebound close shortcut targets the focused floating window instead of the 
   await page.keyboard.press("Escape");
   await expect(page.locator(".nl-pipe-settings")).toHaveCount(0);
 
-  await page.locator(".nl-layer.is-active .nl-pane-body").first().click({ position: { x: 24, y: 20 } });
+  await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
   const backgroundPaneId = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
     return doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId ?? "";
   });
-  expect(backgroundPaneId).not.toBe("");
-  await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-root")).toBeVisible();
-  const floating = await floatingDoc(page);
-  expect(floating.focusedId).toBeTruthy();
-  const activeBackground = await page.evaluate(() => {
-    const doc = window.__niriDemo.doc();
-    return doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId ?? "";
+  expect(backgroundPaneId).toBe("symbols");
+  await page.evaluate(() => window.__niriDemo.toggleFloating("pipe-source"));
+  const layer = (await windowLayers(page))[0]!;
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${layer.id}"]`);
+  await windowLayer.locator('.nl-pane[data-pane-id="source"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
   });
-  expect(activeBackground).not.toBe("");
-  expect(activeBackground).not.toBe(backgroundPaneId);
-
-  const windowsBefore = floating.windows.length;
-  await page.keyboard.press("Control+Alt+c");
-  await expect.poll(async () => (await floatingDoc(page)).windows.length).toBe(windowsBefore - 1);
+  await expect
+    .poll(() => page.evaluate(() => window.__niriDemo.doc().activeLayerId))
+    .toBe(layer.id);
+  // Background active pane stays intact on workbench.
   expect(
-    await page.evaluate((id) => Boolean(window.__niriDemo.doc().nodes[id]), activeBackground),
-  ).toBe(true);
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return doc.layers.find((layer) => layer.id === "workbench")?.activePaneId ?? null;
+    }),
+  ).toBe(backgroundPaneId);
+
+  await page.keyboard.press("Control+Alt+c");
+  await expect
+    .poll(() => page.evaluate(() => Boolean(window.__niriDemo.doc().nodes.source)))
+    .toBe(false);
   expect(
     await page.evaluate((id) => Boolean(window.__niriDemo.doc().nodes[id]), backgroundPaneId),
-  ).toBe(false);
-  // Old default key is not active after rebinding.
-  expect((await floatingDoc(page)).windows.length).toBe(windowsBefore - 1);
+  ).toBe(true);
+  expect(
+    await page.evaluate(() => window.__niriDemo.doc().layers.some((item) => item.window !== undefined)),
+  ).toBe(true);
+  const pipeChildren = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return (doc.nodes["pipe-source"] as { children: string[] }).children;
+  });
+  expect(pipeChildren).toEqual(["diagnostics", "imports"]);
+  // Old default key is not active after rebinding; background pane survives.
   await page.keyboard.press("Alt+q");
   await page.waitForTimeout(60);
-  expect((await floatingDoc(page)).windows.length).toBe(windowsBefore - 1);
+  expect(
+    await page.evaluate((id) => Boolean(window.__niriDemo.doc().nodes[id]), backgroundPaneId),
+  ).toBe(true);
+
+  // A global layout add action inserts inside the window layer.
+  await windowLayer.locator('.nl-pane[data-pane-id="diagnostics"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
+  const entriesBeforeAdd = await page.evaluate(() => window.__niriDemo.history.entries.length);
+  await page.keyboard.press("Alt+t");
+  await expect
+    .poll(() => page.evaluate(() => window.__niriDemo.history.entries.length))
+    .toBe(entriesBeforeAdd + 1);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return (doc.nodes["pipe-source"] as { children: string[] }).children.length;
+    }),
+  ).toBe(3);
+  expect(
+    await page.evaluate((layerId) => {
+      const doc = window.__niriDemo.doc();
+      const layer = doc.layers.find((item) => item.id === layerId)!;
+      return (doc.nodes[layer.rootId] as { children: string[] }).children;
+    }, layer.id),
+  ).toEqual(["pipe-source"]);
 });
 
-test("Help restores floating pane focus without stealing the background active pane", async ({
+test("Help restores window pane focus without stealing the background active pane", async ({
   page,
 }) => {
   await open(page);
-  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({ position: { x: 24, y: 20 } });
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
   await page.keyboard.press("Alt+v");
-  const win = page.locator(".nl-floating-window");
-  await expect(win).toHaveCount(1);
-  await expect(win).toHaveAttribute("data-floating-active", "true");
-  const floatingPane = win.locator('.nl-floating-body .nl-pane[data-pane-id="graph"]');
-  await expect(floatingPane).toBeVisible();
-  await floatingPane.locator(".nl-pane-body").click({ position: { x: 24, y: 20 } });
+  const layer = (await windowLayers(page))[0]!;
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${layer.id}"]`);
+  await expect(windowLayer).toHaveCount(1);
+  await windowLayer.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
+  await expect(windowLayer).toHaveClass(/is-active/);
   const baselineLayout = await layoutJson(page);
-  const baselineFloating = await floatingDoc(page);
-  const focusInsideFloating = () =>
-    page.evaluate(() => {
-      const root = document.querySelector(".nl-floating-root");
-      const active = document.activeElement;
-      return Boolean(root && active && root.contains(active));
-    });
-  expect(await focusInsideFloating()).toBe(true);
+  const baselineLayers = await windowLayers(page);
+  const backgroundActive = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    return doc.layers.find((item) => item.id === "workbench")?.activePaneId ?? null;
+  });
+  expect(backgroundActive).not.toBe("graph");
+  const focusInsideWindow = () =>
+    page.evaluate(
+      (id) => {
+        const layer = document.querySelector(`.nl-layer[data-layer-id="${id}"]`);
+        const active = document.activeElement;
+        return Boolean(layer && active && layer.contains(active));
+      },
+      layer.id,
+    );
+  expect(await focusInsideWindow()).toBe(true);
 
   await page.keyboard.press("F1");
   await expect(page.locator("#help")).toBeVisible();
@@ -293,12 +388,82 @@ test("Help restores floating pane focus without stealing the background active p
   await expect(page.locator("#help")).toBeHidden();
 
   expect(await layoutJson(page)).toBe(baselineLayout);
-  expect((await floatingDoc(page)).focusedId).toBe(baselineFloating.focusedId);
-  await expect(win).toHaveAttribute("data-floating-active", "true");
-  expect(await focusInsideFloating()).toBe(true);
+  expect((await windowLayers(page)).map((item) => item.id)).toEqual(
+    baselineLayers.map((item) => item.id),
+  );
+  expect(await page.evaluate(() => window.__niriDemo.doc().activeLayerId)).toBe(layer.id);
+  await expect(windowLayer).toHaveClass(/is-active/);
+  expect(
+    await page.evaluate(() => {
+      const doc = window.__niriDemo.doc();
+      return doc.layers.find((item) => item.id === "workbench")?.activePaneId ?? null;
+    }),
+  ).toBe(backgroundActive);
+  expect(await focusInsideWindow()).toBe(true);
 });
 
-test("Escape keeps floating/settings ownership and respects host-first and explicit exclusive", async ({
+test("layers panel and active window layer share the screen without shortcut or pointer leaks", async ({
+  page,
+}) => {
+  await open(page);
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 24, y: 20 },
+  });
+  await page.keyboard.press("Alt+v");
+  const layer = (await windowLayers(page))[0]!;
+  await page.keyboard.press("Alt+Shift+L");
+  const panel = page.locator("#layers");
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("role", "region");
+  const windowRow = panel.locator(`.layer-row[data-layer-id="${layer.id}"]`);
+  await expect(windowRow).toHaveCount(1);
+  await expect(windowRow).toHaveAttribute("data-window", "true");
+  await expect(windowRow.locator(".layer-badge-window")).toHaveCount(1);
+  await expect(windowRow.locator(".layer-select")).toHaveAttribute("aria-pressed", "true");
+
+  const before = await layoutJson(page);
+  const docBefore = await page.evaluate(() => JSON.stringify(window.__niriDemo.doc()));
+  // Panel keyboard focus claims all layout/demo shortcuts except the panel toggle.
+  await windowRow.locator(".layer-select").focus();
+  for (const key of ["Alt+t", "Alt+q", "Alt+v", "Alt+z", "Alt+ArrowLeft"]) {
+    await page.keyboard.press(key);
+  }
+  expect(await page.evaluate(() => JSON.stringify(window.__niriDemo.doc()))).toBe(docBefore);
+  expect(await layoutJson(page)).toBe(before);
+  await expect(panel).toBeVisible();
+  await expect(
+    page.locator(`.nl-layer[data-layer-id="${layer.id}"]`),
+  ).toHaveCount(1);
+
+  // Roving keyboard navigation stays inside the panel and updates selection ARIA.
+  await page.keyboard.press("Home");
+  await expect(panel.locator(".layer-row").first().locator(".layer-select")).toBeFocused();
+  await expect(
+    panel.locator(".layer-row").first().locator(".layer-select"),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest("#layers")))).toBe(true);
+
+  // Pointer clicks on the panel header do not drag the window underneath.
+  const head = panel.locator(".layer-panel-head");
+  const headBox = (await head.boundingBox())!;
+  const worldBefore = await page.evaluate(
+    (id) => window.__niriDemo.doc().layers.find((item) => item.id === id)?.world ?? null,
+    layer.id,
+  );
+  await page.mouse.move(headBox.x + 40, headBox.y + headBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(headBox.x + 80, headBox.y + headBox.height / 2 + 20, { steps: 4 });
+  await page.mouse.up();
+  expect(
+    await page.evaluate(
+      (id) => window.__niriDemo.doc().layers.find((item) => item.id === id)?.world ?? null,
+      layer.id,
+    ),
+  ).toEqual(worldBefore);
+  expect(await layoutJson(page)).toBe(before);
+});
+
+test("Escape keeps settings ownership, respects host-first/explicit exclusive and leaves active window layer intact", async ({
   page,
 }) => {
   await open(page);
@@ -309,26 +474,28 @@ test("Escape keeps floating/settings ownership and respects host-first and expli
   const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
   await expect(settings).toBeVisible();
 
-  const standaloneId = await addStandaloneFloatingWindow(page);
-  await page.locator('#actions button[data-action="floating-windows"]').click();
-  const win = page.locator(`.nl-floating-window[data-window-id="${standaloneId}"]`);
-  await expect(win).toHaveAttribute("data-floating-active", "true");
-  // Focus moved outside the overlay while the floating window still owns focus.
+  await page.evaluate(() => window.__niriDemo.toggleFloating("graph"));
+  const layer = (await windowLayers(page))[0]!;
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${layer.id}"]`);
+  await expect(windowLayer).toHaveClass(/is-active/);
+  const reopenSettings = async () => {
+    await page.evaluate(() => window.__niriDemo.handle.overlays.openPipeSettings("root"));
+    await expect(settings).toBeVisible();
+  };
+  await reopenSettings();
+
+  // With layout priority, Escape from a toolbar control closes the open
+  // settings sheet without touching the active window layer.
   await page.locator('#actions button[data-action="theme"]').focus();
   const beforeLayout = await layoutJson(page);
   await page.keyboard.press("Escape");
-  await expect(settings).toBeVisible();
-  await expect(win).toHaveAttribute("data-floating-active", "true");
-  expect((await floatingDoc(page)).focusedId).toBe(standaloneId);
+  await expect(settings).toHaveCount(0);
+  await expect(windowLayer).toHaveClass(/is-active/);
+  expect(await page.evaluate(() => window.__niriDemo.doc().activeLayerId)).toBe(layer.id);
   expect(await layoutJson(page)).toBe(beforeLayout);
-  expect(await page.evaluate(() => document.activeElement?.getAttribute("data-action"))).toBe("theme");
-
-  // Close the overlay; the background settings panel stays open.
-  await page.locator('#actions button[data-action="floating-windows"]').click();
-  await expect(page.locator(".nl-floating-root")).toBeHidden();
-  await expect(settings).toBeVisible();
 
   // Host-first blocks the global fallback for focus outside the layout.
+  await reopenSettings();
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
@@ -353,8 +520,8 @@ test("Escape keeps floating/settings ownership and respects host-first and expli
   await expect(settings).toHaveCount(0);
 
   // Settings still exit via Esc from the layout itself under explicit exclusive.
-  await rootLabel.click();
-  await expect(settings).toBeVisible();
+  await reopenSettings();
+  await page.locator(`.nl-layer[data-layer-id="${layer.id}"] .nl-pane-header`).first().focus();
   await page.keyboard.press("Control+Shift+Enter");
   await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
   await page.keyboard.press("Escape");

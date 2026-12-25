@@ -28,26 +28,36 @@ import {
   findNodePosition,
   focusTargetInSubtree,
   isAncestor,
+  isLayerInteractive,
+  isLayerLive,
+  isRootPipe,
+  layerOfNode,
   nodeSizeLimits,
   parentPipeOf,
   NIRI_MODIFIER,
   planLayoutAction,
   resolveLayoutKey,
   type LayoutAction,
+  type LayerId,
+  type LayoutModifier,
   type NodeBox,
   type NodeId,
+  type CanvasCamera,
   resolveDoubleClickInterval,
   resolveLongPressDuration,
   resolveInputPriority,
   resolveDragBackend,
+  resolveLayerWindow,
+  resolveLayerWorld,
   resolveMaxLengthPx,
   resolvePipeTraits,
   resolveResizeMode,
+  type Layer,
   type LayoutDoc,
 } from "@niri-layout/core";
 import { createFrameScheduler, type FrameScheduler } from "./resize.ts";
 import { createAutoScroller, type AutoScroller } from "./scroll.ts";
-import { isInteractiveTarget, readVar } from "./dom.ts";
+import { isInteractiveTarget, px, readVar } from "./dom.ts";
 import {
   capturePointer,
   createDoubleClickTracker,
@@ -115,6 +125,17 @@ export function resolveEffectiveDragBackend(
   const preference = resolveDragBackend(doc);
   if (preference === "pointer" || preference === "native") return preference;
   return normalizeDragBackend(configured, source);
+}
+
+export const DEFAULT_MODIFIER_KEY: LayoutModifier = "Alt";
+
+const WINDOW_MIN_WIDTH = 160;
+const WINDOW_MIN_HEIGHT = 120;
+
+function normalizeModifierKey(value: unknown): LayoutModifier | null {
+  if (value === null) return null;
+  if (value === "Alt" || value === "Control" || value === "Meta") return value;
+  return DEFAULT_MODIFIER_KEY;
 }
 
 type DragMode = "mouse" | "pending" | "scroll" | "ignore" | "drag";
@@ -195,6 +216,75 @@ interface StripSwipeState {
   moved: boolean;
 }
 
+interface ModResizeState {
+  pointerId: number;
+  pointerType: string;
+  grabEl: HTMLElement;
+  nodeId: NodeId;
+  parentId: NodeId;
+  mainAxis: "x" | "y";
+  crossAxis: "x" | "y";
+  startClientX: number;
+  startClientY: number;
+  lastClientX: number;
+  lastClientY: number;
+  startMain: number;
+  startCross: number;
+  mainMin: number;
+  mainMax: number;
+  crossMin: number;
+  crossMax: number;
+  main: number;
+  cross: number;
+  mainChanged: boolean;
+  crossChanged: boolean;
+  moved: boolean;
+}
+
+interface CanvasPanState {
+  pointerId: number;
+  grabEl: HTMLElement;
+  startClientX: number;
+  startClientY: number;
+  startCamera: CanvasCamera;
+}
+
+interface WindowResizeState {
+  pointerId: number;
+  grabEl: HTMLElement;
+  layerId: LayerId;
+  layerEl: HTMLElement;
+  trackEl: HTMLElement | null;
+  direction: "e" | "s" | "se";
+  startClientX: number;
+  startClientY: number;
+  startWidth: number;
+  startHeight: number;
+  width: number;
+  height: number;
+  moved: boolean;
+  originalWidth: string;
+  originalHeight: string;
+  originalTrackWidth: string;
+  originalTrackHeight: string;
+}
+
+interface WindowDragState {
+  pointerId: number;
+  grabEl: HTMLElement;
+  layerId: LayerId;
+  layerEl: HTMLElement;
+  startClientX: number;
+  startClientY: number;
+  startWorldX: number;
+  startWorldY: number;
+  x: number;
+  y: number;
+  moved: boolean;
+  originalLeft: string;
+  originalTop: string;
+}
+
 export function createInteractions(host: InteractionHost, config: InteractionConfig = {}): Interactions {
   const doc = host.root.ownerDocument;
   const t = translatorFor(config.i18n ?? defaultLayoutI18n);
@@ -249,6 +339,30 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     scroller: HTMLElement;
     axis: "x" | "y";
   } | null = null;
+
+  let modifierKey: LayoutModifier | null = normalizeModifierKey(
+    config.modifierKey === undefined ? DEFAULT_MODIFIER_KEY : config.modifierKey,
+  );
+  let modifierHeld = false;
+  let modActive = false;
+  let modSuspended = false;
+  let modTargetId: NodeId | null = null;
+  let modPath: NodeId[] = [];
+  let modShield: HTMLElement | null = null;
+  let modShieldLayerId: LayerId | null = null;
+  let modHighlightEl: HTMLElement | null = null;
+  let modLastX = 0;
+  let modLastY = 0;
+  let modHasPointer = false;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
+  let lastPointerSeen = false;
+  let modResize: ModResizeState | null = null;
+  let canvasPan: CanvasPanState | null = null;
+  let windowResize: WindowResizeState | null = null;
+  let windowDrag: WindowDragState | null = null;
+  let suppressModContextMenu = false;
+  let modContextMenuTimer: number | null = null;
 
   // --- gesture frame loop -------------------------------------------------
 
@@ -308,6 +422,680 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       drag?.preview?.setDetach(detach, popout);
     },
   });
+
+  // --- modifier gesture layer (selection/depth/drag/relative resize) ------
+
+  function modifierPressed(event: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }): boolean {
+    if (!modifierKey) return false;
+    if (modifierKey === "Alt") return event.altKey === true;
+    if (modifierKey === "Control") return event.ctrlKey === true;
+    return event.metaKey === true;
+  }
+
+  function isModifierKeyEvent(event: KeyboardEvent): boolean {
+    if (!modifierKey) return false;
+    return event.key === modifierKey;
+  }
+
+  function isModifierBlockedTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    if (target.closest(".nl-mod-shield")) return false;
+    if (
+      target.closest(
+        ".layers-panel, .nl-pipe-settings, .nl-settings-panel, input, textarea, select, [contenteditable='true'], .cm-content",
+      )
+    ) {
+      return true;
+    }
+    return isInteractiveTarget(target);
+  }
+
+  function canModifierActivate(target?: EventTarget | null): boolean {
+    if (!modifierKey) return false;
+    if (presentation === "document" || inputExclusive) return false;
+    const docNow = host.getDoc();
+    if (resolveInputPriority(docNow).gestures[0] !== "layout") return false;
+    if (target !== undefined && target !== null && isModifierBlockedTarget(target)) return false;
+    const active = activeLayer(docNow);
+    if (!active || !isLayerLive(active) || !isLayerInteractive(active)) return false;
+    return true;
+  }
+
+  function clearModHighlight(): void {
+    if (modHighlightEl) {
+      modHighlightEl.classList.remove("is-mod-target");
+      modHighlightEl = null;
+    }
+  }
+
+  function setModTarget(id: NodeId | null): void {
+    const previous = modHighlightEl;
+    const nextEl = id ? host.getNodeElement(id) : null;
+    if (previous && previous !== nextEl) {
+      previous.classList.remove("is-mod-target");
+    }
+    if (nextEl) {
+      nextEl.classList.add("is-mod-target");
+      modHighlightEl = nextEl;
+    } else {
+      modHighlightEl = null;
+    }
+    modTargetId = id;
+  }
+
+  function ensureModShield(): void {
+    const docNow = host.getDoc();
+    const active = activeLayer(docNow);
+    if (!active || !isLayerLive(active) || !isLayerInteractive(active)) {
+      modShield?.remove();
+      modShield = null;
+      modShieldLayerId = null;
+      return;
+    }
+    if (
+      modShield?.isConnected &&
+      modShieldLayerId === active.id &&
+      modShield.parentElement?.dataset.layerId === active.id
+    ) {
+      modShield.style.pointerEvents = modSuspended ? "none" : "";
+      return;
+    }
+    modShield?.remove();
+    const rootEl = host.getNodeElement(active.rootId);
+    let layerEl = rootEl?.closest<HTMLElement>(".nl-layer") ?? null;
+    if (!layerEl) {
+      for (const candidate of host.root.querySelectorAll<HTMLElement>(".nl-layer")) {
+        if (candidate.dataset.layerId === active.id) {
+          layerEl = candidate;
+          break;
+        }
+      }
+    }
+    if (!layerEl) {
+      modShield = null;
+      modShieldLayerId = null;
+      return;
+    }
+    const shield = doc.createElement("div");
+    shield.className = "nl-mod-shield";
+    shield.setAttribute("aria-hidden", "true");
+    shield.dataset.nlPart = "mod-shield";
+    if (modSuspended) shield.style.pointerEvents = "none";
+    layerEl.appendChild(shield);
+    modShield = shield;
+    modShieldLayerId = active.id;
+  }
+
+  function deepestModifierNodeAt(clientX: number, clientY: number): NodeId | null {
+    const docNow = host.getDoc();
+    const active = activeLayer(docNow);
+    if (!active || !isLayerLive(active) || !isLayerInteractive(active)) return null;
+    const stack =
+      typeof doc.elementsFromPoint === "function" ? doc.elementsFromPoint(clientX, clientY) : [];
+    const candidates: Element[] = [];
+    for (const raw of stack) {
+      if (raw instanceof Element) candidates.push(raw);
+    }
+    if (candidates.length === 0 && typeof doc.elementFromPoint === "function") {
+      const under = doc.elementFromPoint(clientX, clientY);
+      if (under instanceof Element) candidates.push(under);
+    }
+    for (const raw of candidates) {
+      if (!host.root.contains(raw)) continue;
+      if (raw.closest(".layers-panel")) return null;
+      if (
+        raw.closest(
+          ".nl-mod-shield, .nl-splitter, .nl-drag-ghost, .nl-drop-hint, .nl-drop-indicator, .nl-drop-line, .nl-popout-hint, .nl-pipe-settings, .nl-settings-panel",
+        )
+      ) {
+        continue;
+      }
+      const nodeEl = raw.closest<HTMLElement>(".nl-pane, .nl-pipe");
+      if (!nodeEl) continue;
+      const id = nodeEl.dataset.nodeId;
+      if (!id) continue;
+      const layer = layerOfNode(docNow, id);
+      if (!layer || layer.id !== active.id) continue;
+      return id;
+    }
+    return null;
+  }
+
+  function modifierPathAt(clientX: number, clientY: number): NodeId[] {
+    const docNow = host.getDoc();
+    const active = activeLayer(docNow);
+    if (!active) return [];
+    const deepest = deepestModifierNodeAt(clientX, clientY);
+    if (!deepest) return [];
+    const path: NodeId[] = [];
+    let cursor: NodeId | null = deepest;
+    const seen = new Set<NodeId>();
+    while (cursor && cursor !== active.rootId && !seen.has(cursor)) {
+      seen.add(cursor);
+      if (!docNow.nodes[cursor]) break;
+      path.push(cursor);
+      const position = findNodePosition(docNow, cursor);
+      if (!position) break;
+      if (position.parentId === active.rootId) break;
+      cursor = position.parentId;
+    }
+    return path;
+  }
+
+  function refreshModifierTarget(preserveSelection = true): void {
+    if (!modActive) return;
+    const docNow = host.getDoc();
+    const active = activeLayer(docNow);
+    if (!active || !isLayerLive(active) || !isLayerInteractive(active)) {
+      clearModifierState();
+      return;
+    }
+    const previous = modTargetId;
+    const nextPath = modifierPathAt(modLastX, modLastY);
+    let next: NodeId | null = null;
+    if (preserveSelection && previous && nextPath.includes(previous)) next = previous;
+    else if (nextPath.length > 0) next = nextPath[0]!;
+    modPath = nextPath;
+    setModTarget(next);
+  }
+
+  function activateModifier(
+    clientX?: number,
+    clientY?: number,
+    target?: EventTarget | null,
+  ): boolean {
+    if (!canModifierActivate(target)) return false;
+    if (clientX !== undefined && clientY !== undefined) {
+      modLastX = clientX;
+      modLastY = clientY;
+      modHasPointer = true;
+    }
+    modActive = true;
+    modSuspended = false;
+    host.root.dataset.modActive = "true";
+    ensureModShield();
+    if (modHasPointer) refreshModifierTarget(true);
+    else setModTarget(null);
+    return true;
+  }
+
+  function clearModifierState(): void {
+    modActive = false;
+    modSuspended = false;
+    clearModHighlight();
+    modPath = [];
+    modTargetId = null;
+    modShield?.remove();
+    modShield = null;
+    modShieldLayerId = null;
+    delete host.root.dataset.modActive;
+  }
+
+  function handleModifierWheel(event: WheelEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!modActive) return;
+    modLastX = event.clientX;
+    modLastY = event.clientY;
+    modHasPointer = true;
+    ensureModShield();
+    refreshModifierTarget(true);
+    if (modPath.length === 0) return;
+    let index = modTargetId ? modPath.indexOf(modTargetId) : -1;
+    if (index < 0) index = 0;
+    if (event.deltaY < 0) index = Math.min(modPath.length - 1, index + 1);
+    else if (event.deltaY > 0) index = Math.max(0, index - 1);
+    setModTarget(modPath[index] ?? null);
+  }
+
+  function armModContextMenuSuppression(): void {
+    suppressModContextMenu = true;
+    if (modContextMenuTimer !== null) win.clearTimeout(modContextMenuTimer);
+    modContextMenuTimer = win.setTimeout(() => {
+      suppressModContextMenu = false;
+      modContextMenuTimer = null;
+    }, 250);
+  }
+
+  function releasePointerCaptureSafe(element: HTMLElement, pointerId: number): void {
+    try {
+      if (
+        typeof element.hasPointerCapture === "function" &&
+        typeof element.releasePointerCapture === "function" &&
+        element.hasPointerCapture(pointerId)
+      ) {
+        element.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // already released
+    }
+  }
+
+  function resumeModifierAfterGesture(): void {
+    modSuspended = false;
+    if (modShield) modShield.style.pointerEvents = "";
+    if (!modActive) return;
+    if (modifierKey && modifierHeld && canModifierActivate()) {
+      ensureModShield();
+      refreshModifierTarget(true);
+    } else {
+      clearModifierState();
+    }
+  }
+
+  function finishModResize(commit: boolean): void {
+    const state = modResize;
+    if (!state) return;
+    modResize = null;
+    releasePointerCaptureSafe(state.grabEl, state.pointerId);
+    host.previewSizes(null);
+    host.setResizing(false);
+    if (
+      commit &&
+      state.moved &&
+      (state.mainChanged || state.crossChanged)
+    ) {
+      const entry: { nodeId: NodeId; size?: number; crossSize?: number } = {
+        nodeId: state.nodeId,
+      };
+      if (state.mainChanged) entry.size = Math.round(state.main);
+      if (state.crossChanged) entry.crossSize = Math.round(state.cross);
+      if (entry.size !== undefined || entry.crossSize !== undefined) {
+        host.emit({ type: "resize-nodes", sizes: [entry] });
+      }
+    }
+    armModContextMenuSuppression();
+    if (modActive && !modSuspended) {
+      if (modifierKey && modifierHeld) {
+        ensureModShield();
+        refreshModifierTarget(true);
+      } else {
+        clearModifierState();
+      }
+    }
+  }
+
+  function beginModifierDrag(event: PointerEvent): boolean {
+    if (!modTargetId || !dragEnabled) return false;
+    if (drag || resize || cornerResize || modResize || canvasPan) return false;
+    const docNow = host.getDoc();
+    const node = docNow.nodes[modTargetId];
+    if (!node || isRootPipe(docNow, modTargetId)) return false;
+    const position = findNodePosition(docNow, modTargetId);
+    if (!position) return false;
+    const parent = docNow.nodes[position.parentId];
+    if (!parent || parent.kind !== "pipe") return false;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressNextClick();
+    modSuspended = true;
+    clearModHighlight();
+    if (modShield) modShield.style.pointerEvents = "none";
+    const grabEl = host.getNodeElement(modTargetId) ?? host.root;
+    createNodeDragState({
+      pointerId: event.pointerId,
+      pointerType: "mouse",
+      source: "mod",
+      nodeId: modTargetId,
+      isPipe: node.kind === "pipe",
+      sourcePipeId: position.parentId,
+      grabEl,
+      label:
+        node.kind === "pane" ? (node.title ?? node.id) : (node.label ?? node.id),
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      mode: "mouse",
+      dragEnabled: true,
+      scrollEl: null,
+      scrollAxis: "x",
+      startScroll: 0,
+    });
+    return true;
+  }
+
+  function beginModifierResize(event: PointerEvent): boolean {
+    if (!modTargetId) return false;
+    if (drag || resize || cornerResize || modResize || canvasPan) return false;
+    const docNow = host.getDoc();
+    const nodeId = modTargetId;
+    const node = docNow.nodes[nodeId];
+    if (!node || isRootPipe(docNow, nodeId)) return false;
+    const position = findNodePosition(docNow, nodeId);
+    if (!position) return false;
+    const parentNode = docNow.nodes[position.parentId];
+    if (!parentNode || parentNode.kind !== "pipe") return false;
+    const geometry = host.getGeometry();
+    const box = geometry.byId.get(nodeId);
+    if (!box) return false;
+    const parentBox = geometry.byId.get(position.parentId);
+    const mainAxis: "x" | "y" =
+      parentBox?.flowAxis === "x" || parentBox?.flowAxis === "y"
+        ? parentBox.flowAxis
+        : parentNode.flowAxis;
+    const crossAxis: "x" | "y" = mainAxis === "x" ? "y" : "x";
+    const bounds = host.getBounds();
+    const mainLimits = nodeSizeLimits(node, mainAxis, bounds);
+    const crossLimits = nodeSizeLimits(node, crossAxis, bounds);
+    const parentInner = parentBox?.inner;
+    const crossCap = parentInner
+      ? crossAxis === "x"
+        ? parentInner.width
+        : parentInner.height
+      : Number.POSITIVE_INFINITY;
+    const crossMax = Math.min(
+      crossLimits.max,
+      Math.max(crossLimits.min, crossCap),
+    );
+    const startMain = mainAxis === "x" ? box.width : box.height;
+    const startCross = crossAxis === "x" ? box.width : box.height;
+    event.preventDefault();
+    event.stopPropagation();
+    armModContextMenuSuppression();
+    const grabEl = host.getNodeElement(nodeId) ?? host.root;
+    modResize = {
+      pointerId: event.pointerId,
+      pointerType: "mouse",
+      grabEl,
+      nodeId,
+      parentId: position.parentId,
+      mainAxis,
+      crossAxis,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      lastClientX: event.clientX,
+      lastClientY: event.clientY,
+      startMain,
+      startCross,
+      mainMin: mainLimits.min,
+      mainMax: mainLimits.max,
+      crossMin: crossLimits.min,
+      crossMax,
+      main: startMain,
+      cross: startCross,
+      mainChanged: false,
+      crossChanged: false,
+      moved: false,
+    };
+    try {
+      grabEl.setPointerCapture?.(event.pointerId);
+    } catch {
+      // best effort
+    }
+    return true;
+  }
+
+  function updateModifierResize(state: ModResizeState, event: PointerEvent): void {
+    state.lastClientX = event.clientX;
+    state.lastClientY = event.clientY;
+    event.preventDefault();
+    const dx = event.clientX - state.startClientX;
+    const dy = event.clientY - state.startClientY;
+    if (!state.moved) {
+      if (Math.hypot(dx, dy) < threshold) return;
+      state.moved = true;
+      host.setResizing(true);
+    }
+    const mainRaw = Math.round(state.startMain + (state.mainAxis === "x" ? dx : dy));
+    const crossRaw = Math.round(state.startCross + (state.crossAxis === "x" ? dx : dy));
+    const main = Math.max(state.mainMin, Math.min(state.mainMax, mainRaw));
+    const cross = Math.max(state.crossMin, Math.min(state.crossMax, crossRaw));
+    state.main = main;
+    state.cross = cross;
+    state.mainChanged = Math.abs(main - state.startMain) >= 0.5;
+    state.crossChanged = Math.abs(cross - state.startCross) >= 0.5;
+    if (!state.mainChanged && !state.crossChanged) {
+      host.previewSizes(null);
+      return;
+    }
+    const entry: { nodeId: NodeId; size?: number; crossSize?: number } = {
+      nodeId: state.nodeId,
+    };
+    if (state.mainChanged) entry.size = main;
+    if (state.crossChanged) entry.crossSize = cross;
+    host.previewSizes([entry]);
+  }
+
+  function finishCanvasPan(): void {
+    const state = canvasPan;
+    if (!state) return;
+    canvasPan = null;
+    releasePointerCaptureSafe(state.grabEl, state.pointerId);
+    delete host.root.dataset.canvasPanning;
+  }
+
+  function beginCanvasPan(event: PointerEvent, target: Element | null): boolean {
+    if (canvasPan || drag || resize || cornerResize || modResize) return false;
+    if (presentation === "document" || inputExclusive) return false;
+    if ((event.pointerType || "mouse") !== "mouse") return false;
+    if (!event.altKey) return false;
+    if (typeof host.getCanvasCamera !== "function" || typeof host.setCanvasCamera !== "function") {
+      return false;
+    }
+    if (target) {
+      if (
+        target.closest(
+          ".layers-panel, .nl-pipe-settings, .nl-settings-panel, .nl-drag-ghost, .nl-drop-hint, .nl-drop-indicator, .nl-drop-line, .nl-popout-hint",
+        )
+      ) {
+        return false;
+      }
+      if (isInteractiveTarget(target)) return false;
+      const paneEl = target.closest<HTMLElement>(".nl-pane");
+      const paneId = paneEl?.dataset.nodeId ?? paneEl?.dataset.paneId;
+      if (paneId && host.isPaneExclusive(paneId)) return false;
+    }
+    const docNow = host.getDoc();
+    if (resolveInputPriority(docNow).gestures[0] !== "layout") return false;
+    if (target && gesturesYieldToPane(target, docNow)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    host.cancelCanvasCameraAnimation?.();
+    const startCamera = host.getCanvasCamera() ?? { x: 0, y: 0 };
+    canvasPan = {
+      pointerId: event.pointerId,
+      grabEl: host.root,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startCamera: { x: startCamera.x, y: startCamera.y },
+    };
+    host.root.dataset.canvasPanning = "true";
+    try {
+      host.root.setPointerCapture?.(event.pointerId);
+    } catch {
+      // best effort
+    }
+    return true;
+  }
+
+  function updateCanvasPan(state: CanvasPanState, event: PointerEvent): void {
+    event.preventDefault();
+    const camera = {
+      x: state.startCamera.x - (event.clientX - state.startClientX),
+      y: state.startCamera.y - (event.clientY - state.startClientY),
+    };
+    host.setCanvasCamera?.(camera);
+  }
+
+  // --- window layer drag / resize ----------------------------------------
+
+  function restoreWindowResizeStyle(state: WindowResizeState): void {
+    state.layerEl.style.width = state.originalWidth;
+    state.layerEl.style.height = state.originalHeight;
+    if (state.trackEl) {
+      state.trackEl.style.width = state.originalTrackWidth;
+      state.trackEl.style.height = state.originalTrackHeight;
+    }
+  }
+
+  function finishWindowResize(commit: boolean): void {
+    const state = windowResize;
+    if (!state) return;
+    windowResize = null;
+    releasePointerCaptureSafe(state.grabEl, state.pointerId);
+    restoreWindowResizeStyle(state);
+    if (!commit || !state.moved) return;
+    const width = Math.round(state.width);
+    const height = Math.round(state.height);
+    if (
+      width === Math.round(state.startWidth) &&
+      height === Math.round(state.startHeight)
+    ) {
+      return;
+    }
+    host.emit({
+      type: "set-layer-window",
+      layerId: state.layerId,
+      window: { width, height },
+    });
+  }
+
+  function beginWindowResize(
+    event: PointerEvent,
+    handle: HTMLElement,
+    layer: Layer,
+    layerEl: HTMLElement,
+    layerId: LayerId,
+  ): boolean {
+    if (!resizeEnabled) return false;
+    if (drag || resize || cornerResize || modResize || canvasPan || windowDrag || windowResize) {
+      return false;
+    }
+    const layerWindow = resolveLayerWindow(layer);
+    if (!layerWindow || layerWindow.state !== undefined) return false;
+    const direction = handle.dataset.windowResize;
+    if (direction !== "e" && direction !== "s" && direction !== "se") return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (modActive) clearModifierState();
+    const trackEl = layerEl.querySelector<HTMLElement>(".nl-layer-track");
+    windowResize = {
+      pointerId: event.pointerId,
+      grabEl: handle,
+      layerId,
+      layerEl,
+      trackEl,
+      direction,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startWidth: layerWindow.width,
+      startHeight: layerWindow.height,
+      width: layerWindow.width,
+      height: layerWindow.height,
+      moved: false,
+      originalWidth: layerEl.style.width,
+      originalHeight: layerEl.style.height,
+      originalTrackWidth: trackEl?.style.width ?? "",
+      originalTrackHeight: trackEl?.style.height ?? "",
+    };
+    capturePointer(handle, event.pointerId);
+    return true;
+  }
+
+  function updateWindowResize(state: WindowResizeState, event: PointerEvent): void {
+    event.preventDefault();
+    const dx = event.clientX - state.startClientX;
+    const dy = event.clientY - state.startClientY;
+    const width =
+      state.direction === "s"
+        ? state.startWidth
+        : Math.max(WINDOW_MIN_WIDTH, state.startWidth + dx);
+    const height =
+      state.direction === "e"
+        ? state.startHeight
+        : Math.max(WINDOW_MIN_HEIGHT, state.startHeight + dy);
+    state.width = width;
+    state.height = height;
+    if (
+      Math.abs(width - state.startWidth) >= 0.5 ||
+      Math.abs(height - state.startHeight) >= 0.5
+    ) {
+      state.moved = true;
+    }
+    state.layerEl.style.width = px(width);
+    state.layerEl.style.height = px(height);
+    if (state.trackEl) {
+      state.trackEl.style.width = px(width);
+      state.trackEl.style.height = px(height);
+    }
+  }
+
+  function finishWindowDrag(commit: boolean): void {
+    const state = windowDrag;
+    if (!state) return;
+    windowDrag = null;
+    releasePointerCaptureSafe(state.grabEl, state.pointerId);
+    delete host.root.dataset.windowDrag;
+    state.layerEl.style.left = state.originalLeft;
+    state.layerEl.style.top = state.originalTop;
+    if (!commit || !state.moved) return;
+    suppressNextClick();
+    const x = Math.round(state.x);
+    const y = Math.round(state.y);
+    if (x === Math.round(state.startWorldX) && y === Math.round(state.startWorldY)) return;
+    host.emit({
+      type: "set-layer-world",
+      layerId: state.layerId,
+      world: { x, y },
+    });
+  }
+
+  function beginWindowDrag(
+    event: PointerEvent,
+    layer: Layer,
+    layerEl: HTMLElement,
+    layerId: LayerId,
+  ): boolean {
+    if (!dragEnabled) return false;
+    if (drag || resize || cornerResize || modResize || canvasPan || windowDrag || windowResize) {
+      return false;
+    }
+    const layerWindow = resolveLayerWindow(layer);
+    if (!layerWindow || layerWindow.state !== undefined) return false;
+    if (!isLayerInteractive(layer)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (modActive) clearModifierState();
+    const world = resolveLayerWorld(layer);
+    const state: WindowDragState = {
+      pointerId: event.pointerId,
+      grabEl: layerEl,
+      layerId,
+      layerEl,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startWorldX: world.x,
+      startWorldY: world.y,
+      x: world.x,
+      y: world.y,
+      moved: false,
+      originalLeft: layerEl.style.left,
+      originalTop: layerEl.style.top,
+    };
+    windowDrag = state;
+    host.root.dataset.windowDrag = "true";
+    capturePointer(layerEl, event.pointerId);
+    const active = activeLayer(host.getDoc());
+    if (active?.id !== layer.id) {
+      host.emit({ type: "focus-layer", layerId: layer.id });
+    }
+    return true;
+  }
+
+  function updateWindowDrag(state: WindowDragState, event: PointerEvent): void {
+    event.preventDefault();
+    const x = state.startWorldX + (event.clientX - state.startClientX);
+    const y = state.startWorldY + (event.clientY - state.startClientY);
+    state.x = x;
+    state.y = y;
+    if (
+      Math.abs(x - state.startWorldX) >= 0.5 ||
+      Math.abs(y - state.startWorldY) >= 0.5
+    ) {
+      state.moved = true;
+    }
+    state.layerEl.style.left = px(x);
+    state.layerEl.style.top = px(y);
+  }
 
   // --- resize edge highlighting ------------------------------------------
   // Visual state lives as classes/attrs on the real pane/pipe nodes; CSS
@@ -601,6 +1389,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     corner: string,
   ): boolean {
     if (!resizeEnabled) return false;
+    if (modActive) clearModifierState();
     const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const bounds = host.getBounds();
@@ -736,8 +1525,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function setInputExclusive(enabled: boolean): void {
     if (inputExclusive === enabled) return;
     inputExclusive = enabled;
-    if (enabled) host.root.dataset.inputExclusive = "true";
-    else delete host.root.dataset.inputExclusive;
+    if (enabled) {
+      finishModResize(false);
+      finishCanvasPan();
+      finishWindowResize(false);
+      finishWindowDrag(false);
+      modifierHeld = false;
+      clearModifierState();
+      host.root.dataset.inputExclusive = "true";
+    } else {
+      delete host.root.dataset.inputExclusive;
+    }
     if (enabled) {
       const active = activeLayer(host.getDoc())?.activePaneId ?? null;
       const paneEl = active ? host.getPaneElement(active) : null;
@@ -754,6 +1552,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function setPresentation(mode: PresentationMode): void {
     if (presentation === mode) return;
     presentation = mode;
+    // Presentation switches always drop any modifier/canvas gesture state.
+    finishModResize(false);
+    finishCanvasPan();
+    finishWindowResize(false);
+    finishWindowDrag(false);
+    modifierHeld = false;
+    clearModifierState();
     if (mode === "document") {
       // Drop any in-flight gesture so no pointer capture / preview survives
       // switching into the read-only document projection.
@@ -777,8 +1582,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   const onPointerDown = (event: PointerEvent): void => {
     if (presentation === "document") return;
+    if (event.target instanceof Element && event.target.closest(".layers-panel")) return;
+    lastPointerX = event.clientX;
+    lastPointerY = event.clientY;
+    lastPointerSeen = true;
     const earlyTarget = event.target as Element | null;
     if (earlyTarget instanceof Element && event.button === 1) {
+      // Alt + middle pans the infinite canvas before the legacy middle-click
+      // tab close path; non-Alt middle keeps middleClickClose untouched.
+      if (beginCanvasPan(event, earlyTarget)) return;
       if (middleClickClose) {
         const chip = earlyTarget.closest<HTMLElement>(CHIPS);
         if (
@@ -794,17 +1606,80 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       }
       return;
     }
-    if (event.button !== 0 || !event.isPrimary) return;
+    if (event.button !== 0 && event.button !== 2) return;
+    if (!event.isPrimary) return;
     lastPointerType = event.pointerType || "mouse";
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
     if (inputExclusive) return;
     if (gesturesYieldToPane(target, host.getDoc())) return;
 
+    // Modifier gestures: left drag uses the existing drag core; right drag is
+    // a free 2D relative resize of the currently selected node. Only mouse
+    // pointers participate; wheels still work for depth selection.
+    if (
+      modifierKey &&
+      (modifierPressed(event) || (modActive && modifierHeld)) &&
+      (event.pointerType || "mouse") === "mouse" &&
+      resolveInputPriority(host.getDoc()).gestures[0] === "layout" &&
+      canModifierActivate(target)
+    ) {
+      modifierHeld = true;
+      if (!modActive) {
+        activateModifier(event.clientX, event.clientY, target);
+      } else {
+        modLastX = event.clientX;
+        modLastY = event.clientY;
+        modHasPointer = true;
+        ensureModShield();
+        refreshModifierTarget(true);
+      }
+      if (modActive && !modSuspended && modTargetId) {
+        if (event.button === 0 && beginModifierDrag(event)) return;
+        if (event.button === 2 && beginModifierResize(event)) return;
+      }
+    }
+    if (event.button !== 0) return;
+
     // The embedded settings panel owns its own pointer/click interactions
     // (width handles, splitters, reorder drags, root link). Never start a doc
     // strip gesture or pointer capture from inside it.
     if (target.closest(".nl-pipe-settings")) return;
+
+    // Window layers: explicit resize handles and the root strip as a drag bar
+    // (interactive strip controls keep their own behavior). Runs before strip
+    // chip/swipe routing so a window drag never becomes a strip scroll swipe.
+    const windowLayerEl = target.closest<HTMLElement>(".nl-layer");
+    if (windowLayerEl?.dataset.layerWindow === "true") {
+      const layerId = windowLayerEl.dataset.layerId as LayerId | undefined;
+      const layer = layerId
+        ? host.getDoc().layers.find((item) => item.id === layerId) ?? null
+        : null;
+      if (layer && layerId) {
+        const resizeHandle = target.closest<HTMLElement>("[data-window-resize]");
+        if (
+          resizeHandle &&
+          windowLayerEl.contains(resizeHandle) &&
+          beginWindowResize(event, resizeHandle, layer, windowLayerEl, layerId)
+        ) {
+          return;
+        }
+        const strip = target.closest<HTMLElement>(".nl-pipe-strip");
+        if (strip && windowLayerEl.contains(strip)) {
+          const pipeEl = strip.closest<HTMLElement>(".nl-pipe");
+          const excluded = target.closest(
+            "button, input, textarea, select, a[href], [contenteditable='true'], .nl-pipe-strip-tab, .nl-pipe-strip-label, .nl-pipe-strip-add, [data-no-drag]",
+          );
+          if (
+            pipeEl?.classList.contains("is-root") &&
+            !excluded &&
+            beginWindowDrag(event, layer, windowLayerEl, layerId)
+          ) {
+            return;
+          }
+        }
+      }
+    }
 
     // pipeName is both a tab (click → settings) and a drag handle (move pipe).
     const labelEl = target.closest<HTMLElement>(".nl-pipe-strip-label");
@@ -983,6 +1858,73 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    lastPointerX = event.clientX;
+    lastPointerY = event.clientY;
+    lastPointerSeen = true;
+    if (
+      !drag &&
+      !resize &&
+      !cornerResize &&
+      !modResize &&
+      !canvasPan &&
+      !windowResize &&
+      !windowDrag &&
+      event.target instanceof Element &&
+      event.target.closest(".layers-panel")
+    ) {
+      if (modActive) {
+        clearModifierState();
+        modifierHeld = false;
+      }
+      return;
+    }
+    if (canvasPan && event.pointerId === canvasPan.pointerId) {
+      updateCanvasPan(canvasPan, event);
+      return;
+    }
+    if (modResize && event.pointerId === modResize.pointerId) {
+      updateModifierResize(modResize, event);
+      return;
+    }
+    if (windowResize && event.pointerId === windowResize.pointerId) {
+      updateWindowResize(windowResize, event);
+      return;
+    }
+    if (windowDrag && event.pointerId === windowDrag.pointerId) {
+      updateWindowDrag(windowDrag, event);
+      return;
+    }
+    if (modActive) {
+      modLastX = event.clientX;
+      modLastY = event.clientY;
+      modHasPointer = true;
+    }
+    if (!drag && !resize && !cornerResize) {
+      if (modifierKey) {
+        if (modifierPressed(event)) {
+          const target = event.target;
+          if (
+            !modActive &&
+            target instanceof Element &&
+            host.root.contains(target) &&
+            canModifierActivate(target)
+          ) {
+            modifierHeld = true;
+            activateModifier(event.clientX, event.clientY, target);
+          }
+          if (modActive && !modSuspended) {
+            modLastX = event.clientX;
+            modLastY = event.clientY;
+            modHasPointer = true;
+            ensureModShield();
+            refreshModifierTarget(true);
+          }
+        } else if (modActive && !modifierHeld) {
+          clearModifierState();
+        }
+      }
+    }
+    if (modActive && !drag && !resize && !cornerResize) return;
     if (drag && event.pointerId === drag.pointerId) {
       const state = drag;
       state.lastClientX = event.clientX;
@@ -1118,6 +2060,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   function beginNodeDrag(state: NodeDragState): void {
     if (drag !== state || state.started) return;
+    if (state.source !== "mod" && modActive) clearModifierState();
     state.started = true;
     state.mode = "drag";
     if (state.source !== "pane") suppressNextClick();
@@ -1139,7 +2082,22 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     updateDrag();
   }
 
-  const pointerHitTest: DragHitTest = (clientX, clientY) => doc.elementFromPoint(clientX, clientY);
+  const pointerHitTest: DragHitTest = (clientX, clientY) => {
+    const under = doc.elementFromPoint(clientX, clientY);
+    if (under instanceof Element && under.closest(".nl-mod-shield")) {
+      const stack =
+        typeof doc.elementsFromPoint === "function"
+          ? doc.elementsFromPoint(clientX, clientY)
+          : [];
+      for (const raw of stack) {
+        if (!(raw instanceof Element)) continue;
+        if (raw.closest(".nl-mod-shield")) continue;
+        return raw;
+      }
+      return null;
+    }
+    return under;
+  };
 
   function updateDrag(): void {
     const state = drag;
@@ -1150,7 +2108,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   function finishDrag(commit: boolean): void {
     const state = drag;
-    if (!state) return;
+    if (!state) {
+      if (modSuspended) resumeModifierAfterGesture();
+      return;
+    }
     drag = null;
     if (state.longPressTimer !== null) {
       win.clearTimeout(state.longPressTimer);
@@ -1159,21 +2120,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     scheduler.cancel();
     frameQueued = false;
     dragCore.clearFeedback(state);
-    try {
-      if (state.grabEl.hasPointerCapture(state.pointerId)) {
-        state.grabEl.releasePointerCapture(state.pointerId);
-      }
-    } catch {
-      // already released
-    }
+    releasePointerCaptureSafe(state.grabEl, state.pointerId);
     state.preview?.destroy();
     state.preview = null;
     state.grabEl.classList.remove("is-drag-source");
     host.setDragging(false);
-    if (!state.started) return;
-    if (state.source !== "pane") suppressNextClick();
-    if (!commit || !state.target) return;
-    dragCore.commit(state, state.target);
+    if (state.started) {
+      if (state.source !== "pane") suppressNextClick();
+      if (commit && state.target) dragCore.commit(state, state.target);
+    }
+    if (state.source === "mod") suppressNextClick();
+    if (state.source === "mod" || modSuspended) resumeModifierAfterGesture();
   }
 
   // --- resize -------------------------------------------------------------
@@ -1181,6 +2138,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function beginResize(event: PointerEvent, splitter: HTMLElement): void {
     const nodeId = splitter.dataset.nodeId;
     if (!nodeId) return;
+    if (modActive) clearModifierState();
     const geometry = host.getGeometry();
     const box = geometry.byId.get(nodeId);
     if (!box?.parentId) return;
@@ -1380,6 +2338,31 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- pointer lifecycle --------------------------------------------------
 
   const onPointerUp = (event: PointerEvent): void => {
+    if (modActive) {
+      modLastX = event.clientX;
+      modLastY = event.clientY;
+      modHasPointer = true;
+    }
+    if (windowResize && event.pointerId === windowResize.pointerId) {
+      finishWindowResize(true);
+      notePointerUpForDoubleClick(event, true);
+      return;
+    }
+    if (windowDrag && event.pointerId === windowDrag.pointerId) {
+      finishWindowDrag(true);
+      notePointerUpForDoubleClick(event, true);
+      return;
+    }
+    if (canvasPan && event.pointerId === canvasPan.pointerId) {
+      finishCanvasPan();
+      notePointerUpForDoubleClick(event, true);
+      return;
+    }
+    if (modResize && event.pointerId === modResize.pointerId) {
+      finishModResize(true);
+      notePointerUpForDoubleClick(event, true);
+      return;
+    }
     const activeDrag = drag && event.pointerId === drag.pointerId ? drag : null;
     const activeResize = resize && event.pointerId === resize.pointerId ? resize : null;
     const activeCorner =
@@ -1426,6 +2409,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onPointerCancel = (event: PointerEvent): void => {
+    if (windowResize && event.pointerId === windowResize.pointerId) finishWindowResize(false);
+    if (windowDrag && event.pointerId === windowDrag.pointerId) finishWindowDrag(false);
+    if (canvasPan && event.pointerId === canvasPan.pointerId) finishCanvasPan();
+    if (modResize && event.pointerId === modResize.pointerId) finishModResize(false);
     if (drag && event.pointerId === drag.pointerId) finishDrag(false);
     if (stripSwipe && event.pointerId === stripSwipe.pointerId) stripSwipe = null;
     if (cornerResize && event.pointerId === cornerResize.pointerId) finishCornerResize(false);
@@ -1437,7 +2424,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     // (e.g. the pane header). When the gesture starts we move capture to the
     // grab element; that releases the old implicit capture and fires a
     // `lostpointercapture` on the header — ignore that, it is not a cancel.
-    if (drag && event.pointerId === drag.pointerId && event.target === drag.grabEl) {
+    if (windowResize && event.pointerId === windowResize.pointerId && event.target === windowResize.grabEl) {
+      finishWindowResize(false);
+    } else if (windowDrag && event.pointerId === windowDrag.pointerId && event.target === windowDrag.grabEl) {
+      finishWindowDrag(false);
+    } else if (canvasPan && event.pointerId === canvasPan.pointerId && event.target === canvasPan.grabEl) {
+      finishCanvasPan();
+    } else if (modResize && event.pointerId === modResize.pointerId && event.target === modResize.grabEl) {
+      finishModResize(false);
+    } else if (drag && event.pointerId === drag.pointerId && event.target === drag.grabEl) {
       finishDrag(false);
     } else if (resize && event.pointerId === resize.pointerId && event.target === resize.grabEl) {
       finishResize(false);
@@ -1530,7 +2525,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (event.defaultPrevented) return;
     if (
       target.closest(
-        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
+        "input, textarea, select, button, a[href], [contenteditable], [data-no-drag], iframe, .layers-panel, .nl-pipe-settings, .nl-pipe-strip, .nl-shell-editor, .cm-editor, .cm-tooltip",
       )
     ) {
       return;
@@ -1590,10 +2585,32 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   const onWheel = (event: WheelEvent): void => {
     if (presentation === "document") return;
-    if (event.ctrlKey) return; // pinch-zoom, not strip scroll
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
+    if (target.closest(".layers-panel")) return;
     if (inputExclusive) return;
+    if (modActive && modifierKey && !modifierPressed(event) && !modifierHeld) {
+      clearModifierState();
+    }
+    if (
+      modifierKey &&
+      (modifierPressed(event) || (modActive && modifierHeld)) &&
+      resolveInputPriority(host.getDoc()).gestures[0] === "layout" &&
+      canModifierActivate(target)
+    ) {
+      modifierHeld = true;
+      if (!modActive) {
+        activateModifier(event.clientX, event.clientY, target);
+      } else {
+        modLastX = event.clientX;
+        modLastY = event.clientY;
+        modHasPointer = true;
+        ensureModShield();
+      }
+      handleModifierWheel(event);
+      return;
+    }
+    if (event.ctrlKey) return; // pinch-zoom, not strip scroll
     if (gesturesYieldToPane(target, host.getDoc())) return;
     const label = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (label) {
@@ -1721,8 +2738,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (presentation === "document") return;
+    if (event.target instanceof Element && event.target.closest(".layers-panel")) return;
     if (event.key === "Escape") {
       if (nativeBackend?.cancel()) {
+        event.preventDefault();
+        return;
+      }
+      if (canvasPan || modResize || windowResize || windowDrag) {
+        finishCanvasPan();
+        finishModResize(false);
+        finishWindowResize(false);
+        finishWindowDrag(false);
         event.preventDefault();
         return;
       }
@@ -2006,6 +3032,47 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
 
   // --- wiring -------------------------------------------------------------
 
+  const onModifierKeyDown = (event: KeyboardEvent): void => {
+    if (presentation === "document" || inputExclusive || !modifierKey) return;
+    if (!isModifierKeyEvent(event)) return;
+    if (!canModifierActivate(event.target)) return;
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const activeEl = doc.activeElement;
+    const focusInside = Boolean(
+      (targetEl && host.root.contains(targetEl)) ||
+        (activeEl instanceof Element && host.root.contains(activeEl)),
+    );
+    if (!focusInside) return;
+    modifierHeld = true;
+    event.preventDefault();
+    if (!modActive) {
+      if (lastPointerSeen) {
+        modLastX = lastPointerX;
+        modLastY = lastPointerY;
+        modHasPointer = true;
+      }
+      activateModifier(
+        lastPointerSeen ? lastPointerX : undefined,
+        lastPointerSeen ? lastPointerY : undefined,
+        event.target,
+      );
+    }
+  };
+
+  const onModifierKeyUp = (event: KeyboardEvent): void => {
+    if (!modifierKey || !isModifierKeyEvent(event)) return;
+    modifierHeld = false;
+    finishModResize(false);
+    clearModifierState();
+  };
+
+  const onContextMenu = (event: MouseEvent): void => {
+    if (presentation === "document") return;
+    if (!(modResize || (modActive && modTargetId) || suppressModContextMenu)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   nativeBackend = createNativeDragBackend({
     host,
     core: dragCore,
@@ -2016,7 +3083,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     getDragPreviewMode: () => dragPreview,
     isInputExclusive: () => inputExclusive,
     shouldYieldNativeDrag: () =>
-      Boolean(drag?.started) || lastPointerType === "touch" || lastPointerType === "pen",
+      Boolean(drag?.started) ||
+      drag?.source === "mod" ||
+      lastPointerType === "touch" ||
+      lastPointerType === "pen",
     isDocumentMode: () => presentation === "document",
     cancelPointerGesture: () => {
       finishDrag(false);
@@ -2030,6 +3100,12 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   function setDragBackend(kind: DragBackendKind): void {
     const next = normalizeDragBackend(kind);
     if (next === dragBackend) return;
+    finishModResize(false);
+    finishCanvasPan();
+    finishWindowResize(false);
+    finishWindowDrag(false);
+    modifierHeld = false;
+    clearModifierState();
     finishDrag(false);
     finishResize(false);
     finishCornerResize(false);
@@ -2045,6 +3121,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       nativeBackend?.attach();
       nativeBackend?.syncAfterRender();
     }
+  }
+
+  function setModifierKey(key: LayoutModifier | null): void {
+    finishModResize(false);
+    modifierHeld = false;
+    clearModifierState();
+    modifierKey = normalizeModifierKey(key);
   }
 
   host.root.addEventListener("pointerdown", onPointerDown);
@@ -2065,9 +3148,18 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   host.root.addEventListener("wheel", onWheel, { passive: false });
   host.root.addEventListener("keydown", onKeyDown);
   host.root.addEventListener("focusin", onFocusIn);
+  host.root.addEventListener("contextmenu", onContextMenu, true);
+  win.addEventListener("keydown", onModifierKeyDown, true);
+  win.addEventListener("keyup", onModifierKeyUp, true);
   win.addEventListener("blur", onWindowBlur);
 
   function onWindowBlur(): void {
+    modifierHeld = false;
+    finishCanvasPan();
+    finishModResize(false);
+    finishWindowResize(false);
+    finishWindowDrag(false);
+    clearModifierState();
     finishDrag(false);
     finishResize(false);
     finishCornerResize(false);
@@ -2082,7 +3174,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return Boolean(drag?.started) || Boolean(nativeBackend?.dragging);
     },
     get resizing() {
-      return resize !== null || cornerResize !== null;
+      return resize !== null || cornerResize !== null || modResize !== null;
     },
     get inputExclusive() {
       return inputExclusive;
@@ -2095,7 +3187,22 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     toggleInputExclusive,
     cancel() {
       const nativeHad = nativeBackend?.cancel() ?? false;
-      const had = Boolean(drag || resize || cornerResize) || nativeHad;
+      const had =
+        Boolean(
+          drag ||
+            resize ||
+            cornerResize ||
+            modResize ||
+            canvasPan ||
+            windowResize ||
+            windowDrag,
+        ) || nativeHad;
+      finishCanvasPan();
+      finishModResize(false);
+      finishWindowResize(false);
+      finishWindowDrag(false);
+      modifierHeld = false;
+      clearModifierState();
       finishDrag(false);
       finishResize(false);
       finishCornerResize(false);
@@ -2104,11 +3211,21 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     },
     destroy() {
       nativeBackend?.detach();
+      finishCanvasPan();
+      finishModResize(false);
+      finishWindowResize(false);
+      finishWindowDrag(false);
+      modifierHeld = false;
+      clearModifierState();
       finishDrag(false);
       finishResize(false);
       finishCornerResize(false);
       setCornerCursor(null);
       stripSwipe = null;
+      if (modContextMenuTimer !== null) {
+        win.clearTimeout(modContextMenuTimer);
+        modContextMenuTimer = null;
+      }
       if (suppressTimer !== null) win.clearTimeout(suppressTimer);
       scheduler.cancel();
       clearEdgeHighlight();
@@ -2128,8 +3245,14 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       host.root.removeEventListener("wheel", onWheel);
       host.root.removeEventListener("keydown", onKeyDown);
       host.root.removeEventListener("focusin", onFocusIn);
+      host.root.removeEventListener("contextmenu", onContextMenu, true);
+      win.removeEventListener("keydown", onModifierKeyDown, true);
+      win.removeEventListener("keyup", onModifierKeyUp, true);
       win.removeEventListener("blur", onWindowBlur);
       delete host.root.dataset.dragBackend;
+      delete host.root.dataset.modActive;
+      delete host.root.dataset.canvasPanning;
+      delete host.root.dataset.windowDrag;
     },
     setDragPreview(mode) {
       dragPreview = mode;
@@ -2138,8 +3261,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return dragBackend;
     },
     setDragBackend,
+    get modifierKey() {
+      return modifierKey;
+    },
+    setModifierKey,
     syncAfterRender() {
       nativeBackend?.syncAfterRender();
+      if (modActive && !modSuspended && !drag && !modResize && !canvasPan) {
+        if (modifierKey && modifierHeld) {
+          ensureModShield();
+          refreshModifierTarget(true);
+        } else if (!modSuspended) {
+          clearModifierState();
+        }
+      }
     },
   };
 }

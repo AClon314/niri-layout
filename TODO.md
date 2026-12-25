@@ -4,17 +4,18 @@
 
 ## 发布与集成（开放）
 
-- [ ] **M8 发布窗口**：六包 `bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令。
+- [ ] **M8 发布窗口**：五个发布包（core/dom/i18n/shell-web/shell-codemirror）`bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令。
 - [ ] **打包产物验收**：在独立消费者工程（非 workspace TS 源码别名）验证 `dist` 导入、i18n locales 随包发布、Vite 生产构建与 `shell-codemirror` 动态 import chunk。
 - [ ] **Svelte 消费仓后续**：真实 Svelte 5 集成已验证（见 [`docs/svelte-integration.md`](./docs/svelte-integration.md)），现有 API 足够，无需新增公开 API；如出现第二个消费仓再评估可选的官方适配包，并在真实内容 >500 pane 下补性能实测。
 
 ## v0.2 后续候选（未开始 / 按需）
 
 - [ ] **Token / 主题**：`shell-web` 直接消费 core 语义 token（进一步删除 demo local fallback）；demo token 种子化与中性色 hue `none` 清理。
+- [ ] **无限画布/窗口图层后续**：camera zoom 与屏幕/世界坐标换算（当前 pan-only 无 zoom）；窗口图层边界约束/吸附与多窗口平铺布局；图层多选、混合模式与画布内直接拖动 canvas layer 定位（当前 canvas layer 只由新层自动排布/命令定位，窗口层只支持标题条 pointer 拖动与 `e/s/se` 缩放）。
 - [ ] **可访问性深化**：settings 树披露按钮 `aria-controls`；单栏 roving 方向键/type-ahead；主窗口与 PiP 多实例 ARIA 自动化快照；更多键盘 drop 替代路径。
-- [ ] **悬浮窗后续**：多显示器命名 workArea UI；按需接入 `onRequestPopout`；任务栏/分组 tabs/窗口级吸附布局评估；多工作区与吸附布局。刷新/导入不保留停靠 origin，停靠落活动 live 层根；跨轴停靠时 CSS 长度 token 原值当前无法写回（仅数值 crossSize 可还原）。
+- [ ] **窗口图层/弹窗后续**：窗口层键盘移动/缩放与更丰富窗口菜单/布局；多显示器命名 workArea UI（宿主能力）；按需接入宿主 `onRequestPopout`；任务栏/分组 tabs/窗口级吸附评估。刷新/导入不保留停靠 origin，窗口/停靠落活动 live 层根；跨轴停靠时 CSS 长度 token 原值当前无法写回（仅数值 crossSize 可还原）。
 - [ ] **JS shell 后续**：ShellState turns/history 视图、Up/Down 草稿历史、Alt+Enter 插入换行、窄容器查询、live 输出播报；评估何时不把 shell 控件挂进 titleSlot（宿主自定义标题布局）。
-- [ ] **拖拽/手势增强**：Native HTML5 拖拽后端支持 pop-out carrier → 主布局的 origin move；Pointer 在独立 window/document 之间仍无法检测跨窗 drop 落点（pointer capture 绑定源文档、`elementFromPoint` 只能查当前文档），跨窗 drop 定位/复制依赖 Native DnD；但独立弹窗（window/tab/PiP）内 pointer 拖出触发 `onDragOut` 时按归位主布局处理（原槽位或 active pane 前方，非跨窗定位）；其它跨窗/跨布局/浮窗仍为分支 copy 导入；从窗格内容区起拖；拖出 PiP 失败时的可配置 fallback；跟踪 Chromium issue 363930156 修复后评估移动 Chromium 默认是否切回 native；触屏/触控笔真机回归；更多鼠标按键/修饰键手势评估。
+- [ ] **拖拽/手势增强**：Native HTML5 拖拽后端支持 pop-out carrier → 主布局的 origin move；Pointer 在独立 window/document 之间仍无法检测跨窗 drop 落点（pointer capture 绑定源文档、`elementFromPoint` 只能查当前文档），跨窗 drop 定位/复制依赖 Native DnD；但独立弹窗（window/tab/PiP）内 pointer 拖出触发 `onDragOut` 时按归位主布局处理（原槽位或 active pane 前方，非跨窗定位）；其它跨窗/跨布局 drop 仍为分支 copy 导入；常规（非 Mod+）从窗格内容区起拖；拖出 PiP 失败时的可配置 fallback；跟踪 Chromium issue 363930156 修复后评估移动 Chromium 默认是否切回 native；触屏/触控笔真机回归；Mod+ trackpad/滚轮阈值细化与已打开 PiP 修饰键热同步（当前 PiP 新打开读取、已打开实例需重开）。
 - [ ] **跨窗传输**：未来可用 penpal 等替换 `BroadcastChannel`/同 realm 传输层，保持命令批次 + 单层快照 + dock 请求协议不变；其它跨窗口 move/移动语义与多窗口同步审计。
 - [ ] **打印/视口**：页眉页脚/分页策略与复杂内容（canvas/iframe/CodeMirror）打印保真；视口缩放/transform 下拖拽与命中坐标适配；全页 popover 与宿主滚动容器的更多组合验证。
 - [ ] **性能**：2000-pane 实况 profile（特别在 code-graph 真实内容下）；渲染入口懒加载建议；不预做虚拟化/重型重写。
@@ -22,7 +23,7 @@
 
 ## 已知边界（暂不做）
 
-- 不做跨源 pop-out、OS 合成器/多显示器系统级窗口管理、多鼠标 multiseat 网页多焦点、图布局算法；经典堆叠悬浮窗由可选 `@niri-layout/floating` 提供基础能力，不依赖第三方窗口管理器。悬浮窗停靠 origin 不跨刷新/导入持久化。
+- 不做跨源 pop-out、OS 合成器/多显示器系统级窗口管理、多鼠标 multiseat 网页多焦点、图布局算法；内置窗口图层只用 `LayoutDoc.layers` + `Layer.window`，不再提供独立窗口文档/包，也不依赖第三方窗口管理器。窗口/停靠 runtime origin 不跨刷新/导入持久化（停靠落活动 live 层根）。
 - Native popout→主布局 move 的 undo 会恢复 detached carrier 分支，但不自动重建已关闭的 popup 窗口/surface record（隐藏孤儿 carrier 直到 reload/redo）；Pointer 跨窗无共享 drop target，无法检测跨窗 drop 落点（跨窗 drop 定位/复制依赖 Native DnD），但独立弹窗内 pointer 拖出可经 `onDockRequest` 归位主布局（原槽位或 active pane 前方）。
 - 不在 core/dom 中引入 DOM 框架或第三方拖拽/动画/状态库；CodeMirror 仅保留在可选 `shell-codemirror` 包。
 - 不提供旧 schema 迁移/兼容别名；`repair()` 仅按当前 schema 容错重建。

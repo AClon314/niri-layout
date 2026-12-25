@@ -14,7 +14,7 @@ async function snapshot(page: Page) {
   return page.evaluate(() => {
     const doc = window.__niriDemo.doc();
     const domLayers = Array.from(
-      document.querySelectorAll<HTMLElement>(".nl-root > .nl-layer"),
+      document.querySelectorAll<HTMLElement>(".nl-root > .nl-canvas > .nl-layer"),
     ).map((el) => ({
       id: el.dataset.layerId ?? "",
       hidden: el.dataset.layerHidden ?? null,
@@ -79,16 +79,18 @@ test("Layer Phase 1: host background slot and hidden layers retain DOM state wit
       document.querySelector('.nl-layer[data-layer-id="overlay"] .nl-pane[data-pane-id="palette"]')!;
   });
 
-  // Show through the Layers panel: first-class visible becomes true, overlay
-  // activates and becomes interactive again without replacing pane DOM.
+  // Show through the Layers panel: first-class visible becomes true without
+  // stealing active/focus; overlay stays mounted and the pane DOM is reused.
   await clickRootSettingsHostAction(page, "layers");
   await expect(page.locator("#layers")).toBeVisible();
-  const toggle = page.locator("#overlay-toggle");
-  await expect(toggle).toHaveText("Show overlay");
-  await toggle.click();
+  const overlayRow = page.locator('#layer-list .layer-row[data-layer-id="overlay"]');
+  const overlayEye = overlayRow.locator('[data-layer-action="visibility"]');
+  const overlaySelect = overlayRow.locator('[data-layer-action="select"]');
+  await expect(overlayEye).toHaveAttribute("aria-pressed", "false");
+  await overlayEye.click();
   await expect
     .poll(async () => (await snapshot(page)).activeLayerId)
-    .toBe("overlay");
+    .toBe("workbench");
   expect((await snapshot(page)).layers.find((layer) => layer.id === "overlay")).toMatchObject({
     visible: null,
     detached: null,
@@ -101,12 +103,11 @@ test("Layer Phase 1: host background slot and hidden layers retain DOM state wit
     .toBe(1);
   expect((await snapshot(page)).domLayers.find((layer) => layer.id === "overlay")).toMatchObject({
     hidden: null,
-    inert: false,
-    ariaHidden: "false",
-    active: true,
+    active: false,
     visibility: "visible",
     opacity: 1,
   });
+  await expect(overlayEye).toHaveAttribute("aria-pressed", "true");
   expect(
     await page.evaluate(
       () =>
@@ -114,12 +115,25 @@ test("Layer Phase 1: host background slot and hidden layers retain DOM state wit
         document.querySelector('.nl-layer[data-layer-id="overlay"] .nl-pane[data-pane-id="palette"]'),
     ),
   ).toBe(true);
-  await expect(toggle).toHaveText("Hide overlay");
+
+  // Select/activate the visible overlay row: it becomes active and interactive.
+  await overlaySelect.click();
+  await expect
+    .poll(async () => (await snapshot(page)).activeLayerId)
+    .toBe("overlay");
+  expect((await snapshot(page)).domLayers.find((layer) => layer.id === "overlay")).toMatchObject({
+    hidden: null,
+    inert: false,
+    ariaHidden: "false",
+    active: true,
+    visibility: "visible",
+    opacity: 1,
+  });
   await expect(page.locator(WORKBENCH)).toHaveAttribute("inert", "");
 
-  // Hide active overlay: active falls back to workbench, overlay stays mounted
-  // (same pane element), becomes hidden/inert and stops intercepting clicks.
-  await toggle.click();
+  // Hide active overlay via the eye: active falls back to workbench, overlay
+  // stays mounted (same pane element), becomes hidden/inert and stops clicks.
+  await overlayEye.click();
   await expect
     .poll(async () => (await snapshot(page)).activeLayerId)
     .toBe("workbench");

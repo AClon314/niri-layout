@@ -31,6 +31,7 @@ import {
   getLayer,
   getNode,
   isAncestor,
+  isLayerLive,
   LAYOUT_GAP_TOKEN,
   isMaxLengthValue,
   pathOf,
@@ -52,6 +53,12 @@ import {
   type Size,
   type StripPosition,
 } from "./doc.ts";
+import {
+  canvasFrameForLayer,
+  computeCanvasBounds,
+  type CanvasBounds,
+  type CanvasRect,
+} from "./canvas.ts";
 
 export interface LayoutOptions {
   gap: number;
@@ -240,6 +247,12 @@ export interface NodeBox {
 
 export interface LayerGeometry {
   layerId: LayerId;
+  /**
+   * World-space layer frame: full-canvas layers use the viewport size at their
+   * `world` origin; window layers use `window.width`/`window.height` at `world`;
+   * maximized windows use the viewport frame at the world origin (0,0).
+   */
+  frame: CanvasRect;
   root: NodeBox;
   boxes: NodeBox[];
   panes: NodeBox[];
@@ -255,6 +268,12 @@ export interface LayoutGeometry {
   layers: LayerGeometry[];
   byId: Map<NodeId, NodeBox>;
   layerById: Map<LayerId, LayerGeometry>;
+  /**
+   * Union of frames of live (visible, non-detached, non-minimized) layers,
+   * including pointer-through layers; hidden/detached/minimized layers are
+   * excluded.
+   */
+  canvasBounds: CanvasBounds | null;
 }
 
 /** Runtime geometry input that never enters the serializable document. */
@@ -278,14 +297,20 @@ export function computeGeometry(
   const byId = new Map<NodeId, NodeBox>();
   const layerById = new Map<LayerId, LayerGeometry>();
   const layers: LayerGeometry[] = [];
+  const liveFrames: CanvasRect[] = [];
 
   for (const layer of doc.layers) {
     const rootPipe = getNode(doc, layer.rootId);
     if (!rootPipe || rootPipe.kind !== "pipe") continue;
+    const frame = canvasFrameForLayer(
+      layer,
+      options.viewportWidth,
+      options.viewportHeight,
+    );
     const x = options.padding;
     const y = options.padding;
-    const width = Math.max(0, options.viewportWidth - options.padding * 2);
-    const height = Math.max(0, options.viewportHeight - options.padding * 2);
+    const width = Math.max(0, frame.width - options.padding * 2);
+    const height = Math.max(0, frame.height - options.padding * 2);
     const root = layoutPipe({
       doc,
       pipe: rootPipe,
@@ -295,6 +320,7 @@ export function computeGeometry(
       depth: 0,
       sizeMode: "root",
       isRoot: true,
+      forceStrip: Boolean(layer.window),
       options,
       measurement,
       byId,
@@ -309,8 +335,10 @@ export function computeGeometry(
       }
     };
     collect(root);
+    if (isLayerLive(layer)) liveFrames.push(frame);
     const layerGeometry: LayerGeometry = {
       layerId: layer.id,
+      frame,
       root,
       boxes,
       panes: boxes.filter((box) => box.kind === "pane" && !box.hidden),
@@ -324,7 +352,13 @@ export function computeGeometry(
     layerById.set(layer.id, layerGeometry);
   }
 
-  return { options, layers, byId, layerById };
+  return {
+    options,
+    layers,
+    byId,
+    layerById,
+    canvasBounds: computeCanvasBounds(liveFrames),
+  };
 }
 
 /**
@@ -355,6 +389,8 @@ interface PipeLayoutInput {
   depth: number;
   sizeMode: SizeMode;
   isRoot: boolean;
+  /** Window layer roots always show their strip even when vertical/singleton. */
+  forceStrip?: boolean;
   options: LayoutOptions;
   measurement: Measurement;
   byId: Map<NodeId, NodeBox>;
@@ -566,7 +602,9 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const axis = pipe.flowAxis;
   const traits = resolvePipeTraits(doc, pipe.id);
   const stripPosition = traits.stripPosition;
-  const hasStrip = pipeHasStrip(pipe, input.isRoot, resolveSingleTabsBar(doc));
+  const hasStrip =
+    pipeHasStrip(pipe, input.isRoot, resolveSingleTabsBar(doc)) ||
+    (input.isRoot && input.forceStrip === true);
   const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
     box,
     stripPosition,
@@ -1044,10 +1082,14 @@ function pipeIntrinsic(
       extent += gap * (count - 1);
     }
   }
-  // A group strip eats space on its edge (root pipes never have one here);
-  // the scroll body also reserves its inset on both sides.
+  // A group strip eats space on its edge; window layer roots always show one.
+  const ownerLayer = doc.layers.find((layer) => layer.rootId === pipe.id);
+  const isRoot = Boolean(ownerLayer);
+  const hasStrip =
+    pipeHasStrip(pipe, isRoot, resolveSingleTabsBar(doc)) ||
+    (isRoot && Boolean(ownerLayer?.window));
   if (
-    pipeHasStrip(pipe, false, resolveSingleTabsBar(doc)) &&
+    hasStrip &&
     stripConsumesAxis(resolvePipeTraits(doc, pipe.id).stripPosition, axis)
   ) {
     extent += options.headerSize;
@@ -1087,14 +1129,20 @@ export function planPipeExpandOverrides(
   const root = doc.nodes[path[0]!];
   if (!root || root.kind !== "pipe") return {};
   // Only expand pipes that actually belong to a layer root chain.
-  if (!doc.layers.some((layer) => layer.rootId === root.id)) return {};
+  const rootLayer = doc.layers.find((layer) => layer.rootId === root.id);
+  if (!rootLayer) return {};
   const options = defaultLayoutOptions(optionsInput);
   const header = options.headerSize;
   const sizes: Record<NodeId, number> = {};
   const crossSizes: Record<NodeId, number> = {};
+  const rootFrame = canvasFrameForLayer(
+    rootLayer,
+    options.viewportWidth,
+    options.viewportHeight,
+  );
   const rootBox = {
-    width: Math.max(0, options.viewportWidth - options.padding * 2),
-    height: Math.max(0, options.viewportHeight - options.padding * 2),
+    width: Math.max(0, rootFrame.width - options.padding * 2),
+    height: Math.max(0, rootFrame.height - options.padding * 2),
   };
   type BoxRecord = {
     box: { width: number; height: number };
@@ -1114,7 +1162,9 @@ export function planPipeExpandOverrides(
   const rootRecord: BoxRecord = {
     box: rootBox,
     side: resolvePipeTraits(doc, root.id).stripPosition,
-    hasStrip: pipeHasStrip(root, true, resolveSingleTabsBar(doc)),
+    hasStrip:
+      pipeHasStrip(root, true, resolveSingleTabsBar(doc)) ||
+      Boolean(rootLayer?.window),
   };
   // Walk root → target, forcing each path child to fill its parent's inner flow.
   let parent = root;

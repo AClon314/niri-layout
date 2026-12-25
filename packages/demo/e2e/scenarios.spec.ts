@@ -217,7 +217,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(page.locator("#help")).toBeVisible();
   await expect(page.locator("#help")).toContainText("键盘");
   await expect(page.locator("#help")).toContainText("独立弹窗");
-  await expect(page.locator("#help")).toContainText("悬浮窗");
+  await expect(page.locator("#help")).toContainText("窗口图层");
   await page.locator("#help-close").click();
 
   // Persisted locale survives reload; switching back restores English.
@@ -754,16 +754,36 @@ test("a controlled update does not focus the layout over a host input", async ({
   await expect(input).toBeFocused();
 });
 
-test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round-trips, host shortcuts stay separate", async ({
+test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + modifier: all round-trip", async ({
   page,
 }) => {
   await open(page);
-  await page.locator('#actions button[data-action="floating-windows"]').click();
-  await expect(page.locator(".nl-floating-empty")).toBeVisible();
-  await page.locator("[data-floating-load-demo]").click();
-  await expect(page.locator(".nl-floating-window")).toHaveCount(2);
-  await page.locator('#actions button[data-action="floating-windows"]').click();
-  await expect(page.locator(".nl-floating-root")).toBeHidden();
+  // Float graph into a built-in window layer, then refocus workbench for
+  // root settings. Set explicit world/size/minimized state through history.
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("graph"))).toBe(true);
+  const windowLayerId = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.window !== undefined)!;
+    demo.history.applyBatch(
+      [
+        { type: "set-layer-world", layerId: layer.id, world: { x: 111, y: 88 } },
+        { type: "set-layer-window", layerId: layer.id, window: { width: 410, height: 310 } },
+        { type: "set-layer-window-state", layerId: layer.id, state: "minimized" },
+        { type: "focus-pane", paneId: "source" },
+      ],
+      "window layer setup",
+    );
+    demo.handle.layout.update(demo.history.doc);
+    return layer.id;
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) => window.__niriDemo.doc().layers.find((item) => item.id === id)?.window?.state ?? null,
+        windowLayerId,
+      ),
+    )
+    .toBe("minimized");
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] });
@@ -777,40 +797,95 @@ test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round
   // Change UI preferences through the toolbar/state API (stored on doc.ui).
   await page.locator('#actions button[data-action="theme"]').click();
   await page.locator('#actions button[data-action="density"]').click();
+  // Change a shortcut, clear another, and switch the Mod+ modifier via Keys UI.
+  const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
+  await rootLabel.click();
+  const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await settings.locator('[data-settings-embed-tab="keys"]').click();
+  const keysPanel = settings.locator('[data-settings-panel="keys"]');
+  await expect(keysPanel).toBeVisible();
+  await keysPanel
+    .locator('#shortcuts-list .shortcut-row[data-shortcut-id="modifier"] select')
+    .selectOption("Control");
+  await page.locator("#shortcuts-search").fill("Pane +");
+  await keysPanel.locator('[data-shortcut-record="add-pane"]').click();
+  await page.keyboard.press("Control+Alt+n");
+  await expect(keysPanel.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await page.locator("#shortcuts-search").fill("Overlay");
+  await keysPanel.locator('.shortcut-row[data-shortcut-id="overlay"] .shortcut-clear').click();
+  await page.locator("#shortcuts-search").fill("");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-pipe-settings")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Control");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/v0.1.0/floating"))).toBeNull();
+
   const json = await page.evaluate(() => window.__niriDemo.serialize());
   const parsed = JSON.parse(json) as {
     version: string;
-    layers: unknown[];
-    nodes: Record<string, { kind: string; maxLength?: string }>;
+    layers: Array<{
+      id: string;
+      rootId: string;
+      activePaneId?: string | null;
+      world?: { x: number; y: number };
+      window?: { width: number; height: number; state?: "minimized" | "maximized" };
+      [key: string]: unknown;
+    }>;
+    nodes: Record<string, { kind: string; maxLength?: string; size?: unknown }>;
     activeLayerId: string;
     ui: Record<string, unknown>;
-    floating: {
-      version: string;
-      windows: Array<{ id: string; bounds: { x: number; y: number; width: number; height: number } }>;
-      focusedId: string | null;
-    };
+    modifierKey: string;
+    shortcuts: Record<string, string[]>;
+    floating?: unknown;
   };
   expect(Object.keys(parsed).sort()).toEqual([
     "activeLayerId",
-    "floating",
     "layers",
+    "modifierKey",
     "nodes",
+    "shortcuts",
     "ui",
     "version",
   ]);
-  expect(parsed.floating.windows).toHaveLength(2);
-  expect(parsed.floating.focusedId).toBeNull();
+  expect(Object.prototype.hasOwnProperty.call(parsed, "floating")).toBe(false);
+  expect(parsed.layers.map((layer) => layer.id)).toEqual(["workbench", "overlay", windowLayerId]);
+  const exportedWindowLayer = parsed.layers.find((layer) => layer.id === windowLayerId)!;
+  expect(exportedWindowLayer.world).toEqual({ x: 111, y: 88 });
+  expect(exportedWindowLayer.window).toEqual({
+    width: 410,
+    height: 310,
+    state: "minimized",
+  });
+  expect(exportedWindowLayer.detached).toBeUndefined();
   expect(parsed.nodes["pipe-source"]!.maxLength).toBe("50%");
+  expect(parsed.nodes.source!.size).toBe(222);
   expect(parsed.ui).toEqual({
     theme: "day",
     density: "compact",
   });
+  expect(parsed.modifierKey).toBe("Control");
+  expect(parsed.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(parsed.shortcuts.overlay).toEqual([]);
+  expect(parsed.shortcuts.copy).toEqual([]);
+  expect(parsed.shortcuts.help).toEqual(["F1"]);
+  expect(Object.keys(parsed.shortcuts)).toContain("cm-run");
   expect(Object.prototype.hasOwnProperty.call(parsed, "preferences")).toBe(false);
-  // Shortcut overrides stay in their own host key, not in export JSON.
-  await page.evaluate(() => localStorage.setItem("niri-layout-demo/shortcuts", JSON.stringify({ "add-pane": ["Mod+Alt+N"] })));
-  expect(json).not.toContain("shortcuts");
-  expect(json).not.toContain("Mod+Alt+N");
-  // Modify imported layout + doc.ui and re-import through Import JSON.
+  // layoutJson stays pure LayoutDoc (no shortcuts/modifierKey) with window layers.
+  const layoutJson = await page.evaluate(() => window.__niriDemo.layoutJson());
+  expect(layoutJson).not.toContain('"shortcuts"');
+  expect(layoutJson).not.toContain('"modifierKey"');
+  const pureDoc = JSON.parse(layoutJson) as {
+    layers: Array<{ id: string; window?: { width: number; height: number; state?: string } }>;
+    floating?: unknown;
+  };
+  expect(Object.prototype.hasOwnProperty.call(pureDoc, "floating")).toBe(false);
+  expect(pureDoc.layers.find((layer) => layer.id === windowLayerId)?.window).toEqual({
+    width: 410,
+    height: 310,
+    state: "minimized",
+  });
+  // Modify imported layout + doc.ui + window layer fields and re-import.
   parsed.nodes["pipe-source"]!.maxLength = "320px";
   parsed.ui.theme = "warm";
   parsed.ui.density = "touch";
@@ -822,10 +897,15 @@ test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round
     density: "compact",
     flush: false,
   };
-  parsed.floating.windows[0]!.bounds.x = 321;
-  const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
+  exportedWindowLayer.world = { x: 321, y: 88 };
+  exportedWindowLayer.window = { width: 500, height: 333, state: "maximized" };
+  // Reset local shortcuts/modifier first so import must restore exported values.
   await rootLabel.click();
-  const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await settings.locator('[data-settings-embed-tab="keys"]').click();
+  await page.locator("#shortcuts-reset").click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Alt");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toBeNull();
   await settings.locator('[data-settings-embed-tab="import"]').click();
   await expect(page.locator("#import-apply")).toHaveText("Load");
   await expect(page.locator("#import-fill")).toHaveText("Export & Copy");
@@ -842,9 +922,32 @@ test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round
   await expect
     .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
     .toBe(true);
-  expect(
-    await page.evaluate(() => window.__niriDemo.floating().windows[0]?.bounds.x),
-  ).toBe(321);
+  const importedWindow = await page.evaluate((id) => {
+    const demo = window.__niriDemo;
+    const layer = demo.doc().layers.find((item) => item.id === id)!;
+    const el = document.querySelector<HTMLElement>(`.nl-layer[data-layer-id="${id}"]`);
+    return {
+      world: layer.world ?? null,
+      window: layer.window ?? null,
+      dataset: el ? { ...el.dataset } : null,
+      paneCount: el?.querySelectorAll('.nl-pane[data-pane-id="graph"]').length ?? 0,
+    };
+  }, windowLayerId);
+  expect(importedWindow.world).toEqual({ x: 321, y: 88 });
+  expect(importedWindow.window).toEqual({
+    width: 500,
+    height: 333,
+    state: "maximized",
+  });
+  expect(importedWindow.dataset).toEqual(
+    expect.objectContaining({
+      layerWindow: "true",
+      windowState: "maximized",
+      layerWorldX: "321",
+      layerWorldY: "88",
+    }),
+  );
+  expect(importedWindow.paneCount).toBe(1);
   expect(await page.evaluate(() => window.__niriDemo.doc().ui)).toEqual({
     theme: "warm",
     density: "touch",
@@ -852,14 +955,39 @@ test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round
     fullPage: true,
   });
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/theme"))).toBeNull();
-  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
-  // Export & Copy fills the textarea with the current envelope and updates it.
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/v0.1.0/floating"))).toBeNull();
+  // Import applies shortcuts/modifier and syncs both local storage keys.
+  const storedShortcuts = JSON.parse(
+    (await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))) ?? "{}",
+  ) as Record<string, string[]>;
+  expect(storedShortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(storedShortcuts.overlay).toEqual([]);
+  expect(storedShortcuts.copy).toBeUndefined();
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Control");
+  expect(await page.evaluate(() => window.__niriDemo.handle.controls.modifierKey)).toBe("Control");
+  // Reopened Keys panel reflects the imported shortcut/modifier state.
   await rootLabel.click();
-  await page.locator('[data-settings-embed-tab="import"]').click();
+  const reopened = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
+  await expect(reopened).toBeVisible();
+  await reopened.locator('[data-settings-embed-tab="keys"]').click();
+  const reopenedKeys = reopened.locator('[data-settings-panel="keys"]');
+  await expect(reopenedKeys.locator('#shortcuts-list .shortcut-row[data-shortcut-id="modifier"] select')).toHaveValue("Control");
+  await expect(reopenedKeys.locator('.shortcut-row[data-shortcut-id="add-pane"] .shortcut-key-btn')).toContainText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await expect(reopenedKeys.locator('.shortcut-row[data-shortcut-id="overlay"] .shortcut-key-btn')).toContainText("Unassigned");
+  // Export & Copy fills the textarea with the current envelope and updates it.
+  await reopened.locator('[data-settings-embed-tab="import"]').click();
   await page.locator("#import-fill").click();
   const exported = JSON.parse(await page.locator("#import-text").inputValue()) as {
     ui: Record<string, unknown>;
+    modifierKey: string;
+    shortcuts: Record<string, string[]>;
+    layers: Array<{
+      id: string;
+      world?: { x: number; y: number };
+      window?: { width: number; height: number; state?: string };
+    }>;
     preferences?: unknown;
+    floating?: unknown;
   };
   expect(exported.ui).toEqual({
     theme: "warm",
@@ -867,5 +995,95 @@ test("copy/import JSON includes layout + doc.ui + floating: Pipe.maxLength round
     flush: true,
     fullPage: true,
   });
+  expect(exported.modifierKey).toBe("Control");
+  expect(exported.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(exported.shortcuts.overlay).toEqual([]);
   expect(exported.preferences).toBeUndefined();
+  expect(exported.floating).toBeUndefined();
+  const exportedLayer = exported.layers.find((layer) => layer.id === windowLayerId)!;
+  expect(exportedLayer.world).toEqual({ x: 321, y: 88 });
+  expect(exportedLayer.window).toEqual({
+    width: 500,
+    height: 333,
+    state: "maximized",
+  });
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/v0.1.0/floating"))).toBeNull();
+});
+
+test("import validates shortcuts/modifierKey and preserves current settings when fields are invalid or missing", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Alt+/");
+  const keys = page.locator('.nl-pipe-settings [data-settings-panel="keys"]');
+  await expect(keys).toBeVisible();
+  await keys.locator('#shortcuts-list .shortcut-row[data-shortcut-id="modifier"] select').selectOption("Control");
+  await page.locator("#shortcuts-search").fill("Pane +");
+  await keys.locator('[data-shortcut-record="add-pane"]').click();
+  await page.keyboard.press("Control+Alt+n");
+  await expect(keys.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await page.locator("#shortcuts-search").fill("");
+  await page.keyboard.press("Escape");
+  const base = JSON.parse(await page.evaluate(() => window.__niriDemo.serialize())) as Record<string, unknown>;
+  const rootLabel = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label');
+  const openImport = async () => {
+    await rootLabel.click();
+    const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
+    await expect(settings).toBeVisible();
+    await settings.locator('[data-settings-embed-tab="import"]').click();
+    return settings;
+  };
+
+  // Invalid field types are reported as import issues and do not apply.
+  await openImport();
+  await page.locator("#import-text").fill(
+    JSON.stringify({ ...base, shortcuts: ["not", "an", "object"], modifierKey: "Shift" }),
+  );
+  await page.locator("#import-apply").click();
+  await expect(page.locator("#chip")).toHaveAttribute("data-kind", "warn");
+  await expect(page.locator("#chip")).toContainText("2");
+  const afterInvalid = JSON.parse(await page.evaluate(() => window.__niriDemo.serialize())) as {
+    modifierKey: string;
+    shortcuts: Record<string, string[]>;
+  };
+  expect(afterInvalid.modifierKey).toBe("Control");
+  expect(afterInvalid.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Control");
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
+
+  // Partial shortcut maps apply known arrays, ignore unknown ids, and reset
+  // omitted known actions to defaults; missing top-level fields keep current.
+  const { shortcuts: _shortcuts, modifierKey: _modifierKey, ...withoutSettings } = base;
+  await openImport();
+  await page.locator("#import-text").fill(JSON.stringify(withoutSettings));
+  await page.locator("#import-apply").click();
+  const afterMissing = JSON.parse(await page.evaluate(() => window.__niriDemo.serialize())) as {
+    modifierKey: string;
+    shortcuts: Record<string, string[]>;
+  };
+  expect(afterMissing.modifierKey).toBe("Control");
+  expect(afterMissing.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+
+  await openImport();
+  await page.locator("#import-text").fill(
+    JSON.stringify({
+      ...base,
+      shortcuts: { "add-pane": ["alt+k"], unknown: ["Mod+Z"] },
+      modifierKey: "Meta",
+    }),
+  );
+  await page.locator("#import-apply").click();
+  const afterPartial = JSON.parse(await page.evaluate(() => window.__niriDemo.serialize())) as {
+    modifierKey: string;
+    shortcuts: Record<string, string[]>;
+  };
+  expect(afterPartial.modifierKey).toBe("Meta");
+  expect(afterPartial.shortcuts["add-pane"]).toEqual(["Alt+K"]);
+  expect(afterPartial.shortcuts["close-pane"]).toEqual(["Alt+Q"]);
+  expect(afterPartial.shortcuts.unknown).toBeUndefined();
+  expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Meta");
+  const stored = JSON.parse(
+    (await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))) ?? "{}",
+  ) as Record<string, string[]>;
+  expect(stored).toEqual({ "add-pane": ["Alt+K"] });
 });

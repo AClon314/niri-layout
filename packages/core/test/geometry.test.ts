@@ -987,3 +987,111 @@ describe("default horizontal column width", () => {
     expect(geometry.byId.get("a")).toMatchObject({ x: 10, y: 10, width: 485, sizeMode: "fit" });
   });
 });
+
+describe("window layer geometry", () => {
+  test("window root lays out at window size and forces a strip at every stripPosition", () => {
+    const expected: Record<
+      "bottom" | "top" | "left" | "right",
+      {
+        inner: { x: number; y: number; width: number; height: number };
+        stripRect: { x: number; y: number; width: number; height: number };
+        stripWidth: number;
+        stripHeight: number;
+      }
+    > = {
+      bottom: {
+        inner: { x: 10, y: 10, width: 480, height: 360 },
+        stripRect: { x: 10, y: 370, width: 480, height: 20 },
+        stripWidth: 0,
+        stripHeight: 20,
+      },
+      top: {
+        inner: { x: 10, y: 30, width: 480, height: 360 },
+        stripRect: { x: 10, y: 10, width: 480, height: 20 },
+        stripWidth: 0,
+        stripHeight: 20,
+      },
+      left: {
+        inner: { x: 30, y: 10, width: 460, height: 380 },
+        stripRect: { x: 10, y: 10, width: 20, height: 380 },
+        stripWidth: 20,
+        stripHeight: 0,
+      },
+      right: {
+        inner: { x: 10, y: 10, width: 460, height: 380 },
+        stripRect: { x: 470, y: 10, width: 20, height: 380 },
+        stripWidth: 20,
+        stripHeight: 0,
+      },
+    };
+    for (const pos of ["bottom", "top", "left", "right"] as const) {
+      const doc = createLayout({
+        layers: [
+          {
+            id: "W",
+            world: { x: 300, y: 200 },
+            window: { width: 500, height: 400 },
+            root: {
+              kind: "pipe",
+              id: "root",
+              flowAxis: "y",
+              stripPosition: pos,
+              children: [{ kind: "pane", id: "a" }],
+            },
+          },
+        ],
+      });
+      const geometry = computeGeometry(doc, OPTIONS);
+      const layer = geometry.layerById.get("W")!;
+      const root = layer.root;
+      expect(layer.frame).toEqual({ x: 300, y: 200, width: 500, height: 400 });
+      // Layer-local boxes still start at padding, not world coordinates.
+      expect(root).toMatchObject({
+        x: 10,
+        y: 10,
+        width: 480,
+        height: 380,
+        stripPosition: pos,
+        stripWidth: expected[pos].stripWidth,
+        stripHeight: expected[pos].stripHeight,
+      });
+      expect(root.stripRect).toEqual(expected[pos].stripRect);
+      expect(root.inner).toEqual(expected[pos].inner);
+      const pane = geometry.byId.get("a")!;
+      expect(pane.x).toBe(expected[pos].inner.x);
+      expect(pane.width).toBe(expected[pos].inner.width);
+    }
+  });
+
+  test("normal full-canvas vertical root keeps no strip and uses viewport size", () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "y",
+            stripPosition: "bottom",
+            children: [{ kind: "pane", id: "a" }],
+          },
+        },
+      ],
+    });
+    const geometry = computeGeometry(doc, OPTIONS);
+    const layer = geometry.layerById.get("L")!;
+    expect(layer.frame).toEqual({ x: 0, y: 0, width: 1000, height: 700 });
+    const root = layer.root;
+    expect(root).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 980,
+      height: 680,
+      stripHeight: 0,
+      stripWidth: 0,
+      stripPosition: "bottom",
+      stripRect: null,
+    });
+    expect(root.inner).toEqual({ x: 10, y: 10, width: 980, height: 680 });
+  });
+});

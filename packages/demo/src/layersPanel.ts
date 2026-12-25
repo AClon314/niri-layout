@@ -1,0 +1,2490 @@
+/**
+ * Demo Layers panel controller + pure planning helpers.
+ *
+ * The panel mirrors Photoshop's layer stack: topmost layer first, per-row
+ * visibility and pointer-through lock controls, a geometry thumbnail, inline
+ * rename, selected-layer opacity (previewed live, committed as one undo step)
+ * and pointer-event reordering. All document mutations go through core
+ * `LayoutCommand`s via the host's `commit` hook; runtime selection never enters
+ * `LayoutDoc`/undo/persistence.
+ */
+import {
+  createPipe,
+  describeCommand,
+  isLayerInteractive,
+  isLayerLive,
+  isLayerVisible,
+  isLayerWindowMaximized,
+  isLayerWindowMinimized,
+  nextRootPipeLabel,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
+  resolveLayerWindow,
+  resolveLayerWorld,
+  validateCommand,
+  applyCommand,
+  type Layer,
+  type LayerId,
+  type LayerWindow,
+  type LayerWorld,
+  type LayoutCommand,
+  type LayoutDoc,
+  type LayoutGeometry,
+  type NodeId,
+  type LayoutNode,
+} from "@niri-layout/core";
+
+// --- pure helpers ---------------------------------------------------------
+
+export interface LayerThumbBlock {
+  id: string;
+  kind: "pane" | "pipe";
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  active: boolean;
+}
+
+export interface LayerRowState {
+  layer: Layer;
+  id: LayerId;
+  visualIndex: number;
+  docIndex: number;
+  active: boolean;
+  selected: boolean;
+  visible: boolean;
+  hidden: boolean;
+  locked: boolean;
+  detached: boolean;
+  interactive: boolean;
+  canActivate: boolean;
+  canToggleVisibility: boolean;
+  canToggleLock: boolean;
+  canRemove: boolean;
+  canDuplicate: boolean;
+  opacity: number;
+  opacityPercent: number;
+  world: LayerWorld;
+  displayName: string;
+  window: LayerWindow | null;
+  minimized: boolean;
+  maximized: boolean;
+}
+
+export interface NewLayerPlan {
+  layerId: LayerId;
+  rootId: NodeId;
+  world: LayerWorld;
+  command: Extract<LayoutCommand, { type: "insert-layer" }>;
+}
+
+export interface DuplicateLayerPlan {
+  layerId: LayerId;
+  rootId: NodeId;
+  activePaneId: string | null;
+  command: Extract<LayoutCommand, { type: "insert-layer" }>;
+}
+
+/** Default viewport used by pure planners when the host has no measurement yet. */
+export const DEFAULT_LAYER_VIEWPORT = { width: 1280, height: 720 } as const;
+export const NEW_LAYER_WORLD_GAP = 64;
+
+/** Runtime-only HUD panel frame persisted outside LayoutDoc/undo. */
+export const LAYERS_PANEL_STORAGE_KEY = "niri-layout-demo/layers-panel";
+export const LAYERS_PANEL_MIN_WIDTH = 260;
+export const LAYERS_PANEL_MIN_HEIGHT = 220;
+export const LAYERS_PANEL_MARGIN = 8;
+
+export interface LayersPanelFrame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function roundFrame(frame: LayersPanelFrame): LayersPanelFrame {
+  return {
+    x: Math.round(frame.x),
+    y: Math.round(frame.y),
+    width: Math.round(frame.width),
+    height: Math.round(frame.height),
+  };
+}
+
+/** Strict runtime-frame parser; returns null for corrupt or non-finite JSON. */
+export function parseLayersPanelFrame(raw: string | null | undefined): LayersPanelFrame | null {
+  if (typeof raw !== "string" || raw.trim().length === 0) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (
+    !finiteNumber(record.x) ||
+    !finiteNumber(record.y) ||
+    !finiteNumber(record.width) ||
+    !finiteNumber(record.height) ||
+    record.width <= 0 ||
+    record.height <= 0
+  ) {
+    return null;
+  }
+  return {
+    x: record.x,
+    y: record.y,
+    width: record.width,
+    height: record.height,
+  };
+}
+
+export function serializeLayersPanelFrame(frame: LayersPanelFrame): string {
+  const rounded = roundFrame(clampFrameNumbers(frame));
+  return JSON.stringify({
+    x: rounded.x,
+    y: rounded.y,
+    width: rounded.width,
+    height: rounded.height,
+  });
+}
+
+function clampFrameNumbers(frame: LayersPanelFrame): LayersPanelFrame {
+  return {
+    x: finiteNumber(frame.x) ? frame.x : 0,
+    y: finiteNumber(frame.y) ? frame.y : 0,
+    width: finiteNumber(frame.width) && frame.width > 0 ? frame.width : LAYERS_PANEL_MIN_WIDTH,
+    height: finiteNumber(frame.height) && frame.height > 0 ? frame.height : LAYERS_PANEL_MIN_HEIGHT,
+  };
+}
+
+/** Clamp a HUD panel frame inside the stage (keeping the margin and min size). */
+export function clampLayersPanelFrame(
+  frame: LayersPanelFrame,
+  stage: { width: number; height: number },
+  margin = LAYERS_PANEL_MARGIN,
+): LayersPanelFrame {
+  const safeMargin = finiteNumber(margin) && margin >= 0 ? margin : LAYERS_PANEL_MARGIN;
+  const raw = clampFrameNumbers(frame);
+  const stageWidth =
+    finiteNumber(stage.width) && stage.width > 0
+      ? stage.width
+      : raw.width + safeMargin * 2;
+  const stageHeight =
+    finiteNumber(stage.height) && stage.height > 0
+      ? stage.height
+      : raw.height + safeMargin * 2;
+  const availableWidth = Math.max(1, stageWidth - safeMargin * 2);
+  const availableHeight = Math.max(1, stageHeight - safeMargin * 2);
+  const minWidth = Math.min(LAYERS_PANEL_MIN_WIDTH, availableWidth);
+  const minHeight = Math.min(LAYERS_PANEL_MIN_HEIGHT, availableHeight);
+  const width = Math.min(availableWidth, Math.max(minWidth, raw.width));
+  const height = Math.min(availableHeight, Math.max(minHeight, raw.height));
+  const maxX = Math.max(safeMargin, stageWidth - safeMargin - width);
+  const maxY = Math.max(safeMargin, stageHeight - safeMargin - height);
+  const x = Math.min(maxX, Math.max(safeMargin, raw.x));
+  const y = Math.min(maxY, Math.max(safeMargin, raw.y));
+  return roundFrame({ x, y, width, height });
+}
+
+/** Resize from the bottom-left/right handle while clamping to the stage. */
+export function resizeLayersPanelFrame(
+  start: LayersPanelFrame,
+  direction: "se" | "sw",
+  dx: number,
+  dy: number,
+  stage: { width: number; height: number },
+  margin = LAYERS_PANEL_MARGIN,
+): LayersPanelFrame {
+  const safeMargin = finiteNumber(margin) && margin >= 0 ? margin : LAYERS_PANEL_MARGIN;
+  const base = clampLayersPanelFrame(start, stage, safeMargin);
+  const stageWidth =
+    finiteNumber(stage.width) && stage.width > 0
+      ? stage.width
+      : base.width + safeMargin * 2;
+  const stageHeight =
+    finiteNumber(stage.height) && stage.height > 0
+      ? stage.height
+      : base.height + safeMargin * 2;
+  const deltaX = finiteNumber(dx) ? dx : 0;
+  const deltaY = finiteNumber(dy) ? dy : 0;
+  const availableWidth = Math.max(1, stageWidth - safeMargin * 2);
+  const availableHeight = Math.max(1, stageHeight - safeMargin * 2);
+  const minWidth = Math.min(LAYERS_PANEL_MIN_WIDTH, availableWidth);
+  const minHeight = Math.min(LAYERS_PANEL_MIN_HEIGHT, availableHeight);
+  const width = Math.min(
+    availableWidth,
+    Math.max(minWidth, direction === "sw" ? base.width - deltaX : base.width + deltaX),
+  );
+  const height = Math.min(availableHeight, Math.max(minHeight, base.height + deltaY));
+  const rawX = direction === "sw" ? base.x + base.width - width : base.x;
+  const maxX = Math.max(safeMargin, stageWidth - safeMargin - width);
+  const maxY = Math.max(safeMargin, stageHeight - safeMargin - height);
+  const x = Math.min(maxX, Math.max(safeMargin, rawX));
+  const y = Math.min(maxY, Math.max(safeMargin, base.y));
+  return roundFrame({ x, y, width, height });
+}
+
+type PanelFrameStorage = Pick<Storage, "getItem" | "setItem">;
+
+function defaultPanelStorage(): PanelFrameStorage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLayersPanelFrame(
+  storage: PanelFrameStorage | null = defaultPanelStorage(),
+): LayersPanelFrame | null {
+  if (!storage) return null;
+  try {
+    return parseLayersPanelFrame(storage.getItem(LAYERS_PANEL_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function saveLayersPanelFrame(
+  frame: LayersPanelFrame,
+  storage: PanelFrameStorage | null = defaultPanelStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(LAYERS_PANEL_STORAGE_KEY, serializeLayersPanelFrame(frame));
+  } catch {
+    // Storage can be disabled or full; the panel still works in memory.
+  }
+}
+
+/** All layers in visual top→bottom order (`doc.layers` is bottom→top). */
+export function visualLayers(doc: Pick<LayoutDoc, "layers">): Layer[] {
+  return [...doc.layers].reverse();
+}
+
+/** Convert a visual (top→bottom) index to the matching `doc.layers` index. */
+export function visualIndexToDocIndex(visualIndex: number, count: number): number {
+  if (count <= 0) return 0;
+  const clamped = Math.max(0, Math.min(count - 1, Math.trunc(visualIndex)));
+  return count - 1 - clamped;
+}
+
+/** Convert a `doc.layers` (bottom→top) index to a visual (top→bottom) index. */
+export function docIndexToVisualIndex(docIndex: number, count: number): number {
+  if (count <= 0) return 0;
+  const clamped = Math.max(0, Math.min(count - 1, Math.trunc(docIndex)));
+  return count - 1 - clamped;
+}
+
+/** Human-readable layer name: trimmed explicit name, otherwise the stable id. */
+export function layerDisplayName(layer: Pick<Layer, "id" | "name">): string {
+  const name = typeof layer.name === "string" ? layer.name.trim() : "";
+  return name.length > 0 ? name : layer.id;
+}
+
+/** Normalize an inline rename value; empty/whitespace clears the name field. */
+export function normalizeLayerNameInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Convert resolved opacity (0..1) to integer percent (0..100). */
+export function opacityToPercent(opacity: number | null | undefined): number {
+  const value =
+    typeof opacity === "number" && Number.isFinite(opacity) ? opacity : 1;
+  return Math.max(0, Math.min(100, Math.round(value * 100)));
+}
+
+/** Parse/clamp user percent input. Empty or non-numeric returns null. */
+export function parseOpacityPercent(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+/** Percent (0..100) → core opacity value; 100 maps to null (clear field). */
+export function opacityCommandValue(percent: number): number | null {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  return clamped >= 100 ? null : clamped / 100;
+}
+
+export function formatOpacityPercent(opacity: number | null | undefined): string {
+  return `${opacityToPercent(opacity)}%`;
+}
+
+/** Unique layer id for a duplicate, e.g. `workbench-copy`, `workbench-copy-2`. */
+export function copyLayerId(doc: Pick<LayoutDoc, "layers" | "nodes">, sourceId: LayerId): LayerId {
+  const used = new Set<string>([
+    ...doc.layers.map((layer) => layer.id),
+    ...Object.keys(doc.nodes),
+  ]);
+  const base = `${sourceId}-copy`;
+  if (!used.has(base)) return base;
+  let index = 2;
+  while (used.has(`${base}-${index}`)) index += 1;
+  return `${base}-${index}`;
+}
+
+function allocateUniqueId(prefix: string, used: Set<string>): string {
+  let index = 1;
+  while (used.has(`${prefix}-${index}`)) index += 1;
+  const id = `${prefix}-${index}`;
+  used.add(id);
+  return id;
+}
+
+/**
+ * Map selection when the previously selected layer disappears: keep current
+ * selection if it still exists, otherwise prefer the active layer, then the
+ * nearest visual index (clamped).
+ */
+export function resolveSelectedLayerId(
+  doc: Pick<LayoutDoc, "layers" | "activeLayerId">,
+  selectedId: LayerId | null,
+  preferredVisualIndex: number | null = null,
+): LayerId | null {
+  if (selectedId && doc.layers.some((layer) => layer.id === selectedId)) return selectedId;
+  if (doc.layers.some((layer) => layer.id === doc.activeLayerId)) return doc.activeLayerId;
+  const visual = visualLayers(doc);
+  if (visual.length === 0) return null;
+  const index =
+    preferredVisualIndex === null || !Number.isFinite(preferredVisualIndex)
+      ? 0
+      : Math.max(0, Math.min(visual.length - 1, Math.trunc(preferredVisualIndex)));
+  return visual[index]?.id ?? null;
+}
+
+/** Derive all row UI state from the immutable doc + runtime selection. */
+export function deriveLayerRowStates(
+  doc: LayoutDoc,
+  selectedLayerId: LayerId | null,
+): LayerRowState[] {
+  const visual = visualLayers(doc);
+  return visual.map((layer, visualIndex) => {
+    const id = layer.id;
+    const visible = isLayerVisible(layer);
+    const locked = resolveLayerPointerEvents(layer) === "none";
+    const detached = layer.detached === true;
+    const interactive = isLayerInteractive(layer);
+    const opacity = resolveLayerOpacity(layer);
+    const window = resolveLayerWindow(layer);
+    const minimized = isLayerWindowMinimized(layer);
+    const maximized = isLayerWindowMaximized(layer);
+    const canRestoreMinimized = minimized && visible && !detached && !locked;
+    const hideCommand: LayoutCommand = {
+      type: "set-layer-visible",
+      layerId: id,
+      visible: !visible,
+    };
+    const lockCommand: LayoutCommand = {
+      type: "set-layer-pointer-events",
+      layerId: id,
+      pointerEvents: locked ? "auto" : "none",
+    };
+    const removeCommand: LayoutCommand = { type: "remove-layer", layerId: id };
+    return {
+      layer,
+      id,
+      visualIndex,
+      docIndex: doc.layers.length - 1 - visualIndex,
+      active: doc.activeLayerId === id,
+      selected: selectedLayerId === id,
+      visible,
+      hidden: !visible,
+      locked,
+      detached,
+      interactive,
+      canActivate: interactive || canRestoreMinimized,
+      canToggleVisibility: validateCommand(doc, hideCommand) === null,
+      canToggleLock: !detached && validateCommand(doc, lockCommand) === null,
+      canRemove: validateCommand(doc, removeCommand) === null,
+      canDuplicate: true,
+      opacity,
+      opacityPercent: opacityToPercent(opacity),
+      world: resolveLayerWorld(layer),
+      displayName: layerDisplayName(layer),
+      window,
+      minimized,
+      maximized,
+    };
+  });
+}
+
+/** Build a single insert-layer command for a fresh empty layer. */
+export function planNewLayer(
+  doc: Pick<LayoutDoc, "layers" | "nodes" | "activeLayerId">,
+  options: {
+    viewportWidth?: number;
+    viewportHeight?: number;
+    gap?: number;
+  } = {},
+): NewLayerPlan {
+  const viewportWidth =
+    typeof options.viewportWidth === "number" &&
+    Number.isFinite(options.viewportWidth) &&
+    options.viewportWidth > 0
+      ? options.viewportWidth
+      : DEFAULT_LAYER_VIEWPORT.width;
+  const gap =
+    typeof options.gap === "number" && Number.isFinite(options.gap)
+      ? options.gap
+      : NEW_LAYER_WORLD_GAP;
+
+  const live = doc.layers.filter(isLayerLive);
+  let world: LayerWorld = { x: 0, y: 0 };
+  if (live.length > 0) {
+    let right = Number.NEGATIVE_INFINITY;
+    let top = Number.POSITIVE_INFINITY;
+    for (const layer of live) {
+      const origin = resolveLayerWorld(layer);
+      right = Math.max(right, origin.x + viewportWidth);
+      top = Math.min(top, origin.y);
+    }
+    if (Number.isFinite(right) && Number.isFinite(top)) {
+      world = { x: Math.round(right + gap), y: Math.round(top) };
+    }
+  }
+
+  const used = new Set<string>([...doc.layers.map((layer) => layer.id), ...Object.keys(doc.nodes)]);
+  const layerId = allocateUniqueId("layer", used);
+  const rootId = allocateUniqueId("pipe", used);
+  const root = createPipe({
+    id: rootId,
+    flowAxis: "x",
+    label: nextRootPipeLabel(doc.nodes as Record<NodeId, LayoutNode>),
+  });
+  const layer: Layer = { id: layerId, rootId, activePaneId: null };
+  if (world.x !== 0 || world.y !== 0) layer.world = { ...world };
+  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
+    type: "insert-layer",
+    layer,
+    nodes: { [rootId]: root },
+    index: doc.layers.length,
+  };
+  return { layerId, rootId, world, command };
+}
+
+function remapLayerSubtree(
+  doc: LayoutDoc,
+  rootId: NodeId,
+  reservedIds?: Iterable<NodeId>,
+): {
+  rootId: NodeId;
+  nodes: Record<NodeId, LayoutNode>;
+  idMap: Map<NodeId, NodeId>;
+} {
+  const used = new Set<string>([
+    ...Object.keys(doc.nodes),
+    ...doc.layers.map((layer) => layer.id),
+  ]);
+  if (reservedIds) for (const id of reservedIds) used.add(id);
+  const counters = { pane: 0, pipe: 0 };
+  const allocate = (kind: "pane" | "pipe"): NodeId => {
+    const prefix = kind === "pane" ? "copy-pane-" : "copy-pipe-";
+    let index = counters[kind];
+    let candidate = "";
+    do {
+      index += 1;
+      candidate = `${prefix}${index}`;
+    } while (used.has(candidate));
+    counters[kind] = index;
+    used.add(candidate);
+    return candidate;
+  };
+  const idMap = new Map<NodeId, NodeId>();
+  const visit = (id: NodeId): void => {
+    const node = doc.nodes[id];
+    if (!node || idMap.has(id)) return;
+    idMap.set(id, allocate(node.kind));
+    if (node.kind === "pipe") {
+      for (const childId of node.children) visit(childId);
+    }
+  };
+  visit(rootId);
+  const nodes: Record<NodeId, LayoutNode> = {};
+  for (const [oldId, newId] of idMap) {
+    const node = doc.nodes[oldId];
+    if (!node) continue;
+    if (node.kind === "pipe") {
+      const children = node.children
+        .map((childId) => idMap.get(childId))
+        .filter((childId): childId is NodeId => childId !== undefined);
+      nodes[newId] = { ...node, id: newId, children };
+    } else {
+      nodes[newId] = { ...node, id: newId };
+    }
+  }
+  return { rootId, nodes, idMap };
+}
+
+/** Build a single insert-layer command cloning a layer tree with fresh ids. */
+export function planDuplicateLayer(
+  doc: LayoutDoc,
+  sourceLayerId: LayerId,
+  options: { reservedIds?: Iterable<NodeId> } = {},
+): DuplicateLayerPlan | null {
+  const source = doc.layers.find((layer) => layer.id === sourceLayerId);
+  if (!source) return null;
+  const sourceRoot = doc.nodes[source.rootId];
+  if (!sourceRoot || sourceRoot.kind !== "pipe") return null;
+  const { nodes, idMap } = remapLayerSubtree(doc, source.rootId, options.reservedIds);
+  const rootId = idMap.get(source.rootId);
+  if (!rootId || !nodes[rootId]) return null;
+  const mappedActive = source.activePaneId ? idMap.get(source.activePaneId) ?? null : null;
+  const firstPane = [...idMap.entries()].find(([oldId]) => doc.nodes[oldId]?.kind === "pane");
+  const activePaneId = mappedActive ?? firstPane?.[1] ?? null;
+  const layerId = copyLayerId(doc, sourceLayerId);
+  const nextLayer: Layer = { id: layerId, rootId, activePaneId };
+  if (source.name && source.name.trim().length > 0) {
+    nextLayer.name = `${source.name.trim()} copy`;
+  }
+  if (source.visible === false) nextLayer.visible = false;
+  if (source.opacity !== undefined) nextLayer.opacity = source.opacity;
+  if (source.pointerEvents === "none") nextLayer.pointerEvents = "none";
+  if (source.world) nextLayer.world = { x: source.world.x, y: source.world.y };
+  const sourceWindow = resolveLayerWindow(source);
+  if (sourceWindow) nextLayer.window = { ...sourceWindow };
+  const sourceIndex = doc.layers.findIndex((layer) => layer.id === sourceLayerId);
+  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
+    type: "insert-layer",
+    layer: nextLayer,
+    nodes,
+    index: sourceIndex + 1,
+  };
+  if (validateCommand(doc, command) !== null) return null;
+  return { layerId, rootId, activePaneId, command };
+}
+
+/** Build the move-layer command that puts `layerId` at a visual (top→bottom) index. */
+export function moveLayerCommandForVisualTarget(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  visualTargetIndex: number,
+): Extract<LayoutCommand, { type: "move-layer" }> | null {
+  const visual = visualLayers(doc);
+  const fromVisual = visual.findIndex((layer) => layer.id === layerId);
+  if (fromVisual < 0 || visual.length === 0) return null;
+  const target = Math.max(
+    0,
+    Math.min(visual.length - 1, Math.trunc(Number.isFinite(visualTargetIndex) ? visualTargetIndex : fromVisual)),
+  );
+  if (target === fromVisual) return null;
+  const command: Extract<LayoutCommand, { type: "move-layer" }> = {
+    type: "move-layer",
+    layerId,
+    index: visualIndexToDocIndex(target, doc.layers.length),
+  };
+  if (validateCommand(doc, command) !== null) return null;
+  if (applyCommand(doc, command) === doc) return null;
+  return command;
+}
+
+/** Move by one visual step (-1 = up/towards top, +1 = down/towards bottom). */
+export function moveLayerVisualStep(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  step: -1 | 1,
+): Extract<LayoutCommand, { type: "move-layer" }> | null {
+  const visual = visualLayers(doc);
+  const from = visual.findIndex((layer) => layer.id === layerId);
+  if (from < 0) return null;
+  return moveLayerCommandForVisualTarget(doc, layerId, from + step);
+}
+
+/** Build a remove-layer command when core validation allows it. */
+export function deleteLayerCommand(
+  doc: LayoutDoc,
+  layerId: LayerId,
+): Extract<LayoutCommand, { type: "remove-layer" }> | null {
+  const command: Extract<LayoutCommand, { type: "remove-layer" }> = {
+    type: "remove-layer",
+    layerId,
+  };
+  return validateCommand(doc, command) === null ? command : null;
+}
+
+export function opacityCommand(
+  layerId: LayerId,
+  percent: number,
+): Extract<LayoutCommand, { type: "set-layer-opacity" }> {
+  return {
+    type: "set-layer-opacity",
+    layerId,
+    opacity: opacityCommandValue(percent),
+  };
+}
+
+export function renameCommand(
+  layerId: LayerId,
+  raw: string,
+): Extract<LayoutCommand, { type: "set-layer-name" }> {
+  return { type: "set-layer-name", layerId, name: normalizeLayerNameInput(raw) };
+}
+
+function roundPercent(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Schematic geometry blocks for a layer thumbnail: up to `maxBlocks` percent-
+ * positioned pane boxes relative to the layer viewport frame. Pure function of
+ * the current LayoutGeometry; empty layers return [] for the fallback icon.
+ */
+export function layerThumbnailBlocks(
+  geometry: LayoutGeometry | null | undefined,
+  layerId: LayerId,
+  maxBlocks = 12,
+): LayerThumbBlock[] {
+  if (!geometry) return [];
+  const layerGeometry = geometry.layerById.get(layerId);
+  if (!layerGeometry) return [];
+  const frameWidth = layerGeometry.frame.width || geometry.options.viewportWidth || 1;
+  const frameHeight = layerGeometry.frame.height || geometry.options.viewportHeight || 1;
+  if (!(frameWidth > 0) || !(frameHeight > 0)) return [];
+  const panes = layerGeometry.panes.filter(
+    (box) =>
+      !box.hidden &&
+      Number.isFinite(box.x) &&
+      Number.isFinite(box.y) &&
+      Number.isFinite(box.width) &&
+      Number.isFinite(box.height) &&
+      box.width > 0 &&
+      box.height > 0,
+  );
+  if (panes.length === 0) return [];
+  const limit = Math.max(1, Math.floor(maxBlocks));
+  const chosen: typeof panes = [];
+  if (panes.length <= limit) {
+    chosen.push(...panes);
+  } else {
+    for (let index = 0; index < limit; index += 1) {
+      const sourceIndex = Math.floor((index * panes.length) / limit);
+      const box = panes[sourceIndex];
+      if (box) chosen.push(box);
+    }
+  }
+  const clamp = (value: number, min: number, max: number): number =>
+    Math.max(min, Math.min(max, value));
+  return chosen.map((box) => {
+    const left = clamp((box.x / frameWidth) * 100, 0, 100);
+    const top = clamp((box.y / frameHeight) * 100, 0, 100);
+    const width = clamp((box.width / frameWidth) * 100, 0, 100 - left);
+    const height = clamp((box.height / frameHeight) * 100, 0, 100 - top);
+    return {
+      id: box.id,
+      kind: box.kind === "pipe" ? "pipe" : "pane",
+      left: roundPercent(left),
+      top: roundPercent(top),
+      width: roundPercent(width),
+      height: roundPercent(height),
+      active: false,
+    };
+  });
+}
+
+// --- controller -----------------------------------------------------------
+
+export interface LayersPanelHost {
+  getDoc(): LayoutDoc;
+  getGeometry(): LayoutGeometry | null;
+  getViewport(): { width: number; height: number };
+  getLayerElement(layerId: LayerId): HTMLElement | null;
+  t(key: string, params?: Record<string, string | number>): string;
+  commit(label: string, commands: readonly LayoutCommand[]): boolean;
+  activateLayer(layerId: LayerId): boolean;
+  revealLayer(layerId: LayerId): void;
+  fitCamera(): void;
+  focusActivePane(): void;
+  notify(message: string, kind: "info" | "warn"): void;
+  surfaceInfo(layerId: LayerId): { open: boolean; kindLabel: string | null } | null;
+  onOpenChange?(open: boolean): void;
+}
+
+export interface LayersPanelController {
+  readonly element: HTMLElement;
+  readonly list: HTMLElement;
+  isOpen(): boolean;
+  open(): void;
+  close(options?: { restoreFocus?: boolean }): void;
+  toggle(): void;
+  sync(): void;
+  refreshLabels(): void;
+  containsFocus(): boolean;
+  selectedLayerId(): LayerId | null;
+}
+
+const EYE_OPEN_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.2 12S5.7 6 12 6s9.8 6 9.8 6-3.5 6-9.8 6-9.8-6-9.8-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>';
+const EYE_OFF_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.2 12S5.7 6 12 6s9.8 6 9.8 6-3.5 6-9.8 6-9.8-6-9.8-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity="0.55"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+const LOCK_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="15.3" r="1.4" fill="currentColor"/></svg>';
+const UNLOCK_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 7.4-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/><circle cx="12" cy="15.3" r="1.4" fill="currentColor"/></svg>';
+const CLOSE_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+const LAYERS_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" opacity="0.75"/></svg>';
+const THUMB_EMPTY_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.7"/><path d="M12 9v6M9 12h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/></svg>';
+const PLUS_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+const COPY_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>';
+const TRASH_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const FIT_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.7"/></svg>';
+
+function svgButton(
+  className: string,
+  action: string,
+  attrs: Record<string, string> = {},
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.dataset.layerAction = action;
+  for (const [name, value] of Object.entries(attrs)) button.setAttribute(name, value);
+  return button;
+}
+
+interface RowView {
+  id: LayerId;
+  row: HTMLDivElement;
+  eye: HTMLButtonElement;
+  lock: HTMLButtonElement;
+  thumb: HTMLDivElement;
+  thumbKey: string;
+  nameCell: HTMLDivElement;
+  activeDot: HTMLSpanElement;
+  nameSlot: HTMLDivElement;
+  select: HTMLButtonElement;
+  meta: HTMLDivElement;
+}
+
+interface OpacityPreview {
+  active: boolean;
+  layerId: LayerId | null;
+  element: HTMLElement | null;
+  percent: number;
+  previousOpacity: string;
+  previousTransition: string;
+}
+
+interface DragGesture {
+  pointerId: number;
+  layerId: LayerId;
+  row: HTMLElement;
+  startX: number;
+  startY: number;
+  started: boolean;
+  moved: boolean;
+  fromVisual: number;
+  slot: number | null;
+}
+
+interface PanelFrameGesture {
+  pointerId: number;
+  mode: "move" | "resize";
+  direction: "se" | "sw";
+  startX: number;
+  startY: number;
+  startFrame: LayersPanelFrame;
+}
+
+interface FocusDescriptor {
+  kind: "row" | "panel" | "opacity" | "close";
+  rowId?: LayerId;
+  action?: string;
+}
+
+/** Create and wire the Layers panel controller. No side effects until called. */
+export function createLayersPanel(input: {
+  container: HTMLElement;
+  list: HTMLElement;
+  host: LayersPanelHost;
+}): LayersPanelController {
+  const { container, list, host } = input;
+  container.classList.add("layers-panel");
+  container.dataset.layersPanel = "true";
+  container.setAttribute("role", "region");
+  list.id = "layer-list";
+  list.className = "layer-list";
+  list.setAttribute("role", "list");
+
+  // Build static structure inside the existing #layers container.
+  const header = document.createElement("header");
+  header.className = "layer-panel-head";
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "layer-title-wrap";
+  const titleIcon = document.createElement("span");
+  titleIcon.className = "layer-title-icon";
+  titleIcon.innerHTML = LAYERS_SVG;
+  const titleEl = document.createElement("h2");
+  titleEl.className = "layer-title";
+  const countEl = document.createElement("span");
+  countEl.className = "layer-count";
+  const closeBtn = svgButton("layer-icon-btn layer-close", "close");
+  closeBtn.dataset.panelAction = "close";
+  closeBtn.innerHTML = CLOSE_SVG;
+  titleWrap.append(titleIcon, titleEl, countEl);
+  header.append(titleWrap, closeBtn);
+
+  const props = document.createElement("section");
+  props.className = "layer-props";
+  const propsHead = document.createElement("div");
+  propsHead.className = "layer-props-head";
+  const propsName = document.createElement("span");
+  propsName.className = "layer-props-name";
+  const propsMeta = document.createElement("span");
+  propsMeta.className = "layer-props-meta";
+  propsHead.append(propsName, propsMeta);
+  const opacityRow = document.createElement("div");
+  opacityRow.className = "layer-opacity-row";
+  const opacityLabel = document.createElement("label");
+  opacityLabel.className = "layer-opacity-label";
+  opacityLabel.htmlFor = "layer-opacity-range";
+  const slider = document.createElement("input");
+  slider.id = "layer-opacity-range";
+  slider.className = "layer-opacity-range";
+  slider.type = "range";
+  slider.min = "0";
+  slider.max = "100";
+  slider.step = "1";
+  const numberWrap = document.createElement("div");
+  numberWrap.className = "layer-opacity-field";
+  const numberInput = document.createElement("input");
+  numberInput.id = "layer-opacity-number";
+  numberInput.className = "layer-opacity-number";
+  numberInput.type = "number";
+  numberInput.min = "0";
+  numberInput.max = "100";
+  numberInput.step = "1";
+  numberInput.inputMode = "numeric";
+  const unitEl = document.createElement("span");
+  unitEl.className = "layer-opacity-unit";
+  unitEl.textContent = "%";
+  const resetBtn = svgButton("layer-mini-btn", "opacity-reset");
+  resetBtn.dataset.panelAction = "opacity-reset";
+  resetBtn.textContent = "100%";
+  numberWrap.append(numberInput, unitEl);
+  opacityRow.append(opacityLabel, slider, numberWrap, resetBtn);
+  props.append(propsHead, opacityRow);
+
+  const emptyEl = document.createElement("div");
+  emptyEl.className = "layer-empty";
+  emptyEl.hidden = true;
+  list.replaceChildren(emptyEl);
+
+  const foot = document.createElement("footer");
+  foot.className = "layer-foot";
+  const actions = document.createElement("div");
+  actions.className = "layer-foot-actions";
+  const makeFooterButton = (
+    action: string,
+    icon: string,
+  ): { button: HTMLButtonElement; label: HTMLSpanElement } => {
+    const button = svgButton("layer-foot-btn", action);
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "layer-foot-icon";
+    iconSpan.innerHTML = icon;
+    const label = document.createElement("span");
+    label.className = "layer-foot-label";
+    button.append(iconSpan, label);
+    actions.append(button);
+    return { button, label };
+  };
+  const newBtn = makeFooterButton("new", PLUS_SVG);
+  const duplicateBtn = makeFooterButton("duplicate", COPY_SVG);
+  const deleteBtn = makeFooterButton("delete", TRASH_SVG);
+  const fitBtn = makeFooterButton("fit", FIT_SVG);
+  const hintEl = document.createElement("p");
+  hintEl.className = "layer-hint";
+  const hintKeysEl = document.createElement("span");
+  hintKeysEl.className = "layer-hint-keys";
+  const hintCloseEl = document.createElement("span");
+  hintCloseEl.className = "layer-hint-close";
+  hintEl.append(hintKeysEl, hintCloseEl);
+  foot.append(actions, hintEl);
+
+  const liveEl = document.createElement("div");
+  liveEl.className = "layer-live";
+  liveEl.setAttribute("role", "status");
+  liveEl.setAttribute("aria-live", "polite");
+  liveEl.setAttribute("aria-atomic", "true");
+
+  header.dataset.layerPanelHandle = "true";
+
+  const resizeSe = document.createElement("div");
+  resizeSe.className = "layer-panel-resize";
+  resizeSe.dataset.layerResize = "se";
+  resizeSe.setAttribute("aria-hidden", "true");
+  const resizeSw = document.createElement("div");
+  resizeSw.className = "layer-panel-resize";
+  resizeSw.dataset.layerResize = "sw";
+  resizeSw.setAttribute("aria-hidden", "true");
+
+  container.replaceChildren(header, props, list, foot, liveEl, resizeSe, resizeSw);
+
+  const rows = new Map<LayerId, RowView>();
+  let open = !container.hidden;
+  let selectedLayerId: LayerId | null = null;
+  let userSelected = false;
+  let lastSelectedVisualIndex = 0;
+  let savedScrollTop = 0;
+  let returnFocus: HTMLElement | null = null;
+  let syncing = false;
+  let syncAgain = false;
+  let opacityDragging = false;
+  let numberDirty = false;
+  let renamingId: LayerId | null = null;
+  let renameInput: HTMLInputElement | null = null;
+  let drag: DragGesture | null = null;
+  let panelGesture: PanelFrameGesture | null = null;
+  let panelFrame: LayersPanelFrame | null = loadLayersPanelFrame();
+  let suppressNextClick = false;
+  let suppressClickTimer: number | null = null;
+  const opacityPreview: OpacityPreview = {
+    active: false,
+    layerId: null,
+    element: null,
+    percent: 100,
+    previousOpacity: "",
+    previousTransition: "",
+  };
+
+  function docNow(): LayoutDoc {
+    return host.getDoc();
+  }
+
+  function announce(message: string): void {
+    liveEl.textContent = message;
+  }
+
+  function visualState(doc: LayoutDoc, selected = selectedLayerId): LayerRowState[] {
+    return deriveLayerRowStates(doc, selected);
+  }
+
+  function selectedState(doc = docNow()): LayerRowState | null {
+    const id = selectedLayerId;
+    if (!id) return null;
+    const layer = doc.layers.find((item) => item.id === id);
+    if (!layer) return null;
+    return visualState(doc, id).find((state) => state.id === id) ?? null;
+  }
+
+  function layerElement(layerId: LayerId): HTMLElement | null {
+    return host.getLayerElement(layerId);
+  }
+
+  function stageSize(): { width: number; height: number } {
+    const parent = container.parentElement;
+    const rect = parent?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { width: rect.width, height: rect.height };
+    }
+    const viewport = host.getViewport();
+    return { width: viewport.width, height: viewport.height };
+  }
+
+  function applyPanelFrame(frame: LayersPanelFrame | null): void {
+    if (!frame) {
+      panelFrame = null;
+      container.classList.remove("has-frame");
+      for (const property of ["left", "top", "width", "height", "right", "bottom", "max-height"]) {
+        container.style.removeProperty(property);
+      }
+      return;
+    }
+    const clamped = clampLayersPanelFrame(frame, stageSize());
+    panelFrame = clamped;
+    container.classList.add("has-frame");
+    container.style.left = `${clamped.x}px`;
+    container.style.top = `${clamped.y}px`;
+    container.style.width = `${clamped.width}px`;
+    container.style.height = `${clamped.height}px`;
+    container.style.right = "auto";
+    container.style.bottom = "auto";
+    container.style.maxHeight = "none";
+  }
+
+  function currentPanelFrame(): LayersPanelFrame {
+    if (panelFrame) return panelFrame;
+    const stageRect = container.parentElement?.getBoundingClientRect();
+    const rect = container.getBoundingClientRect();
+    const x = stageRect ? rect.left - stageRect.left : LAYERS_PANEL_MARGIN;
+    const y = stageRect ? rect.top - stageRect.top : LAYERS_PANEL_MARGIN;
+    return clampLayersPanelFrame(
+      {
+        x,
+        y,
+        width: rect.width > 0 ? rect.width : LAYERS_PANEL_MIN_WIDTH,
+        height: rect.height > 0 ? rect.height : LAYERS_PANEL_MIN_HEIGHT,
+      },
+      stageSize(),
+    );
+  }
+
+  function removePanelGestureListeners(): void {
+    window.removeEventListener("pointermove", onPanelGestureMove, true);
+    window.removeEventListener("pointerup", onPanelGestureUp, true);
+    window.removeEventListener("pointercancel", onPanelGestureCancel, true);
+  }
+
+  function finishPanelGesture(commit: boolean): void {
+    const gesture = panelGesture;
+    if (!gesture) return;
+    panelGesture = null;
+    removePanelGestureListeners();
+    container.classList.remove("is-panel-moving", "is-panel-resizing");
+    if (!commit) {
+      applyPanelFrame(gesture.startFrame);
+      return;
+    }
+    if (panelFrame) saveLayersPanelFrame(panelFrame);
+  }
+
+  function onPanelGestureMove(event: PointerEvent): void {
+    const gesture = panelGesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    event.preventDefault();
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    if (gesture.mode === "move") {
+      applyPanelFrame({
+        x: gesture.startFrame.x + dx,
+        y: gesture.startFrame.y + dy,
+        width: gesture.startFrame.width,
+        height: gesture.startFrame.height,
+      });
+    } else {
+      applyPanelFrame(
+        resizeLayersPanelFrame(
+          gesture.startFrame,
+          gesture.direction,
+          dx,
+          dy,
+          stageSize(),
+        ),
+      );
+    }
+  }
+
+  function onPanelGestureUp(event: PointerEvent): void {
+    if (!panelGesture || event.pointerId !== panelGesture.pointerId) return;
+    finishPanelGesture(true);
+  }
+
+  function onPanelGestureCancel(event: PointerEvent): void {
+    if (!panelGesture || event.pointerId !== panelGesture.pointerId) return;
+    finishPanelGesture(false);
+  }
+
+  function startPanelGesture(
+    event: PointerEvent,
+    mode: "move" | "resize",
+    direction: "se" | "sw",
+  ): void {
+    if (event.button !== 0 || !event.isPrimary || panelGesture) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      mode === "move" &&
+      target?.closest("button, input, select, textarea, a, [data-panel-action], [data-layer-action]")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const startFrame = currentPanelFrame();
+    applyPanelFrame(startFrame);
+    panelGesture = {
+      pointerId: event.pointerId,
+      mode,
+      direction,
+      startX: event.clientX,
+      startY: event.clientY,
+      startFrame: startFrame,
+    };
+    container.classList.toggle("is-panel-moving", mode === "move");
+    container.classList.toggle("is-panel-resizing", mode === "resize");
+    window.addEventListener("pointermove", onPanelGestureMove, true);
+    window.addEventListener("pointerup", onPanelGestureUp, true);
+    window.addEventListener("pointercancel", onPanelGestureCancel, true);
+  }
+
+  header.addEventListener("pointerdown", (event) => startPanelGesture(event, "move", "se"));
+  resizeSe.addEventListener("pointerdown", (event) => startPanelGesture(event, "resize", "se"));
+  resizeSw.addEventListener("pointerdown", (event) => startPanelGesture(event, "resize", "sw"));
+
+  const onStageResize = (): void => {
+    if (panelFrame) applyPanelFrame(panelFrame);
+  };
+  window.addEventListener("resize", onStageResize);
+  if (typeof ResizeObserver !== "undefined" && container.parentElement) {
+    const observer = new ResizeObserver(onStageResize);
+    observer.observe(container.parentElement);
+  }
+
+  function cleanupOpacityPreview(restore: boolean): void {
+    const preview = opacityPreview;
+    if (!preview.active) return;
+    const target = preview.element;
+    if (target) {
+      target.style.removeProperty("transition");
+      if (restore) {
+        const layer = docNow().layers.find((item) => item.id === preview.layerId);
+        target.style.opacity = layer
+          ? String(resolveLayerOpacity(layer))
+          : preview.previousOpacity;
+      }
+    }
+    preview.active = false;
+    preview.layerId = null;
+    preview.element = null;
+    preview.percent = 100;
+    preview.previousOpacity = "";
+    preview.previousTransition = "";
+  }
+
+  function previewOpacity(layerId: LayerId, percent: number): void {
+    const target = layerElement(layerId);
+    if (!opacityPreview.active || opacityPreview.layerId !== layerId) {
+      cleanupOpacityPreview(true);
+      opacityPreview.active = true;
+      opacityPreview.layerId = layerId;
+      opacityPreview.element = target;
+      opacityPreview.previousOpacity = target?.style.opacity ?? "";
+      opacityPreview.previousTransition = target?.style.transition ?? "";
+    } else {
+      opacityPreview.element = target;
+    }
+    opacityPreview.percent = percent;
+    if (target) {
+      target.style.transition = "none";
+      target.style.opacity = String(opacityCommandValue(percent) ?? 1);
+    }
+    updateLiveOpacityDisplays(layerId, percent);
+  }
+
+  function updateLiveOpacityDisplays(layerId: LayerId, percent: number): void {
+    const view = rows.get(layerId);
+    if (view) {
+      const badge = view.meta.querySelector<HTMLElement>(".layer-badge-opacity");
+      if (badge) {
+        badge.textContent = `${percent}%`;
+        badge.classList.toggle("is-set", percent < 100);
+      }
+    }
+    if (selectedLayerId === layerId) {
+      propsMeta.textContent = propsMeta.textContent.replace(/\d+%$/, `${percent}%`);
+    }
+  }
+
+  function updateOpacityReadout(percent: number): void {
+    numberInput.value = String(percent);
+    slider.value = String(percent);
+    slider.setAttribute("aria-valuenow", String(percent));
+    slider.setAttribute("aria-valuetext", `${percent}%`);
+    resetBtn.disabled = percent >= 100;
+  }
+
+  function applyStaticLabels(): void {
+    const t = host.t;
+    container.setAttribute("aria-label", t("demo.layers.ariaLabel"));
+    titleEl.textContent = t("demo.layers.title");
+    header.title = t("demo.layers.dragHint");
+    resizeSe.title = t("demo.layers.resizeHint");
+    resizeSw.title = t("demo.layers.resizeHint");
+    closeBtn.setAttribute("aria-label", t("demo.layers.close"));
+    closeBtn.title = t("demo.layers.close");
+    list.setAttribute("aria-label", t("demo.layers.listAria"));
+    props.setAttribute("aria-label", t("demo.layers.propertiesAria"));
+    opacityLabel.textContent = t("demo.layers.opacity");
+    slider.setAttribute("aria-label", t("demo.layers.opacityRangeAria"));
+    numberInput.setAttribute("aria-label", t("demo.layers.opacityRangeAria"));
+    resetBtn.title = t("demo.layers.opacityReset");
+    resetBtn.setAttribute("aria-label", t("demo.layers.opacityReset"));
+    actions.setAttribute("aria-label", t("demo.layers.footerAria"));
+    newBtn.label.textContent = t("demo.layers.new");
+    duplicateBtn.label.textContent = t("demo.layers.duplicate");
+    deleteBtn.label.textContent = t("demo.layers.delete");
+    fitBtn.label.textContent = t("demo.layers.fit");
+    newBtn.button.title = t("demo.layers.new");
+    duplicateBtn.button.title = t("demo.layers.duplicate");
+    fitBtn.button.title = t("demo.layers.fitTitle");
+    hintKeysEl.textContent = t("demo.layers.hints");
+    hintCloseEl.textContent = t("demo.layers.hintClose");
+    emptyEl.textContent = t("demo.layers.empty");
+  }
+
+  function createRowView(id: LayerId): RowView {
+    const row = document.createElement("div");
+    row.className = "layer-row";
+    row.setAttribute("role", "listitem");
+    row.dataset.layerId = id;
+
+    const eye = svgButton("layer-icon-btn layer-eye", "visibility");
+    const lock = svgButton("layer-icon-btn layer-lock", "lock");
+    const thumb = document.createElement("div");
+    thumb.className = "layer-thumb";
+    thumb.dataset.layerThumb = "true";
+    thumb.setAttribute("aria-hidden", "true");
+
+    const nameCell = document.createElement("div");
+    nameCell.className = "layer-name-cell";
+    const nameLine = document.createElement("div");
+    nameLine.className = "layer-name-line";
+    const activeDot = document.createElement("span");
+    activeDot.className = "layer-active-dot";
+    activeDot.setAttribute("aria-hidden", "true");
+    const nameSlot = document.createElement("div");
+    nameSlot.className = "layer-name-slot";
+    const select = document.createElement("button");
+    select.type = "button";
+    select.className = "layer-select";
+    select.dataset.layerAction = "select";
+    select.setAttribute("aria-pressed", "false");
+    nameSlot.append(select);
+    nameLine.append(activeDot, nameSlot);
+    const meta = document.createElement("div");
+    meta.className = "layer-meta";
+    nameCell.append(nameLine, meta);
+
+    row.append(eye, lock, thumb, nameCell);
+    const view: RowView = {
+      id,
+      row,
+      eye,
+      lock,
+      thumb,
+      thumbKey: "",
+      nameCell,
+      activeDot,
+      nameSlot,
+      select,
+      meta,
+    };
+    rows.set(id, view);
+    return view;
+  }
+
+  function setThumbnail(view: RowView, doc: LayoutDoc, geometry: LayoutGeometry | null, layerId: LayerId): void {
+    const blocks = layerThumbnailBlocks(geometry, layerId, 12);
+    const activePaneId = doc.layers.find((layer) => layer.id === layerId)?.activePaneId ?? null;
+    const key =
+      (blocks.length === 0
+        ? "empty"
+        : blocks
+            .map(
+              (block) =>
+                `${block.id}:${block.left.toFixed(1)},${block.top.toFixed(1)},${block.width.toFixed(1)},${block.height.toFixed(1)}`,
+            )
+            .join("|")) + `@${activePaneId ?? ""}`;
+    if (view.thumbKey === key) return;
+    view.thumbKey = key;
+    if (blocks.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "layer-thumb-empty";
+      empty.innerHTML = THUMB_EMPTY_SVG;
+      view.thumb.replaceChildren(empty);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    for (const block of blocks) {
+      const node = document.createElement("span");
+      node.className = "layer-thumb-block";
+      node.dataset.thumbKind = block.kind;
+      if (block.id === activePaneId) node.classList.add("is-active");
+      node.style.left = `${block.left}%`;
+      node.style.top = `${block.top}%`;
+      node.style.width = `${block.width}%`;
+      node.style.height = `${block.height}%`;
+      fragment.append(node);
+    }
+    view.thumb.replaceChildren(fragment);
+  }
+
+  function metaBadges(state: LayerRowState, info: { open: boolean; kindLabel: string | null } | null): HTMLElement[] {
+    const t = host.t;
+    const badges: HTMLElement[] = [];
+    const add = (className: string, text: string): void => {
+      const span = document.createElement("span");
+      span.className = `layer-badge ${className}`;
+      span.textContent = text;
+      badges.push(span);
+    };
+    add("layer-badge-z", `z${state.docIndex + 1}`);
+    if (state.window) add("layer-badge-window", t("demo.layers.state.window"));
+    if (state.minimized) add("layer-badge-minimized", t("demo.layers.state.minimized"));
+    if (state.maximized) add("layer-badge-maximized", t("demo.layers.state.maximized"));
+    if (state.active) add("layer-badge-active", t("demo.layers.state.active"));
+    if (state.hidden) add("layer-badge-hidden", t("demo.layers.state.hidden"));
+    if (state.locked) add("layer-badge-locked", t("demo.layers.state.through"));
+    if (state.detached) {
+      const kindText = info?.kindLabel ?? t("demo.layers.state.popoutFallback");
+      add("layer-badge-detached", t("demo.layers.state.detached", { kind: kindText }));
+    }
+    add(
+      state.opacityPercent < 100 ? "layer-badge-opacity is-set" : "layer-badge-opacity",
+      `${state.opacityPercent}%`,
+    );
+    return badges;
+  }
+
+  function updateRow(
+    view: RowView,
+    state: LayerRowState,
+    doc: LayoutDoc,
+    geometry: LayoutGeometry | null,
+  ): void {
+    const t = host.t;
+    const { id } = state;
+    const info = host.surfaceInfo(id);
+    const name = state.displayName;
+
+    view.row.classList.toggle("is-selected", state.selected);
+    view.row.classList.toggle("is-active", state.active);
+    view.row.classList.toggle("is-hidden", state.hidden);
+    view.row.classList.toggle("is-locked", state.locked);
+    view.row.classList.toggle("is-detached", state.detached);
+    view.row.classList.toggle("is-window", Boolean(state.window));
+    view.row.classList.toggle("is-minimized", state.minimized);
+    view.row.classList.toggle("is-maximized", state.maximized);
+    view.row.classList.toggle("is-renaming", renamingId === id);
+    view.row.dataset.selected = state.selected ? "true" : "false";
+    view.row.dataset.active = state.active ? "true" : "false";
+    view.row.dataset.locked = state.locked ? "true" : "false";
+    view.row.dataset.hidden = state.hidden ? "true" : "false";
+    view.row.dataset.detached = state.detached ? "true" : "false";
+    if (state.window) {
+      view.row.dataset.window = "true";
+      view.row.dataset.windowState = state.minimized
+        ? "minimized"
+        : state.maximized
+          ? "maximized"
+          : "normal";
+    } else {
+      delete view.row.dataset.window;
+      delete view.row.dataset.windowState;
+    }
+
+    view.eye.innerHTML = state.visible ? EYE_OPEN_SVG : EYE_OFF_SVG;
+    view.eye.setAttribute("aria-pressed", String(state.visible));
+    view.eye.setAttribute("aria-label", t("demo.layers.actions.visibility", { name }));
+    view.eye.disabled = !state.canToggleVisibility;
+    view.eye.title = !state.canToggleVisibility
+      ? t("demo.layers.errors.cannotHideLast")
+      : state.visible
+        ? t("demo.layers.actions.hide")
+        : t("demo.layers.actions.show");
+
+    view.lock.innerHTML = state.locked ? LOCK_SVG : UNLOCK_SVG;
+    view.lock.setAttribute("aria-pressed", String(state.locked));
+    view.lock.setAttribute("aria-label", state.locked
+      ? t("demo.layers.actions.unlock", { name })
+      : t("demo.layers.actions.lock", { name }));
+    view.lock.disabled = !state.canToggleLock;
+    view.lock.title = !state.canToggleLock
+      ? state.detached
+        ? t("demo.layers.errors.lockDetached")
+        : t("demo.layers.errors.cannotLockLast")
+      : state.locked
+        ? t("demo.layers.actions.unlock", { name })
+        : t("demo.layers.actions.lock", { name });
+
+    view.thumb.title = t("demo.layers.actions.drag", { name });
+    setThumbnail(view, doc, geometry, id);
+
+    // Name slot: keep the inline rename input untouched while editing.
+    if (renamingId === id && renameInput) {
+      if (view.nameSlot.firstElementChild !== renameInput) {
+        view.nameSlot.replaceChildren(renameInput);
+      }
+    } else if (view.nameSlot.firstElementChild !== view.select) {
+      view.nameSlot.replaceChildren(view.select);
+    }
+    view.select.textContent = name;
+    view.select.title = name;
+    view.select.setAttribute("aria-label", t("demo.layers.actions.select", { name }));
+    view.select.setAttribute("aria-pressed", String(state.selected));
+    view.select.tabIndex = state.selected ? 0 : -1;
+
+    view.meta.replaceChildren(...metaBadges(state, info));
+  }
+
+  function applyProperties(states: LayerRowState[]): void {
+    const t = host.t;
+    const state = states.find((item) => item.id === selectedLayerId) ?? null;
+    if (!state) {
+      propsName.textContent = t("demo.layers.selectedNone");
+      propsMeta.textContent = "";
+      slider.disabled = true;
+      numberInput.disabled = true;
+      resetBtn.disabled = true;
+      slider.removeAttribute("aria-valuetext");
+      return;
+    }
+    const info = host.surfaceInfo(state.id);
+    const detachedHint = state.detached ? t("demo.layers.detachedOpacityHint") : "";
+    propsName.textContent = state.displayName;
+    propsMeta.textContent = [
+      ...(state.window ? [t("demo.layers.state.window")] : []),
+      ...(state.minimized ? [t("demo.layers.state.minimized")] : []),
+      ...(state.maximized ? [t("demo.layers.state.maximized")] : []),
+      ...(state.active ? [t("demo.layers.state.active")] : []),
+      ...(state.hidden ? [t("demo.layers.state.hidden")] : []),
+      ...(state.locked ? [t("demo.layers.state.through")] : []),
+      ...(state.detached
+        ? [
+            t("demo.layers.state.detached", {
+              kind: info?.kindLabel ?? t("demo.layers.state.popoutFallback"),
+            }),
+          ]
+        : []),
+      `${state.opacityPercent}%`,
+    ].join(" · ");
+    props.dataset.selectedLayerId = state.id;
+    props.dataset.detached = state.detached ? "true" : "false";
+    slider.disabled = false;
+    numberInput.disabled = false;
+    slider.setAttribute("aria-label", t("demo.layers.opacityAria", { name: state.displayName }));
+    numberInput.setAttribute("aria-label", t("demo.layers.opacityAria", { name: state.displayName }));
+    slider.title = detachedHint;
+    numberInput.title = detachedHint;
+    opacityLabel.title = detachedHint;
+    if (!opacityDragging) {
+      updateOpacityReadout(state.opacityPercent);
+      if (document.activeElement !== numberInput || !numberDirty) {
+        numberInput.value = String(state.opacityPercent);
+        numberInput.removeAttribute("aria-invalid");
+        numberDirty = false;
+      }
+    } else {
+      slider.setAttribute("aria-valuetext", `${parseOpacityPercent(slider.value) ?? state.opacityPercent}%`);
+    }
+    resetBtn.disabled = state.opacityPercent >= 100;
+  }
+
+  function applyFooter(states: LayerRowState[]): void {
+    const t = host.t;
+    const selected = states.find((item) => item.id === selectedLayerId) ?? null;
+    const info = selected ? host.surfaceInfo(selected.id) : null;
+    const detachedOpen = Boolean(selected?.detached && info?.open);
+    const deleteAllowed = Boolean(selected && selected.canRemove && !detachedOpen);
+    duplicateBtn.button.disabled = !selected;
+    deleteBtn.button.disabled = !deleteAllowed;
+    newBtn.button.disabled = false;
+    const anyLive = docNow().layers.some(isLayerLive);
+    fitBtn.button.disabled = !anyLive;
+    duplicateBtn.button.title = selected
+      ? t("demo.layers.duplicate")
+      : t("demo.layers.selectedNone");
+    deleteBtn.button.title = !selected
+      ? t("demo.layers.selectedNone")
+      : detachedOpen
+        ? t("demo.layers.errors.deleteDetachedBlocked")
+        : !selected.canRemove
+          ? t("demo.layers.errors.cannotDeleteLast")
+          : t("demo.layers.delete");
+    fitBtn.button.title = t("demo.layers.fitTitle");
+    newBtn.button.title = t("demo.layers.new");
+  }
+
+  function captureFocus(): FocusDescriptor | null {
+    if (!open) return null;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !container.contains(active)) return null;
+    if (active.classList.contains("layer-rename-input")) return null;
+    if (active === closeBtn) return { kind: "close" };
+    if (active === slider) return { kind: "opacity", action: "slider" };
+    if (active === numberInput) return { kind: "opacity", action: "number" };
+    if (active === resetBtn) return { kind: "opacity", action: "reset" };
+    const rowEl = active.closest<HTMLElement>(".layer-row");
+    if (rowEl?.dataset.layerId) {
+      const action = active.dataset.layerAction ?? "select";
+      return { kind: "row", rowId: rowEl.dataset.layerId, action };
+    }
+    const action = active.dataset.layerAction;
+    if (action) return { kind: "panel", action };
+    return null;
+  }
+
+  function restoreFocus(descriptor: FocusDescriptor | null): void {
+    if (!descriptor || !open) return;
+    const activeNow = document.activeElement;
+    if (
+      activeNow instanceof HTMLElement &&
+      container.contains(activeNow) &&
+      activeNow !== document.body
+    ) {
+      return;
+    }
+    if (descriptor.kind === "close") {
+      closeBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (descriptor.kind === "opacity") {
+      if (descriptor.action === "slider") slider.focus({ preventScroll: true });
+      else if (descriptor.action === "number") numberInput.focus({ preventScroll: true });
+      else resetBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (descriptor.kind === "row" && descriptor.rowId) {
+      const view = rows.get(descriptor.rowId);
+      if (view) {
+        const target =
+          descriptor.action === "visibility"
+            ? view.eye
+            : descriptor.action === "lock"
+              ? view.lock
+              : view.select;
+        target.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (descriptor.kind === "panel" && descriptor.action) {
+      const target = container.querySelector<HTMLElement>(
+        `[data-layer-action="${descriptor.action}"]`,
+      );
+      if (target && !(target instanceof HTMLButtonElement && target.disabled)) {
+        target.focus({ preventScroll: true });
+        return;
+      }
+    }
+    focusSelectedRow();
+  }
+
+  function syncOnce(): void {
+    const doc = docNow();
+    const geometry = host.getGeometry();
+    applyStaticLabels();
+
+    // Resolve/runtime-follow selection.
+    const visual = visualLayers(doc);
+    if (selectedLayerId) {
+      const idx = visual.findIndex((layer) => layer.id === selectedLayerId);
+      if (idx >= 0) lastSelectedVisualIndex = idx;
+    }
+    if (!userSelected) {
+      const activeLayer = doc.layers.find((layer) => layer.id === doc.activeLayerId);
+      selectedLayerId = activeLayer?.id ?? resolveSelectedLayerId(doc, null, lastSelectedVisualIndex);
+    } else if (!selectedLayerId || !doc.layers.some((layer) => layer.id === selectedLayerId)) {
+      selectedLayerId = resolveSelectedLayerId(doc, null, lastSelectedVisualIndex);
+      userSelected = false;
+    }
+    if (selectedLayerId) {
+      const idx = visual.findIndex((layer) => layer.id === selectedLayerId);
+      if (idx >= 0) lastSelectedVisualIndex = idx;
+    }
+    if (renamingId && !doc.layers.some((layer) => layer.id === renamingId)) {
+      renamingId = null;
+      renameInput = null;
+    }
+    if (opacityPreview.active && opacityPreview.layerId !== selectedLayerId) {
+      cleanupOpacityPreview(true);
+    }
+
+    const focus = captureFocus();
+    const savedScroll = list.scrollTop;
+    const states = visualState(doc, selectedLayerId);
+    const stateById = new Map(states.map((state) => [state.id, state]));
+
+    // Remove rows whose layers disappeared.
+    for (const [id, view] of rows) {
+      if (stateById.has(id)) continue;
+      view.row.remove();
+      rows.delete(id);
+    }
+
+    // Create/update rows in visual top→bottom order.
+    const orderedViews: RowView[] = [];
+    for (const state of states) {
+      const view = rows.get(state.id) ?? createRowView(state.id);
+      updateRow(view, state, doc, geometry);
+      orderedViews.push(view);
+    }
+
+    // Reorder row DOM only when it differs; avoids unnecessary blur.
+    const currentRows = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"));
+    if (
+      currentRows.length !== orderedViews.length ||
+      currentRows.some((el, index) => el !== orderedViews[index]?.row)
+    ) {
+      for (let index = 0; index < orderedViews.length; index += 1) {
+        const desired = orderedViews[index]!.row;
+        const reference = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"))[index] ?? emptyEl;
+        if (desired !== reference) list.insertBefore(desired, reference);
+      }
+    }
+    emptyEl.hidden = states.length > 0;
+    const count = doc.layers.length;
+    countEl.textContent = host.t("demo.layers.count", { count });
+    countEl.setAttribute("aria-label", host.t("demo.layers.countAria", { count }));
+
+    applyProperties(states);
+    applyFooter(states);
+    if (list.scrollTop !== savedScroll) list.scrollTop = savedScroll;
+    restoreFocus(focus);
+  }
+
+  function sync(): void {
+    if (syncing) {
+      syncAgain = true;
+      return;
+    }
+    syncing = true;
+    try {
+      do {
+        syncAgain = false;
+        syncOnce();
+      } while (syncAgain);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  function focusSelectButton(
+    layerId: LayerId | null = selectedLayerId,
+    options: { preventScroll?: boolean } = {},
+  ): void {
+    if (!layerId) return;
+    const view = rows.get(layerId);
+    if (!view) return;
+    view.select.focus({ preventScroll: options.preventScroll === true });
+  }
+
+  function focusSelectedRow(options: { preventScroll?: boolean } = {}): void {
+    focusSelectButton(selectedLayerId, options);
+  }
+
+  function selectLayer(
+    layerId: LayerId,
+    options: { activate: boolean; focusRow: boolean },
+  ): void {
+    const doc = docNow();
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    if (!state) return;
+    selectedLayerId = layerId;
+    userSelected = true;
+    let activated = false;
+    if (options.activate && state.canActivate) {
+      activated = host.activateLayer(layerId);
+    }
+    sync();
+    if (options.focusRow) focusSelectButton(layerId);
+    if (options.activate) {
+      if (activated) announce(host.t("demo.layers.live.activated", { name: state.displayName }));
+      else if (state.canActivate) {
+        announce(host.t("demo.layers.live.selected", { name: state.displayName }));
+      } else {
+        announce(
+          host.t("demo.layers.live.selectedInactive", { name: state.displayName }),
+        );
+      }
+    } else {
+      announce(host.t("demo.layers.live.selected", { name: state.displayName }));
+    }
+  }
+
+  function selectVisualOffset(delta: number): void {
+    const doc = docNow();
+    const visual = visualLayers(doc);
+    if (visual.length === 0) return;
+    const currentIndex = selectedLayerId
+      ? visual.findIndex((layer) => layer.id === selectedLayerId)
+      : 0;
+    const nextIndex = Math.max(0, Math.min(visual.length - 1, (currentIndex < 0 ? 0 : currentIndex) + delta));
+    const target = visual[nextIndex];
+    if (!target) return;
+    if (target.id === selectedLayerId) {
+      focusSelectButton(target.id);
+      return;
+    }
+    selectLayer(target.id, { activate: false, focusRow: true });
+  }
+
+  function selectVisualIndex(index: number): void {
+    const doc = docNow();
+    const visual = visualLayers(doc);
+    if (visual.length === 0) return;
+    const target = visual[Math.max(0, Math.min(visual.length - 1, Math.trunc(index)))];
+    if (!target) return;
+    if (target.id === selectedLayerId) {
+      focusSelectButton(target.id);
+      return;
+    }
+    selectLayer(target.id, { activate: false, focusRow: true });
+  }
+
+  function toggleVisibility(layerId: LayerId): void {
+    const doc = docNow();
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    if (!state) return;
+    if (!state.canToggleVisibility) {
+      const message = host.t("demo.layers.errors.cannotHideLast");
+      announce(message);
+      host.notify(message, "warn");
+      return;
+    }
+    const nextVisible = !state.visible;
+    const command: LayoutCommand = {
+      type: "set-layer-visible",
+      layerId,
+      visible: nextVisible,
+    };
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed) {
+      announce(
+        nextVisible
+          ? host.t("demo.layers.live.shown", { name: state.displayName })
+          : host.t("demo.layers.live.hidden", { name: state.displayName }),
+      );
+    }
+    sync();
+  }
+
+  function toggleLock(layerId: LayerId): void {
+    const doc = docNow();
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    if (!state) return;
+    if (!state.canToggleLock) {
+      const message = state.detached
+        ? host.t("demo.layers.errors.lockDetached")
+        : host.t("demo.layers.errors.cannotLockLast");
+      announce(message);
+      host.notify(message, "warn");
+      return;
+    }
+    const nextPointerEvents = state.locked ? "auto" : "none";
+    const command: LayoutCommand = {
+      type: "set-layer-pointer-events",
+      layerId,
+      pointerEvents: nextPointerEvents,
+    };
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed) {
+      announce(
+        nextPointerEvents === "none"
+          ? host.t("demo.layers.live.locked", { name: state.displayName })
+          : host.t("demo.layers.live.unlocked", { name: state.displayName }),
+      );
+    }
+    sync();
+  }
+
+  function commitOpacity(percent: number): void {
+    const layerId = selectedLayerId;
+    cleanupOpacityPreview(true);
+    opacityDragging = false;
+    if (!layerId) return;
+    const doc = docNow();
+    const layer = doc.layers.find((item) => item.id === layerId);
+    if (!layer) return;
+    const command = opacityCommand(layerId, percent);
+    const name = layerDisplayName(layer);
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed) {
+      announce(
+        host.t("demo.layers.live.opacity", {
+          name,
+          percent,
+        }),
+      );
+    }
+    numberDirty = false;
+    numberInput.removeAttribute("aria-invalid");
+    sync();
+  }
+
+  function startRename(layerId: LayerId): void {
+    const doc = docNow();
+    const layer = doc.layers.find((item) => item.id === layerId);
+    const view = rows.get(layerId);
+    if (!layer || !view) return;
+    if (renamingId && renamingId !== layerId) {
+      commitRename(renamingId, renameInput?.value ?? "", false);
+    }
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "layer-rename-input";
+    input.spellcheck = false;
+    const display = layerDisplayName(layer);
+    input.value = display;
+    input.placeholder = layer.id;
+    input.setAttribute("aria-label", host.t("demo.layers.renameInputAria", { name: display }));
+    input.title = host.t("demo.layers.rename");
+    input.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitRename(layerId, input.value, true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        cancelRename(layerId, true);
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (renamingId === layerId && renameInput === input) {
+        commitRename(layerId, input.value, false);
+      }
+    });
+    renamingId = layerId;
+    renameInput = input;
+    view.nameSlot.replaceChildren(input);
+    view.row.classList.add("is-renaming");
+    input.focus();
+    input.select();
+  }
+
+  function restoreNameSlotFor(layerId: LayerId): void {
+    const view = rows.get(layerId);
+    if (!view) return;
+    view.row.classList.remove("is-renaming");
+    if (view.nameSlot.firstElementChild !== view.select) {
+      view.nameSlot.replaceChildren(view.select);
+    }
+  }
+
+  function commitRename(layerId: LayerId, raw: string, restoreFocusToName: boolean): void {
+    if (renamingId !== layerId) return;
+    const doc = docNow();
+    const layer = doc.layers.find((item) => item.id === layerId);
+    const view = rows.get(layerId);
+    const input = renameInput;
+    // An unnamed layer displaying its id should not gain name === id on an
+    // untouched Enter/blur; treat that as clearing back to default.
+    let nextName = normalizeLayerNameInput(raw);
+    if (layer && layer.name === undefined && nextName === layer.id) nextName = null;
+    const oldName = layer?.name ?? null;
+    renamingId = null;
+    renameInput = null;
+    if (input) input.onblur = null;
+    restoreNameSlotFor(layerId);
+    if (!layer) {
+      sync();
+      return;
+    }
+    const command: LayoutCommand = { type: "set-layer-name", layerId, name: nextName };
+    const changed = nextName !== oldName ? host.commit(describeCommand(command), [command]) : false;
+    sync();
+    if (changed || nextName !== oldName) {
+      if (nextName === null) announce(host.t("demo.layers.live.renameCleared"));
+      else announce(host.t("demo.layers.live.renamed", { name: nextName }));
+    }
+    if (restoreFocusToName && view) {
+      const current = rows.get(layerId);
+      current?.select.focus();
+    }
+  }
+
+  function cancelRename(layerId: LayerId, restoreFocusToName: boolean): void {
+    if (renamingId !== layerId) return;
+    const input = renameInput;
+    renamingId = null;
+    renameInput = null;
+    if (input) {
+      input.onblur = null;
+    }
+    restoreNameSlotFor(layerId);
+    sync();
+    if (restoreFocusToName) focusSelectButton(layerId);
+  }
+
+  function deleteSelected(): void {
+    const layerId = selectedLayerId;
+    if (!layerId) return;
+    const doc = docNow();
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    if (!state) return;
+    const info = host.surfaceInfo(layerId);
+    if (state.detached && info?.open) {
+      const message = host.t("demo.layers.errors.deleteDetachedBlocked");
+      announce(message);
+      host.notify(message, "warn");
+      return;
+    }
+    const command = deleteLayerCommand(doc, layerId);
+    if (!command) {
+      const message = host.t("demo.layers.errors.cannotDeleteLast");
+      announce(message);
+      host.notify(message, "warn");
+      return;
+    }
+    lastSelectedVisualIndex = state.visualIndex;
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed) {
+      selectedLayerId = null;
+      userSelected = false;
+      sync();
+      announce(host.t("demo.layers.live.deleted", { name: state.displayName }));
+      focusSelectedRow();
+    }
+  }
+
+  function createNewLayer(): void {
+    const doc = docNow();
+    const viewport = host.getViewport();
+    const plan = planNewLayer(doc, {
+      viewportWidth: viewport.width,
+      viewportHeight: viewport.height,
+      gap: NEW_LAYER_WORLD_GAP,
+    });
+    if (validateCommand(doc, plan.command) !== null) return;
+    selectedLayerId = plan.layerId;
+    userSelected = true;
+    const changed = host.commit(describeCommand(plan.command), [plan.command]);
+    if (!changed) {
+      selectedLayerId = null;
+      userSelected = false;
+      return;
+    }
+    sync();
+    host.revealLayer(plan.layerId);
+    announce(host.t("demo.layers.live.created", { name: plan.layerId }));
+    focusSelectButton(plan.layerId);
+  }
+
+  function duplicateSelected(): void {
+    const doc = docNow();
+    const sourceId = selectedLayerId;
+    if (!sourceId) return;
+    const plan = planDuplicateLayer(doc, sourceId);
+    if (!plan) return;
+    selectedLayerId = plan.layerId;
+    userSelected = true;
+    const changed = host.commit(describeCommand(plan.command), [plan.command]);
+    if (!changed) {
+      selectedLayerId = sourceId;
+      return;
+    }
+    sync();
+    const newLayer = getLayerById(plan.layerId);
+    if (newLayer && isLayerLive(newLayer)) host.revealLayer(plan.layerId);
+    announce(
+      host.t("demo.layers.live.duplicated", {
+        name: layerDisplayName(newLayer ?? { id: plan.layerId }),
+      }),
+    );
+    focusSelectButton(plan.layerId);
+  }
+
+  function getLayerById(layerId: LayerId): Layer | null {
+    return docNow().layers.find((layer) => layer.id === layerId) ?? null;
+  }
+
+  function moveSelectedByStep(step: -1 | 1): void {
+    const layerId = selectedLayerId;
+    if (!layerId) return;
+    const doc = docNow();
+    const command = moveLayerVisualStep(doc, layerId, step);
+    if (!command) return;
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed) {
+      sync();
+      announce(
+        host.t("demo.layers.live.moved", {
+          name: state?.displayName ?? layerId,
+        }),
+      );
+      focusSelectButton(layerId);
+    }
+  }
+
+  // --- pointer drag reorder ----------------------------------------------
+
+  function clearDropIndicator(): void {
+    for (const view of rows.values()) {
+      view.row.classList.remove("is-drop-before", "is-drop-after");
+    }
+  }
+
+  function computeDropSlot(clientY: number, draggedId: LayerId): number {
+    const remaining = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row")).filter(
+      (el) => el.dataset.layerId !== draggedId,
+    );
+    for (let index = 0; index < remaining.length; index += 1) {
+      const rect = remaining[index]!.getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return index;
+    }
+    return remaining.length;
+  }
+
+  function showDropSlot(slot: number, draggedId: LayerId): void {
+    clearDropIndicator();
+    const remaining = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row")).filter(
+      (el) => el.dataset.layerId !== draggedId,
+    );
+    if (remaining.length === 0) return;
+    if (slot < remaining.length) remaining[slot]!.classList.add("is-drop-before");
+    else remaining[remaining.length - 1]!.classList.add("is-drop-after");
+  }
+
+  function autoScrollDuringDrag(clientY: number): void {
+    const rect = list.getBoundingClientRect();
+    const edge = 28;
+    if (clientY < rect.top + edge) list.scrollTop -= 14;
+    else if (clientY > rect.bottom - edge) list.scrollTop += 14;
+  }
+
+  function onDragMove(event: PointerEvent): void {
+    const gesture = drag;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    if (!gesture.started) {
+      if (Math.hypot(dx, dy) < 4) return;
+      gesture.started = true;
+      gesture.row.classList.add("is-dragging");
+      container.classList.add("is-layer-dragging");
+      try {
+        gesture.row.setPointerCapture(event.pointerId);
+      } catch {
+        // best effort
+      }
+      selectedLayerId = gesture.layerId;
+      userSelected = true;
+      suppressNextClick = true;
+    }
+    event.preventDefault();
+    gesture.moved = true;
+    autoScrollDuringDrag(event.clientY);
+    const slot = computeDropSlot(event.clientY, gesture.layerId);
+    gesture.slot = slot;
+    showDropSlot(slot, gesture.layerId);
+  }
+
+  function removeDragListeners(gesture: DragGesture): void {
+    window.removeEventListener("pointermove", onDragMove, true);
+    window.removeEventListener("pointerup", onDragUp, true);
+    window.removeEventListener("pointercancel", onDragCancel, true);
+    window.removeEventListener("keydown", onDragKeyDown, true);
+    try {
+      if (gesture.row.hasPointerCapture?.(gesture.pointerId)) {
+        gesture.row.releasePointerCapture(gesture.pointerId);
+      }
+    } catch {
+      // already released
+    }
+  }
+
+  function finishDrag(commit: boolean): void {
+    const gesture = drag;
+    if (!gesture) return;
+    drag = null;
+    removeDragListeners(gesture);
+    gesture.row.classList.remove("is-dragging");
+    container.classList.remove("is-layer-dragging");
+    clearDropIndicator();
+    if (suppressClickTimer !== null) window.clearTimeout(suppressClickTimer);
+    suppressClickTimer = window.setTimeout(() => {
+      suppressClickTimer = null;
+      suppressNextClick = false;
+    }, 0);
+    if (commit && gesture.moved && gesture.slot !== null) {
+      const doc = docNow();
+      const command = moveLayerCommandForVisualTarget(doc, gesture.layerId, gesture.slot);
+      if (command) {
+        const state = visualState(doc, gesture.layerId).find((item) => item.id === gesture.layerId);
+        const changed = host.commit(describeCommand(command), [command]);
+        if (changed) {
+          sync();
+          announce(
+            host.t("demo.layers.live.moved", {
+              name: state?.displayName ?? gesture.layerId,
+            }),
+          );
+          focusSelectButton(gesture.layerId);
+        }
+      } else {
+        sync();
+        focusSelectButton(gesture.layerId);
+      }
+    } else if (gesture.started) {
+      sync();
+      focusSelectButton(gesture.layerId);
+    }
+  }
+
+  function onDragUp(event: PointerEvent): void {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    finishDrag(true);
+  }
+
+  function onDragCancel(event: PointerEvent): void {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    finishDrag(false);
+  }
+
+  function onDragKeyDown(event: KeyboardEvent): void {
+    if (!drag || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    finishDrag(false);
+  }
+
+  function onListPointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || !event.isPrimary) return;
+    if (drag) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest("button, input, select, textarea, a, .layer-rename-input")) return;
+    const row = target.closest<HTMLElement>(".layer-row");
+    if (!row?.dataset.layerId) return;
+    const doc = docNow();
+    const visual = visualLayers(doc);
+    const fromVisual = visual.findIndex((layer) => layer.id === row.dataset.layerId);
+    if (fromVisual < 0) return;
+    const gesture: DragGesture = {
+      pointerId: event.pointerId,
+      layerId: row.dataset.layerId,
+      row,
+      startX: event.clientX,
+      startY: event.clientY,
+      started: false,
+      moved: false,
+      fromVisual,
+      slot: null,
+    };
+    drag = gesture;
+    window.addEventListener("pointermove", onDragMove, true);
+    window.addEventListener("pointerup", onDragUp, true);
+    window.addEventListener("pointercancel", onDragCancel, true);
+    window.addEventListener("keydown", onDragKeyDown, true);
+  }
+
+  // --- panel/keyboard events ---------------------------------------------
+
+  function onListClick(event: MouseEvent): void {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest(".layer-rename-input")) return;
+    const actionEl = target.closest<HTMLElement>("[data-layer-action]");
+    if (actionEl) {
+      const row = actionEl.closest<HTMLElement>(".layer-row");
+      const layerId = row?.dataset.layerId as LayerId | undefined;
+      const action = actionEl.dataset.layerAction;
+      if (action === "select" && layerId) {
+        selectLayer(layerId, { activate: true, focusRow: false });
+      } else if (action === "visibility" && layerId) {
+        toggleVisibility(layerId);
+      } else if (action === "lock" && layerId) {
+        toggleLock(layerId);
+      }
+      return;
+    }
+    const row = target.closest<HTMLElement>(".layer-row");
+    if (!row?.dataset.layerId) return;
+    if (target.closest("button, input, select, a")) return;
+    selectLayer(row.dataset.layerId, { activate: true, focusRow: true });
+  }
+
+  function onListDoubleClick(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    const select = target?.closest<HTMLElement>(".layer-row .layer-select");
+    const row = select?.closest<HTMLElement>(".layer-row");
+    if (!row?.dataset.layerId) return;
+    event.preventDefault();
+    startRename(row.dataset.layerId);
+  }
+
+  function onPanelClick(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const panelAction = target.closest<HTMLElement>("[data-panel-action]")?.dataset.panelAction;
+    if (panelAction === "close") {
+      closePanel({ restoreFocus: true });
+      return;
+    }
+    if (panelAction === "opacity-reset") {
+      commitOpacity(100);
+      return;
+    }
+    const actionEl = target.closest<HTMLElement>("[data-layer-action]");
+    if (!actionEl) return;
+    const action = actionEl.dataset.layerAction;
+    if (action === "new") createNewLayer();
+    else if (action === "duplicate") duplicateSelected();
+    else if (action === "delete") deleteSelected();
+    else if (action === "fit") host.fitCamera();
+  }
+
+  function isFormControl(target: Element | null): boolean {
+    if (!target) return false;
+    return Boolean(
+      target.closest(
+        "input, select, textarea, [contenteditable]:not([contenteditable='false'])",
+      ),
+    );
+  }
+
+  function onPanelKeyDown(event: KeyboardEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.classList.contains("layer-rename-input")) {
+      event.stopPropagation();
+      return;
+    }
+    // Keep every panel key inside the panel: demo shortcuts are skipped in the
+    // window capture listener and the layout root keymap never sees this event.
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      if (drag) {
+        finishDrag(false);
+        event.preventDefault();
+        return;
+      }
+      closePanel({ restoreFocus: true });
+      event.preventDefault();
+      return;
+    }
+    if (isFormControl(target)) return;
+    const inList = Boolean(target?.closest("#layer-list, .layer-row"));
+    const selected = selectedLayerId;
+    const doc = docNow();
+    const mod = event.ctrlKey || event.metaKey;
+    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      moveSelectedByStep(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    if (!event.altKey && !mod && inList && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      selectVisualOffset(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    if (!event.altKey && !mod && inList && (event.key === "Home" || event.key === "End")) {
+      event.preventDefault();
+      const visual = visualLayers(doc);
+      selectVisualIndex(event.key === "Home" ? 0 : visual.length - 1);
+      return;
+    }
+    if (event.key === "F2") {
+      event.preventDefault();
+      if (selected) startRename(selected);
+      return;
+    }
+    if ((event.key === "Delete" || event.key === "Backspace") && !event.altKey && !mod) {
+      if (selected && (inList || target === container || target === list)) {
+        event.preventDefault();
+        deleteSelected();
+      }
+      return;
+    }
+    if (mod && event.shiftKey && (event.key === "N" || event.key === "n")) {
+      event.preventDefault();
+      createNewLayer();
+      return;
+    }
+    if (mod && !event.shiftKey && (event.key === "D" || event.key === "d")) {
+      event.preventDefault();
+      duplicateSelected();
+      return;
+    }
+    if ((event.key === "Enter" || event.key === " ") && inList && !target?.closest("button")) {
+      if (selected) {
+        event.preventDefault();
+        selectLayer(selected, { activate: true, focusRow: true });
+      }
+    }
+  }
+
+  // --- property controls --------------------------------------------------
+
+  slider.addEventListener("input", () => {
+    const layerId = selectedLayerId;
+    if (!layerId) return;
+    const percent = parseOpacityPercent(slider.value);
+    if (percent === null) return;
+    numberInput.value = String(percent);
+    numberInput.removeAttribute("aria-invalid");
+    slider.setAttribute("aria-valuetext", `${percent}%`);
+    slider.setAttribute("aria-valuenow", String(percent));
+    resetBtn.disabled = percent >= 100;
+    previewOpacity(layerId, percent);
+  });
+  slider.addEventListener("pointerdown", () => {
+    opacityDragging = true;
+  });
+  slider.addEventListener("pointerup", () => {
+    opacityDragging = false;
+  });
+  slider.addEventListener("change", () => {
+    const percent = parseOpacityPercent(slider.value);
+    if (percent === null) {
+      cleanupOpacityPreview(true);
+      opacityDragging = false;
+      sync();
+      return;
+    }
+    numberInput.value = String(percent);
+    commitOpacity(percent);
+  });
+  slider.addEventListener("pointercancel", () => {
+    opacityDragging = false;
+    cleanupOpacityPreview(true);
+    sync();
+  });
+
+  numberInput.addEventListener("input", () => {
+    const layerId = selectedLayerId;
+    if (!layerId) return;
+    numberDirty = true;
+    const percent = parseOpacityPercent(numberInput.value);
+    if (percent === null) {
+      numberInput.setAttribute("aria-invalid", "true");
+      return;
+    }
+    numberInput.removeAttribute("aria-invalid");
+    slider.value = String(percent);
+    slider.setAttribute("aria-valuetext", `${percent}%`);
+    previewOpacity(layerId, percent);
+  });
+  numberInput.addEventListener("change", () => {
+    commitNumberInput();
+  });
+  numberInput.addEventListener("blur", () => {
+    if (numberDirty) commitNumberInput();
+  });
+  numberInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      numberDirty = true;
+      commitNumberInput();
+      numberInput.blur();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      numberDirty = false;
+      numberInput.removeAttribute("aria-invalid");
+      cleanupOpacityPreview(true);
+      sync();
+      numberInput.blur();
+    }
+  });
+  function commitNumberInput(): void {
+    const layerId = selectedLayerId;
+    if (!layerId) return;
+    const raw = numberInput.value;
+    const percent = parseOpacityPercent(raw);
+    if (percent === null) {
+      numberDirty = false;
+      numberInput.setAttribute("aria-invalid", "true");
+      cleanupOpacityPreview(true);
+      const current = selectedState();
+      if (current) numberInput.value = String(current.opacityPercent);
+      setTimeout(() => numberInput.removeAttribute("aria-invalid"), 600);
+      return;
+    }
+    numberDirty = false;
+    numberInput.value = String(percent);
+    numberInput.removeAttribute("aria-invalid");
+    commitOpacity(percent);
+  }
+
+  closeBtn.addEventListener("click", () => closePanel({ restoreFocus: true }));
+
+  list.addEventListener("click", onListClick);
+  list.addEventListener("dblclick", onListDoubleClick);
+  list.addEventListener("pointerdown", onListPointerDown);
+  container.addEventListener("click", onPanelClick);
+  container.addEventListener("keydown", onPanelKeyDown);
+  list.addEventListener("scroll", () => {
+    if (open) savedScrollTop = list.scrollTop;
+  });
+
+  function openPanel(): void {
+    if (open) {
+      sync();
+      focusSelectedRow();
+      return;
+    }
+    returnFocus =
+      document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+    open = true;
+    container.hidden = false;
+    host.onOpenChange?.(true);
+    if (panelFrame) applyPanelFrame(panelFrame);
+    sync();
+    list.scrollTop = savedScrollTop;
+    if (selectedLayerId && rows.has(selectedLayerId)) {
+      focusSelectedRow({ preventScroll: true });
+    } else {
+      closeBtn.focus({ preventScroll: true });
+    }
+  }
+
+  function closePanel(options: { restoreFocus?: boolean } = {}): void {
+    if (!open) return;
+    if (drag) finishDrag(false);
+    if (renamingId) cancelRename(renamingId, false);
+    cleanupOpacityPreview(true);
+    opacityDragging = false;
+    savedScrollTop = list.scrollTop;
+    open = false;
+    container.hidden = true;
+    host.onOpenChange?.(false);
+    const target = returnFocus;
+    returnFocus = null;
+    if (options.restoreFocus !== false) {
+      if (
+        target &&
+        target.isConnected &&
+        target !== document.body &&
+        !container.contains(target)
+      ) {
+        target.focus({ preventScroll: true });
+      } else {
+        host.focusActivePane();
+      }
+    }
+  }
+
+  function containsFocus(): boolean {
+    const active = document.activeElement;
+    return active instanceof Node && container.contains(active);
+  }
+
+  // Initial render/labels. The HTML starts hidden; respect it.
+  container.hidden = !open;
+  applyStaticLabels();
+  sync();
+  if (panelFrame) applyPanelFrame(panelFrame);
+
+  return {
+    element: container,
+    list,
+    isOpen: () => open,
+    open: openPanel,
+    close: closePanel,
+    toggle: () => {
+      if (open) closePanel({ restoreFocus: true });
+      else openPanel();
+    },
+    sync,
+    refreshLabels: () => {
+      applyStaticLabels();
+      sync();
+    },
+    containsFocus,
+    selectedLayerId: () => selectedLayerId,
+  };
+}

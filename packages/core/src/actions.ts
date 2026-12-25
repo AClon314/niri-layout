@@ -3,7 +3,13 @@
  * resize/close/toggle/cycle) into the same LayoutCommand batches for the DOM
  * adapter, the TUI and host toolbars. No DOM or runtime state lives here.
  */
-import { activeLayer, getLayer, isLayerLive, resolvePipeTraits } from "./doc.ts";
+import {
+  activeLayer,
+  getLayer,
+  isLayerInteractive,
+  isLayerLive,
+  resolvePipeTraits,
+} from "./doc.ts";
 import type { LayerId, LayoutDoc, PaneId, StripPosition } from "./doc.ts";
 import {
   moveCommandFor,
@@ -164,7 +170,7 @@ export function planLayoutAction(
       for (let offset = 1; offset < doc.layers.length; offset += 1) {
         const layer = doc.layers[activeIndex + action.step * offset];
         if (!layer) break;
-        if (!isLayerLive(layer)) continue;
+        if (!isLayerInteractive(layer)) continue;
         return {
           commands: [{ type: "focus-layer", layerId: layer.id }],
           targetLayerId: layer.id,
@@ -178,6 +184,12 @@ export function planLayoutAction(
       if (!layer) return { commands: [], reason: `no layer ${action.layerId}` };
       if (!isLayerLive(layer)) {
         return { commands: [], reason: `layer ${layer.id} is hidden or detached` };
+      }
+      if (!isLayerInteractive(layer)) {
+        return {
+          commands: [],
+          reason: `layer ${layer.id} is not interactive (pointerEvents: "none")`,
+        };
       }
       return {
         commands: [{ type: "focus-layer", layerId: layer.id }],

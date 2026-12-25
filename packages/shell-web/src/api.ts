@@ -5,9 +5,12 @@ import {
   findNodePosition,
   firstPaneInSubtree,
   isRootPipe,
+  isLayerInteractive,
   layerOfNode,
   nodeDisplayTitle,
   parentOf,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
   resolvePipeTraits,
   type PipeTraitPatch,
   type LayoutCommand,
@@ -168,6 +171,7 @@ function pipeInfo(doc: LayoutDoc, pipe: Pipe): PipeInfo {
 
 function layerInfo(doc: LayoutDoc, layer: Layer, index: number): LayerInfo {
   const root = doc.nodes[layer.rootId];
+  const name = typeof layer.name === "string" ? layer.name.trim() : "";
   return {
     kind: "layer",
     id: layer.id,
@@ -176,6 +180,10 @@ function layerInfo(doc: LayoutDoc, layer: Layer, index: number): LayerInfo {
     active: doc.activeLayerId === layer.id,
     visible: layer.visible !== false,
     detached: layer.detached === true,
+    ...(name.length > 0 ? { name } : {}),
+    opacity: resolveLayerOpacity(layer),
+    pointerEvents: resolveLayerPointerEvents(layer),
+    interactive: isLayerInteractive(layer),
     activePaneId: layer.activePaneId,
     index,
   };
@@ -257,12 +265,15 @@ function matchesTargetFields(
     const target = query.__target as string | RegExp | ((value: unknown) => boolean);
     if (typeof target === "string") {
       if (info.id === target) return true;
-      return matchesPattern(info.title ?? info.label, target, "include");
+      return matchesPattern(info.title ?? info.label ?? info.name, target, "include");
     }
     if (target instanceof RegExp) {
       const flags = target.flags.replace(/[gy]/g, "");
       const re = new RegExp(target.source, flags);
-      return re.test(String(info.title ?? info.label ?? "")) || re.test(String(info.id ?? ""));
+      return (
+        re.test(String(info.title ?? info.label ?? info.name ?? "")) ||
+        re.test(String(info.id ?? ""))
+      );
     }
     return matchesPattern(info, target);
   }
@@ -276,7 +287,8 @@ function matchesTargetFields(
       key === "active" ||
       key === "root" ||
       key === "visible" ||
-      key === "detached"
+      key === "detached" ||
+      key === "interactive"
     ) {
       if (Boolean(info[key]) !== Boolean(pattern)) return false;
       continue;
@@ -286,7 +298,15 @@ function matchesTargetFields(
       continue;
     }
     if (key === "text") {
-      const hay = [info.id, info.title, info.label, info.paneType, info.pipeId, info.layerId]
+      const hay = [
+        info.id,
+        info.name,
+        info.title,
+        info.label,
+        info.paneType,
+        info.pipeId,
+        info.layerId,
+      ]
         .filter((item) => item !== undefined && item !== null)
         .join(" ");
       if (!matchesPattern(hay, pattern as ShellTargetPattern)) return false;
@@ -425,7 +445,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         "  niri.pipe.get(target) / niri.pipe.activate(target) / niri.pipe.close(target) / niri.pipe.ungroup(target)",
         "  niri.pipe.add(kind?, options?) / niri.pipe.set(target, { label?, color?, gap?, flow?, stripPosition?, maxLength?, defaultLength?, minLength?, newPaneType?, size? }) / niri.pipe.closeChildren(target?)",
         "  niri.layer.search(query?) / niri.layer.list() / niri.layer.get(target) / niri.layer.activate(target)",
-        "  niri.layer.set(target, { visible?, index? })",
+        "  niri.layer.set(target, { visible?, index?, name?, opacity?, pointerEvents? })",
         "  niri.action.list() / niri.action.run(actionId)",
         "  target = id | RegExp | { id?, title?, paneType?/type?, pipeId?, layerId?, text?, active? }",
         "  kinds: " + (host?.kinds?.join(", ") || "(none)"),
@@ -614,7 +634,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const doc = requireDoc();
         const info = findLayer(doc, target);
         if (!info) return null;
-        if (!info.visible || info.detached) return info;
+        if (!info.interactive) return info;
         dispatch([{ type: "focus-layer", layerId: info.id }]);
         return refreshLayer(info.id, { ...info, active: true });
       },
@@ -629,12 +649,49 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         if (patch.index !== undefined) {
           commands.push({ type: "move-layer", layerId: info.id, index: patch.index });
         }
+        const nextName =
+          patch.name === undefined
+            ? info.name
+            : patch.name === null
+              ? undefined
+              : patch.name.trim() || undefined;
+        if (patch.name !== undefined && nextName !== info.name) {
+          commands.push({ type: "set-layer-name", layerId: info.id, name: patch.name });
+        }
+        const nextOpacity =
+          patch.opacity === undefined
+            ? info.opacity
+            : patch.opacity === null
+              ? 1
+              : patch.opacity;
+        if (patch.opacity !== undefined && nextOpacity !== info.opacity) {
+          commands.push({ type: "set-layer-opacity", layerId: info.id, opacity: patch.opacity });
+        }
+        if (
+          patch.pointerEvents !== undefined &&
+          patch.pointerEvents !== info.pointerEvents
+        ) {
+          commands.push({
+            type: "set-layer-pointer-events",
+            layerId: info.id,
+            pointerEvents: patch.pointerEvents,
+          });
+        }
         if (commands.length > 0) dispatch(commands);
-        return refreshLayer(info.id, {
+        const fallback: LayerInfo = {
           ...info,
           ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
           ...(patch.index !== undefined ? { index: patch.index } : {}),
-        });
+          ...(patch.opacity !== undefined ? { opacity: nextOpacity } : {}),
+          ...(patch.pointerEvents !== undefined ? { pointerEvents: patch.pointerEvents } : {}),
+        };
+        if (patch.name !== undefined) {
+          if (nextName === undefined) delete fallback.name;
+          else fallback.name = nextName;
+        }
+        fallback.interactive =
+          fallback.visible && !fallback.detached && fallback.pointerEvents !== "none";
+        return refreshLayer(info.id, fallback);
       },
     },
     action: {

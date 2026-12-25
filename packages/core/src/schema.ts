@@ -27,6 +27,11 @@ import {
   DEFAULT_INPUT_PRIORITY,
   UI_PREFERENCE_KEYS,
   isInputPriority,
+  isLayerName,
+  isLayerOpacity,
+  isLayerPointerEvents,
+  isLayerWindow,
+  isLayerWorld,
   sameInputPriority,
   uiPreferenceValidationError,
 } from "./doc.ts";
@@ -52,6 +57,11 @@ export type SchemaFieldKind =
   | "activePaneId"
   | "visible"
   | "detached"
+  | "layerName"
+  | "layerOpacity"
+  | "layerPointerEvents"
+  | "layerWorld"
+  | "layerWindow"
   | "resizeMode"
   | "titleDoubleClick"
   | "dragOutPopout"
@@ -125,6 +135,11 @@ export const LAYER_FIELDS: readonly SchemaField[] = [
   { key: "activePaneId", kind: "activePaneId" },
   { key: "visible", kind: "visible" },
   { key: "detached", kind: "detached" },
+  { key: "name", kind: "layerName" },
+  { key: "opacity", kind: "layerOpacity" },
+  { key: "pointerEvents", kind: "layerPointerEvents" },
+  { key: "world", kind: "layerWorld" },
+  { key: "window", kind: "layerWindow" },
 ];
 
 /** Optional pane fields (kind + id are structural). */
@@ -244,6 +259,20 @@ export function fieldValidationError(
     case "visible":
     case "detached":
       return typeof value === "boolean" ? null : "expected boolean";
+    case "layerName":
+      return isLayerName(value) ? null : "expected a non-empty trimmed string";
+    case "layerOpacity":
+      return isLayerOpacity(value) ? null : "expected a finite number between 0 and 1";
+    case "layerPointerEvents":
+      return isLayerPointerEvents(value) ? null : 'expected "auto" | "none"';
+    case "layerWorld":
+      return isLayerWorld(value)
+        ? null
+        : "expected a plain object { x, y } with finite numbers and no extra keys";
+    case "layerWindow":
+      return isLayerWindow(value)
+        ? null
+        : 'expected { width, height, state?: "minimized" | "maximized" }';
     case "resizeMode":
       return value === undefined || value === "extend" || value === "resize"
         ? null
@@ -407,6 +436,26 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return value === false ? false : undefined;
     case "detached":
       return value === true ? true : undefined;
+    case "layerName": {
+      if (typeof value !== "string") return undefined;
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    case "layerOpacity":
+      return isLayerOpacity(value) && value !== 1 ? value : undefined;
+    case "layerPointerEvents":
+      return value === "none" ? "none" : undefined;
+    case "layerWorld":
+      if (!isLayerWorld(value)) return undefined;
+      return value.x === 0 && value.y === 0
+        ? undefined
+        : { x: value.x, y: value.y };
+    case "layerWindow": {
+      if (!isLayerWindow(value)) return undefined;
+      return value.state === undefined
+        ? { width: value.width, height: value.height }
+        : { width: value.width, height: value.height, state: value.state };
+    }
     case "resizeMode":
       return value === "resize" || value === "extend" ? value : undefined;
     case "titleDoubleClick":
@@ -505,15 +554,36 @@ export function serializePipeRecord(pipe: Pipe): Record<string, unknown> {
   return out;
 }
 
-/** Serialize a layer with stable key order. */
+/** Rebuild a layer with only valid canonical optional fields (unknown dropped). */
+export function sanitizeLayerAttributes(
+  layer: Pick<Layer, "id" | "rootId" | "activePaneId">,
+  raw: Record<string, unknown>,
+): Layer {
+  const out: Layer = { id: layer.id, rootId: layer.rootId, activePaneId: layer.activePaneId };
+  for (const field of LAYER_FIELDS) {
+    if (field.kind === "activePaneId") continue;
+    const value = sanitizeFieldValue(field, raw[field.key]);
+    if (value !== undefined) (out as unknown as Record<string, unknown>)[field.key] = value;
+  }
+  return out;
+}
+
+/** Serialize a layer with stable key order (defaults omitted). */
 export function serializeLayerRecord(layer: Layer): Record<string, unknown> {
+  const sanitized = sanitizeLayerAttributes(
+    layer,
+    layer as unknown as Record<string, unknown>,
+  );
   const out: Record<string, unknown> = {
-    id: layer.id,
-    rootId: layer.rootId,
-    activePaneId: layer.activePaneId,
+    id: sanitized.id,
+    rootId: sanitized.rootId,
+    activePaneId: sanitized.activePaneId,
   };
-  if (layer.visible === false) out.visible = false;
-  if (layer.detached) out.detached = true;
+  for (const field of LAYER_FIELDS) {
+    if (field.kind === "activePaneId") continue;
+    const value = (sanitized as unknown as Record<string, unknown>)[field.key];
+    if (value !== undefined) out[field.key] = value;
+  }
   return out;
 }
 
@@ -530,12 +600,9 @@ export function clonePipeRecord(pipe: Pipe): Pipe {
   };
 }
 
-/** Clone known fields of a layer. */
+/** Clone known fields of a layer (world object copied, defaults canonicalized). */
 export function cloneLayerRecord(layer: Layer): Layer {
-  const out: Layer = { id: layer.id, rootId: layer.rootId, activePaneId: layer.activePaneId };
-  if (layer.visible === false) out.visible = false;
-  if (layer.detached) out.detached = true;
-  return out;
+  return sanitizeLayerAttributes(layer, layer as unknown as Record<string, unknown>);
 }
 
 /** Global fields for serialization/create/clone; defaults are omitted. */

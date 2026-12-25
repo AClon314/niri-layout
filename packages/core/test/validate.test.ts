@@ -201,8 +201,8 @@ describe("validate", () => {
     const hiddenActive = rawDoc();
     hiddenActive.layers[0].visible = false;
     const errors = validate(hiddenActive).errors;
-    expect(errors).toContain("layers: expected at least one visible, non-detached layer");
-    expect(errors).toContain("activeLayerId: L must refer to a visible, non-detached layer");
+    expect(errors).toContain("layers: expected at least one interactive live layer");
+    expect(errors).toContain("activeLayerId: L must refer to an interactive live layer");
 
     // An unknown legacy style key is rejected/repaired away by the current schema.
     const legacy = rawDoc();
@@ -212,6 +212,74 @@ describe("validate", () => {
     expect(repaired.layers[0]!.visible).toBeUndefined();
     expect((repaired.layers[0] as unknown as { style?: unknown }).style).toBeUndefined();
     expect(repaired.activeLayerId).toBe("L");
+  });
+
+  test("validates Layer.window strictly, repairs invalid windows, and rejects window on nodes", () => {
+    const valid = rawDoc();
+    valid.layers[0].window = { width: 400, height: 300, state: "maximized" };
+    expect(validate(valid).ok).toBe(true);
+
+    const expectWindowError = (window: unknown) => {
+      const bad = rawDoc();
+      bad.layers[0].window = window;
+      const result = validate(bad);
+      expect(result.ok).toBe(false);
+      expect(result.errors).toContain(
+        'layers[0].window: expected { width, height, state?: "minimized" | "maximized" }',
+      );
+    };
+    expectWindowError({ width: 0, height: 100 });
+    expectWindowError({ width: 100, height: -1 });
+    expectWindowError({ width: Number.NaN, height: 100 });
+    expectWindowError({ width: 100, height: Number.POSITIVE_INFINITY });
+    expectWindowError({ width: 100, height: 100, state: "normal" });
+    expectWindowError({ width: 100, height: 100, extra: true });
+    expectWindowError({ width: 100 });
+    expectWindowError([]);
+    expectWindowError(JSON.parse('{"width":100,"height":100,"__proto__":{"polluted":true}}'));
+
+    const repairedRaw = rawDoc();
+    repairedRaw.layers[0].window = { width: -1, height: 100 };
+    const repaired = repair(repairedRaw);
+    expect("window" in repaired.layers[0]!).toBe(false);
+    expect(validate(repaired).ok).toBe(true);
+
+    const preserved = createLayout({
+      layers: [
+        {
+          id: "win",
+          window: { width: 440, height: 330, state: "minimized" },
+          root: { kind: "pipe", id: "rw", flowAxis: "x", children: [{ kind: "pane", id: "pw" }] },
+        },
+        {
+          id: "live",
+          root: { kind: "pipe", id: "rl", flowAxis: "x", children: [{ kind: "pane", id: "pl" }] },
+        },
+      ],
+      activeLayerId: "live",
+    });
+    const preservedRepair = repair(JSON.parse(serialize(preserved)));
+    expect(preservedRepair.layers[0]!.window).toEqual({
+      width: 440,
+      height: 330,
+      state: "minimized",
+    });
+    expect(validate(preservedRepair).ok).toBe(true);
+    const cloned = clone(preserved);
+    expect(cloned.layers[0]!.window).toEqual(preserved.layers[0]!.window);
+    expect(cloned.layers[0]!.window).not.toBe(preserved.layers[0]!.window);
+    cloned.layers[0]!.window!.width = 1;
+    expect(preserved.layers[0]!.window!.width).toBe(440);
+
+    const nodeWindow = rawDoc();
+    nodeWindow.nodes.a.window = { width: 10, height: 10 };
+    expect(validate(nodeWindow).errors).toContain("nodes.a.window: window is a layer property");
+    const pipeWindow = rawDoc();
+    pipeWindow.nodes.root.window = { width: 10, height: 10 };
+    expect(validate(pipeWindow).errors).toContain("nodes.root.window: window is a layer property");
+    const dropped = repair(nodeWindow);
+    expect((dropped.nodes.a as unknown as { window?: unknown }).window).toBeUndefined();
+    expect(validate(dropped).ok).toBe(true);
   });
 
   test("flags detached panes (allowed but reported)", () => {

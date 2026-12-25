@@ -6,6 +6,7 @@
  * settings/toolbar order), and the registry produces the `MountHooks` consumed
  * by the DOM adapter. Pane instances stay host-owned; hooks return cleanup.
  */
+import { resolveLayerWindow, type LayerId } from "@niri-layout/core";
 import {
   createPaneTypeRegistry,
   type MountHooks,
@@ -36,6 +37,11 @@ export interface DemoPaneHookEnv {
   shouldLoadEditor?: () => boolean;
   /** Close button in the pane header (main commits, popouts post a command). */
   closePane: (paneId: string) => void;
+  /** Window-layer controls shown before the pane close button. */
+  windowLayerAction?: (
+    action: "minimize" | "maximize" | "dock" | "close",
+    layerId: LayerId,
+  ) => void;
   /** Localized pane-kind label (registry choices stay dynamic across locale changes). */
   paneTypeLabel?: (kind: string) => string;
 }
@@ -72,13 +78,74 @@ export function createDemoPaneHooks(env: DemoPaneHookEnv): DemoPaneHooks {
     if (paneKindOf(pane) === "iframe") return renderIframeTitle(pane, slot, context?.root);
     return false;
   };
-  const renderPaneActions: NonNullable<MountHooks["renderPaneActions"]> = (pane, slot) => {
+  const renderPaneActions: NonNullable<MountHooks["renderPaneActions"]> = (pane, slot, context) => {
+    const tt = env.i18n;
+    const title = pane.title ?? pane.id;
+    const layerWindow = context ? resolveLayerWindow(context.layer) : null;
+    if (layerWindow && env.windowLayerAction) {
+      const layerId = context.layerId;
+      const windowTitle = context.layer.name?.trim() || title;
+      const maximized = layerWindow.state === "maximized";
+      const controls: Array<{
+        action: "minimize" | "maximize" | "dock" | "close";
+        icon: string;
+        labelKey: string;
+        ariaKey: string;
+        params: Record<string, string>;
+      }> = [
+        {
+          action: "minimize",
+          icon: "−",
+          labelKey: "demo.window.actions.minimize",
+          ariaKey: "demo.window.actions.minimizeAria",
+          params: { title: windowTitle },
+        },
+        {
+          action: "maximize",
+          icon: maximized ? "❐" : "□",
+          labelKey: maximized
+            ? "demo.window.actions.restore"
+            : "demo.window.actions.maximize",
+          ariaKey: maximized
+            ? "demo.window.actions.restoreAria"
+            : "demo.window.actions.maximizeAria",
+          params: { title: windowTitle },
+        },
+        {
+          action: "dock",
+          icon: "⇲",
+          labelKey: "demo.window.actions.dock",
+          ariaKey: "demo.window.actions.dockAria",
+          params: { title: windowTitle },
+        },
+        {
+          action: "close",
+          icon: "×",
+          labelKey: "demo.window.actions.close",
+          ariaKey: "demo.window.actions.closeAria",
+          params: { title: windowTitle },
+        },
+      ];
+      for (const control of controls) {
+        const button = slot.ownerDocument.createElement("button");
+        button.type = "button";
+        button.className = `pane-window-action pane-window-${control.action}`;
+        button.dataset.windowAction = control.action;
+        button.dataset.layerId = layerId;
+        button.textContent = control.icon;
+        button.title = tt.t(control.labelKey);
+        button.setAttribute("aria-label", tt.t(control.ariaKey, control.params));
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          env.windowLayerAction?.(control.action, layerId);
+        });
+        slot.appendChild(button);
+      }
+    }
     const close = slot.ownerDocument.createElement("button");
     close.type = "button";
     close.className = "pane-close-btn";
     close.textContent = "×";
-    const title = pane.title ?? pane.id;
-    const tt = env.i18n;
     close.title = tt.t("demo.pane.closeTitle", { title });
     close.setAttribute("aria-label", tt.t("demo.pane.closeAria", { title }));
     close.addEventListener("click", (event) => {

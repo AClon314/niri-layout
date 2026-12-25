@@ -4,8 +4,10 @@ import {
   LAYOUT_VERSION,
   applyCommand,
   computeGeometry,
+  isLayerInteractive,
   layerPaneIds,
   repair,
+  resolveMaxLengthPx,
   resolvePipeTraits,
   nextPipeLabel,
   pipeHasStrip,
@@ -103,7 +105,7 @@ interface PlanItem {
 }
 
 const planItemArb: fc.Arbitrary<PlanItem> = fc.record({
-  op: fc.nat(29),
+  op: fc.nat(33),
   a: fc.nat(11),
   b: fc.nat(11),
   c: fc.nat(5),
@@ -131,7 +133,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
   const anyNodeId = pick(nodeIds, item.a) ?? "missing";
   const index = item.b - 2;
 
-  switch (item.op % 30) {
+  switch (item.op % 36) {
     case 0:
       return { type: "insert-pane", pane: makePane(fresh("N")), parentId: pipeId, index };
     case 1:
@@ -242,6 +244,19 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
           activePaneId,
           ...(item.c % 2 === 0 ? { visible: false } : {}),
           ...(item.c % 4 === 0 ? { detached: true } : {}),
+          ...(item.b % 2 === 0 ? { name: `Layer ${item.a}` } : {}),
+          ...(item.c % 3 === 0 ? { opacity: 0.5 } : {}),
+          ...(item.c % 5 === 0 ? { pointerEvents: "none" as const } : {}),
+          ...(item.b % 3 === 0 ? { world: { x: item.a * 10 - 40, y: item.b * -7 } } : {}),
+          ...(item.b % 4 === 0
+            ? {
+                window: {
+                  width: (item.a + 4) * 120,
+                  height: (item.b + 4) * 100,
+                  ...(item.c === 1 ? { state: "minimized" as const } : {}),
+                },
+              }
+            : {}),
         },
         nodes,
       };
@@ -325,6 +340,72 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       } as LayoutCommand;
     case 29:
       return { type: "set-pipe-traits", pipeId: item.flag ? "missing" : pipeId, patches: [{ trait: "newPaneType", value: item.b % 3 === 0 ? null : item.c % 2 === 0 ? "graph" : "" }] };
+    case 30:
+      return {
+        type: "set-layer-name",
+        layerId: pick(layerIds, item.a) ?? "missing",
+        name: item.flag ? null : item.c % 3 === 0 ? "  Named  " : `L${item.b}`,
+      };
+    case 31: {
+      const opacity =
+        item.c === 0 ? null : item.c === 1 ? 1 : item.c === 2 ? 0 : item.b / 11;
+      return {
+        type: "set-layer-opacity",
+        layerId: pick(layerIds, item.a) ?? "missing",
+        opacity,
+      };
+    }
+    case 32:
+      return {
+        type: "set-layer-pointer-events",
+        layerId: pick(layerIds, item.a) ?? "missing",
+        pointerEvents: item.flag ? "auto" : "none",
+      };
+    case 33: {
+      const world =
+        item.c === 0
+          ? null
+          : item.c === 1
+            ? { x: 0, y: 0 }
+            : { x: item.a * 13 - 20, y: item.b * -7 };
+      return {
+        type: "set-layer-world",
+        layerId: pick(layerIds, item.a) ?? "missing",
+        world,
+      };
+    }
+    case 34: {
+      const window =
+        item.flag
+          ? null
+          : {
+              width: (item.a + 4) * 120,
+              height: (item.b + 4) * 100,
+              ...(item.c === 0
+                ? { state: "minimized" as const }
+                : item.c === 1
+                  ? { state: "maximized" as const }
+                  : {}),
+            };
+      return {
+        type: "set-layer-window",
+        layerId: pick(layerIds, item.b) ?? "missing",
+        window,
+      };
+    }
+    case 35: {
+      const state =
+        item.flag
+          ? "normal"
+          : item.c % 2 === 0
+            ? "minimized"
+            : "maximized";
+      return {
+        type: "set-layer-window-state",
+        layerId: pick(layerIds, item.a) ?? "missing",
+        state,
+      };
+    }
     default:
       return {
         type: "focus-pane",
@@ -342,10 +423,12 @@ function assertTree(doc: LayoutDoc): void {
   expect(new Set(layerIds).size).toBe(layerIds.length);
   expect(layerIds).toContain(doc.activeLayerId);
   expect(doc.layers.length).toBeGreaterThanOrEqual(1);
-  expect(doc.layers.some((layer) => layer.visible !== false && !layer.detached)).toBe(true);
+  expect(doc.layers.some(isLayerInteractive)).toBe(true);
   const activeLayer = doc.layers.find((layer) => layer.id === doc.activeLayerId);
   expect(activeLayer?.visible).not.toBe(false);
   expect(activeLayer?.detached).not.toBe(true);
+  expect(activeLayer?.pointerEvents).not.toBe("none");
+  expect(activeLayer?.window?.state).not.toBe("minimized");
 
   const visited = new Set<string>();
 
@@ -407,6 +490,14 @@ function assertGeometry(doc: LayoutDoc): void {
   for (const id of renderable) expect(geometry.byId.has(id)).toBe(true);
 
   for (const layer of geometry.layers) {
+    for (const value of [
+      layer.frame.x,
+      layer.frame.y,
+      layer.frame.width,
+      layer.frame.height,
+    ]) {
+      expect(Number.isFinite(value)).toBe(true);
+    }
     expect(new Set(layer.boxes.map((box) => box.id)).size).toBe(layer.boxes.length);
     expect(geometry.byId.size).toBe(geometry.layers.reduce((sum, item) => sum + item.boxes.length, 0));
 
@@ -428,7 +519,16 @@ function assertGeometry(doc: LayoutDoc): void {
         expect(node?.kind).toBe("pipe");
         if (node?.kind !== "pipe") throw new Error("unreachable");
         const isRoot = layer.root.id === box.id;
-        expect(box.stripHeight).toBe(pipeHasStrip(node, isRoot) ? options.headerSize : 0);
+        const docLayer = doc.layers.find((item) => item.id === layer.layerId);
+        const hasStrip =
+          pipeHasStrip(node, isRoot) || Boolean(isRoot && docLayer?.window);
+        const side = box.stripPosition;
+        expect(box.stripHeight).toBe(
+          hasStrip && (side === "top" || side === "bottom") ? options.headerSize : 0,
+        );
+        expect(box.stripWidth).toBe(
+          hasStrip && (side === "left" || side === "right") ? options.headerSize : 0,
+        );
         expect(box.label).toBe(node.label);
         expect(box.color).toBe(node.color);
         const innerWidth = box.inner.width;
@@ -486,12 +586,25 @@ function assertGeometry(doc: LayoutDoc): void {
           expectedPipe.children.filter((childId) => Boolean(doc.nodes[childId])),
         );
       }
-      const tabs = expectedPipe?.kind === "pipe" && resolvePipeTraits(doc, box.id).flow === "tabs";
-      if (tabs) {
-        // Tabs mode: active child fills the whole inner box; the rest are
-        // zero-size hidden placeholders.
+      const tabsTraits = expectedPipe?.kind === "pipe" ? resolvePipeTraits(doc, box.id) : null;
+      const tabs = tabsTraits?.flow === "tabs";
+      if (tabs && tabsTraits) {
+        // Tabs mode: active child fills the whole inner box unless maxLength /
+        // minLength narrow it; the rest are zero-size hidden placeholders.
         expect(box.contentWidth).toBeCloseTo(innerWidth, 6);
         expect(box.contentHeight).toBeCloseTo(innerHeight, 6);
+        const flowExtent = axis === "x" ? innerWidth : innerHeight;
+        const maxExtent = resolveMaxLengthPx(tabsTraits.maxLength, flowExtent, options, box.inner);
+        const minTrait =
+          tabsTraits.minLength === null
+            ? 0
+            : resolveMaxLengthPx(tabsTraits.minLength, flowExtent, options, box.inner);
+        let expectedExtent = Math.min(flowExtent, maxExtent);
+        if (Number.isFinite(maxExtent) && maxExtent < flowExtent) {
+          expectedExtent = Math.max(minTrait, maxExtent);
+        } else {
+          expectedExtent = Math.max(minTrait, expectedExtent);
+        }
         const visible = children.filter((child) => !child.hidden);
         expect(visible.length).toBeLessThanOrEqual(1);
         for (const child of children) {
@@ -501,11 +614,11 @@ function assertGeometry(doc: LayoutDoc): void {
             continue;
           }
           if (axis === "x") {
-            expect(child.width).toBeCloseTo(innerWidth, 6);
+            expect(child.width).toBeCloseTo(expectedExtent, 6);
             expect(child.height).toBeGreaterThan(0);
             expect(child.height).toBeLessThanOrEqual(innerHeight + 1e-6);
           } else {
-            expect(child.height).toBeCloseTo(innerHeight, 6);
+            expect(child.height).toBeCloseTo(expectedExtent, 6);
             expect(child.width).toBeGreaterThan(0);
             expect(child.width).toBeLessThanOrEqual(innerWidth + 1e-6);
           }

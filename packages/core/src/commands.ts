@@ -23,10 +23,16 @@ import {
   isDefaultLengthValue,
   isGapValue,
   isInputPriority,
+  interactiveActiveLayerId,
+  isLayerInteractive,
   isLayerLive,
+  isLayerName,
+  isLayerOpacity,
+  isLayerPointerEvents,
+  isLayerWindow,
+  isLayerWorld,
   isMaxLengthValue,
   isRootPipe,
-  liveActiveLayerId,
   layerNodeIds,
   layerOfNode,
   nextPipeLabel,
@@ -60,6 +66,9 @@ import {
   type InputPriority,
   type Layer,
   type LayerId,
+  type LayerPointerEvents,
+  type LayerWindow,
+  type LayerWorld,
   type MaxLength,
   type LayoutDoc,
   type LayoutNode,
@@ -74,7 +83,11 @@ import {
   type StripPosition,
   type UiPreferences,
 } from "./doc.ts";
-import { sanitizePaneRecord, sanitizePipeRecord } from "./schema.ts";
+import {
+  sanitizeLayerAttributes,
+  sanitizePaneRecord,
+  sanitizePipeRecord,
+} from "./schema.ts";
 import { validate } from "./validate.ts";
 import { validateBranchNodes } from "./branch.ts";
 
@@ -186,7 +199,21 @@ export type LayoutCommand =
   | { type: "move-layer"; layerId: LayerId; index: number }
   | { type: "focus-layer"; layerId: LayerId }
   | { type: "set-layer-visible"; layerId: LayerId; visible: boolean }
-  | { type: "set-layer-detached"; layerId: LayerId; detached: boolean };
+  | { type: "set-layer-detached"; layerId: LayerId; detached: boolean }
+  | { type: "set-layer-name"; layerId: LayerId; name: string | null }
+  | { type: "set-layer-opacity"; layerId: LayerId; opacity: number | null }
+  | {
+      type: "set-layer-pointer-events";
+      layerId: LayerId;
+      pointerEvents: LayerPointerEvents;
+    }
+  | { type: "set-layer-world"; layerId: LayerId; world: LayerWorld | null }
+  | { type: "set-layer-window"; layerId: LayerId; window: LayerWindow | null }
+  | {
+      type: "set-layer-window-state";
+      layerId: LayerId;
+      state: "normal" | "minimized" | "maximized";
+    };
 
 /** Runtime-only scroll command, separate from the undoable document union. */
 export interface LayoutRuntimeCommand {
@@ -800,6 +827,24 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (command.layer.detached !== undefined && typeof command.layer.detached !== "boolean") {
         return "insert-layer: detached must be boolean";
       }
+      if (command.layer.name !== undefined && !isLayerName(command.layer.name)) {
+        return "insert-layer: name must be a non-empty trimmed string";
+      }
+      if (command.layer.opacity !== undefined && !isLayerOpacity(command.layer.opacity)) {
+        return "insert-layer: opacity must be a finite number between 0 and 1";
+      }
+      if (
+        command.layer.pointerEvents !== undefined &&
+        !isLayerPointerEvents(command.layer.pointerEvents)
+      ) {
+        return 'insert-layer: pointerEvents must be "auto" | "none"';
+      }
+      if (command.layer.world !== undefined && !isLayerWorld(command.layer.world)) {
+        return "insert-layer: world must be a plain object { x, y } with finite numbers";
+      }
+      if (command.layer.window !== undefined && !isLayerWindow(command.layer.window)) {
+        return 'insert-layer: window must be a plain object { width, height, state?: "minimized" | "maximized" }';
+      }
       if (command.index !== undefined && !Number.isFinite(command.index)) {
         return "insert-layer: index must be finite";
       }
@@ -822,8 +867,8 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (!layer) return `remove-layer: unknown layer ${command.layerId}`;
       if (doc.layers.length <= 1) return "remove-layer: at least one layer is required";
       const remaining = doc.layers.filter((item) => item.id !== command.layerId);
-      if (!remaining.some(isLayerLive)) {
-        return "remove-layer: would leave no visible, non-detached layer";
+      if (!remaining.some(isLayerInteractive)) {
+        return "remove-layer: would leave no interactive live layer";
       }
       return null;
     }
@@ -834,15 +879,24 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
     case "focus-layer": {
       const layer = getLayer(doc, command.layerId);
       if (!layer) return `focus-layer: unknown layer ${command.layerId}`;
-      if (!isLayerLive(layer)) return `focus-layer: layer ${command.layerId} is hidden or detached`;
+      if (!isLayerLive(layer)) {
+        return `focus-layer: layer ${command.layerId} is hidden or detached or minimized`;
+      }
+      if (!isLayerInteractive(layer)) {
+        return `focus-layer: layer ${command.layerId} is not interactive (pointerEvents: "none")`;
+      }
       return null;
     }
     case "set-layer-visible": {
       const layer = getLayer(doc, command.layerId);
       if (!layer) return `set-layer-visible: unknown layer ${command.layerId}`;
       if (typeof command.visible !== "boolean") return "set-layer-visible: visible must be boolean";
-      if (!command.visible && isLayerLive(layer) && !doc.layers.some((item) => item.id !== layer.id && isLayerLive(item))) {
-        return "set-layer-visible: would leave no visible, non-detached layer";
+      if (
+        !command.visible &&
+        isLayerInteractive(layer) &&
+        !doc.layers.some((item) => item.id !== layer.id && isLayerInteractive(item))
+      ) {
+        return "set-layer-visible: would leave no interactive live layer";
       }
       return null;
     }
@@ -850,8 +904,105 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       const layer = getLayer(doc, command.layerId);
       if (!layer) return `set-layer-detached: unknown layer ${command.layerId}`;
       if (typeof command.detached !== "boolean") return "set-layer-detached: detached must be boolean";
-      if (command.detached && isLayerLive(layer) && !doc.layers.some((item) => item.id !== layer.id && isLayerLive(item))) {
-        return "set-layer-detached: would leave no visible, non-detached layer";
+      if (
+        command.detached &&
+        isLayerInteractive(layer) &&
+        !doc.layers.some((item) => item.id !== layer.id && isLayerInteractive(item))
+      ) {
+        return "set-layer-detached: would leave no interactive live layer";
+      }
+      return null;
+    }
+    case "set-layer-name": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-name: unknown layer ${command.layerId}`;
+      if (command.name !== null && typeof command.name !== "string") {
+        return "set-layer-name: name must be a string or null";
+      }
+      return null;
+    }
+    case "set-layer-opacity": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-opacity: unknown layer ${command.layerId}`;
+      if (command.opacity !== null && !isLayerOpacity(command.opacity)) {
+        return "set-layer-opacity: opacity must be a finite number between 0 and 1 or null";
+      }
+      return null;
+    }
+    case "set-layer-pointer-events": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-pointer-events: unknown layer ${command.layerId}`;
+      if (!isLayerPointerEvents(command.pointerEvents)) {
+        return 'set-layer-pointer-events: pointerEvents must be "auto" | "none"';
+      }
+      if (
+        command.pointerEvents === "none" &&
+        isLayerInteractive(layer) &&
+        !doc.layers.some((item) => item.id !== layer.id && isLayerInteractive(item))
+      ) {
+        return "set-layer-pointer-events: would leave no interactive live layer";
+      }
+      return null;
+    }
+    case "set-layer-world": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-world: unknown layer ${command.layerId}`;
+      if (command.world !== null && !isLayerWorld(command.world)) {
+        return "set-layer-world: world must be a plain object { x, y } with finite numbers or null";
+      }
+      return null;
+    }
+    case "set-layer-window": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-window: unknown layer ${command.layerId}`;
+      if (command.window !== null && !isLayerWindow(command.window)) {
+        return 'set-layer-window: window must be a plain object { width, height, state?: "minimized" | "maximized" } or null';
+      }
+      const nextWindow =
+        command.window === null
+          ? undefined
+          : command.window.state === undefined
+            ? { width: command.window.width, height: command.window.height }
+            : {
+                width: command.window.width,
+                height: command.window.height,
+                state: command.window.state,
+              };
+      const candidate: Layer = { ...layer };
+      if (nextWindow === undefined) delete candidate.window;
+      else candidate.window = nextWindow;
+      const resultingLayers = doc.layers.map((item) =>
+        item.id === layer.id ? candidate : item,
+      );
+      if (!resultingLayers.some(isLayerInteractive)) {
+        return "set-layer-window: would leave no interactive live layer";
+      }
+      return null;
+    }
+    case "set-layer-window-state": {
+      const layer = getLayer(doc, command.layerId);
+      if (!layer) return `set-layer-window-state: unknown layer ${command.layerId}`;
+      if (
+        command.state !== "normal" &&
+        command.state !== "minimized" &&
+        command.state !== "maximized"
+      ) {
+        return 'set-layer-window-state: state must be "normal" | "minimized" | "maximized"';
+      }
+      if (!isLayerWindow(layer.window)) {
+        return `set-layer-window-state: layer ${command.layerId} has no window`;
+      }
+      const base = layer.window;
+      const nextWindow: LayerWindow =
+        command.state === "normal"
+          ? { width: base.width, height: base.height }
+          : { width: base.width, height: base.height, state: command.state };
+      const candidate: Layer = { ...layer, window: nextWindow };
+      const resultingLayers = doc.layers.map((item) =>
+        item.id === layer.id ? candidate : item,
+      );
+      if (!resultingLayers.some(isLayerInteractive)) {
+        return "set-layer-window-state: would leave no interactive live layer";
       }
       return null;
     }
@@ -945,6 +1096,26 @@ export function describeCommand(command: LayoutCommand): string {
       return `set-layer-visible ${command.layerId} ${command.visible}`;
     case "set-layer-detached":
       return `set-layer-detached ${command.layerId} ${command.detached}`;
+    case "set-layer-name":
+      return `set-layer-name ${command.layerId} ${command.name === null ? "default" : command.name}`;
+    case "set-layer-opacity":
+      return `set-layer-opacity ${command.layerId} ${command.opacity === null ? "default" : String(command.opacity)}`;
+    case "set-layer-pointer-events":
+      return `set-layer-pointer-events ${command.layerId} ${command.pointerEvents}`;
+    case "set-layer-world":
+      return `set-layer-world ${command.layerId} ${
+        command.world === null ? "default" : `${command.world.x},${command.world.y}`
+      }`;
+    case "set-layer-window":
+      return `set-layer-window ${command.layerId} ${
+        command.window === null
+          ? "default"
+          : `${command.window.width}x${command.window.height}${
+              command.window.state === undefined ? "" : ` ${command.window.state}`
+            }`
+      }`;
+    case "set-layer-window-state":
+      return `set-layer-window-state ${command.layerId} ${command.state}`;
   }
 }
 
@@ -958,10 +1129,9 @@ export function applyCommand(
   const bounds = resolveBounds(boundsInput);
   const next = applyCommandInternal(doc, command, bounds);
   if (next === doc) return doc;
-  // Single detached-focus invariant: activeLayerId always points at a live
-  // (non-detached) layer when one exists. This centralizes the fallback that
-  // hosts previously patched around surface dispatch.
-  const live = liveActiveLayerId(next.layers, next.activeLayerId);
+  // Single active-layer invariant: activeLayerId always points at an
+  // interactive live layer (visible, non-detached, pointerEvents != "none").
+  const live = interactiveActiveLayerId(next.layers, next.activeLayerId);
   if (live !== next.activeLayerId) return { ...next, activeLayerId: live };
   return next;
 }
@@ -1122,6 +1292,18 @@ function applyCommandInternal(
       return setLayerVisible(doc, command.layerId, command.visible);
     case "set-layer-detached":
       return setLayerDetached(doc, command.layerId, command.detached);
+    case "set-layer-name":
+      return setLayerName(doc, command.layerId, command.name);
+    case "set-layer-opacity":
+      return setLayerOpacity(doc, command.layerId, command.opacity);
+    case "set-layer-pointer-events":
+      return setLayerPointerEvents(doc, command.layerId, command.pointerEvents);
+    case "set-layer-world":
+      return setLayerWorld(doc, command.layerId, command.world);
+    case "set-layer-window":
+      return setLayerWindow(doc, command.layerId, command.window);
+    case "set-layer-window-state":
+      return setLayerWindowState(doc, command.layerId, command.state);
     default:
       return doc;
   }
@@ -1505,7 +1687,10 @@ function groupPanes(
     if (!grand || grand.kind !== "pipe") return doc;
     nodes[fresh.id] = fresh;
     const grandChildren = [...grand.children];
-    if (grandChildren[parentPosition.index] === parentId) {
+    const grandIndex = grandChildren.indexOf(parentId);
+    if (grandIndex >= 0) {
+      grandChildren[grandIndex] = fresh.id;
+    } else if (grandChildren[parentPosition.index] === parentId) {
       grandChildren[parentPosition.index] = fresh.id;
     } else {
       const at = clampIndex(parentPosition.index, grandChildren.length);
@@ -1528,12 +1713,12 @@ function groupPanes(
 function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
   const layer = layerOfNode(doc, paneId);
   if (!layer) return doc;
-  // A hidden or detached layer keeps its own activePaneId, but the
-  // document-level activeLayerId must stay on a live (visible, non-detached)
-  // layer and never implicitly reveal/focus the hidden tree.
-  const nextActiveLayerId = isLayerLive(layer)
+  // A hidden, detached or pointer-through layer keeps its own activePaneId,
+  // but the document-level activeLayerId must stay on an interactive live
+  // layer and never implicitly reveal/focus that layer.
+  const nextActiveLayerId = isLayerInteractive(layer)
     ? layer.id
-    : liveActiveLayerId(doc.layers, doc.activeLayerId);
+    : interactiveActiveLayerId(doc.layers, doc.activeLayerId);
   if (layer.activePaneId === paneId && doc.activeLayerId === nextActiveLayerId) return doc;
   const layers = doc.layers.map((item) =>
     item.id === layer.id && item.activePaneId !== paneId ? { ...item, activePaneId: paneId } : item,
@@ -1948,14 +2133,15 @@ function insertLayer(
     layer.activePaneId !== null && collectSubtreeIds(nodes, layer.rootId).includes(layer.activePaneId)
       ? layer.activePaneId
       : firstPaneInNodes(nodes, layer.rootId);
-  const nextLayer: Layer = { id: layer.id, rootId: layer.rootId, activePaneId: activePane };
-  if (layer.visible === false) nextLayer.visible = false;
-  if (layer.detached === true) nextLayer.detached = true;
+  const nextLayer = sanitizeLayerAttributes(
+    { id: layer.id, rootId: layer.rootId, activePaneId: activePane },
+    layer as unknown as Record<string, unknown>,
+  );
   const at = index === undefined ? doc.layers.length : Math.max(0, Math.min(Math.trunc(index), doc.layers.length));
   const layers = [...doc.layers.slice(0, at), nextLayer, ...doc.layers.slice(at)];
-  const activeLayerId = isLayerLive(nextLayer)
+  const activeLayerId = isLayerInteractive(nextLayer)
     ? nextLayer.id
-    : liveActiveLayerId(layers, doc.activeLayerId);
+    : interactiveActiveLayerId(layers, doc.activeLayerId);
   return { ...doc, nodes, layers, activeLayerId };
 }
 
@@ -1966,9 +2152,9 @@ function removeLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
   for (const id of removed) delete nodes[id];
   const layers = doc.layers.filter((item) => item.id !== layerId);
-  if (!layers.some(isLayerLive)) return doc;
+  if (!layers.some(isLayerInteractive)) return doc;
   const preferred = doc.activeLayerId === layerId ? "" : doc.activeLayerId;
-  const activeLayerId = liveActiveLayerId(layers, preferred);
+  const activeLayerId = interactiveActiveLayerId(layers, preferred);
   return { ...doc, nodes, layers, activeLayerId };
 }
 
@@ -1985,7 +2171,7 @@ function moveLayer(doc: LayoutDoc, layerId: LayerId, index: number): LayoutDoc {
 function focusLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
   if (doc.activeLayerId === layerId) return doc;
   const layer = getLayer(doc, layerId);
-  if (!layer || !isLayerLive(layer)) return doc;
+  if (!layer || !isLayerInteractive(layer)) return doc;
   return { ...doc, activeLayerId: layerId };
 }
 
@@ -2001,8 +2187,8 @@ function setLayerVisible(doc: LayoutDoc, layerId: LayerId, visible: boolean): La
     else next.visible = false;
     return next;
   });
-  if (!layers.some(isLayerLive)) return doc;
-  const activeLayerId = liveActiveLayerId(layers, doc.activeLayerId);
+  if (!layers.some(isLayerInteractive)) return doc;
+  const activeLayerId = interactiveActiveLayerId(layers, doc.activeLayerId);
   return { ...doc, layers, activeLayerId };
 }
 
@@ -2010,16 +2196,130 @@ function setLayerDetached(doc: LayoutDoc, layerId: LayerId, detached: boolean): 
   const layer = getLayer(doc, layerId);
   if (!layer) return doc;
   if ((layer.detached ?? false) === detached) return doc;
-  return {
-    ...doc,
-    layers: doc.layers.map((item) => {
-      if (item.id !== layerId) return item;
-      const next: Layer = { ...item };
-      if (detached) next.detached = true;
-      else delete next.detached;
-      return next;
-    }),
-  };
+  const layers = doc.layers.map((item) => {
+    if (item.id !== layerId) return item;
+    const next: Layer = { ...item };
+    if (detached) next.detached = true;
+    else delete next.detached;
+    return next;
+  });
+  if (!layers.some(isLayerInteractive)) return doc;
+  const activeLayerId = interactiveActiveLayerId(layers, doc.activeLayerId);
+  return { ...doc, layers, activeLayerId };
+}
+
+function setLayerName(doc: LayoutDoc, layerId: LayerId, name: string | null): LayoutDoc {
+  const layer = getLayer(doc, layerId);
+  if (!layer) return doc;
+  const target = name === null ? undefined : name.trim() || undefined;
+  if (layer.name === target) return doc;
+  const next: Layer = { ...layer };
+  if (target === undefined) delete next.name;
+  else next.name = target;
+  return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
+}
+
+function setLayerOpacity(doc: LayoutDoc, layerId: LayerId, opacity: number | null): LayoutDoc {
+  const layer = getLayer(doc, layerId);
+  if (!layer) return doc;
+  const target = opacity === null || opacity === 1 ? undefined : opacity;
+  if (target === undefined) {
+    if (layer.opacity === undefined) return doc;
+    const next: Layer = { ...layer };
+    delete next.opacity;
+    return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
+  }
+  if (layer.opacity === target) return doc;
+  const next: Layer = { ...layer, opacity: target };
+  return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
+}
+
+function setLayerPointerEvents(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  pointerEvents: LayerPointerEvents,
+): LayoutDoc {
+  const layer = getLayer(doc, layerId);
+  if (!layer) return doc;
+  if (pointerEvents === "auto") {
+    if (layer.pointerEvents === undefined) return doc;
+    const next: Layer = { ...layer };
+    delete next.pointerEvents;
+    return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
+  }
+  if (layer.pointerEvents === "none") return doc;
+  const next: Layer = { ...layer, pointerEvents: "none" };
+  return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
+}
+
+function sameLayerWindow(
+  a: LayerWindow | undefined,
+  b: LayerWindow | undefined,
+): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.width === b.width && a.height === b.height && a.state === b.state;
+}
+
+function replaceLayer(doc: LayoutDoc, layerId: LayerId, next: Layer): LayoutDoc {
+  const layers = doc.layers.map((item) => (item.id === layerId ? next : item));
+  const activeLayerId = interactiveActiveLayerId(layers, doc.activeLayerId);
+  return { ...doc, layers, activeLayerId };
+}
+
+function setLayerWindow(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  window: LayerWindow | null,
+): LayoutDoc {
+  const layer = getLayer(doc, layerId);
+  if (!layer) return doc;
+  if (window === null) {
+    if (layer.window === undefined) return doc;
+    const next: Layer = { ...layer };
+    delete next.window;
+    return replaceLayer(doc, layerId, next);
+  }
+  const normalized: LayerWindow =
+    window.state === undefined
+      ? { width: window.width, height: window.height }
+      : { width: window.width, height: window.height, state: window.state };
+  if (sameLayerWindow(layer.window, normalized)) return doc;
+  return replaceLayer(doc, layerId, { ...layer, window: normalized });
+}
+
+function setLayerWindowState(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  state: "normal" | "minimized" | "maximized",
+): LayoutDoc {
+  const layer = getLayer(doc, layerId);
+  if (!layer || !isLayerWindow(layer.window)) return doc;
+  const normalized: LayerWindow =
+    state === "normal"
+      ? { width: layer.window.width, height: layer.window.height }
+      : { width: layer.window.width, height: layer.window.height, state };
+  if (sameLayerWindow(layer.window, normalized)) return doc;
+  return replaceLayer(doc, layerId, { ...layer, window: normalized });
+}
+
+function setLayerWorld(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  world: LayerWorld | null,
+): LayoutDoc {
+  const layer = getLayer(doc, layerId);
+  if (!layer) return doc;
+  const target =
+    world === null || (world.x === 0 && world.y === 0) ? undefined : { x: world.x, y: world.y };
+  if (target === undefined) {
+    if (layer.world === undefined) return doc;
+    const next: Layer = { ...layer };
+    delete next.world;
+    return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
+  }
+  if (layer.world && layer.world.x === target.x && layer.world.y === target.y) return doc;
+  const next: Layer = { ...layer, world: target };
+  return { ...doc, layers: doc.layers.map((item) => (item.id === layerId ? next : item)) };
 }
 
 // --- helpers --------------------------------------------------------------

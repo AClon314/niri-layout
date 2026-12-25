@@ -7,7 +7,6 @@ import {
   validateCommand,
   type LayoutCommand,
 } from "@niri-layout/core";
-import { createFloatingDoc } from "@niri-layout/floating";
 import {
   resolveEffectiveDragBackend,
   type DragBackendEnvironmentSource,
@@ -180,7 +179,7 @@ describe("demo drag backend pure helpers", () => {
         },
       ],
     });
-    const history = createDemoHistory(base, createFloatingDoc());
+    const history = createDemoHistory(base);
     const command: LayoutCommand = { type: "set-drag-backend", mode: "pointer" };
     expect(history.apply(command, "drag-backend · pointer")).toBe(true);
     expect(history.entries).toHaveLength(1);

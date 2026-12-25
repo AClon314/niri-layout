@@ -263,23 +263,6 @@
       "purple": "Purple"
     }
   },
-  "floating": {
-    "region": "Floating windows",
-    "defaultTitle": "Window",
-    "resize": "Resize window",
-    "actions": {
-      "minimize": "Minimize",
-      "maximize": "Maximize",
-      "restore": "Restore",
-      "close": "Close",
-      "popout": "Pop out window",
-      "dockBack": "Dock back"
-    },
-    "dock": {
-      "region": "Minimized windows",
-      "restore": "Restore {title}"
-    }
-  },
   "shell": {
     "tag": "js",
     "runtime": {
@@ -528,20 +511,6 @@
     "dialogs": {
       "pipeName": "Pipe name"
     },
-    "floating": {
-      "button": {
-        "labelCount": "Floating ({count})",
-        "hint": "Show or hide floating windows. Alt+V floats the active pane.",
-        "hintCount": "{count} floating window(s), {minimized} minimized — click to show or hide"
-      },
-      "empty": {
-        "title": "No floating windows",
-        "body": "Press Alt+V to float the active pane, or load two demo windows to try dragging, snapping, docking and undo.",
-        "loadDemo": "Load demo windows",
-        "loadDemoHint": "Adds two demo windows to this floating layer without changing your layout. Undo removes them.",
-        "close": "Close floating overlay"
-      }
-    },
     "toolbar": {
       "size": {
         "caption": "size",
@@ -620,7 +589,7 @@
         },
         "copy": {
           "label": "Copy JSON",
-          "hint": "Copy layout JSON (including UI preferences and floating windows) to the clipboard",
+          "hint": "Copy layout JSON (including UI preferences and window layers) to the clipboard",
           "category": "Layout"
         },
         "import": {
@@ -724,14 +693,9 @@
           "ariaLabel": "Toggle print preview",
           "category": "View"
         },
-        "floating-windows": {
-          "label": "Floating",
-          "hint": "Show or hide floating windows; saved windows return after reload",
-          "category": "View"
-        },
         "toggle-floating": {
           "label": "Float / unfloat",
-          "hint": "Float the active pane into a page floating window, or dock the focused floating window back into the layout",
+          "hint": "Float the active pane/pipe into a window layer, or dock the active window layer back into the layout (Alt+V)",
           "category": "Layout"
         }
       },
@@ -756,27 +720,78 @@
     "hostSettingsActions": {
       "layers": {
         "label": "Layers",
-        "title": "Show/hide the layer z stack (Alt+Shift+O)"
+        "title": "Show/hide the layers panel (Alt+Shift+L)"
       }
     },
     "layers": {
-      "ariaLabel": "Layer stack",
-      "heading": "z stack",
-      "top": "top ↓",
-      "listAria": "Layers",
-      "note": "Only the active visible layer receives input; hidden layers stay mounted inert with state preserved; detached layers live in a pop-out window and are hidden here.",
-      "toggle": {
-        "show": "Show overlay",
-        "hide": "Hide overlay",
-        "title": "Animate the overlay layer (Alt+O)"
+      "title": "Layers",
+      "ariaLabel": "Layers panel",
+      "listAria": "Layers (top to bottom)",
+      "close": "Close layers panel",
+      "rename": "Rename layer",
+      "propertiesAria": "Selected layer properties",
+      "selectedNone": "No layer selected",
+      "opacity": "Opacity",
+      "opacityAria": "Opacity for {name}",
+      "opacityRangeAria": "Layer opacity",
+      "opacityReset": "Reset opacity to 100%",
+      "detachedOpacityHint": "Detached layers keep this value, but the pop-out surface ignores it.",
+      "count": "{count} layers",
+      "countAria": "{count} layers in document",
+      "new": "New",
+      "duplicate": "Duplicate",
+      "delete": "Delete",
+      "fit": "Fit",
+      "fitTitle": "Center all visible layers in the viewport",
+      "footerAria": "Layer actions",
+      "hints": "↑↓ select · Enter activate · F2 rename · Del delete · Alt+↑↓ reorder",
+      "hintClose": "Alt+Shift+L / Esc close",
+      "empty": "No layers",
+      "renameInputAria": "Layer name for {name}",
+      "actions": {
+        "visibility": "Toggle visibility of layer {name}",
+        "show": "Show layer",
+        "hide": "Hide layer",
+        "lock": "Lock layer {name} (pointer-through)",
+        "unlock": "Unlock layer {name}",
+        "select": "Select layer {name}",
+        "drag": "Drag to reorder layer {name}"
       },
       "state": {
         "active": "active",
         "hidden": "hidden",
-        "inert": "inert",
+        "through": "through",
         "detached": "detached · {kind}",
-        "popoutFallback": "pop-out window"
-      }
+        "popoutFallback": "pop-out window",
+        "window": "window",
+        "minimized": "min",
+        "maximized": "max"
+      },
+      "errors": {
+        "cannotHideLast": "Cannot hide the last interactive layer",
+        "cannotLockLast": "Cannot lock the last interactive layer",
+        "cannotDeleteLast": "Cannot delete the last interactive layer",
+        "deleteDetachedBlocked": "Close the pop-out surface before deleting this layer",
+        "lockDetached": "Detached layers do not receive main-layout input"
+      },
+      "live": {
+        "selected": "Selected layer {name}",
+        "selectedInactive": "Selected layer {name} (not interactive)",
+        "activated": "Activated layer {name}",
+        "shown": "Layer {name} shown",
+        "hidden": "Layer {name} hidden",
+        "locked": "Layer {name} locked (pointer-through)",
+        "unlocked": "Layer {name} unlocked",
+        "opacity": "Layer {name} opacity {percent}%",
+        "renamed": "Layer renamed to {name}",
+        "renameCleared": "Layer name cleared",
+        "moved": "Layer {name} moved",
+        "created": "Layer {name} created",
+        "duplicated": "Duplicated layer {name}",
+        "deleted": "Layer {name} deleted"
+      },
+      "dragHint": "Drag to move the layers panel",
+      "resizeHint": "Drag to resize the layers panel"
     },
     "status": {
       "labels": {
@@ -818,7 +833,9 @@
       "noOtherLayer": "No other layer in that direction.",
       "shellEditor": "New shell editor: {mode}",
       "printPreviewOn": "Print preview on — read-only document view. Exit from the sticky toolbar.",
-      "printPreviewOff": "Print preview off — interactive layout restored."
+      "printPreviewOff": "Print preview off — interactive layout restored.",
+      "windowActionFailed": "Window action failed.",
+      "windowDockFailed": "Could not dock this window back into the layout."
     },
     "historyPane": {
       "tag": "history",
@@ -838,7 +855,18 @@
         "ariaLabel": "Filter shortcuts"
       },
       "reset": "Reset all",
-      "note": "Find an action, click its shortcut, then press the new keys. Changes are saved in this browser. To use layout shortcuts, click outside the editor or input field.",
+      "modifier": {
+        "category": "Gesture",
+        "label": "Mod+ modifier",
+        "hint": "Standalone modifier for Mod+ pointer gestures (default Alt). Saved in this browser and exported with shortcuts; kept out of LayoutDoc.",
+        "ariaLabel": "Mod+ pointer gesture modifier",
+        "options": {
+          "alt": "Alt / Option",
+          "control": "Control / Ctrl",
+          "meta": "Meta / Cmd"
+        }
+      },
+      "note": "Find an action, click its shortcut, then press the new keys. Changes are saved in this browser and included in JSON export. To use layout shortcuts, click outside the editor or input field.",
       "empty": "No shortcuts match this filter.",
       "key": {
         "title": "Click, then press a key combination (Esc cancels)",
@@ -872,7 +900,7 @@
     "importSheet": {
       "title": "Import layout JSON",
       "closeAria": "Close import",
-      "note": "Load replaces your workspace and clears undo history. Export a copy first. The export includes the layout document (with its UI preferences) and floating windows, but not shortcut overrides.",
+      "note": "Load replaces your workspace and clears undo history. Export a copy first. The export includes the layout document (with its UI preferences and window layers), all keyboard shortcuts, and the Mod+ modifier; loading replaces them along with the workspace.",
       "apply": "Load",
       "fill": "Export & Copy",
       "copied": "Exported JSON copied.",
@@ -918,12 +946,12 @@
           "body": "In root settings, open Preferences to change the theme or density. Choose Touch for larger controls."
         },
         "popouts": {
-          "title": "Floating windows and pop-outs",
-          "body": "Alt+V floats the active pane; press it again to dock it. The Floating toolbar button shows saved floating windows after reload; when the overlay is empty it offers two demo windows. Alt+Shift+V opens the active pane or its top-level group as a pop-out using the current mode (Picture-in-Picture by default; change it in root settings preferences to a separate window or new tab). Dragging outside the layout uses the same pop-out mode. Alt+Shift+L opens Layers."
+          "title": "Window layers and pop-outs",
+          "body": "Alt+V moves the active pane into an in-page window layer on the canvas; press it again (or use the dock button on the pane title bar) to return it. Window layers keep a layout tabs bar, move and resize on the infinite canvas, can minimize/maximize to the HUD, and are saved with the layout. Alt+Shift+V opens the active pane or its top-level group as a detached pop-out using the current mode (Picture-in-Picture by default; change it in root settings preferences to a separate window or new tab). Dragging outside the layout uses the same pop-out mode. Alt+Shift+L opens the Layers HUD (drag its header to move, resize from a corner)."
         },
         "demo": {
           "title": "Save and restore",
-          "body": "The browser saves your workspace automatically. Export JSON to back up your layout, UI preferences and floating windows. Restore it from Import JSON in root settings."
+          "body": "The browser saves your workspace automatically, including window layers. Export JSON to back up your layout, UI preferences, window layers, shortcuts and Mod+ modifier. Restore from Import JSON in root settings."
         }
       }
     },
@@ -1061,6 +1089,25 @@
       "flushHint": "Remove layout padding and scroll inset around the niri instance.",
       "fullPage": "Full-page mode",
       "fullPageHint": "Let the layout root span the full page instead of clipping."
+    },
+    "window": {
+      "actions": {
+        "minimize": "Minimize",
+        "maximize": "Maximize",
+        "restore": "Restore",
+        "dock": "Dock to layout",
+        "close": "Close window",
+        "minimizeAria": "Minimize window {title}",
+        "maximizeAria": "Maximize window {title}",
+        "restoreAria": "Restore window {title}",
+        "dockAria": "Dock window {title} back into the layout",
+        "closeAria": "Close window {title}"
+      },
+      "dock": {
+        "region": "Minimized windows",
+        "restore": "Restore {title}",
+        "restoreAria": "Restore minimized window {title}"
+      }
     }
   }
 }

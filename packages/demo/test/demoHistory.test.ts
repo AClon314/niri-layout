@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { createLayout, resolveUiPreferences } from "@niri-layout/core";
-import { createFloatingDoc } from "@niri-layout/floating";
 import { createDemoHistory } from "../src/demoHistory.ts";
 
 function seed() {
@@ -22,7 +21,7 @@ function seed() {
 
 describe("DemoHistory UI preferences", () => {
   test("set-ui-preferences is neutral: no undo entry and redo survives", () => {
-    const history = createDemoHistory(seed(), createFloatingDoc());
+    const history = createDemoHistory(seed());
     const added = history.apply({
       type: "insert-pane",
       parentId: "root",
@@ -56,7 +55,7 @@ describe("DemoHistory UI preferences", () => {
   });
 
   test("undo, redo and discardLast preserve the current UI preferences", () => {
-    const history = createDemoHistory(seed(), createFloatingDoc());
+    const history = createDemoHistory(seed());
     history.apply({ type: "set-ui-preferences", patch: { theme: "warm", flush: true } });
     history.apply({
       type: "insert-pane",
@@ -94,7 +93,7 @@ describe("DemoHistory UI preferences", () => {
   });
 
   test("batches keep neutral UI commands out of undo entries but apply them", () => {
-    const history = createDemoHistory(seed(), createFloatingDoc());
+    const history = createDemoHistory(seed());
     expect(
       history.applyBatch([
         { type: "set-ui-preferences", patch: { theme: "day" } },
@@ -126,49 +125,4 @@ describe("DemoHistory UI preferences", () => {
     });
   });
 
-  test("combined layout neutral UI + floating commands records only floating while preserving ui", () => {
-    const history = createDemoHistory(seed(), createFloatingDoc());
-    history.apply({
-      type: "insert-pane",
-      parentId: "root",
-      pane: { id: "q", kind: "pane", title: "Q" },
-    });
-    history.undo();
-    expect(history.canRedo).toBe(true);
-    // Neutral-only combined call does not clear redo or add an undo entry.
-    expect(
-      history.applyCombined(
-        [{ type: "set-ui-preferences", patch: { theme: "warm" } }],
-        [],
-      ),
-    ).toBe(true);
-    expect(history.canRedo).toBe(true);
-    expect(history.entries).toHaveLength(0);
-
-    const floatingWindow = {
-      id: "w1",
-      title: "W",
-      bounds: { x: 0, y: 0, width: 200, height: 150 },
-    };
-    expect(
-      history.applyCombined(
-        [{ type: "set-ui-preferences", patch: { flush: true } }],
-        [{ type: "add-window", window: floatingWindow }],
-      ),
-    ).toBe(true);
-    expect(history.entries).toHaveLength(1);
-    expect(history.entries[0]?.command).toBeUndefined();
-    expect(history.entries[0]?.floatingCommands?.map((command) => command.type)).toEqual([
-      "add-window",
-    ]);
-    expect(resolveUiPreferences(history.doc)).toMatchObject({ theme: "warm", flush: true });
-    expect(history.floating.windows.map((window) => window.id)).toEqual(["w1"]);
-
-    expect(history.undo()).toBe(true);
-    expect(history.floating.windows).toEqual([]);
-    expect(resolveUiPreferences(history.doc)).toMatchObject({ theme: "warm", flush: true });
-    expect(history.redo()).toBe(true);
-    expect(history.floating.windows.map((window) => window.id)).toEqual(["w1"]);
-    expect(resolveUiPreferences(history.doc)).toMatchObject({ theme: "warm", flush: true });
-  });
-});
+})

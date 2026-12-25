@@ -9,13 +9,21 @@
  */
 import {
   activeLayer,
+  isLayerInteractive,
+  isLayerName,
   isLayerVisible,
   layerNodeIds,
   layoutIndex,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
+  resolveLayerWindow,
+  resolveLayerWorld,
   resolvePipeTraits,
   resolveSingleTabsBar,
   type Axis,
   type LayerId,
+  type LayerWindow,
+  type LayerWorld,
   type LayoutDoc,
   type LayoutNode,
   type NodeId,
@@ -92,6 +100,15 @@ export interface ViewLayer {
   active: boolean;
   visible: boolean;
   detached: boolean;
+  /** Trimmed display name; omitted when the layer uses its id. */
+  name?: string;
+  opacity: number;
+  pointerEvents: "auto" | "none";
+  /** Live and not pointer-through (can receive active input). */
+  interactive: boolean;
+  world: LayerWorld;
+  /** Resolved window frame/state (`null` for a full-canvas layer). */
+  window: LayerWindow | null;
   activePaneId: PaneId | null;
   nodeIds: readonly NodeId[];
 }
@@ -215,6 +232,12 @@ export function createLayoutView(
       active: layerActive,
       visible: isLayerVisible(layer),
       detached: layer.detached === true,
+      ...(isLayerName(layer.name) ? { name: layer.name.trim() } : {}),
+      opacity: resolveLayerOpacity(layer),
+      pointerEvents: resolveLayerPointerEvents(layer),
+      interactive: isLayerInteractive(layer),
+      world: resolveLayerWorld(layer),
+      window: resolveLayerWindow(layer),
       activePaneId: layer.activePaneId,
       nodeIds,
     };

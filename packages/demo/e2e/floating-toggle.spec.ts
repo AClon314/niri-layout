@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { clearLayout } from "./helpers.ts";
 
 async function open(page: Page): Promise<void> {
   await page.goto("/");
@@ -6,19 +7,27 @@ async function open(page: Page): Promise<void> {
   await page.waitForTimeout(240);
 }
 
-async function floatingDoc(page: Page) {
-  return page.evaluate(() => window.__niriDemo.floating());
-}
-
 async function layoutDoc(page: Page) {
   return page.evaluate(() => window.__niriDemo.doc());
 }
 
-test("Alt+V floats active pane into a live floating niri layout and docks it back with combined undo/redo", async ({
+async function windowLayers(page: Page) {
+  return page.evaluate(() =>
+    window.__niriDemo
+      .doc()
+      .layers.filter((layer) => layer.window !== undefined)
+      .map((layer) => ({ ...layer })),
+  );
+}
+
+test("Alt+V floats the active pane into a window layer and docks it back with undo/redo", async ({
   page,
 }) => {
   await open(page);
-  expect((await floatingDoc(page)).windows).toEqual([]);
+  expect(await windowLayers(page)).toEqual([]);
+  await expect(page.locator(".nl-floating-root, .nl-floating-window")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__niriDemo.runAction("floating-windows"))).toBe(false);
+
   const layoutBefore = await page.evaluate(() => window.__niriDemo.layoutJson());
   const rootBefore = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -27,159 +36,101 @@ test("Alt+V floats active pane into a live floating niri layout and docks it bac
       pipeGraphChildren: [...(doc.nodes["pipe-graph"] as { children: string[] }).children],
     };
   });
-  await expect(page.locator(".nl-floating-root")).toHaveCount(0);
-  // The shortcut is in the Keys panel with the niri-style Alt+V default.
+
+  // Alt+V is documented in Keys with its default binding.
   await page.keyboard.press("Alt+/");
   await expect(
     page.locator('.shortcut-row[data-shortcut-id="toggle-floating"] .shortcut-key-btn'),
   ).toContainText("Alt+V");
   await page.keyboard.press("Escape");
 
-  // Focus the seed active pane's body, then toggle it into the floating layer.
-  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({ position: { x: 48, y: 30 } });
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 48, y: 30 },
+  });
   await expect.poll(async () => (await layoutDoc(page)).activeLayerId).toBe("workbench");
   const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
   await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-root")).toBeVisible();
-  await expect(page.locator(".nl-floating-window")).toHaveCount(1);
-  const floated = await floatingDoc(page);
-  expect(floated.windows).toHaveLength(1);
-  const floatedId = floated.windows[0]!.id;
-  expect(floated.focusedId).toBe(floatedId);
-  const carrierLayerId = floated.windows[0]!.paneRef?.layerId;
-  expect(carrierLayerId).toBeTruthy();
-  const carrier = await layoutDoc(page);
-  const carriedLayer = carrier.layers.find((layer) => layer.id === carrierLayerId);
-  expect(carriedLayer?.detached).toBe(true);
-  expect(carriedLayer?.rootId).toBeTruthy();
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+
+  const floated = await windowLayers(page);
+  expect(floated).toHaveLength(1);
+  const layer = floated[0]!;
+  expect(layer.id).toMatch(/^float-layer-\d+$/);
+  expect(layer.detached).toBeUndefined();
+  expect(layer.window).toEqual({ width: expect.any(Number), height: expect.any(Number) });
+  expect(layer.world).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+  expect(layer.activePaneId).toBe("graph");
+
+  const doc = await layoutDoc(page);
+  expect(doc.activeLayerId).toBe(layer.id);
   expect(
-    (carrier.nodes[carriedLayer!.rootId] as { children: string[] }).children,
+    (doc.nodes[layer.rootId] as { children: string[] }).children,
   ).toEqual(["graph"]);
   expect(
-    (carrier.nodes["pipe-graph"] as { children: string[] }).children,
+    (doc.nodes["pipe-graph"] as { children: string[] }).children,
   ).toEqual(["symbols"]);
-  expect((carrier.nodes.root as { children: string[] }).children).toEqual(rootBefore.rootChildren);
+  expect(
+    (doc.nodes.root as { children: string[] }).children,
+  ).toEqual(rootBefore.rootChildren);
   expect(await page.evaluate(() => window.__niriDemo.history.entries.length)).toBe(
     entriesBefore + 1,
   );
-  await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
 
-  const floatedWin = page.locator(`.nl-floating-window[data-window-id="${floatedId}"]`);
-  await expect(floatedWin).toHaveAttribute("data-floating-active", "true");
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${layer.id}"]`);
+  await expect(windowLayer).toBeVisible();
+  await expect(windowLayer.locator(".nl-pane[data-pane-id='graph']")).toBeVisible();
   await expect(
-    floatedWin.locator(".nl-floating-title .nl-floating-title-text"),
-  ).toHaveText("graph · call graph");
-  // The floating body hosts a real mounted niri layout for the moved branch,
-  // while the main scrolling layout has reflowed without it.
-  await expect(floatedWin.locator(".nl-floating-body > .nl-root")).toHaveCount(1);
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toHaveCount(0);
   await expect(
-    floatedWin.locator('.nl-floating-body .nl-pane[data-pane-id="graph"]'),
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="symbols"]'),
   ).toBeVisible();
-  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toHaveCount(0);
-  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="symbols"]')).toBeVisible();
+  await expect(page.locator(".nl-floating-root, .nl-floating-window")).toHaveCount(0);
+  // No nested layout mount: the window layer lives in the main .nl-root.
+  await expect(page.locator(".nl-root .nl-root")).toHaveCount(0);
 
-  // Interacting inside the floating niri layout keeps the floating window
-  // focused and syncs focus commands into the main document's carrier layer.
-  await floatedWin
-    .locator('.nl-floating-body .nl-pane[data-pane-id="graph"] .nl-pane-body')
+  await windowLayer
+    .locator('.nl-pane[data-pane-id="graph"] .nl-pane-body')
     .click({ position: { x: 48, y: 30 } });
-  await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
-  expect((await floatingDoc(page)).focusedId).toBe(floatedId);
+  expect((await layoutDoc(page)).activeLayerId).toBe(layer.id);
 
-  // Docking the last window restores layout input and closes the overlay
-  // instead of forcing the empty demo card over the workbench.
+  // Alt+V on the active window layer docks it back into the original slot.
   await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-window")).toHaveCount(0);
-  await expect(page.locator(".nl-floating-root")).toBeHidden();
-  await expect(page.locator(".nl-floating-empty")).not.toBeVisible();
-  const docked = await floatingDoc(page);
-  expect(docked.windows).toEqual([]);
-  expect(docked.focusedId).toBeNull();
-  const afterDock = await layoutDoc(page);
-  expect(afterDock.layers.some((layer) => layer.id === carrierLayerId)).toBe(false);
+  await expect(windowLayer).toHaveCount(0);
+  const docked = await layoutDoc(page);
+  expect(docked.layers.map((item) => item.id)).toEqual(["workbench", "overlay"]);
+  expect(docked.activeLayerId).toBe("workbench");
   expect(
-    (afterDock.nodes["pipe-graph"] as { children: string[] }).children,
+    (docked.nodes["pipe-graph"] as { children: string[] }).children,
   ).toEqual(rootBefore.pipeGraphChildren);
-  expect((afterDock.nodes.root as { children: string[] }).children).toEqual(rootBefore.rootChildren);
-  await expect(page.locator("#layout")).not.toHaveAttribute("data-input-exclusive", "true");
-  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toBeVisible();
+  expect(
+    (docked.nodes.root as { children: string[] }).children,
+  ).toEqual(rootBefore.rootChildren);
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toBeVisible();
   expect(await page.evaluate(() => window.__niriDemo.layoutJson())).toBe(layoutBefore);
   expect(await page.evaluate(() => window.__niriDemo.history.entries.length)).toBe(
     entriesBefore + 2,
   );
 
-  // Undo restores the floating branch/window/focus and its live inner mount.
+  // Undo restores the window layer + branch; redo docks it again in one step.
   await page.locator('#actions button[data-action="undo"]').click();
-  await expect(page.locator(".nl-floating-window")).toHaveCount(1);
-  await expect(page.locator(".nl-floating-root")).toBeVisible();
-  expect((await floatingDoc(page)).focusedId).toBe(floatedId);
-  await expect(page.locator("#layout")).toHaveAttribute("data-input-exclusive", "true");
+  await expect(windowLayer).toHaveCount(1);
+  await expect(windowLayer).toBeVisible();
+  await expect(windowLayer.locator(".nl-pane[data-pane-id='graph']")).toBeVisible();
+  expect((await layoutDoc(page)).activeLayerId).toBe(layer.id);
   await expect(
-    page.locator(
-      `.nl-floating-window[data-window-id="${floatedId}"] .nl-floating-body .nl-pane[data-pane-id="graph"]`,
-    ),
-  ).toBeVisible();
-  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toHaveCount(0);
-  // Redo docks it back again as one step and closes the empty overlay again.
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toHaveCount(0);
   await page.locator('#actions button[data-action="redo"]').click();
-  await expect(page.locator(".nl-floating-window")).toHaveCount(0);
-  await expect(page.locator(".nl-floating-root")).toBeHidden();
-  expect((await layoutDoc(page)).layers.some((layer) => layer.id === carrierLayerId)).toBe(false);
-  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toBeVisible();
+  await expect(windowLayer).toHaveCount(0);
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toBeVisible();
 });
 
-test("reloading keeps one owner for a floating pane and docking restores it", async ({ page }) => {
-  await open(page);
-  await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-layout-host")).toHaveCount(1);
-  await expect(page.locator('#actions button[data-action="floating-windows"]')).toContainText(
-    "Floating (1)",
-  );
-  await page.waitForTimeout(260);
-  await page.reload();
-  await expect(page.locator(".nl-pane").first()).toBeVisible();
-  const button = page.locator('#actions button[data-action="floating-windows"]');
-  await expect(button).toHaveAttribute("data-floating-count", "1");
-  await expect(button).toContainText("Floating (1)");
-  await expect(page.locator(".nl-floating-root")).toHaveCount(0);
-  await button.click();
-  const graph = page.locator('.nl-pane[data-pane-id="graph"]');
-  await expect(graph).toHaveCount(1);
-  await expect(page.locator(".nl-floating-layout-host").locator(graph)).toBeVisible();
-  await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-layout-host")).toHaveCount(0);
-  await expect(page.locator(".nl-floating-root")).toBeHidden();
-  await expect(graph).toBeVisible();
-});
-
-test("reset removes only layout-owned windows and undo restores the pair", async ({ page }) => {
-  await open(page);
-  await page.locator('[data-action="floating-windows"]').click();
-  await expect(page.locator(".nl-floating-empty")).toBeVisible();
-  await page.locator("[data-floating-load-demo]").click();
-  await expect(page.locator(".nl-floating-window")).toHaveCount(2);
-  const standaloneIds = (await floatingDoc(page)).windows.map((window) => window.id);
-  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("graph"))).toBe(true);
-  const hosts = page.locator(".nl-floating-layout-host");
-  await expect(hosts).toHaveCount(1);
-  expect((await floatingDoc(page)).windows).toHaveLength(3);
-  await page.locator('button[data-action="reset"]').click();
-  await expect(hosts).toHaveCount(0);
-  expect((await floatingDoc(page)).windows.map((window) => window.id)).toEqual(standaloneIds);
-  await page.locator('button[data-action="undo"]').click();
-  await expect(hosts.locator('[data-pane-id="graph"]')).toBeVisible();
-  const detached = await page.evaluate(() => {
-    const doc = window.__niriDemo.doc();
-    return doc.layers.some((layer) => {
-      if (!layer.detached) return false;
-      const root = doc.nodes[layer.rootId] as { children?: string[] } | undefined;
-      return Boolean(root?.children?.includes("graph"));
-    });
-  });
-  expect(detached).toBe(true);
-});
-
-test("toggleFloating(nodeId) floats and docks a whole pipe while preserving children and size", async ({
+test("toggleFloating(nodeId) floats and docks a whole pipe while preserving children, size and keyboard navigation", async ({
   page,
 }) => {
   await open(page);
@@ -191,51 +142,50 @@ test("toggleFloating(nodeId) floats and docks a whole pipe while preserving chil
       size: (doc.nodes["pipe-source"] as { size?: unknown }).size,
     };
   });
-  expect(
-    await page.evaluate(() => window.__niriDemo.toggleFloating("pipe-source")),
-  ).toBe(true);
-  await expect(page.locator(".nl-floating-window")).toHaveCount(1);
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("pipe-source"))).toBe(true);
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
   const floatedDoc = await layoutDoc(page);
   expect(
     (floatedDoc.nodes.root as { children: string[] }).children,
   ).not.toContain("pipe-source");
-  const floating = await floatingDoc(page);
-  expect(floating.windows).toHaveLength(1);
-  const windowId = floating.windows[0]!.id;
-  const carrierLayerId = floating.windows[0]!.paneRef?.layerId;
-  expect(carrierLayerId).toBeTruthy();
-  expect(floating.focusedId).toBe(windowId);
-  const carriedLayer = floatedDoc.layers.find((layer) => layer.id === carrierLayerId);
-  expect(carriedLayer?.detached).toBe(true);
+  const layers = await windowLayers(page);
+  expect(layers).toHaveLength(1);
+  const layer = layers[0]!;
+  expect(layer.world).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+  expect(layer.window).toEqual({ width: expect.any(Number), height: expect.any(Number) });
+  expect(floatedDoc.activeLayerId).toBe(layer.id);
+  expect(layer.activePaneId).toBe("source");
   expect(
-    (floatedDoc.nodes[carriedLayer!.rootId] as { children: string[] }).children,
+    (floatedDoc.nodes[layer.rootId] as { children: string[] }).children,
   ).toEqual(["pipe-source"]);
-  const win = page.locator(`.nl-floating-window[data-window-id="${windowId}"]`);
-  await expect(win).toHaveAttribute("data-floating-active", "true");
+
+  const windowLayer = page.locator(`.nl-layer[data-layer-id="${layer.id}"]`);
+  await expect(windowLayer).toBeVisible();
   for (const paneId of before.children) {
-    await expect(win.locator(`.nl-pane[data-pane-id="${paneId}"]`)).toBeVisible();
+    await expect(
+      windowLayer.locator(`.nl-pane[data-pane-id="${paneId}"]`),
+    ).toBeVisible();
   }
-  // Keyboard focus navigation inside the floating niri layout runs on the
-  // carrier layer and syncs back through the main document/history.
-  await win
+  await expect(page.locator(".nl-floating-root, .nl-floating-window")).toHaveCount(0);
+
+  // Keyboard navigation operates inside the carrier layer and syncs to doc.
+  await windowLayer
     .locator('.nl-pane[data-pane-id="source"] .nl-pane-body')
     .click({ position: { x: 48, y: 30 } });
   await page.keyboard.press("Alt+ArrowDown");
   await expect
-    .poll(async () =>
+    .poll(() =>
       page.evaluate((layerId) => {
         const doc = window.__niriDemo.doc();
-        const layer = doc.layers.find((item) => item.id === layerId);
-        return layer?.activePaneId ?? null;
-      }, carrierLayerId),
+        return doc.layers.find((item) => item.id === layerId)?.activePaneId ?? null;
+      }, layer.id),
     )
     .toBe("diagnostics");
-  expect((await floatingDoc(page)).focusedId).toBe(windowId);
+  expect((await layoutDoc(page)).activeLayerId).toBe(layer.id);
 
-  // Toggling by the carrier node id (or shortcut from the focused floating
-  // window) docks the entire pipe back at its original slot and size.
+  const entriesBeforeDock = await page.evaluate(() => window.__niriDemo.history.entries.length);
   await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-window")).toHaveCount(0);
+  await expect(windowLayer).toHaveCount(0);
   const restored = await layoutDoc(page);
   expect(
     (restored.nodes.root as { children: string[] }).children,
@@ -244,9 +194,330 @@ test("toggleFloating(nodeId) floats and docks a whole pipe while preserving chil
     (restored.nodes["pipe-source"] as { children: string[] }).children,
   ).toEqual(before.children);
   expect((restored.nodes["pipe-source"] as { size?: unknown }).size).toBe(before.size);
-  expect(restored.layers.some((layer) => layer.id === carrierLayerId)).toBe(false);
-  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="source"]')).toBeVisible();
-  expect(await page.evaluate(() => window.__niriDemo.toggleFloating())).toBe(true);
+  expect(restored.activeLayerId).toBe("workbench");
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="source"]'),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.__niriDemo.history.entries.length)).toBe(
+    entriesBeforeDock + 1,
+  );
+
+  // Undo/redo for the pipe dock keep the whole branch together.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect(windowLayer).toHaveCount(1);
+  await expect(
+    windowLayer.locator('.nl-pane[data-pane-id="source"]'),
+  ).toBeVisible();
+  await page.locator('#actions button[data-action="redo"]').click();
+  await expect(windowLayer).toHaveCount(0);
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="source"]'),
+  ).toBeVisible();
+});
+
+test("floating the only pane or pipe mounts #empty-hint inside the empty workbench layer below window layers and docking hides it", async ({
+  page,
+}) => {
+  await open(page);
+  await clearLayout(page);
+  await expect(page.locator("#empty-hint")).toBeVisible();
+  const layoutBox = (await page.locator("#layout").boundingBox())!;
+  await page.mouse.click(
+    layoutBox.x + layoutBox.width * 0.5,
+    layoutBox.y + layoutBox.height * 0.4,
+  );
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane')).toHaveCount(1);
+  await expect(page.locator("#empty-hint")).toBeHidden();
+  const shellPaneId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const root = doc.nodes.root as { children: string[] };
+    return root.children[0]!;
+  });
+
+  // Single pane: Alt+V empties the workbench root and mounts the hint there.
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  await expect.poll(async () => (await windowLayers(page)).length).toBe(1);
+  const layer = (await windowLayers(page))[0]!;
+  expect((await layoutDoc(page)).activeLayerId).toBe(layer.id);
+  const empty = page.locator("#empty-hint");
+  await expect(empty).toBeVisible();
+  await expect(empty).toContainText("No panes");
+  const emptyState = await page.evaluate((layerId) => {
+    const hint = document.querySelector<HTMLElement>("#empty-hint")!;
+    const parentLayer = hint.closest<HTMLElement>(".nl-layer")!;
+    const workbench = document.querySelector<HTMLElement>('.nl-layer[data-layer-id="workbench"]')!;
+    const windowEl = document.querySelector<HTMLElement>(
+      `.nl-layer[data-layer-id="${layerId}"]`,
+    )!;
+    const winRect = windowEl.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      winRect.left + winRect.width / 2,
+      winRect.top + winRect.height / 2,
+    );
+    return {
+      parentLayerId: parentLayer.dataset.layerId,
+      parentIsWorkbenchLayer: hint.parentElement === workbench,
+      notStageChild: hint.parentElement?.id !== "stage",
+      workbenchZ: Number(getComputedStyle(workbench).zIndex),
+      windowZ: Number(getComputedStyle(windowEl).zIndex),
+      windowAfterWorkbench:
+        Array.from(document.querySelectorAll<HTMLElement>(".nl-canvas > .nl-layer")).indexOf(windowEl) >
+        Array.from(document.querySelectorAll<HTMLElement>(".nl-canvas > .nl-layer")).indexOf(workbench),
+      overlap:
+        winRect.left < hint.getBoundingClientRect().right &&
+        winRect.right > hint.getBoundingClientRect().left &&
+        winRect.top < hint.getBoundingClientRect().bottom &&
+        winRect.bottom > hint.getBoundingClientRect().top,
+      hitLayerId: hit?.closest<HTMLElement>(".nl-layer")?.dataset.layerId ?? null,
+      hitIsWindow: Boolean(hit?.closest(".nl-layer.is-window")),
+    };
+  }, layer.id);
+  expect(emptyState).toEqual({
+    parentLayerId: "workbench",
+    parentIsWorkbenchLayer: true,
+    notStageChild: true,
+    workbenchZ: expect.any(Number),
+    windowZ: expect.any(Number),
+    windowAfterWorkbench: true,
+    overlap: true,
+    hitLayerId: layer.id,
+    hitIsWindow: true,
+  });
+  expect(emptyState.windowZ).toBeGreaterThan(emptyState.workbenchZ);
+
+  // Docking the window back hides the empty hint and restores the pane.
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
+  await expect(page.locator("#empty-hint")).toBeHidden();
+  await expect(
+    page.locator(`.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="${shellPaneId}"]`),
+  ).toBeVisible();
+
+  // Single pipe: wrapping the remaining pane into a pipe and floating the
+  // pipe also leaves the workbench root empty and shows the in-layer hint.
+  await page.evaluate((paneId) => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "wrap-pane",
+      paneId,
+      parentId: "root",
+      index: 0,
+      pipe: {
+        kind: "pipe",
+        id: "only-pipe",
+        flowAxis: "y",
+        label: "Only",
+        children: [paneId],
+      },
+    });
+    demo.handle.layout.update(demo.history.doc);
+  }, shellPaneId);
+  expect(
+    await page.evaluate(() => (window.__niriDemo.doc().nodes.root as { children: string[] }).children),
+  ).toEqual(["only-pipe"]);
+  expect(await page.evaluate(() => window.__niriDemo.toggleFloating("only-pipe"))).toBe(true);
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  await expect(page.locator("#empty-hint")).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const hint = document.querySelector<HTMLElement>("#empty-hint")!;
+      return hint.parentElement?.getAttribute("data-layer-id") ?? null;
+    }),
+  ).toBe("workbench");
+  const pipeLayer = (await windowLayers(page))[0]!;
+  expect(
+    (await layoutDoc(page)).layers.find((item) => item.id === pipeLayer.id)?.rootId,
+  ).toBe(pipeLayer.rootId);
+  expect(
+    await page.evaluate((rootId) => {
+      const doc = window.__niriDemo.doc();
+      return (doc.nodes[rootId] as { children: string[] } | undefined)?.children ?? null;
+    }, pipeLayer.rootId),
+  ).toEqual(["only-pipe"]);
+
+  // Dock removes the hint again.
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
+  await expect(page.locator("#empty-hint")).toBeHidden();
+});
+
+test("core rejects minimizing the last interactive live window layer", async ({ page }) => {
+  await open(page);
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 24, y: 18 },
+  });
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  const layer = (await windowLayers(page))[0]!;
+
+  const result = await page.evaluate((layerId) => {
+    const demo = window.__niriDemo;
+    // Hide workbench while the interactive window keeps the doc valid.
+    const hidWorkbench = demo.history.apply({
+      type: "set-layer-visible",
+      layerId: "workbench",
+      visible: false,
+    });
+    const beforeMinimize = demo.history.doc;
+    const minimized = demo.history.apply({
+      type: "set-layer-window-state",
+      layerId,
+      state: "minimized",
+    });
+    demo.handle.layout.update(demo.history.doc);
+    return {
+      hidWorkbench,
+      minimized,
+      sameDoc: demo.history.doc === beforeMinimize,
+      activeLayerId: demo.history.doc.activeLayerId,
+      window: demo.history.doc.layers.find((item) => item.id === layerId)?.window ?? null,
+      layers: demo.history.doc.layers.map((item) => ({
+        id: item.id,
+        visible: item.visible,
+        pointerEvents: item.pointerEvents,
+        window: item.window,
+      })),
+    };
+  }, layer.id);
+  expect(result.hidWorkbench).toBe(true);
+  expect(result.minimized).toBe(false);
+  expect(result.sameDoc).toBe(true);
+  expect(result.activeLayerId).toBe(layer.id);
+  expect(result.window).toEqual(layer.window);
+  expect(result.layers.find((item) => item.id === layer.id)?.window).toEqual(layer.window);
+  await expect(
+    page.locator(`.nl-layer[data-layer-id="${layer.id}"]`),
+  ).not.toHaveAttribute("data-layer-minimized", "true");
+});
+
+test("reload keeps one owner for a floated pane and docking falls back into the live workbench", async ({
+  page,
+}) => {
+  await open(page);
+  const paneCountBefore = await page.evaluate(
+    () => Object.values(window.__niriDemo.doc().nodes).filter((node) => node.kind === "pane").length,
+  );
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 24, y: 18 },
+  });
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  const layer = (await windowLayers(page))[0]!;
+  await page.waitForTimeout(380);
+
+  await page.reload();
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(240);
+  const restored = await layoutDoc(page);
+  const restoredLayer = restored.layers.find((item) => item.id === layer.id);
+  expect(restoredLayer).toMatchObject({
+    id: layer.id,
+    world: layer.world,
+    window: layer.window,
+    activePaneId: "graph",
+  });
+  expect(restored.activeLayerId).toBe(layer.id);
+  expect(restored.nodes.graph).toBeDefined();
+  expect(
+    (restored.nodes["pipe-graph"] as { children: string[] }).children,
+  ).toEqual(["symbols"]);
+  await expect(
+    page.locator(`.nl-layer[data-layer-id="${layer.id}"] .nl-pane[data-pane-id="graph"]`),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toHaveCount(0);
+
+  // Runtime origins are gone after reload: dock uses the fallback live layer
+  // instead of the active carrier itself, preserving the pane.
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
+  const docked = await layoutDoc(page);
+  expect(docked.layers.map((item) => item.id)).toEqual(["workbench", "overlay"]);
+  expect(docked.activeLayerId).toBe("workbench");
+  expect(docked.nodes.graph).toBeDefined();
+  expect(docked.nodes["pipe-graph"]).toBeDefined();
+  expect(
+    Object.values(docked.nodes).filter((node) => node.kind === "pane").length,
+  ).toBe(paneCountBefore);
+  const graphParentLayer = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('.nl-layer .nl-pane[data-pane-id="graph"]');
+    return el?.closest<HTMLElement>(".nl-layer")?.dataset.layerId ?? null;
+  });
+  expect(graphParentLayer).toBe("workbench");
+  await expect(page.locator('.nl-pane[data-pane-id="graph"]')).toHaveCount(1);
+  await expect(page.locator('.nl-pane[data-pane-id="graph"]')).toBeVisible();
+});
+
+test("reset removes window layers and undo restores them", async ({ page }) => {
+  await open(page);
+  await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({
+    position: { x: 24, y: 18 },
+  });
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  const layer = (await windowLayers(page))[0]!;
+  await page.locator('#actions button[data-action="reset"]').click();
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
+  expect(await windowLayers(page)).toEqual([]);
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toBeVisible();
+
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect(page.locator(`.nl-layer[data-layer-id="${layer.id}"]`)).toHaveCount(1);
+  await expect(
+    page.locator(`.nl-layer[data-layer-id="${layer.id}"] .nl-pane[data-pane-id="graph"]`),
+  ).toBeVisible();
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]'),
+  ).toHaveCount(0);
+});
+
+test("clicking empty non-window space adds a pane to the empty workbench while a window layer is active", async ({
+  page,
+}) => {
+  await open(page);
+  await clearLayout(page);
+  const layoutBox = (await page.locator("#layout").boundingBox())!;
+  await page.mouse.click(
+    layoutBox.x + layoutBox.width * 0.5,
+    layoutBox.y + layoutBox.height * 0.4,
+  );
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane')).toHaveCount(1);
+  await page.keyboard.press("Alt+v");
+  await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(1);
+  const layer = (await windowLayers(page))[0]!;
+  await expect(page.locator("#empty-hint")).toBeVisible();
+  expect((await layoutDoc(page)).activeLayerId).toBe(layer.id);
+  const windowBox = (await page
+    .locator(`.nl-layer[data-layer-id="${layer.id}"]`)
+    .boundingBox())!;
+  const clickPoint = {
+    x: Math.min(layoutBox.x + layoutBox.width - 60, layoutBox.x + layoutBox.width * 0.65),
+    y: Math.min(layoutBox.y + layoutBox.height - 60, windowBox.y + windowBox.height + 80),
+  };
+  expect(
+    clickPoint.x < windowBox.x ||
+      clickPoint.x > windowBox.x + windowBox.width ||
+      clickPoint.y < windowBox.y ||
+      clickPoint.y > windowBox.y + windowBox.height,
+  ).toBe(true);
+  await page.mouse.click(clickPoint.x, clickPoint.y);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        return (doc.nodes.root as { children: string[] }).children.length;
+      }),
+    )
+    .toBe(1);
+  await expect(page.locator("#empty-hint")).toBeHidden();
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane')).toHaveCount(1);
+  await expect(page.locator(`.nl-layer[data-layer-id="${layer.id}"]`)).toHaveCount(1);
+  expect(await windowLayers(page)).toHaveLength(1);
 });
 
 test("topbar GitHub icon and F1 help button live in the scrollable state group before Flow", async ({

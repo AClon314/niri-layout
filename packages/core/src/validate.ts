@@ -11,8 +11,9 @@ import {
   collectSubtreePaneIds,
   createPipe,
   emptyLayout,
-  ensureLiveLayer,
-  liveActiveLayerId,
+  ensureInteractiveLiveLayer,
+  interactiveActiveLayerId,
+  isLayerWindowMinimized,
   nextId,
   nextPipeLabel,
   nextRootPipeLabel,
@@ -33,7 +34,7 @@ import {
   clonePipeRecord,
   fieldError,
   pickDocGlobalFields,
-  sanitizeFieldValue,
+  sanitizeLayerAttributes,
   sanitizePaneRecord,
   sanitizePipeRecord,
   sanitizeUiPreferences,
@@ -93,6 +94,9 @@ export function validate(doc: unknown): ValidationResult {
           errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a global document property`);
         }
       }
+      if (value.window !== undefined) {
+        errors.push(`nodes.${key}.window: window is a layer property`);
+      }
       continue;
     }
     for (const field of PIPE_STRUCTURAL_FIELDS) {
@@ -117,6 +121,9 @@ export function validate(doc: unknown): ValidationResult {
       if (value[forbidden] !== undefined) {
         errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a global document property`);
       }
+    }
+    if (value.window !== undefined) {
+      errors.push(`nodes.${key}.window: window is a layer property`);
     }
   }
 
@@ -171,13 +178,20 @@ export function validate(doc: unknown): ValidationResult {
       };
       if (typeof layer.rootId === "string") visit(layer.rootId);
     }
-    const liveLayers = new Set<string>();
+    const interactiveLayers = new Set<string>();
     for (const value of doc.layers) {
       if (!isRecord(value) || typeof value.id !== "string") continue;
-      if (value.visible !== false && value.detached !== true) liveLayers.add(value.id);
+      if (
+        value.visible !== false &&
+        value.detached !== true &&
+        value.pointerEvents !== "none" &&
+        !isLayerWindowMinimized(value as unknown as Layer)
+      ) {
+        interactiveLayers.add(value.id);
+      }
     }
-    if (doc.layers.length > 0 && liveLayers.size === 0) {
-      errors.push("layers: expected at least one visible, non-detached layer");
+    if (doc.layers.length > 0 && interactiveLayers.size === 0) {
+      errors.push("layers: expected at least one interactive live layer");
     }
     if (
       doc.activeLayerId !== undefined &&
@@ -188,9 +202,9 @@ export function validate(doc: unknown): ValidationResult {
     } else if (
       typeof doc.activeLayerId === "string" &&
       layerIds.has(doc.activeLayerId) &&
-      !liveLayers.has(doc.activeLayerId)
+      !interactiveLayers.has(doc.activeLayerId)
     ) {
-      errors.push(`activeLayerId: ${doc.activeLayerId} must refer to a visible, non-detached layer`);
+      errors.push(`activeLayerId: ${doc.activeLayerId} must refer to an interactive live layer`);
     }
   }
 
@@ -290,13 +304,10 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     rootPipe.children = cleanChildren(rootId, new Set());
 
     const active = typeof layerValue.activePaneId === "string" ? layerValue.activePaneId : null;
-    const layer: Layer = { id: layerId, rootId, activePaneId: active };
-    const visible = sanitizeFieldValue(
-      LAYER_FIELDS.find((field) => field.kind === "visible")!,
-      layerValue.visible,
+    const layer = sanitizeLayerAttributes(
+      { id: layerId, rootId, activePaneId: active },
+      layerValue,
     );
-    if (visible === false) layer.visible = false;
-    if (layerValue.detached === true) layer.detached = true;
     layers.push(layer);
   }
   if (layers.length === 0) {
@@ -343,12 +354,12 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     if (layer.activePaneId && !panes.includes(layer.activePaneId)) layer.activePaneId = null;
     if (!layer.activePaneId) layer.activePaneId = panes[0] ?? null;
   }
-  ensureLiveLayer(layers);
+  ensureInteractiveLiveLayer(layers);
   const rawActiveLayer = typeof raw.activeLayerId === "string" ? raw.activeLayerId : "";
   const preferred = layers.some((layer) => layer.id === rawActiveLayer)
     ? rawActiveLayer
     : layers.at(-1)!.id;
-  const activeLayerId = liveActiveLayerId(layers, preferred);
+  const activeLayerId = interactiveActiveLayerId(layers, preferred);
 
   return {
     version: LAYOUT_VERSION,

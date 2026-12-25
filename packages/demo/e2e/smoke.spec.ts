@@ -269,10 +269,21 @@ test("overlay layer toggles style, inertness and the active layer", async ({ pag
   await page.goto("/");
   await clickRootSettingsHostAction(page, "layers");
   await expect(page.locator("#layers")).toBeVisible();
-  const toggle = page.locator("#overlay-toggle");
-  await expect(toggle).toHaveText("Show overlay");
+  const row = page.locator('#layer-list .layer-row[data-layer-id="overlay"]');
+  const eye = row.locator('[data-layer-action="visibility"]');
+  const select = row.locator('[data-layer-action="select"]');
+  await expect(eye).toHaveAttribute("aria-pressed", "false");
 
-  await toggle.click();
+  // Showing doesn't steal active; selecting the row activates overlay.
+  await eye.click();
+  await expect(eye).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(async () => (await snapshot(page)).activeLayerId)
+    .toBe("workbench");
+  await select.click();
+  await expect
+    .poll(async () => (await snapshot(page)).activeLayerId)
+    .toBe("overlay");
   expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
   await expect
     .poll(() =>
@@ -283,15 +294,11 @@ test("overlay layer toggles style, inertness and the active layer", async ({ pag
     )
     .toEqual({ opacity: 1, pointer: "auto" });
   expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
-  await expect
-    .poll(async () => (await snapshot(page)).activeLayerId)
-    .toBe("overlay");
   expect((await snapshot(page)).activePane["overlay"]).toBe("palette");
   expect((await snapshot(page)).activePane["workbench"]).toBe("graph");
   await expect(page.locator(".nl-pane.is-active")).toHaveAttribute("data-pane-id", "palette");
-  await expect(toggle).toHaveText("Hide overlay");
 
-  await toggle.click();
+  await eye.click();
   await expect
     .poll(() => page.locator(OVERLAY).evaluate((node) => Number(getComputedStyle(node).opacity)))
     .toBe(0);

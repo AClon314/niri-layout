@@ -27,10 +27,13 @@ import {
   getPipe,
   insertionCommands,
   isDocDragBackend,
+  isLayerInteractive,
   isLayerLive,
+  isLayerVisible,
+  isLayerWindowMaximized,
+  isLayerWindowMinimized,
   layerOfNode,
   nextId,
-  nodeDisplayTitle,
   nodeExtent,
   paneCount,
   parentPipeOf,
@@ -42,6 +45,8 @@ import {
   resolveDragBackend,
   resolveDragOutPopout,
   resolveInputPriority,
+  resolveLayerPointerEvents,
+  resolveLayerWindow,
   resolvePipeTraits,
   resolveUiPreferences,
   rootBranchInsertIndex,
@@ -55,6 +60,7 @@ import {
   type LayerId,
   type LayoutCommand,
   type LayoutDoc,
+  type LayoutModifier,
   type NodeId,
   type Pane,
   type PaneId,
@@ -67,7 +73,6 @@ import {
   type UiTheme,
 } from "@niri-layout/core";
 import {
-  filterDocForLayer,
   mountLayout,
   openSurface,
   resolveEffectiveDragBackend,
@@ -111,34 +116,6 @@ import {
   type DemoHistoryEntry,
 } from "./demoHistory.ts";
 import {
-  describeFloatingCommand,
-  getFloatingWindow,
-  repairFloatingDoc,
-  serializeFloatingDoc,
-  validateFloatingDoc,
-  nextFloatingWindowId,
-  type FloatingCommand,
-  type FloatingDoc,
-  type FloatingWindow,
-} from "@niri-layout/floating";
-import {
-  createFloatingFocusArbiter,
-  mountFloating,
-  type FloatingFocusArbiter,
-  type FloatingHandle,
-} from "@niri-layout/floating/dom";
-import {
-  bootFloatingDoc,
-  demoFloatingCommands,
-  floatingWindowSummary,
-  mountFloatingEmptyState,
-  orphanWindowCommands,
-  restoreWorkspace,
-  renderFloatingDemoWindow,
-  saveFloatingDoc,
-  type FloatingEmptyStateHandle,
-} from "./floatingDemo.ts";
-import {
   planActiveRootBranchDetach,
   planBranchDetach,
   planBranchRestore,
@@ -149,13 +126,10 @@ import {
   comboFromEvent,
   createShortcutManager,
   formatCombo,
+  parseShortcutSettings,
   type ShortcutDefinition,
 } from "./shortcuts.ts";
-import {
-  isTypingTarget,
-  routeShortcutAction,
-  type ActionSurface,
-} from "./actionTarget.ts";
+import { isTypingTarget, routeShortcutAction } from "./actionTarget.ts";
 import { DEFAULT_ACTION_KEYS, EDITOR_KEYBINDINGS } from "./keymap.ts";
 import {
   LOCALE_PREFERENCES,
@@ -176,12 +150,28 @@ import {
   nextDragBackendPreference,
   selectDragBackendForEnvironment,
 } from "./dragBackend.ts";
+import {
+  DEFAULT_MODIFIER,
+  MODIFIER_OPTIONS,
+  isModifierOption,
+  loadModifierPreference,
+  normalizeModifier,
+  saveModifierPreference,
+} from "./modifier.ts";
+import {
+  createLayersPanel,
+  layerDisplayName,
+  type LayersPanelController,
+} from "./layersPanel.ts";
+import { withWindowLayerPlacement } from "./windowLayer.ts";
 
 // Language preference is `"auto"` until the user picks an explicit locale;
 // auto resolves through `navigator.languages` (Chinese variants → zh_CN,
 // English variants → en_US, unsupported → en_US).
 let localePreference: LocalePreference = loadLocalePreference();
 let appLocale: AppLocale = resolveLocalePreference(localePreference);
+// Host-only Mod+ gesture modifier preference (localStorage, never in LayoutDoc).
+let modifierPreference: LayoutModifier = loadModifierPreference();
 const i18n: I18n = createAppI18n(appLocale);
 const t = (key: string, params?: MessageParams): string => i18n.t(key, params);
 const hasKey = (key: string): boolean => i18n.has(key);
@@ -334,7 +324,7 @@ function applyDragBackendButton(): void {
 /**
  * Apply the document-global drag backend preference through normal history
  * (one undoable command; persisted/exported in LayoutDoc and synced to
- * pop-outs/floating mini layouts via the layout doc).
+ * pop-out surfaces and window layers via the layout doc).
  */
 function setDragBackendPreference(
   mode: DocDragBackend,
@@ -370,6 +360,7 @@ const INTERACTION: InteractionConfig = {
   dragThreshold: 4,
   dragSource: "header",
   resizeStep: 40,
+  modifierKey: modifierPreference,
   onDragOut(info) {
     const docNow = history.doc;
     const paneId = info.isPipe ? firstPaneInSubtree(docNow, info.nodeId) : info.nodeId;
@@ -496,10 +487,11 @@ const statusCommandEl = need("#status-command");
 const statusGeometryEl = need("#status-geometry");
 const statusFpsEl = need("#status-fps");
 const emptyHintEl = need("#empty-hint");
+const windowDockEl = need("#window-dock");
 
 const layersEl = need("#layers");
 const layerListEl = need("#layer-list");
-const overlayToggleEl = need<HTMLButtonElement>("#overlay-toggle");
+let layersPanel: LayersPanelController | null = null;
 
 const helpEl = need("#help");
 let helpButton: HTMLButtonElement | null = null;
@@ -509,6 +501,7 @@ const helpCloseEl = need<HTMLButtonElement>("#help-close");
 let importDraft = "";
 let shortcutsListEl: HTMLElement | null = null;
 let shortcutsSearchEl: HTMLInputElement | null = null;
+let modifierSelectEl: HTMLSelectElement | null = null;
 
 // --- i18n chrome refresh ---------------------------------------------------
 
@@ -570,13 +563,7 @@ function refreshI18nChrome(): void {
 
   refreshEmptyHint();
 
-  layersEl.setAttribute("aria-label", t("demo.layers.ariaLabel"));
-  layerListEl.setAttribute("aria-label", t("demo.layers.listAria"));
-  const heads = layersEl.querySelectorAll<HTMLElement>("h2 span");
-  if (heads[0]) heads[0].textContent = t("demo.layers.heading");
-  if (heads[1]) heads[1].textContent = t("demo.layers.top");
-  const note = layersEl.querySelector<HTMLElement>(".layers-note");
-  if (note) note.textContent = t("demo.layers.note");
+  layersPanel?.refreshLabels();
 
   const statusLabelMap: Array<[string, string]> = [
     ["#status-panes", "demo.status.labels.panes"],
@@ -653,7 +640,6 @@ function refreshI18nChrome(): void {
   }
   syncAppearanceFromDoc();
   applyLayoutSurfacePrefs();
-  applyFloatingButtonState();
   applyPresentationButton();
 }
 
@@ -664,8 +650,6 @@ function applyResolvedLocale(next: AppLocale): boolean {
   syncDocumentLocale(i18n);
   refreshI18nChrome();
   handle?.layout.invalidate();
-  floatingHandle?.setI18n(i18n);
-  for (const entry of floatingMiniLayouts.values()) entry.handle.layout.invalidate();
   renderStatus();
   renderLayers();
   window.dispatchEvent(new Event(DEMO_HISTORY_EVENT));
@@ -712,23 +696,38 @@ function boot(): Boot {
   return { doc, errors, restored: true };
 }
 
+/** Old external pop-out residue: restore non-window detached layers on load. */
+function reattachDetachedLayers(doc: LayoutDoc): {
+  doc: LayoutDoc;
+  reattachedLayers: number;
+} {
+  let next = doc;
+  let reattachedLayers = 0;
+  for (const layer of doc.layers) {
+    if (layer.detached !== true || resolveLayerWindow(layer) !== null) continue;
+    const applied = applyCommand(
+      next,
+      { type: "set-layer-detached", layerId: layer.id, detached: false },
+      DEMO_BOUNDS,
+    );
+    if (applied !== next) {
+      next = applied;
+      reattachedLayers += 1;
+    }
+  }
+  return { doc: next, reattachedLayers };
+}
+
 const bootState = boot();
-const workspace = restoreWorkspace(bootState.doc, bootFloatingDoc().doc);
-const { reattachedLayers } = workspace;
-const history: DemoHistory = createDemoHistory(workspace.doc, workspace.floating, {
+const bootWorkspace = reattachDetachedLayers(bootState.doc);
+const { reattachedLayers } = bootWorkspace;
+const history: DemoHistory = createDemoHistory(bootWorkspace.doc, {
   bounds: DEMO_BOUNDS,
   recordFocus: false,
 });
 
 let handle: LayoutHandle;
-let floatingHandle: FloatingHandle | null = null;
-let floatingEmptyState: FloatingEmptyStateHandle | null = null;
-let floatingOpen = false;
-let floatingArbiter: FloatingFocusArbiter | null = null;
-let lastFloatingWindowCount = history.floating.windows.length;
 let explicitInputExclusive = false;
-let floatingInputExclusive = false;
-let syncingDom = false;
 let lastCommand = bootState.restored
   ? reattachedLayers > 0
     ? t("demo.status.boot.reattached", { count: reattachedLayers })
@@ -859,38 +858,15 @@ function afterChange(label: string): void {
   refreshFromHistory(label);
 }
 
-function refreshFromHistory(label: string, focusFloatingWindowId?: string): void {
-  syncingDom = true;
-  try {
-    updateLayoutFromHistory();
-    floatingHandle?.update(history.floating);
-    if (floatingHandle && floatingOpen) floatingHandle.element.hidden = false;
-    syncFloatingMiniLayouts();
-    syncAppearanceFromDoc();
-    lastCommand = label;
-    renderStatus();
-    renderLayers();
-    scheduleSave();
-    if (floatingOpen && history.floating.focusedId !== null) {
-      const active = document.activeElement;
-      const activeInsideFloating =
-        active instanceof Node && Boolean(floatingHandle?.element.contains(active));
-      const activeWindowId = floatingWindowIdAt(active);
-      const targetId = focusFloatingWindowId ?? history.floating.focusedId;
-      if (
-        focusFloatingWindowId !== undefined ||
-        !activeInsideFloating ||
-        activeWindowId !== targetId
-      ) {
-        const windowEl = floatingHandle?.getWindowElement(targetId);
-        if (windowEl && !windowEl.hidden) windowEl.focus({ preventScroll: true });
-      }
-      floatingArbiter?.focusFloating(history.floating.focusedId);
-    } else {
-      focusActivePane();
-    }
-  } finally {
-    syncingDom = false;
+function refreshFromHistory(label: string): void {
+  updateLayoutFromHistory();
+  syncAppearanceFromDoc();
+  lastCommand = label;
+  renderStatus();
+  renderLayers();
+  scheduleSave();
+  if (!layersPanel?.containsFocus()) {
+    focusActivePane();
   }
 }
 
@@ -937,135 +913,50 @@ function onLayoutCommand(command: LayoutCommand): void {
 /** Give the keyboard back to the layout after a toolbar interaction. */
 function focusActivePane(): void {
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active.closest("#layout")) return;
+  if (
+    active instanceof HTMLElement &&
+    active.closest("#layout") &&
+    !active.closest(".layers-panel")
+  ) {
+    return;
+  }
   const paneId = activePaneIdOf(history.doc);
   if (paneId) handle.controls.focusPane(paneId);
   const focused = document.activeElement;
-  if (!(focused instanceof HTMLElement) || !focused.closest("#layout")) layoutEl.focus();
+  if (
+    !(focused instanceof HTMLElement) ||
+    !focused.closest("#layout") ||
+    focused.closest(".layers-panel")
+  ) {
+    layoutEl.focus();
+  }
 }
 
-// --- floating windows (Phase 2 optional package demo) --------------------
-
-interface FloatingMiniLayout {
-  layerId: LayerId;
-  handle: LayoutHandle;
-  host: HTMLElement;
-}
+// --- window layers / floating ---------------------------------------------
 
 // Session-monotonic carrier ids + carrier-keyed origins keep undo/redo of an
 // earlier floating window distinct from a later window that reused its number.
 let floatingCarrierSeq = 0;
 let popoutCarrierSeq = 0;
 const floatingLayoutOrigins = new Map<LayerId, BranchOrigin>();
-const floatingMiniLayouts = new Map<string, FloatingMiniLayout>();
 
-function floatingLayerDoc(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
-  const slice = filterDocForLayer(doc, layerId);
-  // The carrier root is an implementation viewport, not a user workspace:
-  // avoid single-tabs-bar rendering a root strip inside the floating window.
-  delete slice.singleTabsBar;
-  return slice;
-}
-
-function renderFloatingWindowContent(
-  windowId: string,
-  slot: HTMLElement,
-  window: FloatingWindow,
-): void | (() => void) {
-  const carrierLayerId = window.paneRef?.layerId;
-  const layer = carrierLayerId ? getLayer(history.doc, carrierLayerId) : null;
-  if (carrierLayerId && layer) {
-    const base = popoutMountOptions();
-    const baseCallbacks = base.callbacks ?? {};
-    const host = document.createElement("div");
-    host.className = "nl-floating-layout-host";
-    slot.replaceChildren(host);
-    const inner = mountLayout(host, {
-      ...base,
-      doc: floatingLayerDoc(history.doc, carrierLayerId),
-      callbacks: {
-        ...baseCallbacks,
-        onCommand(command) {
-          onFloatingLayoutCommand(command);
-        },
-      },
-    });
-    floatingMiniLayouts.set(windowId, { layerId: carrierLayerId, handle: inner, host });
-    return () => {
-      floatingMiniLayouts.delete(windowId);
-      inner.destroy();
-      host.remove();
-    };
-  }
-  return renderFloatingDemoWindow(windowId, slot, window);
-}
-
-function onFloatingLayoutCommand(command: LayoutCommand): void {
-  const label = describeCommand(command);
-  if (!history.apply(command, label)) return;
-  refreshFromHistory(label);
-}
-
-function syncFloatingMiniLayouts(): void {
-  for (const entry of floatingMiniLayouts.values()) {
-    if (!getLayer(history.doc, entry.layerId)) continue;
-    entry.handle.layout.update(floatingLayerDoc(history.doc, entry.layerId));
+/** Push the host-only Mod+ modifier preference to the layout mount handle. */
+function applyModifierPreference(): void {
+  INTERACTION.modifierKey = modifierPreference;
+  handle?.controls.setModifierKey(modifierPreference);
+  if (modifierSelectEl) {
+    modifierSelectEl.value = modifierPreference;
+    modifierSelectEl.dataset.modifierPreference = modifierPreference;
   }
 }
 
-function applyFloatingButtonState(): void {
-  const button = actionButtons.get("floating-windows") ?? null;
-  const summary = floatingWindowSummary(history.floating);
-  if (button) {
-    button.classList.toggle("is-on", floatingOpen);
-    button.setAttribute("aria-pressed", floatingOpen ? "true" : "false");
-    button.dataset.floatingCount = String(summary.total);
-    button.dataset.floatingMinimized = String(summary.minimized);
-    const action = actionById.get("floating-windows");
-    const baseLabel = action ? actionLabel(action) : "Floating";
-    button.textContent = summary.total > 0
-      ? t("demo.floating.button.labelCount", { count: summary.total })
-      : baseLabel;
-    button.title = summary.total > 0
-      ? t("demo.floating.button.hintCount", { count: summary.total, minimized: summary.minimized })
-      : t("demo.floating.button.hint");
-    button.setAttribute("aria-label", button.title);
-  }
-  floatingEmptyState?.update(history.floating);
-}
-
-function isInsideFloating(target: EventTarget | null): boolean {
-  return Boolean(
-    floatingHandle && target instanceof Node && floatingHandle.element.contains(target),
-  );
-}
-
-function floatingWindowIdAt(target: EventTarget | null): string | null {
-  if (!(target instanceof Element)) return null;
-  const frame = target.closest<HTMLElement>(".nl-floating-window");
-  const id = frame?.dataset.windowId;
-  if (!id || !frame || !floatingHandle?.element.contains(frame)) return null;
-  return id;
-}
-
-function currentFloatingWindowId(target: EventTarget | null = document.activeElement): string | null {
-  const direct = floatingWindowIdAt(target) ?? floatingWindowIdAt(document.activeElement);
-  if (direct) return direct;
-  if (floatingOpen && history.floating.focusedId) return history.floating.focusedId;
-  return null;
-}
-
-function currentFocusSurface(target: EventTarget | null): ActionSurface {
-  if (isInsideFloating(target) || isInsideFloating(document.activeElement)) return "floating";
-  if (target instanceof Element && target.closest("#layout .nl-root")) return "layout";
-  const active = document.activeElement;
-  if (active instanceof Element && active.closest("#layout .nl-root") && !isInsideFloating(active)) {
-    return "layout";
-  }
-  if (floatingOpen && (floatingArbiter?.surface === "floating" || history.floating.focusedId !== null)) {
-    return "floating";
-  }
-  return "layout";
+function setModifierPreference(next: LayoutModifier): boolean {
+  const normalized = normalizeModifier(next);
+  const changed = normalized !== modifierPreference;
+  modifierPreference = normalized;
+  saveModifierPreference(normalized);
+  applyModifierPreference();
+  return changed;
 }
 
 function layoutPriorityActive(): boolean {
@@ -1073,161 +964,11 @@ function layoutPriorityActive(): boolean {
 }
 
 function explicitExclusiveActive(): boolean {
-  if (!handle || !handle.controls.inputExclusive) return false;
-  return floatingInputExclusive ? explicitInputExclusive : true;
+  return Boolean(handle?.controls.inputExclusive);
 }
 
 function applyInputExclusive(): void {
-  handle?.controls.setInputExclusive(explicitInputExclusive || floatingInputExclusive);
-}
-
-function blurFloatingForLayout(): void {
-  if (history.floating.focusedId !== null) {
-    if (history.applyFloating({ type: "blur-window" }, "blur-window")) {
-      floatingHandle?.update(history.floating);
-      renderStatus();
-      scheduleSave();
-    }
-  }
-  floatingArbiter?.focusLayout();
-}
-
-function onFloatingCommand(command: FloatingCommand): void {
-  const label = describeFloatingCommand(command);
-  if (!history.applyFloating(command, label)) return;
-  lastCommand = label;
-  floatingHandle?.update(history.floating);
-  renderStatus();
-  scheduleSave();
-  emitHistoryEvent();
-}
-
-function closeFloatingOverlay(): void {
-  if (!floatingOpen) return;
-  floatingOpen = false;
-  floatingHandle?.blurWindow();
-  if (floatingHandle) floatingHandle.element.hidden = true;
-  floatingArbiter?.focusLayout();
-  focusActivePane();
-  applyFloatingButtonState();
-}
-
-function dismissFloatingOverlay(): void {
-  if (!floatingOpen) return;
-  closeFloatingOverlay();
-  lastCommand = "floating · close";
-  renderStatus();
-}
-
-function loadFloatingDemo(): void {
-  const commands = demoFloatingCommands(history.floating);
-  if (commands.length === 0) return;
-  const label = "load-demo-floating";
-  if (!history.applyFloatingBatch(commands, label)) return;
-  lastCommand = label;
-  refreshFromHistory(label, history.floating.focusedId ?? undefined);
-  emitHistoryEvent();
-}
-
-function ensureFloatingMounted(): FloatingHandle | null {
-  if (floatingHandle) return floatingHandle;
-  if (!handle) return null;
-  floatingHandle = mountFloating({
-    root: handle.element,
-    doc: history.floating,
-    renderWindow: renderFloatingWindowContent,
-    onCommand: onFloatingCommand,
-    i18n,
-    minimizedDock: true,
-    onFocusChange(focusedId) {
-      if (focusedId) {
-        floatingArbiter?.focusFloating(focusedId);
-      } else {
-        floatingArbiter?.focusLayout();
-        if (
-          floatingOpen &&
-          (document.activeElement === document.body || document.activeElement === null)
-        ) {
-          focusActivePane();
-        }
-      }
-    },
-    onRequestClose(window) {
-      closeFloatingWindow(window);
-    },
-    onRequestDockBack(window) {
-      handleFloatingDockBack(window);
-    },
-  });
-  floatingEmptyState = mountFloatingEmptyState(floatingHandle.element, {
-    labels: () => ({
-      title: t("demo.floating.empty.title"),
-      body: t("demo.floating.empty.body"),
-      loadDemo: t("demo.floating.empty.loadDemo"),
-      loadDemoHint: t("demo.floating.empty.loadDemoHint"),
-      close: t("demo.floating.empty.close"),
-    }),
-    onLoadDemo: loadFloatingDemo,
-    onClose: dismissFloatingOverlay,
-  });
-  floatingEmptyState.update(history.floating);
-  return floatingHandle;
-}
-
-function openFloatingOverlay(focusWindowId?: string): FloatingHandle | null {
-  floatingOpen = true;
-  const mounted = ensureFloatingMounted();
-  if (!mounted) {
-    floatingOpen = false;
-    return null;
-  }
-  mounted.element.hidden = false;
-  const focused =
-    focusWindowId ??
-    history.floating.focusedId ??
-    [...history.floating.windows].reverse().find((window) => window.state !== "minimized")?.id ??
-    null;
-  if (focused && getFloatingWindow(history.floating, focused)) {
-    mounted.focusWindow(focused);
-    floatingArbiter?.focusFloating(history.floating.focusedId ?? focused);
-  } else {
-    floatingArbiter?.focusLayout();
-  }
-  applyFloatingButtonState();
-  return mounted;
-}
-
-function toggleFloatingDemo(): void {
-  if (!handle) return;
-  if (!floatingOpen) {
-    if (openFloatingOverlay()) lastCommand = "floating · open";
-    applyFloatingButtonState();
-    renderStatus();
-  } else {
-    dismissFloatingOverlay();
-  }
-}
-
-function syncFloatingLayoutMutation(label: string, focusWindowId?: string): void {
-  if (floatingOpen) {
-    refreshFromHistory(label, focusWindowId);
-    return;
-  }
-  syncingDom = true;
-  try {
-    updateLayoutFromHistory();
-    floatingHandle?.update(history.floating);
-    syncFloatingMiniLayouts();
-    lastCommand = label;
-    renderStatus();
-    renderLayers();
-    scheduleSave();
-  } finally {
-    syncingDom = false;
-  }
-  if (focusWindowId) openFloatingOverlay(focusWindowId);
-  lastCommand = label;
-  renderStatus();
+  handle?.controls.setInputExclusive(explicitInputExclusive);
 }
 
 function initialFloatingBounds(nodeId: NodeId): {
@@ -1268,6 +1009,7 @@ function nextFloatingCarrierIds(doc: LayoutDoc): { layerId: LayerId; rootId: Nod
   }
 }
 
+/** Float a pane/pipe into a first-class window layer positioned in the viewport. */
 function floatNodeFromLayout(nodeId: NodeId): boolean {
   if (!handle) return false;
   const doc = history.doc;
@@ -1278,152 +1020,106 @@ function floatNodeFromLayout(nodeId: NodeId): boolean {
     layerId: carrier.layerId,
     rootId: carrier.rootId,
     label: "floating",
-    detached: true,
   });
   if (!plan || !plan.origin.activePaneId) return false;
-  const windowId = nextFloatingWindowId(history.floating);
-  const floatingWindow: FloatingWindow = {
-    id: windowId,
-    title: nodeDisplayTitle(doc, nodeId),
-    ...(node.kind === "pane" && node.paneType !== undefined ? { paneType: node.paneType } : {}),
-    paneRef: { layerId: plan.origin.carrierLayerId },
-    bounds: initialFloatingBounds(nodeId),
-  };
+  const bounds = initialFloatingBounds(nodeId);
+  const camera = handle.controls.getCamera();
+  const commands = withWindowLayerPlacement(plan.commands, bounds, camera);
   const label = `float ${nodeId}`;
-  if (
-    !history.applyCombined(
-      plan.commands,
-      [{ type: "add-window", window: floatingWindow }],
-      label,
-    )
-  ) {
-    return false;
-  }
+  if (!history.applyBatch(commands, label)) return false;
   floatingLayoutOrigins.set(plan.origin.carrierLayerId, plan.origin);
-  syncFloatingLayoutMutation(label, windowId);
+  afterChange(label);
+  const paneId = plan.origin.activePaneId;
+  if (paneId) handle.controls.focusPane(paneId);
   return true;
 }
 
-function dockFloatingLayoutWindow(window: FloatingWindow): boolean {
-  const carrierLayerId = window.paneRef?.layerId;
-  if (!carrierLayerId) return false;
+/** Dock a window layer back to its origin slot (or active live layer root). */
+function dockFloatingLayer(layerId: LayerId): boolean {
   const doc = history.doc;
-  if (!getLayer(doc, carrierLayerId)) return false;
-  const layoutCommands = planBranchRestore(doc, floatingLayoutOrigins.get(carrierLayerId), {
-    carrierLayerId,
+  const layer = getLayer(doc, layerId);
+  if (!layer || resolveLayerWindow(layer) === null) return false;
+  const commands = planBranchRestore(doc, floatingLayoutOrigins.get(layerId), {
+    carrierLayerId: layerId,
     fallbackToLiveLayer: true,
   });
-  if (layoutCommands.length === 0) return false;
-  const floatingCommands: FloatingCommand[] = [
-    { type: "remove-window", windowId: window.id },
-    { type: "blur-window" },
-  ];
-  const label = `unfloat ${window.id}`;
-  if (!history.applyCombined(layoutCommands, floatingCommands, label)) return false;
-  syncFloatingLayoutMutation(label);
+  if (commands.length === 0) {
+    notify(t("demo.notifications.windowDockFailed"), "warn");
+    return false;
+  }
+  const label = `unfloat ${layerId}`;
+  if (!commit(label, commands)) {
+    notify(t("demo.notifications.windowDockFailed"), "warn");
+    return false;
+  }
+  floatingLayoutOrigins.delete(layerId);
   return true;
 }
 
-function closeFloatingWindow(window: FloatingWindow): void {
-  const carrierLayerId = window.paneRef?.layerId;
-  const carrierLayer = carrierLayerId ? getLayer(history.doc, carrierLayerId) : null;
-  if (carrierLayerId && carrierLayer) {
-    const label = `close-floating ${window.id}`;
-    if (
-      !history.applyCombined(
-        [{ type: "remove-layer", layerId: carrierLayerId }],
-        [{ type: "remove-window", windowId: window.id }],
-        label,
-      )
-    ) {
-      return;
-    }
-    syncFloatingLayoutMutation(label);
-    return;
+/** Close a window layer (same core rule as removing any layer: keep one live). */
+function closeWindowLayer(layerId: LayerId): boolean {
+  const doc = history.doc;
+  const layer = getLayer(doc, layerId);
+  if (!layer || resolveLayerWindow(layer) === null) return false;
+  const label = `close-window ${layerId}`;
+  if (!commit(label, [{ type: "remove-layer", layerId }])) {
+    notify(t("demo.notifications.windowActionFailed"), "warn");
+    return false;
   }
-  const label = `remove-window ${window.id}`;
-  if (!history.applyFloating({ type: "remove-window", windowId: window.id }, label)) return;
-  lastCommand = label;
-  floatingHandle?.update(history.floating);
-  renderStatus();
-  scheduleSave();
-  emitHistoryEvent();
+  floatingLayoutOrigins.delete(layerId);
+  return true;
 }
 
-function toggleFloatingNode(
-  nodeId?: NodeId,
-  options: { floatingFocus?: boolean } = {},
-): boolean {
+function toggleFloatingNode(nodeId?: NodeId): boolean {
   if (!handle) return false;
   if (nodeId !== undefined) {
     const doc = history.doc;
-    const node = getNode(doc, nodeId);
-    if (!node) return false;
+    if (!getNode(doc, nodeId)) return false;
     const layer = layerOfNode(doc, nodeId);
-    if (layer && !isLayerLive(layer)) {
-      const window = history.floating.windows.find(
-        (item) => item.paneRef?.layerId === layer.id,
-      );
-      if (window) return dockFloatingLayoutWindow(window);
-    }
+    if (layer && resolveLayerWindow(layer) !== null) return dockFloatingLayer(layer.id);
     return floatNodeFromLayout(nodeId);
   }
-  if (options.floatingFocus) {
-    const windowId = currentFloatingWindowId();
-    const focusedWindow = windowId ? getFloatingWindow(history.floating, windowId) : null;
-    if (!focusedWindow) return false;
-    const carrierLayerId = focusedWindow.paneRef?.layerId;
-    return carrierLayerId && getLayer(history.doc, carrierLayerId)
-      ? dockFloatingLayoutWindow(focusedWindow)
-      : false;
-  }
-  const focusedWindow = history.floating.focusedId
-    ? getFloatingWindow(history.floating, history.floating.focusedId)
-    : null;
-  if (floatingOpen && focusedWindow) {
-    const carrierLayerId = focusedWindow.paneRef?.layerId;
-    if (carrierLayerId && getLayer(history.doc, carrierLayerId)) {
-      return dockFloatingLayoutWindow(focusedWindow);
-    }
-    // Standalone floating windows never fall through to the layout behind them.
-    return false;
-  }
-  const paneId = activePaneIdOf(history.doc);
+  const doc = history.doc;
+  const active = activeLayerOf(doc);
+  if (active && resolveLayerWindow(active) !== null) return dockFloatingLayer(active.id);
+  const paneId = activePaneIdOf(doc);
   if (paneId) return floatNodeFromLayout(paneId);
   notify(t("demo.notifications.selectPane"), "warn");
   return false;
 }
 
-function closeFloatingWindowById(windowId: string | null): boolean {
-  if (!windowId) return false;
-  const window = getFloatingWindow(history.floating, windowId);
-  if (!window) return false;
-  closeFloatingWindow(window);
-  return true;
-}
-
-function handleFloatingDockBack(window: FloatingWindow): void {
-  if (window.paneRef?.layerId && getLayer(history.doc, window.paneRef.layerId)) {
-    dockFloatingLayoutWindow(window);
+function handleWindowLayerAction(
+  action: "minimize" | "maximize" | "dock" | "close",
+  layerId: LayerId,
+): void {
+  const layer = getLayer(history.doc, layerId);
+  if (!layer || resolveLayerWindow(layer) === null) return;
+  if (action === "minimize") {
+    if (
+      !commit(`minimize-window ${layerId}`, [
+        { type: "set-layer-window-state", layerId, state: "minimized" },
+      ])
+    ) {
+      notify(t("demo.notifications.windowActionFailed"), "warn");
+    }
     return;
   }
-  const doc = history.doc;
-  const plan = planPaneInsertion(doc, { activePaneId: activePaneIdOf(doc) });
-  if (!plan) return;
-  const requested = window.paneType;
-  const kind =
-    requested && ALL_PANE_KINDS.includes(requested as PaneKind)
-      ? (requested as PaneKind)
-      : resolveNewPaneKind(doc, plan.traitPipeId);
-  const pane = launchedPane(kind, window.title !== undefined ? { title: window.title } : {});
-  const layoutCommands = insertionCommands(plan, pane);
-  const floatingCommands: FloatingCommand[] = [
-    { type: "remove-window", windowId: window.id },
-    { type: "blur-window" },
-  ];
-  const label = `dock-back ${window.id} → ${pane.id}`;
-  if (!history.applyCombined(layoutCommands, floatingCommands, label)) return;
-  syncFloatingLayoutMutation(label);
+  if (action === "maximize") {
+    const state = isLayerWindowMaximized(layer) ? "normal" : "maximized";
+    if (
+      !commit(`${state === "normal" ? "restore" : "maximize"}-window ${layerId}`, [
+        { type: "set-layer-window-state", layerId, state },
+      ])
+    ) {
+      notify(t("demo.notifications.windowActionFailed"), "warn");
+    }
+    return;
+  }
+  if (action === "dock") {
+    dockFloatingLayer(layerId);
+    return;
+  }
+  closeWindowLayer(layerId);
 }
 
 // --- toolbar actions ------------------------------------------------------
@@ -1522,14 +1218,13 @@ function addShellPane(): void {
 }
 
 function jumpHistoryTo(target: number): void {
-  const beforeWindows = history.floating.windows.length;
   let guard = 0;
   while (history.entries.length > target && history.canUndo && guard < 1000) {
     if (!history.undo()) break;
     guard += 1;
   }
   if (guard === 0) return;
-  finishHistoryStep(`history → ${target} edit(s)`, beforeWindows);
+  afterChange(`history → ${target} edit(s)`);
   emitHistoryEvent();
 }
 
@@ -1561,17 +1256,11 @@ function togglePipeFlow(): void {
 function applyUiPatch(patch: Partial<UiPreferences>, label: string): boolean {
   if (!history.apply({ type: "set-ui-preferences", patch }, label)) return false;
   lastCommand = label;
-  syncingDom = true;
-  try {
-    updateLayoutFromHistory();
-    syncFloatingMiniLayouts();
-    syncAppearanceFromDoc();
-    refreshPreferencesControls();
-    renderStatus();
-    scheduleSave();
-  } finally {
-    syncingDom = false;
-  }
+  updateLayoutFromHistory();
+  syncAppearanceFromDoc();
+  refreshPreferencesControls();
+  renderStatus();
+  scheduleSave();
   return true;
 }
 
@@ -1668,26 +1357,14 @@ function setNodeSize(value: string): void {
   commit(`set-node-size ${target} ${String(size)}`, [{ type: "set-node-size", nodeId: target, size }]);
 }
 
-/** Undo/redo restores floating windows without forcing an empty-overlay card. */
-function finishHistoryStep(label: string, beforeWindows: number): void {
-  afterChange(label);
-  if (beforeWindows > 0 && history.floating.windows.length === 0 && floatingOpen) {
-    closeFloatingOverlay();
-  } else if (beforeWindows === 0 && history.floating.windows.length > 0) {
-    openFloatingOverlay(history.floating.focusedId ?? undefined);
-  }
-}
-
 function undo(): void {
-  const beforeWindows = history.floating.windows.length;
   if (!history.undo()) return;
-  finishHistoryStep("undo", beforeWindows);
+  afterChange("undo");
 }
 
 function redo(): void {
-  const beforeWindows = history.floating.windows.length;
   if (!history.redo()) return;
-  finishHistoryStep("redo", beforeWindows);
+  afterChange("redo");
 }
 
 function resetDemo(): void {
@@ -1695,12 +1372,13 @@ function resetDemo(): void {
   const label = scenarioId === "code-graph" ? `reset · ${t("demo.status.boot.seed")}` : `reset · ${scenarioId} seed`;
   // Factory reset is a regular undoable command (redo replays the seed doc);
   // UI preferences are host state on the doc and survive the reset.
-  const doc = preserveUiPreferences(scenarioSeed(scenarioId), history.doc);
-  history.applyCombined([{ type: "reset-layout", doc }], orphanWindowCommands(doc, history.floating), label);
+  const seed = reattachDetachedLayers(
+    preserveUiPreferences(scenarioSeed(scenarioId), history.doc),
+  );
+  history.apply({ type: "reset-layout", doc: seed.doc }, label);
+  floatingLayoutOrigins.clear();
   updateLayoutFromHistory();
   syncAppearanceFromDoc();
-  syncFloatingMiniLayouts();
-  floatingHandle?.update(history.floating);
   lastCommand = label;
   renderStatus();
   renderLayers();
@@ -1744,16 +1422,13 @@ function switchScenario(next: ScenarioId): void {
     // ignore storage errors
   }
   closeAllSurfaces();
-  const seed = restoreWorkspace(
+  const seed = reattachDetachedLayers(
     preserveUiPreferences(scenarioSeed(scenarioId), history.doc),
-    history.floating,
   );
-  history.reset(seed.doc, seed.floating);
+  history.reset(seed.doc);
   floatingLayoutOrigins.clear();
   updateLayoutFromHistory();
-  syncFloatingMiniLayouts();
   syncAppearanceFromDoc();
-  floatingHandle?.update(history.floating);
   lastCommand = `scenario · ${scenarioId}`;
   renderStatus();
   renderLayers();
@@ -1764,10 +1439,11 @@ function switchScenario(next: ScenarioId): void {
   notify(t("demo.notifications.scenarioLoaded", { scenario: scenarioId }), "info");
 }
 
-/** Copy/Export JSON: the pure LayoutDoc (including doc.ui) plus floating doc. */
+/** Copy/Export JSON: pure LayoutDoc (including doc.ui and window layers) plus shortcuts and modifierKey. */
 function exportJson(): string {
   const layout = JSON.parse(serialize(docForStorage())) as Record<string, unknown>;
-  layout.floating = JSON.parse(serializeFloatingDoc(history.floating)) as unknown;
+  layout.modifierKey = modifierPreference;
+  layout.shortcuts = shortcuts.exportKeys();
   return JSON.stringify(layout);
 }
 
@@ -1803,31 +1479,40 @@ function applyImport(rawInput: string): void {
     notify(t("demo.notifications.invalidLayout"), "warn");
     return;
   }
-  const { floating, ...layout } = parsed;
+  const {
+    shortcuts: importedShortcuts,
+    modifierKey: importedModifierKey,
+    ...layout
+  } = parsed;
   const { errors } = validate(layout);
-  if (floating !== undefined) {
-    errors.push(...validateFloatingDoc(floating).errors.map(error => `floating.${error}`));
+  if (Object.prototype.hasOwnProperty.call(layout, "floating")) {
+    errors.push("floating: floating windows are now window layers inside LayoutDoc");
   }
-  const next = restoreWorkspace(
-    repair(layout),
-    floating === undefined ? history.floating : repairFloatingDoc(floating),
-  );
+  let importedShortcutSettings: Record<string, unknown> | null = null;
+  if (importedShortcuts !== undefined) {
+    importedShortcutSettings = parseShortcutSettings(importedShortcuts);
+    if (!importedShortcutSettings) errors.push("shortcuts must be an object");
+  }
+  let importedModifier: LayoutModifier | null = null;
+  if (importedModifierKey !== undefined) {
+    if (isModifierOption(importedModifierKey)) importedModifier = importedModifierKey;
+    else errors.push("modifierKey must be Alt, Control or Meta");
+  }
+  const next = reattachDetachedLayers(repair(layout));
 
   closeAllSurfaces();
   // 导入的同名窗口可以指向完全不同的内容，不复用旧的挂载和停靠位置。
-  floatingHandle?.destroy();
-  floatingHandle = null;
-  floatingEmptyState = null;
   floatingLayoutOrigins.clear();
-  history.reset(next.doc, next.floating);
+  history.reset(next.doc);
   updateLayoutFromHistory();
+  if (importedShortcutSettings) shortcuts.replaceAll(importedShortcutSettings);
+  if (importedModifier) setModifierPreference(importedModifier);
+  if (shortcutsListEl) renderShortcuts();
   const importedUi = resolveUiPreferences(history.doc);
   handle.controls.setTheme(importedUi.theme);
   handle.controls.setDensity(importedUi.density);
   handle.controls.setDragPreview(importedUi.dragPreview);
-  syncFloatingMiniLayouts();
   syncAppearanceFromDoc();
-  if (floatingOpen) ensureFloatingMounted();
   lastCommand = errors.length > 0 ? `import · repaired ${errors.length} issue(s)` : "import";
   renderStatus();
   renderLayers();
@@ -1863,38 +1548,73 @@ function toggleOverlay(): void {
     : false;
   if (visibilityChanged || focusChanged) {
     afterChange(open ? "overlay · hide" : "overlay · show");
+    const targetLayer = getLayer(history.doc, focusTarget);
+    if (targetLayer && isLayerLive(targetLayer)) handle.controls.revealLayer(focusTarget);
   } else {
     lastCommand = open ? "overlay · hide" : "overlay · show";
     refreshChrome();
   }
 }
 
-function focusLayer(layerId: LayerId): void {
+function focusLayer(
+  layerId: LayerId,
+  options: { keepPanelFocus?: boolean; notifyDetached?: boolean } = {},
+): boolean {
   const layer = getLayer(history.doc, layerId);
-  if (!layer) return;
-  if (layer.detached) {
-    const kind = surfaces.get(layerId)?.kind ?? "pop-out";
-    notify(
-      t("demo.notifications.layerDetached", { layer: layerId, kind: popoutKindLabel(kind) }),
-      "warn",
+  if (!layer) return false;
+  if (
+    !isLayerInteractive(layer) &&
+    isLayerWindowMinimized(layer) &&
+    isLayerVisible(layer) &&
+    layer.detached !== true &&
+    resolveLayerPointerEvents(layer) !== "none"
+  ) {
+    const pane = layer.activePaneId;
+    const restored = history.applyBatch(
+      [
+        { type: "set-layer-window-state", layerId, state: "normal" },
+        { type: "focus-layer", layerId },
+      ],
+      `focus-layer ${layerId}`,
     );
-    return;
+    if (!restored) return false;
+    lastCommand = `focus-layer ${layerId}`;
+    updateLayoutFromHistory();
+    handle.controls.revealLayer(layerId);
+    renderStatus();
+    renderLayers();
+    scheduleSave();
+    if (!options.keepPanelFocus && pane) handle.controls.focusPane(pane);
+    return true;
+  }
+  if (!isLayerInteractive(layer)) {
+    if (layer.detached && options.notifyDetached) {
+      const kind = surfaces.get(layerId)?.kind ?? "pop-out";
+      notify(
+        t("demo.notifications.layerDetached", { layer: layerId, kind: popoutKindLabel(kind) }),
+        "warn",
+      );
+    }
+    return false;
   }
   const focused = history.apply({ type: "focus-layer", layerId });
-  if (!focused) return;
-  lastCommand = `focus-layer ${layerId}`;
+  if (focused) {
+    lastCommand = `focus-layer ${layerId}`;
+    scheduleSave();
+  }
   updateLayoutFromHistory();
+  handle.controls.revealLayer(layerId);
   renderStatus();
   renderLayers();
-  scheduleSave();
-  const pane = getLayer(history.doc, layerId)?.activePaneId;
-  if (pane) handle.controls.focusPane(pane);
+  if (!options.keepPanelFocus) {
+    const pane = getLayer(history.doc, layerId)?.activePaneId;
+    if (pane) handle.controls.focusPane(pane);
+  }
+  return true;
 }
 
 function toggleLayersPanel(): void {
-  layersEl.hidden = !layersEl.hidden;
-  layersButton?.classList.toggle("is-on", !layersEl.hidden);
-  layersButton?.setAttribute("aria-pressed", String(!layersEl.hidden));
+  layersPanel?.toggle();
 }
 
 // --- pop-out surfaces -----------------------------------------------------
@@ -2104,6 +1824,7 @@ function popoutMountOptions() {
     appearance: { i18n },
     interaction: {
       ...INTERACTION,
+      modifierKey: modifierPreference,
       nativeDrag: { reservedNodeIds },
     },
     callbacks: {
@@ -2561,7 +2282,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "copy",
     label: "Copy JSON",
-    hint: "Copy layout JSON (including doc.ui and floating windows) to the clipboard",
+    hint: "Copy layout JSON (including doc.ui and window layers) to the clipboard",
     category: "Layout",
     defaultKeys: actionKeys("copy"),
     run: () => void copyJson(),
@@ -2610,7 +2331,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "layers",
     label: "Layers",
-    hint: "Show the layer z stack (S)",
+    hint: "Show/hide the layers panel (Alt+Shift+L)",
     category: "View",
     defaultKeys: actionKeys("layers"),
     run: toggleLayersPanel,
@@ -2626,22 +2347,13 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
   {
     id: "toggle-floating",
-    label: "Float / unfloat",
-    hint: "Toggle the active pane or pipe between the floating window layer and the niri layout (Alt+V)",
+    label: "Float / dock",
+    hint: "Float the active pane or pipe into a window layer, or dock the active window layer back into the layout (Alt+V)",
     category: "Layout",
     defaultKeys: actionKeys("toggle-floating"),
     run: () => {
       toggleFloatingNode();
     },
-  },
-  {
-    id: "floating-windows",
-    label: "Floating",
-    hint: "Toggle the optional floating-window overlay (Phase 2 demo)",
-    category: "View",
-    defaultKeys: actionKeys("floating-windows"),
-    inKeys: false,
-    run: toggleFloatingDemo,
   },
   {
     id: "theme",
@@ -2990,9 +2702,6 @@ function buildToolbar(): void {
 
   addButton("copy");
 
-  useToolbarGroup("floating");
-  addButton("floating-windows");
-
   useToolbarGroup("popout");
   popOutLabelEl = addToolLabel(t("demo.toolbar.popOutLabel"));
   addButton("popout");
@@ -3012,50 +2721,76 @@ function buildToolbar(): void {
 // --- layers panel ---------------------------------------------------------
 
 function renderLayers(): void {
-  const doc = history.doc;
-  layerListEl.replaceChildren();
-  doc.layers.forEach((layer, index) => {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "layer-row";
-    row.dataset.layerId = layer.id;
-    const active = layer.id === doc.activeLayerId && !layer.detached;
-    row.classList.toggle("is-active", active);
-    row.setAttribute("aria-pressed", active ? "true" : "false");
+  layersPanel?.sync();
+}
 
-    const z = document.createElement("span");
-    z.className = "layer-z";
-    z.textContent = `z${index + 1}`;
+function workbenchLayerOf(doc: LayoutDoc): Layer | null {
+  const preferred = getLayer(doc, LAYER_WORKBENCH);
+  if (preferred && resolveLayerWindow(preferred) === null) return preferred;
+  return (
+    doc.layers.find(
+      (layer) => resolveLayerWindow(layer) === null && layer.detached !== true,
+    ) ?? null
+  );
+}
 
-    const name = document.createElement("span");
-    name.className = "layer-name";
-    name.textContent = layer.id;
+/** Empty-state hint lives inside the workbench layer DOM, below window layers. */
+function syncEmptyHint(doc: LayoutDoc): void {
+  const layer = workbenchLayerOf(doc);
+  if (!layer || !isLayerLive(layer)) {
+    emptyHintEl.hidden = true;
+    return;
+  }
+  const root = getPipe(doc, layer.rootId);
+  if (!root || root.children.length > 0) {
+    emptyHintEl.hidden = true;
+    return;
+  }
+  const layerEl = handle?.dom.getLayerElement(layer.id) ?? null;
+  if (!layerEl) {
+    emptyHintEl.hidden = true;
+    return;
+  }
+  if (emptyHintEl.parentElement !== layerEl) layerEl.appendChild(emptyHintEl);
+  emptyHintEl.hidden = false;
+}
 
-    const state = document.createElement("span");
-    state.className = "layer-state";
-    const hiddenByVisibility = layer.visible === false;
-    state.textContent = layer.detached
-      ? t("demo.layers.state.detached", {
-          kind: surfaces.get(layer.id)?.kind ?? t("demo.layers.state.popoutFallback"),
-        })
-      : active
-        ? t("demo.layers.state.active")
-        : hiddenByVisibility
-          ? t("demo.layers.state.hidden")
-          : t("demo.layers.state.inert");
+let windowDockSignature = "";
 
-    row.append(z, name, state);
-    row.addEventListener("click", () => focusLayer(layer.id));
-    layerListEl.append(row);
+/** Minimized-window restore strip: a stage HUD outside the canvas camera. */
+function renderWindowDock(doc: LayoutDoc): void {
+  const regionLabel = t("demo.window.dock.region");
+  const minimized = doc.layers.filter(
+    (layer) => layer.detached !== true && isLayerWindowMinimized(layer),
+  );
+  const entries = minimized.map((layer) => {
+    const name = layerDisplayName(layer);
+    return {
+      id: layer.id,
+      name,
+      title: t("demo.window.dock.restore", { title: name }),
+      aria: t("demo.window.dock.restoreAria", { title: name }),
+    };
   });
-
-  const open = isOverlayOpen(doc);
-  overlayToggleEl.textContent = open ? t("demo.layers.toggle.hide") : t("demo.layers.toggle.show");
-  overlayToggleEl.title = t("demo.layers.toggle.title");
-  overlayToggleEl.setAttribute("aria-pressed", open ? "true" : "false");
-  overlayToggleEl.classList.toggle("btn-primary", open);
-  overlayToggleEl.disabled = !overlayExists(doc);
-  layersButton?.classList.toggle("is-on", !layersEl.hidden);
+  const signature = JSON.stringify([regionLabel, entries]);
+  if (signature === windowDockSignature) return;
+  windowDockSignature = signature;
+  windowDockEl.setAttribute("aria-label", regionLabel);
+  windowDockEl.replaceChildren();
+  windowDockEl.hidden = entries.length === 0;
+  for (const entry of entries) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "window-dock-btn";
+    button.dataset.windowRestore = entry.id;
+    button.textContent = entry.name;
+    button.title = entry.title;
+    button.setAttribute("aria-label", entry.aria);
+    button.addEventListener("click", () => {
+      focusLayer(entry.id);
+    });
+    windowDockEl.appendChild(button);
+  }
 }
 
 // --- status bar -----------------------------------------------------------
@@ -3073,16 +2808,11 @@ function pipeExtentSummary(doc: LayoutDoc): string {
 
 function renderStatus(): void {
   const doc = history.doc;
-  const nextFloatingCount = history.floating.windows.length;
-  if (floatingOpen && lastFloatingWindowCount > 0 && nextFloatingCount === 0) {
-    closeFloatingOverlay();
-  }
-  lastFloatingWindowCount = nextFloatingCount;
   statusPanesEl.textContent = String(paneCount(doc));
   statusPipesEl.textContent = String(countPipes(doc));
   statusLayersEl.textContent = String(doc.layers.length);
-  const activeRoot = rootPipeOf(doc);
-  emptyHintEl.hidden = !activeRoot || activeRoot.children.length > 0;
+  syncEmptyHint(doc);
+  renderWindowDock(doc);
 
   const layer = activeLayerOf(doc);
   const pane = activePaneOf(doc);
@@ -3109,7 +2839,6 @@ function renderStatus(): void {
   applyDragPreviewButton();
   applyDragBackendButton();
   applyShellEditorButton();
-  applyFloatingButtonState();
   refreshPopoutActionButton();
   applyPresentationButton();
 
@@ -3224,7 +2953,6 @@ function flushSave(): void {
   }
   try {
     window.localStorage.setItem(STORAGE_KEY, serialize(docForStorage()));
-    saveFloatingDoc(history.floating);
   } catch {
     // Storage can be disabled or full; the demo keeps working in memory.
   }
@@ -3299,10 +3027,9 @@ function toggleHelp(): void {
     helpReturnFocus = null;
     // Restoring focus into a stale background pane would fire focusin and
     // change the active pane just by closing Help; fall back to the document's
-    // active pane. Floating panes keep their own real focus target.
+    // active pane.
     const returnPaneEl = returnFocus?.closest<HTMLElement>(".nl-pane");
-    const returnPane =
-      returnPaneEl && !isInsideFloating(returnPaneEl) ? returnPaneEl.dataset.paneId : undefined;
+    const returnPane = returnPaneEl ? returnPaneEl.dataset.paneId : undefined;
     if (
       returnFocus?.isConnected &&
       returnFocus !== document.body &&
@@ -3652,10 +3379,50 @@ const demoHooks = createDemoPaneHooks({
   closePane: (paneId) => {
     commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
   },
+  windowLayerAction: (action, layerId) => handleWindowLayerAction(action, layerId),
   paneTypeLabel: (kind) => tx(`demo.panes.kinds.${kind}.label`, kind),
 });
 
 // --- mount ----------------------------------------------------------------
+
+layersPanel = createLayersPanel({
+  container: layersEl,
+  list: layerListEl,
+  host: {
+    getDoc: () => history.doc,
+    getGeometry: () => (handle ? handle.layout.geometry : null),
+    getViewport: () =>
+      handle
+        ? {
+            width: handle.layout.options.viewportWidth,
+            height: handle.layout.options.viewportHeight,
+          }
+        : { width: 1280, height: 720 },
+    getLayerElement: (layerId) => handle?.dom.getLayerElement(layerId) ?? null,
+    t: (key, params) => t(key, params),
+    commit: (label, commands) => commit(label, commands),
+    activateLayer: (layerId) => focusLayer(layerId, { keepPanelFocus: true }),
+    revealLayer: (layerId) => {
+      handle?.controls.revealLayer(layerId);
+    },
+    fitCamera: () => {
+      handle?.controls.fitCamera();
+    },
+    focusActivePane: () => focusActivePane(),
+    notify: (message, kind) => notify(message, kind),
+    surfaceInfo: (layerId) => {
+      const record = surfaces.get(layerId);
+      if (!record) return { open: false, kindLabel: null };
+      const open = record.surface ? !record.surface.closed : true;
+      return { open, kindLabel: popoutKindLabel(record.kind) };
+    },
+    onOpenChange: (open) => {
+      layersButton?.classList.toggle("is-on", open);
+      layersButton?.setAttribute("aria-pressed", String(open));
+      layersButton?.setAttribute("aria-expanded", String(open));
+    },
+  },
+});
 
 buildToolbar();
 refreshI18nChrome();
@@ -3672,6 +3439,7 @@ handle = mountLayout(layoutEl, {
   // (Keys panel); disable the adapter's built-in default on the main window.
   interaction: {
     ...INTERACTION,
+    modifierKey: modifierPreference,
     exclusiveShortcut: null,
     nativeDrag: { onExternalDrop: handleExternalBranchDrop },
   },
@@ -3767,8 +3535,10 @@ handle = mountLayout(layoutEl, {
         toggleLayersPanel,
       );
       layersButton = layersBtn;
-      layersBtn.classList.toggle("is-on", !layersEl.hidden);
-      layersBtn.setAttribute("aria-pressed", String(!layersEl.hidden));
+      const layersOpen = layersPanel?.isOpen() ?? false;
+      layersBtn.classList.toggle("is-on", layersOpen);
+      layersBtn.setAttribute("aria-pressed", String(layersOpen));
+      layersBtn.setAttribute("aria-expanded", String(layersOpen));
       void pipe;
       return () => {
         if (layersButton === layersBtn) layersButton = null;
@@ -3778,63 +3548,47 @@ handle = mountLayout(layoutEl, {
   },
 });
 
-floatingArbiter = createFloatingFocusArbiter({
-  setLayoutInputExclusive(enabled) {
-    floatingInputExclusive = enabled;
-    applyInputExclusive();
-  },
-});
-const onLayoutOwnershipStart = (event: Event): void => {
-  if (!floatingOpen || syncingDom || isInsideFloating(event.target)) return;
-  if (history.floating.focusedId !== null || floatingArbiter?.surface === "floating") {
-    blurFloatingForLayout();
-  }
-};
-handle.element.addEventListener("pointerdown", onLayoutOwnershipStart, true);
-handle.element.addEventListener("focusin", onLayoutOwnershipStart, true);
+applyModifierPreference();
 
 handle.layout.onUpdate(() => {
   emitHistoryEvent();
   refreshPopoutActionButton();
+  layersPanel?.sync();
 });
 applyDragPreviewButton();
 applyDragBackendButton();
 applyShellEditorButton();
 
-// Host layers panel lives at the top of the niri layout root (above every layer)
-// rather than as a sibling overlay outside the renderer.
-layoutEl.appendChild(layersEl);
-
-// NO PANES: clicking empty layout space adds a pane immediately.
+// NO PANES: clicking empty workbench space adds a pane immediately. The
+// layers panel stays a #stage HUD sibling (never appended into #layout).
 layoutEl.addEventListener("click", (event) => {
   if (presentationMode === "document") return;
   if (event.defaultPrevented || event.button !== 0) return;
-  const doc = history.doc;
-  const layer = activeLayerOf(doc);
-  const root = layer ? getPipe(doc, layer.rootId) : null;
-  if (!root || root.children.length > 0) return;
   const target = event.target;
   if (
     target instanceof Element &&
     target.closest(
-      "#layers, .nl-pipe-settings, [data-settings-tab], [data-settings-action], .nl-pipe-strip-add, .nl-pipe-strip-tab, button, a, input, select, textarea, [contenteditable], [data-no-drag]",
+      ".nl-pipe-settings, [data-settings-tab], [data-settings-action], .nl-pipe-strip-add, .nl-pipe-strip-tab, button, a, input, select, textarea, [contenteditable], [data-no-drag], .nl-layer.is-window",
     )
   ) {
     return;
   }
+  const doc = history.doc;
+  const active = activeLayerOf(doc);
+  // Prefer the active non-window layer's empty root (e.g. a freshly created
+  // canvas layer); when a window layer is active, fall back to the workbench
+  // empty state whose hint is mounted inside that layer.
+  const layer =
+    active && resolveLayerWindow(active) === null && active.detached !== true && isLayerLive(active)
+      ? active
+      : workbenchLayerOf(doc);
+  if (!layer || !isLayerLive(layer)) return;
+  const root = getPipe(doc, layer.rootId);
+  if (!root || root.children.length > 0) return;
   event.preventDefault();
   handle.overlays.openPipeSettings(null);
-  addPane();
+  insertNewPane({ targetPipeId: root.id });
 });
-
-layerListEl.addEventListener("click", (event) => {
-  const target = event.target;
-  if (!(target instanceof Element)) return;
-  const row = target.closest<HTMLElement>(".layer-row");
-  if (!row?.dataset.layerId) return;
-  focusLayer(row.dataset.layerId);
-});
-overlayToggleEl.addEventListener("click", toggleOverlay);
 
 layoutEl.addEventListener(
   "scroll",
@@ -3886,11 +3640,13 @@ function renderShortcutsPanel(slot: HTMLElement): () => void {
   slot.replaceChildren(wrap);
   shortcutsListEl = list;
   shortcutsSearchEl = search;
+  modifierSelectEl = null;
   recordingShortcut = null;
   const onSearch = (): void => renderShortcuts();
   const onReset = (): void => {
     recordingShortcut = null;
     shortcuts.reset();
+    setModifierPreference(DEFAULT_MODIFIER);
     renderShortcuts();
   };
   search.addEventListener("focus", () => {
@@ -3904,6 +3660,7 @@ function renderShortcutsPanel(slot: HTMLElement): () => void {
   return () => {
     if (shortcutsListEl === list) shortcutsListEl = null;
     if (shortcutsSearchEl === search) shortcutsSearchEl = null;
+    if (modifierSelectEl && list.contains(modifierSelectEl)) modifierSelectEl = null;
     recordingShortcut = null;
   };
 }
@@ -3942,11 +3699,74 @@ function localizedShortcut(record: { id: string; title: string; category: string
   return { title, category: actionCategory(action), hint: actionHint(action) };
 }
 
+function modifierRowMatches(query: string): boolean {
+  if (!query) return true;
+  const optionText = MODIFIER_OPTIONS.map((optionValue) =>
+    t(`demo.shortcuts.modifier.options.${optionValue.toLowerCase()}`),
+  ).join(" ");
+  return [
+    t("demo.shortcuts.modifier.category"),
+    t("demo.shortcuts.modifier.label"),
+    t("demo.shortcuts.modifier.hint"),
+    optionText,
+  ]
+    .join(" ")
+    .toLowerCase()
+    .includes(query);
+}
+
+function renderModifierRow(): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "shortcut-row";
+  row.dataset.shortcutId = "modifier";
+  row.dataset.modifierRow = "true";
+  const command = document.createElement("div");
+  command.className = "shortcut-command";
+  const category = document.createElement("span");
+  category.className = "shortcut-category";
+  category.textContent = t("demo.shortcuts.modifier.category");
+  const title = document.createElement("span");
+  title.className = "shortcut-title";
+  title.textContent = t("demo.shortcuts.modifier.label");
+  const hint = document.createElement("span");
+  hint.className = "shortcut-hint";
+  hint.textContent = t("demo.shortcuts.modifier.hint");
+  hint.title = t("demo.shortcuts.modifier.hint");
+  command.append(category, title, hint);
+
+  const keysWrap = document.createElement("div");
+  keysWrap.className = "shortcut-keys";
+  const select = document.createElement("select");
+  select.id = "modifier-preference-select";
+  select.className = "shortcut-key-btn shortcut-modifier-select";
+  select.dataset.modifierPreference = modifierPreference;
+  select.setAttribute("aria-label", t("demo.shortcuts.modifier.ariaLabel"));
+  for (const optionValue of MODIFIER_OPTIONS) {
+    const option = document.createElement("option");
+    option.value = optionValue;
+    option.textContent = t(`demo.shortcuts.modifier.options.${optionValue.toLowerCase()}`);
+    select.appendChild(option);
+  }
+  select.value = modifierPreference;
+  select.addEventListener("change", () => {
+    if (!isModifierOption(select.value)) {
+      select.value = modifierPreference;
+      return;
+    }
+    setModifierPreference(select.value);
+  });
+  modifierSelectEl = select;
+  keysWrap.appendChild(select);
+  row.append(command, keysWrap);
+  return row;
+}
+
 function renderShortcuts(): void {
   if (!shortcutsListEl || !shortcutsSearchEl) return;
   const query = shortcutsSearchEl.value.trim().toLowerCase();
   const conflictMap = new Map<string, string[]>();
   for (const conflict of shortcuts.conflicts()) conflictMap.set(conflict.combo, conflict.actionIds);
+  const showModifier = modifierRowMatches(query);
   const records = shortcuts.all().filter((record) => {
     if (recordingShortcut && record.id === recordingShortcut) return true;
     if (!query) return true;
@@ -3956,10 +3776,12 @@ function renderShortcuts(): void {
       .includes(query);
   });
   shortcutsListEl.replaceChildren();
-  if (records.length === 0) {
+  modifierSelectEl = null;
+  if (!showModifier && records.length === 0) {
     shortcutsListEl.appendChild(div("shortcut-empty", t("demo.shortcuts.empty")));
     return;
   }
+  if (showModifier) shortcutsListEl.appendChild(renderModifierRow());
   for (const record of records) {
     const localized = localizedShortcut(record);
     const row = document.createElement("div");
@@ -4070,13 +3892,16 @@ window.addEventListener(
   (event) => {
     if (presentationMode === "document") return;
     if (isTypingTarget(event.target)) return;
+    const fromLayersPanel =
+      event.target instanceof Element && Boolean(event.target.closest("#layers"));
     const actionId = shortcuts.match(event);
     if (!actionId) return;
+    if (fromLayersPanel && actionId !== "layers") return;
     const action = actionById.get(actionId);
     if (!action) return;
     const route = routeShortcutAction({
       actionId,
-      surface: currentFocusSurface(event.target),
+      surface: "layout",
       helpOpen: !helpEl.hidden,
       explicitExclusive: explicitExclusiveActive(),
       layoutPriority: layoutPriorityActive(),
@@ -4088,23 +3913,10 @@ window.addEventListener(
       }
       return;
     }
-    if (route.kind === "run") {
-      if (action.enabled && !action.enabled()) return;
-      event.preventDefault();
-      event.stopPropagation();
-      action.run();
-      return;
-    }
-    if (route.kind === "close-floating") {
-      const windowId = currentFloatingWindowId(event.target);
-      if (!closeFloatingWindowById(windowId)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
+    if (action.enabled && !action.enabled()) return;
     event.preventDefault();
     event.stopPropagation();
-    toggleFloatingNode(undefined, { floatingFocus: route.floatingOnly });
+    action.run();
   },
   true,
 );
@@ -4117,10 +3929,6 @@ window.addEventListener("keydown", (event) => {
       event.preventDefault();
       return;
     }
-    // Floating windows own Escape via overlay stopPropagation when focus is
-    // inside; if focus moved outside while a floating window still owns the
-    // surface, never pierce through to background settings/focus.
-    if (currentFocusSurface(event.target) === "floating") return;
     if (handle && handle.overlays.pipeSettings !== null) {
       // Escape still exits an open settings panel from the layout itself (the
       // layout keymap handles that above priority), but the global fallback
@@ -4151,8 +3959,6 @@ declare global {
       handle: LayoutHandle;
       history: DemoHistory;
       doc(): LayoutDoc;
-      floating(): FloatingDoc;
-      floatingOpen(): boolean;
       serialize(): string;
       layoutJson(): string;
       runAction(id: string): boolean;
@@ -4173,8 +3979,6 @@ window.__niriDemo = {
   handle,
   history,
   doc: () => history.doc,
-  floating: () => history.floating,
-  floatingOpen: () => floatingOpen,
   serialize: () => exportJson(),
   layoutJson: () => serialize(docForStorage()),
   runAction: (id: string) => {
@@ -4199,7 +4003,7 @@ window.__niriDemo = {
     if (mode !== "layout" && mode !== "document") return;
     setPresentationMode(mode, { notify: false });
   },
-};
+} as unknown as Window["__niriDemo"];
 
 // --- first paint ----------------------------------------------------------
 

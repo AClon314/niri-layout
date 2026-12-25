@@ -262,7 +262,13 @@ export function planBranchRestore(
     ? carrierRoot.children.filter((id) => Boolean(doc.nodes[id]))
     : [];
 
-  const liveFallback = activeLayer(doc) ?? doc.layers.find((layer) => isLayerLive(layer)) ?? null;
+  // Never pick the carrier being restored as its own fallback destination
+  // (e.g. a reloaded window layer is active, then docked without origin).
+  const active = activeLayer(doc);
+  const liveFallback =
+    (active && active.id !== carrierLayerId ? active : null) ??
+    [...doc.layers].reverse().find((layer) => layer.id !== carrierLayerId && isLayerLive(layer)) ??
+    null;
   let destLayer: Layer | null;
   if (origin) {
     const sourceLayer = getLayer(doc, origin.sourceLayerId);

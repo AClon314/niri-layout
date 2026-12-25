@@ -12,7 +12,7 @@ import type {
   PipeSettingsHostContext,
 } from "./mount-options.ts";
 import type { LayoutI18n } from "./i18n.ts";
-import type { InteractionConfig } from "./pointer.ts";
+import { DEFAULT_MODIFIER_KEY, type InteractionConfig } from "./pointer.ts";
 import type { DensityMode, ThemeMode } from "./styles.ts";
 
 /** Flattened internal view of the namespaced `MountOptions`. */
@@ -76,6 +76,17 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
   const registryHooks = registry?.hooks();
   const paneTypes: MountHooks["paneTypes"] =
     hooks.paneTypes ?? (registry ? () => registry.options() : undefined);
+  const rawInteraction = input.interaction;
+  const interactive: InteractionConfig | false =
+    rawInteraction === false
+      ? false
+      : {
+          ...(rawInteraction ?? {}),
+          modifierKey:
+            rawInteraction?.modifierKey === undefined
+              ? DEFAULT_MODIFIER_KEY
+              : rawInteraction.modifierKey,
+        };
   return {
     doc: input.doc,
     options: { ...(geometry.options ?? {}) },
@@ -87,7 +98,7 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
     cameraDuration: camera.duration,
     cameraEasing: camera.easing,
     cameraCenter: camera.center ?? "off",
-    interactive: input.interaction ?? {},
+    interactive,
     i18n: appearance.i18n,
     className: appearance.className,
     theme: appearance.theme ?? "auto",

@@ -20,7 +20,7 @@ async function openRootSettings(page: Page) {
   return settings;
 }
 
-test("root settings is an embedded vertical tabs pipe (tabs / keys / import json) and hosts Layers inside the layout", async ({
+test("root settings is an embedded vertical tabs pipe (tabs / keys / import json) and hosts the Layers stage HUD", async ({
   page,
 }) => {
   await open(page);
@@ -159,14 +159,21 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   await expect(layers).toBeVisible();
   expect(await page.evaluate(() => {
     const panel = document.querySelector("#layers") as HTMLElement;
-    const root = document.querySelector(".nl-root") as HTMLElement;
+    const stage = document.querySelector("#stage") as HTMLElement;
     const layer = document.querySelector(".nl-layer") as HTMLElement;
     return {
-      insideRoot: panel.parentElement === root,
+      parentIsStage: panel.parentElement === stage,
+      insideRoot: panel.closest(".nl-root") !== null,
+      insideLayout: panel.closest("#layout") !== null,
       panelZ: Number(getComputedStyle(panel).zIndex),
       layerZ: Number(getComputedStyle(layer).zIndex),
     };
-  })).toMatchObject({ insideRoot: true, panelZ: expect.any(Number) });
+  })).toMatchObject({
+    parentIsStage: true,
+    insideRoot: false,
+    insideLayout: false,
+    panelZ: expect.any(Number),
+  });
   expect(await page.evaluate(() => {
     const panel = Number(getComputedStyle(document.querySelector("#layers") as HTMLElement).zIndex);
     const layer = Number(getComputedStyle(document.querySelector(".nl-layer") as HTMLElement).zIndex);
@@ -2008,10 +2015,11 @@ test("global timing fields: detectors sync values and govern double-click and lo
   const splitter = (await page.locator('.nl-pipe[data-node-id="pipe-source"] .nl-splitter').first().boundingBox())!;
   await page.mouse.move(splitter.x + splitter.width / 2, splitter.y + splitter.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(240);
+  await page.waitForTimeout(320);
   await page.mouse.up();
-  await page.waitForTimeout(160);
-  expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("resize");
+  await expect
+    .poll(() => page.evaluate(() => window.__niriDemo.doc().resizeMode))
+    .toBe("resize");
 });
 
 

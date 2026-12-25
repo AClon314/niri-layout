@@ -28,6 +28,7 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   }
   await expect(page.locator('#actions button[data-action="undo"]')).toHaveText("↶");
   await expect(page.locator('#actions button[data-action="redo"]')).toHaveText("↷");
+  await expect(page.locator('#actions button[data-action="floating-windows"]')).toHaveCount(0);
   // Toolbar is one horizontally scrollable row, grouped with current-state
   // indicators first and scenario/lang/copy/popout later.
   const toolbarLayout = await page.evaluate(() => {
@@ -53,7 +54,6 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
     "state",
     "layout",
     "context",
-    "floating",
     "popout",
     "presentation",
   ]);
@@ -83,12 +83,10 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBeNull();
 });
 
-test("drag preview updates existing and newly mounted floating mini layouts", async ({ page }) => {
+test("drag preview updates existing and newly mounted window layers within the same root", async ({ page }) => {
   await open(page);
-  // open() swaps the UA to desktop for CodeMirror keys after the main mount
-  // selected its mobile pointer backend. Newly mounted floating mini layouts
-  // re-resolve environment defaults, so pin the document dragBackend field to
-  // pointer to exercise the pointer drag preview in both mounts.
+  // Pin the doc dragBackend field to pointer to exercise the pointer drag
+  // preview in the main root and its window layers.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({ type: "set-drag-backend", mode: "pointer" }, "test-pointer");
@@ -96,7 +94,9 @@ test("drag preview updates existing and newly mounted floating mini layouts", as
   });
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
   await page.keyboard.press("Alt+v");
-  await expect(page.locator(".nl-floating-window")).toHaveCount(1);
+  const windowLayers = page.locator('.nl-layer[data-layer-window="true"]');
+  await expect(windowLayers).toHaveCount(1);
+  await expect(page.locator(".nl-root")).toHaveCount(1);
 
   const dragGhostIsElement = async (box: { x: number; y: number; width: number; height: number }) => {
     await page.mouse.move(box.x + 20, box.y + box.height / 2);
@@ -112,25 +112,49 @@ test("drag preview updates existing and newly mounted floating mini layouts", as
   };
 
   const firstHeader = page
-    .locator('.nl-floating-window .nl-floating-body .nl-pane[data-pane-id="graph"] .nl-pane-header')
+    .locator('.nl-layer[data-layer-window="true"] .nl-pane[data-pane-id="graph"] .nl-pane-header')
     .first();
   const firstBox = (await firstHeader.boundingBox())!;
+  expect(
+    await firstHeader.evaluate((header) => {
+      const root = document.querySelector(".nl-root")!;
+      const win = header.closest<HTMLElement>(".nl-layer[data-layer-window='true']")!;
+      return {
+        sameRoot: header.closest(".nl-root") === root,
+        nestedRoots: win.querySelectorAll(".nl-root").length,
+        rootBackend: root.getAttribute("data-drag-backend"),
+      };
+    }),
+  ).toEqual({ sameRoot: true, nestedRoots: 0, rootBackend: "pointer" });
   expect(await dragGhostIsElement(firstBox)).toBe(false);
 
   await page.evaluate(() => window.__niriDemo.runAction("drag-preview"));
   await expect(page.locator('#actions button[data-action="drag-preview"]')).toHaveText("Drag: whole DOM");
   expect(await dragGhostIsElement(firstBox)).toBe(true);
 
-  // A floating mini layout mounted after the toggle reads the current preview
-  // from doc.ui through its filtered layout slice.
+  // A second window layer mounted after the toggle reads the current preview
+  // from the same doc/root (no separate mini mount or nested .nl-root).
   expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
-  const secondWindow = page.locator(".nl-floating-window").filter({
+  await expect(windowLayers).toHaveCount(2);
+  await expect(page.locator(".nl-root")).toHaveCount(1);
+  const secondWindow = page.locator('.nl-layer[data-layer-window="true"]').filter({
     has: page.locator('.nl-pane[data-pane-id="source"]'),
   });
+  await expect(secondWindow).toHaveCount(1);
   const secondHeader = secondWindow
-    .locator('.nl-floating-body .nl-pane[data-pane-id="source"] .nl-pane-header')
+    .locator('.nl-pane[data-pane-id="source"] .nl-pane-header')
     .first();
   const secondBox = (await secondHeader.boundingBox())!;
+  expect(
+    await secondHeader.evaluate((header) => {
+      const root = document.querySelector(".nl-root")!;
+      return {
+        sameRoot: header.closest(".nl-root") === root,
+        nestedRoots: document.querySelectorAll(".nl-root .nl-root").length,
+        windowCount: document.querySelectorAll(".nl-layer[data-layer-window='true']").length,
+      };
+    }),
+  ).toEqual({ sameRoot: true, nestedRoots: 0, windowCount: 2 });
   expect(await dragGhostIsElement(secondBox)).toBe(true);
 });
 

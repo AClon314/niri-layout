@@ -1,5 +1,6 @@
 import type {
   CommandBounds,
+  Layer,
   LayerId,
   LayoutCommand,
   LayoutDoc,
@@ -38,6 +39,10 @@ export interface PaneParts {
 export interface PaneRenderContext {
   paneId: PaneId;
   pane: Pane;
+  /** Owning layer id (looked up from the current document). */
+  layerId: LayerId;
+  /** Owning layer snapshot (window state/name/opacity/world, …). */
+  layer: Layer;
   root: HTMLElement;
   titleText: HTMLElement;
   titleSlot: HTMLElement;

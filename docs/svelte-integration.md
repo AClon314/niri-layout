@@ -89,7 +89,9 @@
 ```
 
 `MountOptions` 是命名空间结构（`geometry` / `camera` / `appearance` / `interaction` / `hooks` / `callbacks`）；
+`interaction.modifierKey` 可配置 Mod+ 指针手势的单键修饰键（默认 `"Alt"`，`null` 禁用；单键 `"Alt" | "Control" | "Meta"`，运行时用 `controls.setModifierKey` 更新）。
 `LayoutHandle` 是 `{ element, layout, dom, controls, overlays, destroy }`。容器需要明确高度。
+`controls` 提供无限画布 runtime 相机 API：`getCamera` / `setCamera` / `panCamera` / `fitCamera` / `revealLayer` / `getCanvasBounds`（相机不进文档/undo；doc 更新或 resize 自动重新 clamp；`getCamera()`/`getCanvasBounds()` 返回副本）；另有 `modifierKey`/`setModifierKey` 以及既有 dragBackend/presentation/theme/density/inputExclusive 等控制。
 
 ## Pane 类型与 Svelte 实例
 
@@ -125,6 +127,9 @@ const registry = createPaneTypeRegistry(definitions, { fallback: "graph" });
   不会调用 `graph` 的定义；`fallback: "graph"` 会解析未知 `paneType` 到 `graph` 定义。
 - `exclusive: true | ((pane) => boolean)` 会进入 `handle.controls.isPaneExclusive(paneId)`，
   并由 DOM 适配器统一处理输入让键。
+- `renderPane` / `renderPaneTitle` / `renderPaneActions` 的 `context` 提供 `layerId` 与所属 `layer` 快照
+  （含可选 `window`/`world`），可据此渲染窗口图层标题栏控制；窗口标题栏按钮通常通过 `set-layer-window-state`
+  与 `set-layer-window` 命令修改文档。pane 或所属层 `id`/`name`/窗口状态变化时 pane chrome/actions 会重建。
 
 ## 焦点、更新、销毁
 
@@ -141,7 +146,7 @@ const registry = createPaneTypeRegistry(definitions, { fallback: "graph" });
 
 ## JSON 持久化
 
-`LayoutDoc` 是唯一布局真源；`doc.ui` 可保存白名单 UI 偏好（theme/density/dragPreview/shellEditor/flush/fullPage），相机滚动、settings 打开状态、presentation/打印预览、快捷键覆盖、Svelte 实例不进文档。
+`LayoutDoc` 是唯一布局真源；`doc.ui` 可保存白名单 UI 偏好（theme/density/dragPreview/shellEditor/flush/fullPage），Layer 的 `name`/`opacity`/`pointerEvents`/`world`/`window`（`{ width, height, state?: "minimized" | "maximized" }`，省略 `window` = 画布层）是可序列化图层字段并随文档往返；窗口图层的位置、尺寸、最小化/最大化与内部 pane 树都在这份文档里，不需要额外文档/API。相机滚动与无限画布相机、settings 打开状态、presentation/打印预览、快捷键覆盖与 Mod+ 修饰键偏好（host localStorage）、Svelte 实例不进文档；demo 的 JSON 导出在纯 `LayoutDoc` 外顶层附赠 `shortcuts`（全量 effective map）与 `modifierKey`，没有 `floating` 字段。`filterDocForLayer` 切片删除 `visible`/`detached`/`world`/`opacity`/`pointerEvents`/`window`，保留 `name`、其它全局字段与 `ui` 并强制 `ui.fullPage=false`。
 
 ```ts
 import { deserialize, repair, serialize, validate } from "@niri-layout/core";
@@ -168,12 +173,18 @@ handle?.layout.update(history.doc);
   `inputPriority` 通过命令 `{ type: "set-input-priority", inputPriority: { shortcuts, gestures } }` 修改，
   不是 pipe trait，也不能挂在节点上。
 - UI 偏好通过命令 `{ type: "set-ui-preferences", patch }` 修改；它是历史中立的（不产生 undo 步、不清空 redo），
-  撤销/重做保留当前 `ui`。`repair()` 会丢弃非法 `ui` 子字段。`filterDocForLayer` 保留其它全局字段与 `ui`，
-  但强制切片 `ui.fullPage=false`，避免嵌套/弹出挂载抢占顶层 popover；`controls.setPresentation("document")`
+  撤销/重做保留当前 `ui`。`repair()` 会丢弃非法 `ui` 子字段；Layer 字段也按当前 schema 校验/修复并省略默认值
+  （`name` 空、`opacity:1`、`pointerEvents:"auto"`、`world:(0,0)`、normal 窗口 `state`）。窗口命令
+  `set-layer-window { layerId, window: LayerWindow | null }` 与 `set-layer-window-state { layerId, state: "normal" | "minimized" | "maximized" }`
+  普通可撤销并受 interactive-live 不变量校验（最小化 active 自动回退；不能失去最后一个 interactive live 层）。
+  `filterDocForLayer` 删除 `visible`/`detached`/`world`/`opacity`/`pointerEvents`/`window`，
+  保留 `name`、其它全局字段与 `ui`，但强制切片 `ui.fullPage=false`，避免嵌套/弹出挂载抢占顶层 popover；`controls.setPresentation("document")`
   令布局根 `inert` 并暂停交互/native 拖拽，退出恢复原 inert 与交互（仅运行时，不写入文档）；
   `beforeprint`/`afterprint` 自动进入/恢复 document 投影，宿主可用 `callbacks.onPresentationChange(mode)` 同步自身 chrome。
-- demo 的导出格式是纯 `LayoutDoc`（含 `ui`）外加顶层 `floating`；没有顶层 `preferences` 信封。宿主导入时
-  自行解构 `floating` 并校验/修复布局部分，`floating` 是否合并进宿主自己的悬浮窗状态由宿主决定。
+- demo 的导出格式是纯 `LayoutDoc`（含 `ui`、`dragBackend` 与窗口图层）外加顶层 `shortcuts`、`modifierKey`；没有顶层 `preferences`
+  或 `floating` 信封。宿主导入时自行解构这些顶层字段并校验/修复布局部分（`shortcuts`/`modifierKey` 由 demo 应用，不进 LayoutDoc）；
+  旧顶层 `floating` 字段不迁移，会作为未知字段报错并忽略，窗口状态只从 `layers[*].window` 读取。刷新/导入时宿主可参照 demo 的 `reattachDetachedLayers`
+  把非 window detached 层收回主布局（窗口图层保持原样）。
 
 ## 验证记录与边界
 

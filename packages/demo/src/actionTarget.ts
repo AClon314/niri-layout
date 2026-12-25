@@ -9,13 +9,9 @@
  * - `input-exclusive` / `toggle-floating` remain available in exclusive and
  *   non-layout priority modes (the layout adapter's escape hatches);
  * - explicit runtime exclusive input and non-layout priority block ordinary
- *   actions;
- * - while a floating window owns focus, global host actions still run, close
- *   targets the focused floating window, and layout-bound actions are claimed
- *   without touching the background layout.
+ *   actions.
  */
-
-export type ActionSurface = "layout" | "floating";
+export type ActionSurface = "layout";
 
 export type ShortcutScope =
   | "global"
@@ -34,14 +30,13 @@ const ACTION_SCOPES: Readonly<Record<string, ShortcutScope>> = {
   "drag-preview": "global",
   "shell-editor": "global",
   layers: "global",
-  "floating-windows": "global",
   help: "global",
-  // Layout close-pane closes the active pane; floating closes the focused window.
+  // Layout close-pane closes the active pane.
   "close-pane": "close",
   // Escape hatches that stay available in exclusive / host-first modes.
   "input-exclusive": "exclusive",
   "toggle-floating": "toggle-floating",
-  // Layout-document actions never leak to the background while floating.
+  // Layout-document actions.
   "add-pane": "layout",
   "add-pipe": "layout",
   "close-pipe": "layout",
@@ -73,28 +68,20 @@ export interface ShortcutRouteContext {
 
 export type ShortcutRoute =
   | { kind: "run"; actionId: string }
-  | { kind: "close-floating" }
-  | { kind: "toggle-floating"; floatingOnly: boolean }
   | { kind: "skip"; claim: boolean };
 
 export function routeShortcutAction(context: ShortcutRouteContext): ShortcutRoute {
-  const { actionId, surface, helpOpen, explicitExclusive, layoutPriority } = context;
+  const { actionId, helpOpen, explicitExclusive, layoutPriority } = context;
   if (helpOpen) {
     return actionId === "help"
       ? { kind: "run", actionId }
       : { kind: "skip", claim: false };
   }
   const scope = actionScope(actionId);
-  if (scope === "exclusive") return { kind: "run", actionId };
-  if (scope === "toggle-floating") {
-    return { kind: "toggle-floating", floatingOnly: surface === "floating" };
+  if (scope === "exclusive" || scope === "toggle-floating") {
+    return { kind: "run", actionId };
   }
   if (explicitExclusive || !layoutPriority) return { kind: "skip", claim: false };
-  if (surface === "floating") {
-    if (scope === "global") return { kind: "run", actionId };
-    if (scope === "close") return { kind: "close-floating" };
-    return { kind: "skip", claim: true };
-  }
   return { kind: "run", actionId };
 }
 

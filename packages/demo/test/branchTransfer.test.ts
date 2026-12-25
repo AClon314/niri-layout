@@ -9,7 +9,6 @@ import {
   type LayoutDoc,
   type Pipe,
 } from "@niri-layout/core";
-import { createFloatingDoc } from "@niri-layout/floating";
 import {
   planActiveRootBranchDetach,
   planBranchDetach,
@@ -19,6 +18,7 @@ import {
   type BranchOrigin,
 } from "../src/branchTransfer.ts";
 import { createDemoHistory } from "../src/demoHistory.ts";
+import { withWindowLayerPlacement } from "../src/windowLayer.ts";
 
 function apply(doc: LayoutDoc, commands: readonly LayoutCommand[]): LayoutDoc {
   const result = applyCommands(doc, commands);
@@ -463,7 +463,7 @@ describe("branch transfer plans", () => {
     expect(resolvePipeTraits(detached, "c2-root").autoCloseEmpty).toBe(false);
   });
 
-  test("combined history records float and dock as single undo steps", () => {
+  test("window-layer float and dock are single undo steps in one LayoutDoc history", () => {
     const doc = createLayout({
       layers: [
         {
@@ -481,51 +481,46 @@ describe("branch transfer plans", () => {
         },
       ],
     });
-    const plan = planBranchDetach(doc, "p", floatingCarrier)!;
-    const window = {
-      id: "w1",
-      title: "p",
-      paneRef: { layerId: "carrier" },
-      bounds: { x: 0, y: 0, width: 240, height: 180 },
-    };
-    const history = createDemoHistory(doc, createFloatingDoc());
+    const plan = planBranchDetach(doc, "p", {
+      layerId: "carrier",
+      rootId: "carrier-root",
+      label: "floating",
+    })!;
+    const commands = withWindowLayerPlacement(
+      plan.commands,
+      { x: 24, y: 36, width: 240, height: 180 },
+      { x: 100, y: 50 },
+    );
+    const history = createDemoHistory(doc);
 
-    expect(
-      history.applyCombined(plan.commands, [{ type: "add-window", window }], "float p"),
-    ).toBe(true);
+    expect(history.applyBatch(commands, "float p")).toBe(true);
     expect(history.entries.length).toBe(1);
-    expect(history.floating.windows.map((item) => item.id)).toEqual(["w1"]);
-    expect(history.doc.layers.some((layer) => layer.id === "carrier" && layer.detached)).toBe(true);
+    const carrier = getLayer(history.doc, "carrier");
+    expect(carrier?.window).toEqual({ width: 240, height: 180 });
+    expect(carrier?.world).toEqual({ x: 124, y: 86 });
+    expect(carrier?.detached).toBeUndefined();
+    expect(history.doc.layers.some((layer) => layer.id === "carrier")).toBe(true);
 
     expect(history.undo()).toBe(true);
     expect(history.doc).toBe(doc);
-    expect(history.floating.windows).toEqual([]);
+    expect(getLayer(history.doc, "carrier")).toBeNull();
     expect(history.redo()).toBe(true);
-    expect(history.doc.layers.some((layer) => layer.id === "carrier")).toBe(true);
+    expect(getLayer(history.doc, "carrier")?.window).toEqual({ width: 240, height: 180 });
 
-    const dockCommands = planBranchRestore(history.doc, plan.origin);
-    expect(
-      history.applyCombined(
-        dockCommands,
-        [
-          { type: "remove-window", windowId: "w1" },
-          { type: "blur-window" },
-        ],
-        "dock p",
-      ),
-    ).toBe(true);
+    const dockCommands = planBranchRestore(history.doc, plan.origin, {
+      carrierLayerId: "carrier",
+      fallbackToLiveLayer: true,
+    });
+    expect(history.applyBatch(dockCommands, "dock p")).toBe(true);
     expect(history.entries.length).toBe(2);
-    expect(history.floating.windows).toEqual([]);
     expect(getLayer(history.doc, "carrier")).toBeNull();
     expect((history.doc.nodes.root as Pipe).children).toEqual(["p", "tail"]);
     expect(history.doc.nodes.p).toMatchObject({ size: 300 });
 
     expect(history.undo()).toBe(true);
-    expect(history.floating.windows.map((item) => item.id)).toEqual(["w1"]);
-    expect(getLayer(history.doc, "carrier")).not.toBeNull();
+    expect(getLayer(history.doc, "carrier")?.window).toEqual({ width: 240, height: 180 });
     expect(history.undo()).toBe(true);
     expect(history.doc).toBe(doc);
-    expect(history.floating.windows).toEqual([]);
     expect(history.redo()).toBe(true);
     expect(history.redo()).toBe(true);
     expect(getLayer(history.doc, "carrier")).toBeNull();
@@ -564,7 +559,7 @@ describe("branch transfer plans", () => {
     expect((snapshot.nodes.root as Pipe).children).toEqual(["p", "tail"]);
     expect(snapshot.nodes.p).toMatchObject({ size: 300 });
 
-    const history = createDemoHistory(popped, createFloatingDoc());
+    const history = createDemoHistory(popped);
     expect(history.applyBatch(restore, "pop-out · restore")).toBe(true);
     expect(history.entries.length).toBe(1);
     expect(getLayer(history.doc, "popout")).toBeNull();
@@ -574,7 +569,7 @@ describe("branch transfer plans", () => {
     expect(getLayer(history.doc, "popout")).toBeNull();
   });
 
-  test("carrier-keyed origins keep interleaved float/dock undo distinct when window ids repeat", () => {
+  test("carrier-keyed origins keep interleaved float/dock undo distinct when ids repeat", () => {
     const doc = createLayout({
       layers: [
         {
@@ -592,63 +587,47 @@ describe("branch transfer plans", () => {
         },
       ],
     });
-    const history = createDemoHistory(doc, createFloatingDoc());
+    const history = createDemoHistory(doc);
     const origins = new Map<string, BranchOrigin>();
-    const floatPane = (paneId: string, carrierId: string, windowId: string): void => {
+    const floatPane = (paneId: string, carrierId: string): void => {
       const plan = planBranchDetach(history.doc, paneId, {
         layerId: carrierId,
         rootId: `${carrierId}-root`,
         label: "floating",
-        detached: true,
       })!;
       origins.set(carrierId, plan.origin);
-      expect(
-        history.applyCombined(
-          plan.commands,
-          [
-            {
-              type: "add-window",
-              window: {
-                id: windowId,
-                title: paneId,
-                paneRef: { layerId: carrierId },
-                bounds: { x: 0, y: 0, width: 200, height: 150 },
-              },
-            },
-          ],
-          `float ${paneId}`,
-        ),
-      ).toBe(true);
+      const commands = withWindowLayerPlacement(
+        plan.commands,
+        { x: 0, y: 0, width: 200, height: 150 },
+        { x: 0, y: 0 },
+      );
+      expect(history.applyBatch(commands, `float ${paneId}`)).toBe(true);
     };
-    const dockWindow = (windowId: string, carrierId: string): void => {
+    const dockWindow = (carrierId: string): void => {
       expect(
-        history.applyCombined(
+        history.applyBatch(
           planBranchRestore(history.doc, origins.get(carrierId), {
             carrierLayerId: carrierId,
             fallbackToLiveLayer: true,
           }),
-          [
-            { type: "remove-window", windowId },
-            { type: "blur-window" },
-          ],
-          `dock ${windowId}`,
+          `dock ${carrierId}`,
         ),
       ).toBe(true);
     };
 
-    // A floats/docks, then B reuses both the window id and numbering slot.
-    floatPane("a", "float-layer-1", "float-1");
-    dockWindow("float-1", "float-layer-1");
-    floatPane("b", "float-layer-2", "float-1");
-    dockWindow("float-1", "float-layer-2");
+    // A floats/docks, then B reuses the same numbering slot.
+    floatPane("a", "float-layer-1");
+    dockWindow("float-layer-1");
+    floatPane("b", "float-layer-2");
+    dockWindow("float-layer-2");
 
     // Undo back to A's floating state; its origin must still be A's, not B's.
     expect(history.undo()).toBe(true);
     expect(history.undo()).toBe(true);
     expect(history.undo()).toBe(true);
-    const window = history.floating.windows[0]!;
-    expect(window.id).toBe("float-1");
-    expect(window.paneRef?.layerId).toBe("float-layer-1");
+    const carrier = getLayer(history.doc, "float-layer-1");
+    expect(carrier?.window).toEqual({ width: 200, height: 150 });
+    expect(carrier?.activePaneId).toBe("a");
     const restoreA = planBranchRestore(history.doc, origins.get("float-layer-1"), {
       carrierLayerId: "float-layer-1",
       fallbackToLiveLayer: true,

@@ -65,6 +65,7 @@ const NIGHT_THEME = `
   --_nl-resize-border-mix: 72%;
   --_nl-group-l: 0.76;
   --_nl-group-c: 0.145;
+  --layout-window-shadow: 0 12px 36px color-mix(in oklab, oklch(0 0 0) 62%, transparent), 0 2px 8px color-mix(in oklab, oklch(0 0 0) 45%, transparent);
 `;
 
 const WARM_THEME = `
@@ -149,7 +150,6 @@ ${root} {
 }
 ${root} > .nl-background,
 ${root} > .nl-live-region,
-${root} .nl-floating-root,
 ${root} .nl-splitter,
 ${root} .nl-pipe-settings,
 ${root} .nl-settings-panel,
@@ -157,17 +157,44 @@ ${root} .nl-settings-detector,
 ${root} .nl-drop-indicator,
 ${root} .nl-drop-line,
 ${root} .nl-dnd-shield,
+${root} .nl-mod-shield,
 ${root} .nl-popout-hint,
 ${root} .nl-pipe-strip-add,
+${root} .nl-window-resize,
 ${root} .nl-pane-header-actions,
 ${root} .nl-pane-header-tail,
 ${root} .nl-pane-title-slot {
   display: none !important;
 }
+${root} .nl-canvas,
+${root} .nl-layer,
+${root} .nl-layer.is-active {
+  pointer-events: none !important;
+}
+${root} .nl-canvas {
+  display: block !important;
+  position: static !important;
+  inset: auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  contain: none !important;
+  transform: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
 ${root} .nl-layer {
   display: none !important;
   position: static !important;
   inset: auto !important;
+  left: auto !important;
+  top: auto !important;
   width: auto !important;
   height: auto !important;
   min-width: 0 !important;
@@ -184,10 +211,21 @@ ${root} .nl-layer {
   opacity: 1 !important;
   visibility: visible !important;
 }
-${root} .nl-layer.is-active:not([data-layer-hidden="true"]) {
+${root} .nl-layer[data-layer-window="true"],
+${root} .nl-layer.is-window {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  contain: none !important;
+  cursor: auto !important;
+}
+${root} .nl-layer.is-active:not([data-layer-hidden="true"]):not([data-layer-minimized="true"]) {
   display: block !important;
 }
-${root} .nl-layer[data-layer-hidden="true"] {
+${root} .nl-layer[data-layer-hidden="true"],
+${root} .nl-layer[data-layer-minimized="true"] {
   display: none !important;
 }
 ${root} .nl-layer-track {
@@ -455,6 +493,7 @@ export const LAYOUT_STYLES = `
   --layout-splitter-color: color-mix(in oklab, var(--layout-accent) var(--_nl-splitter-mix), transparent);
   --layout-splitter-active-color: color-mix(in oklab, var(--layout-accent) var(--_nl-splitter-active-mix), transparent);
   --layout-resize-border-color: color-mix(in oklab, var(--layout-accent) var(--_nl-resize-border-mix), var(--layout-pane-border));
+  --layout-window-shadow: 0 10px 30px color-mix(in oklab, var(--layout-fg) 18%, transparent), 0 2px 6px color-mix(in oklab, var(--layout-fg) 12%, transparent);
 }
 .nl-root {
   position: relative;
@@ -571,15 +610,30 @@ export const LAYOUT_STYLES = `
   pointer-events: none;
 }
 
-.nl-root .nl-layer {
+/* World-space stage: layers sit at their LayerGeometry frame (left/top/world,
+   viewport size) and the runtime camera translates the whole stage. */
+.nl-root .nl-canvas {
   position: absolute;
   inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.nl-root .nl-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   background: var(--layout-layer-bg);
   transition: opacity var(--layout-transition) ease;
 }
 .nl-root .nl-layer { overflow: hidden; }
 .nl-root .nl-layer:not(.is-active) { pointer-events: none; }
+.nl-root .nl-layer.is-active { pointer-events: auto; }
+.nl-root .nl-layer[data-layer-pointer-events="none"] { pointer-events: none !important; }
 /* Hidden layers stay mounted for state/scroll retention but are visually
    hidden, inert, pointer-transparent and hidden from accessibility. */
 .nl-root .nl-layer[data-layer-hidden="true"] {
@@ -588,6 +642,96 @@ export const LAYOUT_STYLES = `
   pointer-events: none !important;
 }
 .nl-root .nl-layer-track { position: relative; min-width: 100%; min-height: 100%; }
+
+/* --- window layers (first-class floating window frame) ------------------ */
+.nl-root .nl-layer.is-window,
+.nl-root .nl-layer[data-layer-window="true"] {
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--layout-pane-border);
+  border-radius: var(--layout-radius);
+  background: var(--layout-pane-bg);
+  box-shadow: var(--layout-window-shadow);
+  contain: layout;
+}
+.nl-root .nl-layer.is-window.is-active,
+.nl-root .nl-layer[data-layer-window="true"].is-active {
+  border-color: var(--layout-accent);
+  box-shadow: var(--layout-window-shadow), 0 0 0 var(--layout-active-border-width) color-mix(in oklab, var(--layout-accent) 72%, transparent);
+}
+/* Minimized windows keep their DOM (like hidden layers) but are not shown or
+   reachable; minimized is distinct from the layer visible flag. */
+.nl-root .nl-layer[data-layer-minimized="true"] {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+/* Resize handles stay mounted inside every layer; only normal window layers
+   display them (maximized/minimized/non-window layers hide them). */
+.nl-root .nl-layer .nl-window-resize { display: none; }
+.nl-root .nl-layer[data-layer-window="true"]:not([data-window-state="maximized"]):not([data-layer-minimized="true"]) .nl-window-resize {
+  display: block;
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+.nl-root .nl-layer[data-layer-window="true"] .nl-window-resize[data-window-resize="e"] {
+  top: 10px;
+  bottom: 10px;
+  right: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.nl-root .nl-layer[data-layer-window="true"] .nl-window-resize[data-window-resize="s"] {
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
+.nl-root .nl-layer[data-layer-window="true"] .nl-window-resize[data-window-resize="se"] {
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+/* The root strip doubles as the window drag bar; tab chips/buttons keep their
+   own cursor and pointer handling. */
+.nl-root .nl-layer[data-layer-window="true"] .nl-pipe.is-root > .nl-pipe-strip {
+  cursor: grab;
+  touch-action: none;
+}
+.nl-root[data-window-drag="true"],
+.nl-root[data-window-drag="true"] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+/* --- modifier gesture feedback (selection/depth/drag/relative resize) --- */
+.nl-root .nl-mod-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+  pointer-events: auto;
+}
+/* Keep the embedded settings panel above the modifier shield so its own
+   controls remain usable and never start a modifier gesture. */
+.nl-root[data-mod-active="true"] .nl-pipe-settings {
+  position: relative;
+  z-index: 60;
+}
+.nl-root[data-mod-active="true"] .nl-pane.is-mod-target,
+.nl-root[data-mod-active="true"] .nl-pipe.is-mod-target {
+  outline: 2px solid var(--layout-accent);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--layout-accent) 22%, transparent);
+}
+.nl-root[data-canvas-panning="true"],
+.nl-root[data-canvas-panning="true"] * {
+  cursor: grabbing !important;
+}
 
 /* --- pipes -------------------------------------------------------------- */
 
@@ -2180,12 +2324,16 @@ export const LAYOUT_STYLES = `
   overflow: visible !important;
   filter: none !important;
   perspective: none !important;
+  /* A transformed/will-change canvas would otherwise become the containing
+     block for the fixed fill target, doubling its viewport offset. */
+  will-change: auto !important;
 }
 .nl-root.is-fill-active .nl-layer * { visibility: hidden; }
 .nl-root.is-fill-active .is-fill-target,
 .nl-root.is-fill-active .is-fill-target * { visibility: visible; }
 .nl-root.is-fill-active .is-fill-target {
   position: fixed !important;
+  will-change: auto !important;
   inset: auto !important;
   left: var(--nl-fill-left, 0px) !important;
   top: var(--nl-fill-top, 0px) !important;
@@ -2496,7 +2644,6 @@ ${presentationProjectionCss(".nl-root[data-nl-presentation=\"document\"]", "scre
 
 @media print {
 ${presentationProjectionCss(".nl-root", "print")}
-  .nl-floating-root,
   .nl-drag-ghost,
   .nl-drop-hint {
     display: none !important;
@@ -2524,6 +2671,7 @@ ${presentationProjectionCss(".nl-root", "print")}
     --_nl-resize-border-mix: 100%;
     --_nl-group-l: 0.57;
     --_nl-group-c: 0.15;
+    --layout-window-shadow: none;
   }
 }
 

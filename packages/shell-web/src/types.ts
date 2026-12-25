@@ -74,10 +74,14 @@ export interface PipeSearchQuery extends PaneSearchQuery {
 export interface LayerSearchQuery {
   kind?: string;
   id?: ShellTargetPattern;
+  name?: ShellTargetPattern;
   rootId?: ShellTargetPattern;
   active?: boolean;
   visible?: boolean;
   detached?: boolean;
+  interactive?: boolean;
+  pointerEvents?: "auto" | "none";
+  opacity?: number | ShellTargetPattern;
 }
 
 export interface PaneInfo {
@@ -121,6 +125,10 @@ export interface LayerInfo {
   active: boolean;
   visible: boolean;
   detached: boolean;
+  name?: string;
+  opacity: number;
+  pointerEvents: "auto" | "none";
+  interactive: boolean;
   activePaneId: string | null;
   index: number;
 }
@@ -128,6 +136,9 @@ export interface LayerInfo {
 export interface ShellLayerPatch {
   visible?: boolean;
   index?: number;
+  name?: string | null;
+  opacity?: number | null;
+  pointerEvents?: "auto" | "none";
 }
 
 export interface ShellPipePatch {

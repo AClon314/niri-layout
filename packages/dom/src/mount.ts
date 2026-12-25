@@ -14,8 +14,12 @@
 import {
   activeLayer,
   boundsFromOptions,
+  canvasCameraForRect,
+  canvasFrameForLayer,
+  clampCanvasCamera,
   clampPipeSize,
   computeGeometry,
+  panCanvasCamera,
   focusTargetInSubtree,
   isAncestor,
   isRootPipe,
@@ -26,15 +30,23 @@ import {
   nodeDisplayTitle,
   parentOf,
   resolvePipeTraits,
+  isLayerInteractive,
   isLayerLive,
   isLayerVisible,
+  isLayerWindowMaximized,
+  isLayerWindowMinimized,
   resolveDragBackend,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
+  resolveLayerWindow,
+  resolveLayerWorld,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
   resolveUiPreferences,
   DEFAULT_LAYOUT_OPTIONS,
   scrollPlanForNode,
+  type CanvasCamera,
   type CommandBounds,
   type Layer,
   type LayerId,
@@ -173,6 +185,7 @@ interface PaneRecord {
   actions: HTMLElement;
   tail: HTMLElement;
   pane: Pane;
+  layerChromeKey: string;
   cleanup?: (() => void) | undefined;
   titleCleanup?: (() => void) | undefined;
   actionsCleanup?: (() => void) | undefined;
@@ -296,6 +309,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   if (mountOptions.cameraEasing !== undefined) cameraOverrides.easing = mountOptions.cameraEasing;
   let cameraAnimFrame = 0;
   let cameraTracks: { scroller: HTMLElement; fromLeft: number; fromTop: number; toLeft: number; toTop: number }[] = [];
+  let canvasCamera: CanvasCamera = { x: 0, y: 0 };
+  let canvasCameraAnimFrame = 0;
+  let canvasCameraAnim: {
+    from: CanvasCamera;
+    to: CanvasCamera;
+    duration: number;
+    startedAt: number;
+    easing: (t: number) => number;
+  } | null = null;
 
   let preview: {
     sizes: Record<NodeId, number>;
@@ -483,6 +505,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const cleanup = mountOptions.renderBackground(backgroundSlot, { root: container });
     if (typeof cleanup === "function") backgroundCleanup = cleanup;
   }
+  const canvasSlot = el("div", {
+    className: "nl-canvas",
+    attrs: { "data-nl-part": "canvas" },
+  });
+  container.appendChild(canvasSlot);
   const liveRegion = el("div", {
     className: "nl-live-region",
     attrs: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
@@ -524,6 +551,153 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   applyTheme();
   applyDensity();
   applyCameraMotion();
+
+  // --- infinite canvas camera ---------------------------------------------
+
+  function canvasViewport(): { width: number; height: number } {
+    return {
+      width: geometry.options.viewportWidth,
+      height: geometry.options.viewportHeight,
+    };
+  }
+
+  function clampCanvasCameraToGeometry(camera: CanvasCamera): CanvasCamera {
+    return clampCanvasCamera(camera, geometry.canvasBounds, canvasViewport());
+  }
+
+  /**
+   * Maximized window layers live at world (0,0) in geometry but must fill the
+   * visual viewport: the stage is translated by `-canvasCamera`, so pin the
+   * layer element at the camera origin with viewport dimensions.
+   */
+  function syncMaximizedWindowLayers(): void {
+    const viewport = canvasViewport();
+    for (const layer of currentDoc.layers) {
+      if (!isLayerWindowMaximized(layer)) continue;
+      const record = layers.get(layer.id);
+      if (!record) continue;
+      record.el.style.left = px(canvasCamera.x);
+      record.el.style.top = px(canvasCamera.y);
+      record.el.style.width = px(viewport.width);
+      record.el.style.height = px(viewport.height);
+      record.track.style.width = px(viewport.width);
+      record.track.style.height = px(viewport.height);
+    }
+  }
+
+  function writeCanvasTransform(): void {
+    if (!canvasSlot) return;
+    if (presentation === "document") {
+      canvasSlot.style.transform = "none";
+      return;
+    }
+    setTranslate(canvasSlot, -canvasCamera.x, -canvasCamera.y);
+    syncMaximizedWindowLayers();
+  }
+
+  function cancelCanvasCameraAnimation(): void {
+    if (canvasCameraAnimFrame !== 0) {
+      win.cancelAnimationFrame?.(canvasCameraAnimFrame);
+      canvasCameraAnimFrame = 0;
+    }
+    canvasCameraAnim = null;
+  }
+
+  function setCanvasCameraImmediate(camera: CanvasCamera): void {
+    cancelCanvasCameraAnimation();
+    canvasCamera = clampCanvasCameraToGeometry(camera);
+    writeCanvasTransform();
+  }
+
+  function applyCanvasCameraTarget(target: CanvasCamera, animate: boolean): void {
+    const clamped = clampCanvasCameraToGeometry(target);
+    const current = { x: canvasCamera.x, y: canvasCamera.y };
+    if (!animate || (Math.abs(clamped.x - current.x) <= 0.5 && Math.abs(clamped.y - current.y) <= 0.5)) {
+      setCanvasCameraImmediate(clamped);
+      return;
+    }
+    const config = currentCameraOptions();
+    if (
+      !config.enabled ||
+      config.duration <= 0 ||
+      container.dataset.cameraMotion === "off" ||
+      typeof win.requestAnimationFrame !== "function"
+    ) {
+      setCanvasCameraImmediate(clamped);
+      return;
+    }
+    cancelCanvasCameraAnimation();
+    const easing = parseCssEasing(config.easing);
+    const clock = (): number =>
+      typeof win.performance?.now === "function" ? win.performance.now() : Date.now();
+    canvasCameraAnim = {
+      from: current,
+      to: clamped,
+      duration: config.duration,
+      startedAt: clock(),
+      easing,
+    };
+    const tick = (frameTime: number): void => {
+      canvasCameraAnimFrame = 0;
+      const anim = canvasCameraAnim;
+      if (destroyed || presentation === "document" || !anim) {
+        canvasCameraAnim = null;
+        return;
+      }
+      const elapsed = Math.max(0, frameTime - anim.startedAt);
+      const progress = Math.min(1, elapsed / anim.duration);
+      const eased = anim.easing(progress);
+      canvasCamera = {
+        x: anim.from.x + (anim.to.x - anim.from.x) * eased,
+        y: anim.from.y + (anim.to.y - anim.from.y) * eased,
+      };
+      writeCanvasTransform();
+      if (progress < 1) {
+        canvasCameraAnimFrame = win.requestAnimationFrame(tick);
+      } else {
+        canvasCamera = { x: anim.to.x, y: anim.to.y };
+        canvasCameraAnim = null;
+        writeCanvasTransform();
+      }
+    };
+    canvasCameraAnimFrame = win.requestAnimationFrame(tick);
+  }
+
+  function fitCanvasCamera(animate: boolean): void {
+    const bounds = geometry.canvasBounds;
+    if (!bounds) {
+      applyCanvasCameraTarget({ x: 0, y: 0 }, animate);
+      return;
+    }
+    const target = canvasCameraForRect(
+      {
+        x: bounds.left,
+        y: bounds.top,
+        width: Math.max(0, bounds.right - bounds.left),
+        height: Math.max(0, bounds.bottom - bounds.top),
+      },
+      canvasViewport(),
+      bounds,
+    );
+    applyCanvasCameraTarget(target, animate);
+  }
+
+  function revealCanvasLayer(layerId: LayerId, animate: boolean): void {
+    const layer = currentDoc.layers.find((item) => item.id === layerId);
+    if (!layer || !isLayerLive(layer)) return;
+    const viewport = canvasViewport();
+    const frame = canvasFrameForLayer(layer, viewport.width, viewport.height);
+    if (frame.width <= 0 || frame.height <= 0) return;
+    const view = canvasCamera;
+    const inside =
+      frame.x >= view.x - 0.5 &&
+      frame.y >= view.y - 0.5 &&
+      frame.x + frame.width <= view.x + viewport.width + 0.5 &&
+      frame.y + frame.height <= view.y + viewport.height + 0.5;
+    if (inside) return;
+    const target = canvasCameraForRect(frame, viewport, geometry.canvasBounds);
+    applyCanvasCameraTarget(target, animate);
+  }
 
   // --- measurement --------------------------------------------------------
 
@@ -745,12 +919,19 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       measurement,
       expandedOverrides ?? undefined,
     );
+    cancelCanvasCameraAnimation();
+    canvasCamera = clampCanvasCameraToGeometry(canvasCamera);
+    writeCanvasTransform();
     if (expandedPipeId) container.dataset.expandedPipe = expandedPipeId;
     else delete container.dataset.expandedPipe;
     container.classList.toggle("is-expanded", Boolean(expandedPipeId));
     const activeLayerRecord = activeLayer(currentDoc);
     const active =
-      activeLayerRecord && isLayerLive(activeLayerRecord) ? activeLayerRecord : null;
+      activeLayerRecord &&
+      isLayerLive(activeLayerRecord) &&
+      isLayerInteractive(activeLayerRecord)
+        ? activeLayerRecord
+        : null;
     const liveLayers = new Set<LayerId>();
     const orderedLayerEls: HTMLElement[] = [];
 
@@ -780,7 +961,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     // Only touch nodes when their relative order actually differs: moving an
     // already-ordered layer (e.g. on every preview render) would release
     // pointer capture held by a splitter/drag inside it.
-    const actualLayerEls = Array.from(container.children).filter(
+    const actualLayerEls = Array.from(canvasSlot.children).filter(
       (child): child is HTMLElement =>
         child instanceof HTMLElement && child.classList.contains("nl-layer"),
     );
@@ -793,7 +974,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         const from = actualLayerEls.indexOf(layerEl);
         if (from === index) continue;
         const reference = actualLayerEls[index] ?? null;
-        container.insertBefore(layerEl, reference);
+        canvasSlot.insertBefore(layerEl, reference);
         actualLayerEls.splice(from, 1);
         actualLayerEls.splice(index, 0, layerEl);
       }
@@ -902,7 +1083,21 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const layerEl = el("div", { className: "nl-layer", attrs: { "data-layer-id": layer.id } });
     const track = el("div", { className: "nl-layer-track" });
     layerEl.appendChild(track);
-    container.appendChild(layerEl);
+    // Window-layer resize handles stay mounted (CSS shows them only for
+    // normal-state window layers). `e | s | se` cover the frame edges.
+    for (const direction of ["e", "s", "se"] as const) {
+      layerEl.appendChild(
+        el("div", {
+          className: "nl-window-resize",
+          attrs: {
+            "data-window-resize": direction,
+            "data-nl-part": "window-resize",
+            "aria-hidden": "true",
+          },
+        }),
+      );
+    }
+    canvasSlot.appendChild(layerEl);
     record = { id: layer.id, el: layerEl, track, flowAxis: "x" };
     layers.set(layer.id, record);
     return record;
@@ -916,22 +1111,60 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     depth: number,
   ): void {
     const visible = isLayerVisible(layer);
-    const activeVisible = isActive && visible;
+    const layerWindow = resolveLayerWindow(layer);
+    const minimized = isLayerWindowMinimized(layer);
+    const activeVisible = isActive && visible && !minimized;
     record.el.style.zIndex = String(Math.max(0, depth) + 1);
     record.flowAxis = root.flowAxis ?? "x";
     record.el.dataset.flow = record.flowAxis;
+    const frame = geometry.layerById.get(layer.id)?.frame;
+    if (frame) {
+      record.el.style.left = px(frame.x);
+      record.el.style.top = px(frame.y);
+      record.el.style.width = px(frame.width);
+      record.el.style.height = px(frame.height);
+    }
+    const opacity = resolveLayerOpacity(layer);
+    record.el.style.opacity = String(opacity);
+    record.el.dataset.layerOpacity = String(opacity);
+    record.el.dataset.layerPointerEvents = resolveLayerPointerEvents(layer);
+    const world = resolveLayerWorld(layer);
+    if (world.x !== 0) record.el.dataset.layerWorldX = String(world.x);
+    else delete record.el.dataset.layerWorldX;
+    if (world.y !== 0) record.el.dataset.layerWorldY = String(world.y);
+    else delete record.el.dataset.layerWorldY;
+    if (layer.name !== undefined) {
+      record.el.dataset.layerName = layer.name;
+      record.el.setAttribute("aria-label", layer.name);
+    } else {
+      delete record.el.dataset.layerName;
+      record.el.removeAttribute("aria-label");
+    }
+    if (layerWindow) {
+      record.el.classList.add("is-window");
+      record.el.dataset.layerWindow = "true";
+      record.el.dataset.windowState = layerWindow.state ?? "normal";
+    } else {
+      record.el.classList.remove("is-window");
+      delete record.el.dataset.layerWindow;
+      delete record.el.dataset.windowState;
+    }
+    record.el.classList.toggle("is-layer-minimized", minimized);
+    if (minimized) record.el.dataset.layerMinimized = "true";
+    else delete record.el.dataset.layerMinimized;
     record.el.classList.toggle("is-active", activeVisible);
     record.el.classList.toggle("is-layer-hidden", !visible);
     if (visible) delete record.el.dataset.layerHidden;
     else record.el.dataset.layerHidden = "true";
     record.el.toggleAttribute("inert", !activeVisible);
     record.el.setAttribute("aria-hidden", activeVisible ? "false" : "true");
-    // The layer is a fixed frame; every pipe (including the root) scrolls
-    // inside its own `.nl-pipe-body`, leaving its strip outside the scroller.
-    record.track.style.width = px(geometry.options.viewportWidth);
-    record.track.style.height = px(geometry.options.viewportHeight);
-    void root;
-
+    // Layers use their geometry frame; each pipe scrolls inside its own
+    // `.nl-pipe-body`, leaving its strip outside the scroller.
+    const trackWidth = frame?.width ?? geometry.options.viewportWidth;
+    const trackHeight = frame?.height ?? geometry.options.viewportHeight;
+    record.track.style.width = px(trackWidth);
+    record.track.style.height = px(trackHeight);
+    if (isLayerWindowMaximized(layer)) syncMaximizedWindowLayers();
   }
 
   function renderNode(
@@ -1548,6 +1781,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     }
   }
 
+  function paneLayerChromeKey(paneId: NodeId): string {
+    const layer = layerOfNode(currentDoc, paneId);
+    const win = layer ? resolveLayerWindow(layer) : null;
+    return layer ? `${layer.id}|${win ? `window:${win.state ?? "normal"}` : "canvas"}|${layer.name ?? ""}` : "";
+  }
+
   function renderPane(
     box: NodeBox,
     parent: { x: number; y: number; kind: "layer" | "pipe" },
@@ -1609,8 +1848,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.tail.textContent = tailText;
       record.tailText = tailText;
     }
+    const chromeKey = paneLayerChromeKey(box.id);
     if (record.pane !== pane) {
       record.pane = pane;
+      record.layerChromeKey = chromeKey;
+      syncPaneChrome(record, pane);
+    } else if (record.layerChromeKey !== chromeKey) {
+      record.layerChromeKey = chromeKey;
       syncPaneChrome(record, pane);
     }
     if (pane.paneType !== undefined) {
@@ -1629,9 +1873,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   }
 
   function paneContextFor(record: PaneRecord, pane: Pane = record.pane): PaneRenderContext {
+    const layer =
+      layerOfNode(currentDoc, record.id) ?? activeLayer(currentDoc) ?? currentDoc.layers[0];
+    const resolvedLayer: Layer =
+      layer ?? { id: record.id, rootId: record.id, activePaneId: null };
     return {
       paneId: record.id,
       pane,
+      layerId: resolvedLayer.id,
+      layer: resolvedLayer,
       root: record.el,
       titleText: record.titleText,
       titleSlot: record.titleSlot,
@@ -1709,6 +1959,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       actions,
       tail,
       pane,
+      layerChromeKey: paneLayerChromeKey(id),
       cleanup: undefined,
       x: Number.NaN,
       y: Number.NaN,
@@ -2325,6 +2576,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
               const record = nodes.get(paneId);
               return record?.kind === "pane" && record.exclusive;
             },
+            getCanvasCamera: () => ({ x: canvasCamera.x, y: canvasCamera.y }),
+            setCanvasCamera: (camera) => {
+              setCanvasCameraImmediate(camera);
+            },
+            cancelCanvasCameraAnimation: () => {
+              cancelCanvasCameraAnimation();
+            },
           },
           {
             ...interactionConfig,
@@ -2378,10 +2636,14 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   printMedia?.addEventListener?.("change", syncPrintMedia);
   win.addEventListener("beforeprint", onBeforePrint);
   win.addEventListener("afterprint", onAfterPrint);
-  const cancelCameraOnInput = (): void => cancelCameraAnimation();
+  const cancelCameraOnInput = (): void => {
+    cancelCameraAnimation();
+    cancelCanvasCameraAnimation();
+  };
   const cancelCameraOnWheel = (event: WheelEvent): void => {
     // A wheel consumed by the layout (e.g. cycling pipeName tabs) may start a
     // new camera tween in the pointer handler above; do not cancel that one.
+    cancelCanvasCameraAnimation();
     if (!event.defaultPrevented) cancelCameraAnimation();
   };
   container.addEventListener("wheel", cancelCameraOnWheel, { passive: true });
@@ -2484,8 +2746,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         presentationSavedInert = null;
       }
       presentation = mode;
+      if (mode === "document") cancelCanvasCameraAnimation();
       interactions && interactions.setPresentation(mode);
       container.dataset.nlPresentation = mode;
+      writeCanvasTransform();
       if (mode === "document") {
         container.inert = true;
         const active = doc.activeElement;
@@ -2524,6 +2788,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     },
     get dragBackend() {
       return interactions ? interactions.dragBackend : defaultDragBackend;
+    },
+    get modifierKey() {
+      return interactions ? interactions.modifierKey : null;
+    },
+    setModifierKey(key) {
+      if (interactions) interactions.setModifierKey(key);
     },
     setInputExclusive(enabled) {
       if (interactions) interactions.setInputExclusive(enabled);
@@ -2614,6 +2884,32 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     activate(targetId, options) {
       return activate(targetId, options);
     },
+    getCamera() {
+      return { x: canvasCamera.x, y: canvasCamera.y };
+    },
+    setCamera(camera, options) {
+      applyCanvasCameraTarget(camera, options?.animate === true);
+    },
+    panCamera(deltaX, deltaY, options) {
+      const target = panCanvasCamera(
+        canvasCamera,
+        deltaX,
+        deltaY,
+        geometry.canvasBounds,
+        canvasViewport(),
+      );
+      applyCanvasCameraTarget(target, options?.animate === true);
+    },
+    fitCamera(options) {
+      fitCanvasCamera(options?.animate === true);
+    },
+    revealLayer(layerId, options) {
+      revealCanvasLayer(layerId, options?.animate === true);
+    },
+    getCanvasBounds() {
+      const bounds = geometry.canvasBounds;
+      return bounds ? { ...bounds } : null;
+    },
   };
   const overlaysHandle: LayoutOverlaysHandle = {
     openPipeSettings(pipeId, tabId) {
@@ -2666,6 +2962,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       container.removeEventListener("pointerdown", cancelCameraOnInput);
       container.removeEventListener("touchstart", cancelCameraOnInput);
       cancelCameraAnimation();
+      cancelCanvasCameraAnimation();
       doc.removeEventListener("fullscreenchange", onNativeFullscreenChange);
       clearFillRect();
       clearFillAncestors();
@@ -2681,6 +2978,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       updateListeners.clear();
       for (const record of layers.values()) record.el.remove();
       layers.clear();
+      canvasSlot.remove();
       backgroundCleanup?.();
       backgroundCleanup = null;
       backgroundSlot.remove();
