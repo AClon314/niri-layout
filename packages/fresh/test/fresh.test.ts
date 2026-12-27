@@ -5,6 +5,7 @@ import {
   CellGrid,
   charDisplayWidth,
   mountTuiLayout,
+  stringDisplayWidth,
   type TuiFrame,
   type TuiHitTarget,
   type TuiLayoutHandle,
@@ -1128,6 +1129,33 @@ describe("mountTuiInFresh integration", () => {
     editorB.viewport = { width: 20, height: 5, topLine: 0, leftColumn: 0 };
     sessionB.resize(20, 5);
     expect(sessionB.getLineTexts().length).toBe(12);
+  });
+
+  test("uses Fresh inner viewport dimensions exactly (no extra gutter subtraction)", async () => {
+    const editor = new MockFreshEditor();
+    editor.screen = { width: 120, height: 38 };
+    editor.viewport = { width: 119, height: 35, topLine: 0, leftColumn: 0 };
+    let factorySize: FreshViewportSize | undefined;
+    const session = await mountTuiInFresh({
+      editor,
+      registerHandler: (name, fn) => editor.registerHandler(name, fn),
+      createApp: (size) => {
+        factorySize = size;
+        return mountTuiLayout({
+          doc: twoPaneDoc(),
+          cols: size.cols,
+          rows: size.rows,
+          capabilities: { pointer: "click" },
+          now: () => 0,
+        });
+      },
+    });
+    expect(factorySize).toEqual({ cols: 119, rows: 35 });
+    expect(session.getLineTexts()).toHaveLength(35);
+    for (const line of session.getLineTexts()) {
+      expect(stringDisplayWidth(line)).toBe(119);
+    }
+    session.destroy();
   });
 
   test("closes on buffer_closed for matching id only and tears down listeners", async () => {

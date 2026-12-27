@@ -58,7 +58,7 @@ test(
     try {
       await app.getByText("graph · call graph").first().expect({ timeout: 10_000 });
       await app.getByText("[Settings]").click();
-      await app.getByText("Layout settings").first().expect({ timeout: 5000 });
+      await app.getByText("⚙ niri · Settings").first().expect({ timeout: 5000 });
 
       let text = await app.text();
       expect(text).toContain(
@@ -140,7 +140,7 @@ test(
       await waitForScreen(app, (screen) => screen.includes("Tabs bar edge: left"));
 
       await app.press("Escape");
-      await waitForScreen(app, (screen) => !screen.includes("Layout settings"));
+      await waitForScreen(app, (screen) => !screen.includes("⚙ niri · Settings"));
       await captureShot(app, "08-strip-left.png");
     } finally {
       await app.closeQuiet();
@@ -158,7 +158,7 @@ test(
       await app.getByText("Group 2").first().click();
       await waitForScreen(
         app,
-        (screen) => screen.includes("[Root]") && screen.includes("Layout settings"),
+        (screen) => screen.includes("[Root]") && screen.includes("⚙ Group 2"),
         { message: "nested settings overlay" },
       );
 

@@ -1600,7 +1600,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         nextStartExtent,
         previewCommands: [],
       };
-      dragPreview = { col: event.col, row: event.row, label: `${field === "crossSize" ? "cross" : "size"} ${Math.round(startExtent)}` };
+      dragPreview = null;
       return true;
     }
     if (kind === "mod-resize") {
@@ -1623,11 +1623,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         startHeight: box.height,
         previewCommands: [],
       };
-      dragPreview = {
-        col: event.col,
-        row: event.row,
-        label: `resize ${Math.round(box.width)}×${Math.round(box.height)}`,
-      };
+      dragPreview = null;
       return true;
     }
     if (kind === "window-move") {
@@ -1667,7 +1663,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         startHeight: win.height,
         previewCommands: [],
       };
-      dragPreview = { col: event.col, row: event.row, label: `resize ${win.width}×${win.height}` };
+      dragPreview = null;
       return true;
     }
     if (kind === "alt-middle") {
@@ -1720,7 +1716,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const size = Math.max(limits.min, Math.min(Math.min(limits.max, parentCross), desired));
         drag.previewSize = size;
         drag.previewCommands = [{ type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, crossSize: size }] }];
-        dragPreview = { col: event.col, row: event.row, label: `cross ${Math.round(size)}` };
+        dragPreview = null;
         return;
       }
       if (drag.mode === "split" && drag.nextNodeId) {
@@ -1739,13 +1735,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         drag.previewCommands = [
           { type: "resize-pair", firstId: drag.nodeId, firstSize: first, secondId: drag.nextNodeId, secondSize: second },
         ];
-        dragPreview = { col: event.col, row: event.row, label: `pair ${Math.round(first)} / ${Math.round(second)}` };
+        dragPreview = null;
         return;
       }
       const size = clampNodeSize(node, drag.axis, Math.round(drag.startExtent + deltaPx), bounds);
       drag.previewSize = size;
       drag.previewCommands = [{ type: "resize-node", nodeId: drag.nodeId, size }];
-      dragPreview = { col: event.col, row: event.row, label: `size ${Math.round(size)}` };
+      dragPreview = null;
       return;
     }
     if (drag.kind === "mod-resize") {
@@ -1788,13 +1784,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       drag.previewCommands = [
         { type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, size, crossSize }] },
       ];
-      const nextWidth = flowAxis === "x" ? size : crossSize;
-      const nextHeight = flowAxis === "x" ? crossSize : size;
-      dragPreview = {
-        col: event.col,
-        row: event.row,
-        label: `resize ${nextWidth}×${nextHeight}`,
-      };
+      dragPreview = null;
       return;
     }
     if (drag.kind === "window-move") {
@@ -1824,7 +1814,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           window: { width: Math.round(width), height: Math.round(height) },
         },
       ];
-      dragPreview = { col: event.col, row: event.row, label: `window ${Math.round(width)}×${Math.round(height)}` };
+      dragPreview = null;
       return;
     }
     if (drag.kind === "alt-middle") {
@@ -1846,12 +1836,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         { includeHidden: false },
       );
       drag.previewCommands = plan.commands;
-      const first = Object.values(plan.layerPreviews)[0];
-      dragPreview = {
-        col: event.col,
-        row: event.row,
-        label: first ? `move ${Math.round(first.x)},${Math.round(first.y)}` : "move layers",
-      };
+      dragPreview = null;
     }
   }
 

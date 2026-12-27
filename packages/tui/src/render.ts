@@ -289,6 +289,30 @@ function drawVerticalRuns(
   }
 }
 
+function countPanesInSubtree(doc: LayoutDoc, rootId: NodeId): number {
+  const seen = new Set<NodeId>();
+  const panes = new Set<NodeId>();
+  const visit = (id: NodeId): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const node = doc.nodes[id];
+    if (!node) return;
+    if (node.kind === "pane") {
+      panes.add(node.id);
+      return;
+    }
+    if (node.kind === "pipe") {
+      for (const child of node.children) visit(child);
+      return;
+    }
+    if (node.kind === "stack") {
+      for (const item of node.items) visit(item.nodeId);
+    }
+  };
+  visit(rootId);
+  return panes.size;
+}
+
 function renderPane(
   ctx: PaintContext,
   pane: Pane,
@@ -415,38 +439,53 @@ function renderPane(
   const layerWindow = resolveLayerWindow(ctx.layer);
   const verticalTitle = ctx.rootStripPos === "left" || ctx.rootStripPos === "right";
 
-  interface HeaderButton {
-    kind: "pane-close" | "pane-window-action";
-    action: string;
+  interface HeaderItem {
+    kind: "pane-close" | "pane-window-action" | "separator";
+    action?: string;
     glyph: string;
     nodeId?: NodeId;
     paneId?: NodeId;
   }
-  const buttons: HeaderButton[] = [];
+  const items: HeaderItem[] = [];
   if (layerWindow) {
-    buttons.push({
+    items.push({
       kind: "pane-window-action",
       action: "minimize",
       glyph: "_",
     });
-    buttons.push({
+    items.push({
       kind: "pane-window-action",
       action: "maximize",
       glyph: layerWindow.state === "maximized" ? "❐" : "□",
     });
-    buttons.push({
+    items.push({
       kind: "pane-window-action",
       action: "dock",
       glyph: "↙",
     });
-    buttons.push({
+    items.push({
       kind: "pane-window-action",
       action: "close",
       glyph: "×",
     });
   }
-  if (resolvePaneCloseable(pane)) {
-    buttons.push({
+  const paneCloseable = resolvePaneCloseable(pane);
+  if (layerWindow) {
+    const solePane = countPanesInSubtree(ctx.doc, ctx.layer.rootId) <= 1;
+    // The window close button already handles the single-pane case; keep a
+    // separate pane close only when the window holds multiple panes.
+    if (paneCloseable && !solePane) {
+      items.push({ kind: "separator", glyph: "│" });
+      items.push({
+        kind: "pane-close",
+        action: "close",
+        glyph: "×",
+        nodeId: pane.id,
+        paneId: pane.id,
+      });
+    }
+  } else if (paneCloseable) {
+    items.push({
       kind: "pane-close",
       action: "close",
       glyph: "×",
@@ -456,38 +495,60 @@ function renderPane(
   }
 
   const titleArea: TuiRect = { ...titleRect };
-  const buttonRects: Array<{ button: HeaderButton; rect: TuiRect }> = [];
+  const placed: Array<{ item: HeaderItem; rect: TuiRect }> = [];
+  const itemExtent = (item: HeaderItem): number =>
+    item.kind === "separator" ? 1 : Math.max(1, stringDisplayWidth(item.glyph));
   if (!verticalTitle) {
-    const usable = Math.min(buttons.length, titleRect.width);
-    // Reserve buttons from the right edge, in declaration order left → right.
-    let bx = titleRect.x + titleRect.width - usable;
-    const visibleButtons = usable === buttons.length ? buttons : buttons.slice(0, usable);
-    for (const button of visibleButtons) {
-      const btnRect: TuiRect = {
-        x: bx,
-        y: titleRect.y,
-        width: 1,
-        height: titleRect.height,
-      };
-      buttonRects.push({ button, rect: btnRect });
-      bx += 1;
+    let visible = items.slice();
+    const totalWidth = (list: HeaderItem[]): number =>
+      list.reduce((sum, item) => sum + itemExtent(item), 0) +
+      Math.max(0, list.length - 1);
+    while (visible.length > 1 && totalWidth(visible) > Math.max(0, titleRect.width - 2)) {
+      visible.shift();
     }
-    titleArea.width = Math.max(0, titleRect.width - visibleButtons.length);
+    while (visible.length > 0 && visible[0]!.kind === "separator") visible.shift();
+    if (visible.length > 0 && totalWidth(visible) > titleRect.width) visible = [];
+    if (visible.length > 0) {
+      const blockWidth = totalWidth(visible);
+      const startX = titleRect.x + titleRect.width - blockWidth;
+      let bx = startX;
+      for (const item of visible) {
+        const width = itemExtent(item);
+        placed.push({
+          item,
+          rect: { x: bx, y: titleRect.y, width, height: titleRect.height },
+        });
+        bx += width + 1;
+      }
+      // Reserve at least one blank cell between the title and first button.
+      titleArea.width = Math.max(0, startX - titleRect.x - 1);
+    }
   } else {
-    const usable = Math.min(buttons.length, titleRect.height);
-    const visibleButtons = usable === buttons.length ? buttons : buttons.slice(0, usable);
-    let by = titleRect.y + titleRect.height - usable;
-    for (const button of visibleButtons) {
-      const btnRect: TuiRect = {
-        x: titleRect.x,
-        y: by,
-        width: titleRect.width,
-        height: 1,
-      };
-      buttonRects.push({ button, rect: btnRect });
-      by += 1;
+    let visible = items.slice();
+    const totalHeight = (list: HeaderItem[]): number =>
+      list.reduce((sum, item) => sum + itemExtent(item), 0) +
+      Math.max(0, list.length - 1);
+    while (
+      visible.length > 1 &&
+      totalHeight(visible) > Math.max(0, titleRect.height - 2)
+    ) {
+      visible.shift();
     }
-    titleArea.height = Math.max(0, titleRect.height - visibleButtons.length);
+    while (visible.length > 0 && visible[0]!.kind === "separator") visible.shift();
+    if (visible.length > 0 && totalHeight(visible) > titleRect.height) visible = [];
+    if (visible.length > 0) {
+      const blockHeight = totalHeight(visible);
+      const startY = titleRect.y + titleRect.height - blockHeight;
+      let by = startY;
+      for (const item of visible) {
+        placed.push({
+          item,
+          rect: { x: titleRect.x, y: by, width: titleRect.width, height: 1 },
+        });
+        by += 2;
+      }
+      titleArea.height = Math.max(0, startY - titleRect.y - 1);
+    }
   }
 
   const paneCtx: TuiPaneRenderContext = {
@@ -528,30 +589,45 @@ function renderPane(
     );
   }
 
-  for (const { button, rect } of buttonRects) {
+  for (const { item, rect } of placed) {
+    if (item.kind === "separator") {
+      if (verticalTitle) {
+        ctx.grid.text(
+          rect.x,
+          rect.y,
+          "─".repeat(rect.width),
+          { fg: ctx.theme.border, bg: titleBg },
+          rect.width,
+        );
+      } else {
+        const row = rect.y + Math.floor((rect.height - 1) / 2);
+        ctx.grid.putChar(rect.x, row, "│", { fg: ctx.theme.border, bg: titleBg });
+      }
+      continue;
+    }
     const target: TuiHitTarget = {
-      kind: button.kind,
+      kind: item.kind,
       rect,
       layerId: ctx.layer.id,
-      nodeId: button.nodeId ?? pane.id,
-      paneId: button.paneId ?? pane.id,
-      action: button.action,
+      nodeId: item.nodeId ?? pane.id,
+      paneId: item.paneId ?? pane.id,
+      ...(item.action !== undefined ? { action: item.action } : {}),
     };
     addHit(ctx, target, clip);
     const glyphStyle: TuiStyle = {
       ...titleBase,
       fg:
-        button.kind === "pane-close"
+        item.kind === "pane-close"
           ? active
             ? ctx.theme.danger
             : ctx.theme.muted
           : titleFg,
     };
     if (verticalTitle) {
-      ctx.grid.text(rect.x, rect.y, button.glyph, glyphStyle, rect.width);
+      ctx.grid.text(rect.x, rect.y, item.glyph, glyphStyle, rect.width);
     } else {
       const row = rect.y + Math.floor((rect.height - 1) / 2);
-      ctx.grid.text(rect.x, row, button.glyph, glyphStyle, 1);
+      ctx.grid.text(rect.x, row, item.glyph, glyphStyle, 1);
     }
   }
 
@@ -910,17 +986,37 @@ function renderStrip(
     );
 
     const horizontal = stripPosition === "top" || stripPosition === "bottom";
-    // Colored accent bar / pipe badge: a crisp edge tick plus a 1-cell badge
-    // so text is never jammed against an accent line.
+    // Colored accent bar: horizontal strips get a crisp bottom edge + badge;
+    // vertical strips get a vertical accent line along the content-facing edge
+    // (right edge for left strips, left edge for right strips) instead of a
+    // stray top-row block.
     const accentStyle: TuiStyle = { fg: accent, bg: ctx.theme.stripBg, bold: true };
-    if (horizontal && stripRect.height >= 2) {
-      const edgeRow = stripRect.y + stripRect.height - 1;
-      for (let x = stripRect.x; x < stripRect.x + stripRect.width; x += 1) {
-        ctx.grid.putChar(x, edgeRow, "─", accentStyle);
+    let verticalRailX = stripRect.x;
+    let verticalRailWidth = stripRect.width;
+    if (horizontal) {
+      if (stripRect.height >= 2) {
+        const edgeRow = stripRect.y + stripRect.height - 1;
+        for (let x = stripRect.x; x < stripRect.x + stripRect.width; x += 1) {
+          ctx.grid.putChar(x, edgeRow, "─", accentStyle);
+        }
       }
-    }
-    if (stripRect.width >= 1 && stripRect.height >= 1) {
-      ctx.grid.putChar(stripRect.x, stripRect.y, horizontal ? "▍" : "▀", accentStyle);
+      if (stripRect.width >= 1 && stripRect.height >= 1) {
+        ctx.grid.putChar(stripRect.x, stripRect.y, "▍", accentStyle);
+      }
+    } else {
+      const accentCol =
+        stripPosition === "left"
+          ? stripRect.x + stripRect.width - 1
+          : stripRect.x;
+      for (let y = stripRect.y; y < stripRect.y + stripRect.height; y += 1) {
+        ctx.grid.putChar(accentCol, y, "│", accentStyle);
+      }
+      if (stripPosition === "left") {
+        verticalRailX = stripRect.x;
+      } else {
+        verticalRailX = stripRect.x + 1;
+      }
+      verticalRailWidth = Math.max(1, stripRect.width - 1);
     }
 
     const label =
@@ -1159,20 +1255,18 @@ function renderStrip(
       }
     } else {
       // Vertical rail: stack padded text rows with separators; keep the ×
-      // affordance separated by a blank row from the title.
-      const railWidth = stripRect.width;
+      // affordance separated by a blank row from the title. The content-facing
+      // edge column is reserved for the vertical accent line.
+      const railWidth = verticalRailWidth;
+      const railX = verticalRailX;
       const topEdge = stripRect.y + 1;
-      const bottomEdge =
-        stripRect.y + stripRect.height - (stripRect.height >= 6 ? 1 : 0);
-      if (stripRect.height >= 6) {
-        ctx.grid.putChar(stripRect.x, stripRect.y + stripRect.height - 1, "─", accentStyle);
-      }
+      const bottomEdge = stripRect.y + stripRect.height;
       let cursorY = topEdge;
       let first = true;
       for (const item of items) {
         if (cursorY >= bottomEdge) break;
         if (!first && cursorY < bottomEdge) {
-          ctx.grid.text(stripRect.x, cursorY, "│", { fg: ctx.theme.border, bg: ctx.theme.stripBg }, railWidth);
+          ctx.grid.text(railX, cursorY, "│", { fg: ctx.theme.border, bg: ctx.theme.stripBg }, railWidth);
           cursorY += 1;
         }
         if (cursorY >= bottomEdge) break;
@@ -1203,7 +1297,7 @@ function renderStrip(
               ? accent
               : ctx.theme.accent;
         const itemRect: TuiRect = {
-          x: stripRect.x,
+          x: railX,
           y: cursorY,
           width: railWidth,
           height: shownRows,
@@ -1213,7 +1307,7 @@ function renderStrip(
         let rowOffset = 0;
         for (let ci = 0; ci < textRows.length && rowOffset < bodyRows; ci += 1) {
           ctx.grid.text(
-            stripRect.x,
+            railX,
             cursorY + rowOffset,
             textRows[ci]!,
             {
@@ -1233,7 +1327,7 @@ function renderStrip(
             {
               kind: "strip-tab",
               rect: {
-                x: stripRect.x,
+                x: railX,
                 y: cursorY,
                 width: railWidth,
                 height: titleRows,
@@ -1248,7 +1342,7 @@ function renderStrip(
           if (item.closeable && shownRows >= rowsNeeded) {
             const closeY = cursorY + bodyRows + 1;
             ctx.grid.text(
-              stripRect.x,
+              railX,
               closeY,
               "×",
               {
@@ -1263,7 +1357,7 @@ function renderStrip(
               {
                 kind: "strip-tab-close",
                 rect: {
-                  x: stripRect.x,
+                  x: railX,
                   y: closeY,
                   width: railWidth,
                   height: 1,
@@ -1789,8 +1883,9 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
     drawPickedBadge(grid, stageRect, options.pickedNodeId, theme);
   }
 
-  // Drag preview ghost (top-most visual).
-  if (options.dragPreview) {
+  // Drag preview ghost (top-most visual). Resize drags paint the in-pane
+  // crosshair + dimension pill instead of a redundant floating badge.
+  if (options.dragPreview && (options.resizeCrosshair?.length ?? 0) === 0) {
     drawDragPreview(grid, options.dragPreview, theme);
   }
 

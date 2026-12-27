@@ -171,6 +171,11 @@ export interface SettingsRow {
   editable?: boolean;
   cycle?: boolean;
   buttons?: readonly SettingsInlineAction[];
+  /** Prefix region (indent + disclosure triangle) that toggles tree expansion. */
+  prefix?: { action: string; meta?: Record<string, unknown>; width: number };
+  /** Draw a colored swatch for the `■` marker in the row text. */
+  swatch?: boolean;
+  swatchColor?: string;
 }
 
 export type SettingsTraitName =
@@ -405,13 +410,6 @@ function treeRowButtons(
   scope: "tabs" | "layers",
 ): SettingsInlineAction[] {
   const buttons: SettingsInlineAction[] = [];
-  if (row.hasChildren) {
-    buttons.push({
-      label: row.expanded ? "▾" : "▸",
-      action: "settings-tree-toggle",
-      meta: { scope, id: row.id, rowKey: row.key },
-    });
-  }
   if (scope === "tabs") {
     if (row.kind === "pipe") {
       if (!isRootPipe(doc, row.id)) {
@@ -643,6 +641,15 @@ function buildTreeRows(
       value,
       indent: Math.max(0, row.depth) * (isTabs ? 1 : 1),
       ...(action ? { action } : {}),
+      ...(row.hasChildren
+        ? {
+            prefix: {
+              action: "settings-tree-toggle",
+              meta: { scope: scopeKind, id: row.id, rowKey: row.key },
+              width: Math.max(0, row.depth) * (isTabs ? 1 : 1) + 2,
+            },
+          }
+        : {}),
       meta:
         row.kind === "pane"
           ? { nodeId: row.id, paneId: row.id, treeKind: row.kind }
@@ -793,26 +800,21 @@ function buildPreferencesRows(
     action: "settings-pipe-meta",
     meta: { pipeId: pipe.id, field: "label", explicit: pipe.label !== undefined },
     editable: true,
-    ...(pipe.label !== undefined
-      ? {
-          buttons: [
-            {
-              label: "↺",
-              action: "settings-pipe-meta-reset",
-              meta: { pipeId: pipe.id, field: "label" },
-            },
-          ],
-        }
-      : {}),
   });
+  const colorLabel =
+    typeof pipe.color === "string" && pipe.color.trim().length > 0
+      ? pipe.color.trim()
+      : "auto";
   rows.push({
     id: `meta:${pipe.id}:color`,
     kind: "field",
     label: tr(i18n, "dom.settings.fields.color", "Group color"),
-    value: pipe.color ?? "",
+    value: `■ ${colorLabel}`,
     action: "settings-pipe-meta",
     meta: { pipeId: pipe.id, field: "color", explicit: pipe.color !== undefined },
     editable: true,
+    swatch: true,
+    ...(pipe.color !== undefined ? { swatchColor: pipe.color } : {}),
     ...(pipe.color !== undefined
       ? {
           buttons: [
@@ -1300,25 +1302,66 @@ export function renderSettingsOverlay(
   grid.fill(box, " ", { fg: theme.fg, bg: theme.overlayBg });
   grid.box(box, { fg: accent, bg: theme.overlayBg }, "single");
 
-  // Crisp pane-style header bar with target pipe accent.
-  const headerBg = theme.paneHeaderBg;
+  // Crisp pane-style header bar with target pipe accent. The header background
+  // fills the entire top row (including border corners) so no dark gap remains
+  // between the title and [Root]/[×].
+  const headerBg = theme.paneHeaderBgActive;
+  grid.fill(
+    { x: box.x, y: box.y, width: box.width, height: 1 },
+    " ",
+    { fg: theme.fg, bg: headerBg },
+  );
+  grid.putChar(box.x, box.y, "┌", { fg: accent, bg: headerBg, bold: true });
   if (box.width >= 2) {
-    grid.fill(
-      { x: box.x + 1, y: box.y, width: Math.max(0, box.width - 2), height: 1 },
-      " ",
-      { fg: theme.fg, bg: headerBg },
-    );
+    grid.putChar(box.x + box.width - 1, box.y, "┐", {
+      fg: accent,
+      bg: headerBg,
+      bold: true,
+    });
   }
-  const titleRaw = ` Settings: ${tr(i18n, "dom.settings.ariaLabel", "Layout settings")} · ${
-    pipe ? nodeDisplayTitle(doc, pipe.id) : "—"
-  } `;
-  const title = truncateDisplay(titleRaw, Math.max(0, box.width - 6), "…");
-  grid.text(box.x + 2, box.y, title, {
+  const closeRect: TuiRect = {
+    x: box.x + box.width - 4,
+    y: box.y,
+    width: 3,
+    height: 1,
+  };
+  const nonRoot = Boolean(pipe && !isRootPipe(doc, pipe.id));
+  let rootRect: TuiRect | null = null;
+  if (nonRoot) {
+    const rootWidth = 6;
+    const rootX = closeRect.x - 1 - rootWidth;
+    if (rootX >= box.x + 2) {
+      rootRect = { x: rootX, y: box.y, width: rootWidth, height: 1 };
+    }
+  }
+  const titleX = box.x + 2;
+  const titleRightLimit = rootRect ? rootRect.x - 1 : closeRect.x - 1;
+  const titleAvail = Math.max(0, titleRightLimit - titleX);
+  const pipeLabel = pipe ? nodeDisplayTitle(doc, pipe.id) : "—";
+  const settingsWord = tr(i18n, "dom.settings.rows.settingsSelf", "Settings");
+  const titleRaw =
+    box.width >= 50
+      ? `⚙ ${pipeLabel} · ${settingsWord}`
+      : `⚙ ${pipeLabel}`;
+  const title = truncateDisplay(titleRaw, titleAvail, "…");
+  grid.text(titleX, box.y, title, {
     fg: accent,
     bg: headerBg,
     bold: true,
-  }, Math.max(0, box.width - 6));
-  const closeRect: TuiRect = { x: box.x + box.width - 4, y: box.y, width: 3, height: 1 };
+  }, titleAvail);
+  if (rootRect) {
+    grid.text(rootRect.x, rootRect.y, "[Root]", {
+      fg: theme.accent,
+      bg: headerBg,
+      bold: true,
+    }, rootRect.width);
+    hitMap.add({
+      kind: "overlay",
+      rect: rootRect,
+      action: "settings-open-root",
+      meta: { overlay: "settings" },
+    });
+  }
   grid.text(closeRect.x, closeRect.y, "[×]", {
     fg: theme.danger,
     bg: headerBg,
@@ -1330,27 +1373,6 @@ export function renderSettingsOverlay(
     action: "settings-close",
     meta: { overlay: "settings" },
   });
-  if (pipe && !isRootPipe(doc, pipe.id)) {
-    const rootRect: TuiRect = {
-      x: Math.max(box.x + 2, closeRect.x - 8),
-      y: box.y,
-      width: Math.min(6, Math.max(1, closeRect.x - (box.x + 2))),
-      height: 1,
-    };
-    grid.text(
-      rootRect.x,
-      rootRect.y,
-      truncateDisplay("[Root]", rootRect.width, "…"),
-      { fg: theme.accent, bg: headerBg, bold: true },
-      rootRect.width,
-    );
-    hitMap.add({
-      kind: "overlay",
-      rect: rootRect,
-      action: "settings-open-root",
-      meta: { overlay: "settings" },
-    });
-  }
 
   const tabs = availableSettingsTabs(doc, pipe?.id);
   const activeTab = tabs.some((tab) => tab.id === state.activeTab)
@@ -1467,6 +1489,19 @@ export function renderSettingsOverlay(
         }
         const shownMain = truncateDisplay(mainText, mainWidth, "…");
         grid.text(contentLeft, y, shownMain, baseStyle, mainWidth);
+        if (row.swatch) {
+          const marker = shownMain.indexOf("■");
+          if (marker >= 0) {
+            const prefixWidth = stringDisplayWidth(shownMain.slice(0, marker));
+            if (prefixWidth < mainWidth) {
+              grid.putChar(contentLeft + prefixWidth, y, "■", {
+                fg: resolvePipeAccentRgb(row.swatchColor, theme),
+                bg: baseStyle.bg,
+                bold: true,
+              });
+            }
+          }
+        }
 
         // Inline action buttons (right-aligned).
         let bx = contentLeft + contentWidth;
@@ -1522,6 +1557,25 @@ export function renderSettingsOverlay(
               overlay: "settings",
             },
           });
+        }
+        if (row.prefix) {
+          const prefixWidth = Math.max(
+            0,
+            Math.min(mainWidth, contentWidth, row.prefix.width),
+          );
+          if (prefixWidth > 0) {
+            hitMap.add({
+              kind: "overlay",
+              rect: { x: contentLeft, y, width: prefixWidth, height: 1 },
+              action: row.prefix.action,
+              meta: {
+                ...(row.prefix.meta ?? {}),
+                rowIndex,
+                rowId: row.id,
+                overlay: "settings",
+              },
+            });
+          }
         }
       }
     },

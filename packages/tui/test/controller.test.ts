@@ -600,6 +600,8 @@ describe("Tui Phase 2 — crosshair, pane scroll, clamping and Mod+ gestures", (
     expect(draggingText).toContain("┄");
     expect(draggingText).toContain("┆");
     expect(draggingText).toMatch(/\d+ × \d+/);
+    // Resize crosshair replaces the floating drag-preview badge.
+    expect(draggingText).not.toMatch(/\bsize \d+|\bcross \d+|\bpair \d+/);
     handle.dispatchEvent(pointer("up", pt.col + 4, pt.row));
     handle.render();
     const flow2 = findHit(handle.getLastRender()!, (hit) => hit.kind === "splitter-flow" && hit.nodeId === "p1" && hit.meta?.trailing === false);
@@ -720,6 +722,7 @@ describe("Tui Phase 2 — crosshair, pane scroll, clamping and Mod+ gestures", (
     const midText = frameText(handle.getLastRender()!.frame);
     expect(midText).toContain("┼");
     expect(midText).toMatch(/\d+ × \d+/);
+    expect(midText).not.toMatch(/\bresize \d+×\d+/);
     const during = handle.getDoc().nodes.p1;
     expect(during?.kind === "pane" ? during.size : null).toBe(400);
     handle.dispatchEvent(pointer("up", pt.col + 3, pt.row + 2, { button: "right", alt: true }));

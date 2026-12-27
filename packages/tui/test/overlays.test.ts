@@ -155,7 +155,8 @@ describe("Settings overlay", () => {
     expect(handle.overlays.openPipeSettings("root", "tabs")).toBe(true);
     expect(handle.overlays.getSettingsState().open).toBe(true);
     let text = renderText(handle);
-    expect(text).toContain("Layout settings");
+    expect(text).toContain("⚙ niri · Settings");
+    expect(text).not.toContain("Settings: Layout settings");
     expect(text).toContain("Alpha");
     expect(text).toContain("Beta");
     expect(text).not.toContain("SecretPane");
@@ -736,8 +737,8 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     const handle = mount({ doc: embeddedDoc(), cols: 120, rows: 40 });
     expect(handle.overlays.openPipeSettings("root", "tabs")).toBe(true);
     let text = renderText(handle);
-    expect(text).toContain("Settings:");
-    expect(text).toContain("Layout settings");
+    expect(text).toContain("⚙ niri · Settings");
+    expect(text).not.toContain("Settings: Layout settings");
     expect(text).toContain("⚙ niri");
     const result = handle.getLastRender()!;
     const all = result.hitMap.all();
@@ -773,6 +774,11 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
       .map((hit) => hit.meta?.tab);
     expect(tabIds).toEqual(["tabs", "layers", "preferences"]);
     expect(all.some((hit) => hit.action === "settings-open-root")).toBe(true);
+    const rootHit = all.find((hit) => hit.action === "settings-open-root")!;
+    const closeHit = all.find((hit) => hit.action === "settings-close")!;
+    expect(rootHit.rect.x + rootHit.rect.width).toBeLessThan(closeHit.rect.x);
+    const groupText = handle.getLastRender()!.grid.toPlainText();
+    expect(groupText).not.toContain("Settings: Layout settings");
     scanClick(handle, (hit) => hit.action === "settings-open-root");
     expect(handle.overlays.getSettingsState().pipeId).toBe("root");
     renderText(handle);
@@ -914,7 +920,15 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     handle.overlays.openPipeSettings("root", "preferences");
     const text = renderText(handle);
     expect(text).toContain("Group name");
-    expect(text).toContain("Group color");
+    expect(text).toContain("Group color: ■ auto");
+    // Group name is editable but never carries a stray reset icon.
+    const prefHits = handle.getLastRender()!.hitMap.all();
+    expect(
+      prefHits.some(
+        (hit) =>
+          hit.action === "settings-pipe-meta-reset" && hit.meta?.field === "label",
+      ),
+    ).toBe(false);
     expect(text).toContain("Flow:");
     expect(text).toContain("Input priority:");
     expect(text).toContain("Theme");
@@ -926,6 +940,42 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     handle.overlays.openPipeSettings("group", "preferences");
     const childText = renderText(handle);
     expect(childText).toContain("inherit (");
+
+    // Explicit color shows a colored swatch + explicit value with reset; label keeps no stray reset.
+    const coloredDoc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            label: "CustomName",
+            color: "#4aa8ff",
+            children: [{ kind: "pane", id: "p1", title: "Alpha" }],
+          },
+        },
+      ],
+    });
+    const colored = mount({ doc: coloredDoc, cols: 140, rows: 90 });
+    colored.overlays.openPipeSettings("root", "preferences");
+    const coloredText = renderText(colored);
+    expect(coloredText).toContain("Group color: ■ #4aa8ff");
+    const coloredHits = colored.getLastRender()!.hitMap.all();
+    expect(
+      coloredHits.some(
+        (hit) =>
+          hit.action === "settings-pipe-meta-reset" && hit.meta?.field === "color",
+      ),
+    ).toBe(true);
+    expect(
+      coloredHits.some(
+        (hit) =>
+          hit.action === "settings-pipe-meta-reset" && hit.meta?.field === "label",
+      ),
+    ).toBe(false);
   });
 });
 
@@ -994,6 +1044,28 @@ describe("Global layers panel lazy tree + HUD drag", () => {
     const all = handle.getLastRender()!.hitMap.all();
     expect(all.some((hit) => hit.action === "layers-open-pipe-settings")).toBe(true);
     expect(all.some((hit) => hit.action === "layers-open-node")).toBe(true);
+    // Child row actions are cleanly right-aligned with 1-cell gaps, not jammed
+    // before the node name.
+    expect(text).toContain("[⚙] [Open] [×]");
+    expect(text).not.toContain("▸[⚙]");
+    // Layer row control icons have 1-cell spaces between them and separate hit
+    // targets.
+    const layerRow = text.split("\n").find((line) => line.includes("Main") && line.includes("ACTIVE"));
+    expect(layerRow).toContain("▾ ●");
+    const eyeHit = all.find(
+      (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "main",
+    )!;
+    const lockHit = all.find(
+      (hit) => hit.action === "layers-lock" && hit.meta?.rowId === "main",
+    )!;
+    const followHit = all.find(
+      (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "main",
+    )!;
+    expect(lockHit.rect.x).toBeGreaterThanOrEqual(eyeHit.rect.x + eyeHit.rect.width + 1);
+    expect(followHit.rect.x).toBeGreaterThanOrEqual(lockHit.rect.x + lockHit.rect.width + 1);
+    // Pane-style title bar is filled and separated by a horizontal divider.
+    const panelText = handle.getLastRender()!.grid.toPlainText();
+    expect(panelText).toMatch(/─{8,}/);
     // Search filter
     handle.dispatchEvent({ type: "key", key: "/" });
     handle.dispatchEvent({ type: "text", text: "Beta" });

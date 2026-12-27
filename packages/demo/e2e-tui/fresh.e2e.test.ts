@@ -36,7 +36,7 @@ test.skipIf(freshUnavailable)(
 
       // [Settings] opens the embedded settings panel inside the Fresh buffer.
       await app.getByText("[Settings]").click();
-      await app.getByText("Layout settings").first().expect({ timeout: 5000 });
+      await app.getByText("⚙ niri · Settings").first().expect({ timeout: 5000 });
       await captureShot(app, "11-fresh-settings.png");
 
       await app.getByText("[layers]").click();
@@ -45,7 +45,7 @@ test.skipIf(freshUnavailable)(
       await waitForScreen(app, (screen) => screen.includes("Tabs bar edge"));
 
       await app.press("Escape");
-      await waitForScreen(app, (screen) => !screen.includes("Layout settings"), {
+      await waitForScreen(app, (screen) => !screen.includes("⚙ niri · Settings"), {
         message: "Fresh settings closed with Escape",
       });
 
@@ -104,7 +104,7 @@ test.skipIf(freshUnavailable)(
 
       // Alt+S opens embedded settings, Tab cycles tabs, Esc closes.
       await app.press("Alt+s");
-      await waitForScreen(app, (screen) => screen.includes("Layout settings"), {
+      await waitForScreen(app, (screen) => screen.includes("⚙ niri · Settings"), {
         message: "Alt+S settings",
       });
       await app.press("Tab");
@@ -116,7 +116,7 @@ test.skipIf(freshUnavailable)(
         message: "Tab -> preferences settings tab",
       });
       await app.press("Escape");
-      await waitForScreen(app, (screen) => !screen.includes("Layout settings"), {
+      await waitForScreen(app, (screen) => !screen.includes("⚙ niri · Settings"), {
         message: "Esc closes embedded settings",
       });
 

@@ -306,14 +306,14 @@ describe("TUI demo localization and preferences", () => {
     expect(demo.getLocale()).toBe("zh_CN");
     demo.runAction("settings");
     let text = frameText(demo);
-    expect(text).toContain("布局设置");
+    expect(text).toContain("⚙ niri · 设置");
     const frame = demo.render();
     for (const line of linesOf(frame)) {
       expect(stringDisplayWidth(line)).toBe(120);
     }
     demo.setLocale("en_US");
     text = frameText(demo);
-    expect(text).toContain("Layout settings");
+    expect(text).toContain("⚙ niri · Settings");
     expect(demo.getLocale()).toBe("en_US");
     demo.destroy();
   });
@@ -456,7 +456,7 @@ describe("TUI window layers, settings and layers panels", () => {
     expect(state.pipeId).toBe("root");
 
     let text = frameText(demo);
-    expect(text).toContain("Layout settings");
+    expect(text).toContain("⚙ niri · Settings");
     expect(text).toContain("AlphaPane");
     expect(text).not.toContain("SecretPane");
     clickHit(demo, (hit) => hit.action === "settings-toggle-hidden");

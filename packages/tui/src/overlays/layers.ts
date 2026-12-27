@@ -431,6 +431,7 @@ export interface LayersOverlayMetrics {
   maxScroll: number;
   hasMore: boolean;
   headerY: number;
+  dividerY: number;
   closeRect: TuiRect;
   searchY: number;
   propsY: number;
@@ -496,6 +497,7 @@ function layersLayout(
     height: 1,
   };
   let headerY: number;
+  let dividerY: number;
   let searchY: number;
   let propsY: number;
   let footerY: number;
@@ -504,7 +506,8 @@ function layersLayout(
   let listBottom: number;
   if (headerAtBottom) {
     headerY = box.y + box.height - 2;
-    footerY = Math.max(box.y + 1, headerY - 1);
+    dividerY = Math.max(box.y + 1, headerY - 1);
+    footerY = Math.max(box.y + 1, dividerY - 1);
     metaY = Math.max(box.y + 1, footerY - 1);
     searchY = box.y + 1;
     propsY = Math.min(metaY, box.y + 2);
@@ -512,7 +515,8 @@ function layersLayout(
     listBottom = metaY;
   } else {
     headerY = box.y + 1;
-    searchY = Math.min(box.y + box.height - 2, headerY + 1);
+    dividerY = Math.min(box.y + box.height - 2, headerY + 1);
+    searchY = Math.min(box.y + box.height - 2, dividerY + 1);
     propsY = Math.min(box.y + box.height - 2, searchY + 1);
     footerY = box.y + box.height - 2;
     metaY = Math.max(box.y + 1, footerY - 1);
@@ -530,6 +534,7 @@ function layersLayout(
     listHeight,
     maxScroll,
     headerY,
+    dividerY,
     closeRect,
     searchY,
     propsY,
@@ -578,6 +583,7 @@ export function renderLayersOverlay(
     listHeight,
     rows: list,
     headerY,
+    dividerY,
     closeRect,
     searchY,
     propsY,
@@ -597,12 +603,12 @@ export function renderLayersOverlay(
   grid.fill(box, " ", { fg: theme.fg, bg: theme.overlayBg });
   grid.box(box, { fg: theme.borderActive, bg: theme.overlayBg }, "single");
 
-  // Unified pane-style title bar (same surface tokens as pane headers),
-  // aligned to the root strip position.
+  // Unified pane-style title bar (same surface tokens as active pane headers),
+  // aligned to the root strip position, with a subtle divider below/above it.
   grid.fill(
     { x: box.x + 1, y: headerY, width: Math.max(0, box.width - 2), height: 1 },
     " ",
-    { fg: theme.fg, bg: theme.paneHeaderBg },
+    { fg: theme.fg, bg: theme.paneHeaderBgActive },
   );
   const title = truncateDisplay(
     ` ${tr("demo.layers.title", "Layers")} (${doc.layers.length}) `,
@@ -611,7 +617,7 @@ export function renderLayersOverlay(
   );
   grid.text(box.x + 2, headerY, title, {
     fg: theme.accent,
-    bg: theme.paneHeaderBg,
+    bg: theme.paneHeaderBgActive,
     bold: true,
   }, Math.max(0, box.width - 8));
   hitMap.add({
@@ -628,7 +634,7 @@ export function renderLayersOverlay(
   const alignedClose: TuiRect = { ...closeRect, y: headerY };
   grid.text(alignedClose.x, alignedClose.y, "[×]", {
     fg: theme.danger,
-    bg: theme.paneHeaderBg,
+    bg: theme.paneHeaderBgActive,
     bold: true,
   });
   hitMap.add({
@@ -637,6 +643,13 @@ export function renderLayersOverlay(
     action: "layers-close",
     meta: { overlay: "layers" },
   });
+  if (box.width > 2) {
+    grid.fill(
+      { x: box.x + 1, y: dividerY, width: box.width - 2, height: 1 },
+      "─",
+      { fg: theme.border, bg: theme.overlayBg },
+    );
+  }
 
   // Inline search filter row.
   const searchLabel = state.searchEditing
@@ -732,7 +745,6 @@ export function renderLayersOverlay(
           });
         }
         const bg = selected ? theme.tabActiveBg : theme.overlayBg;
-        const baseStyle = { fg: row.hidden ? theme.muted : theme.fg, bg };
         let x = contentLeft;
 
         // Indented tree lines (depth guides + connector).
@@ -767,11 +779,14 @@ export function renderLayersOverlay(
         } else {
           x += 1;
         }
+        // One clean breathing cell after the disclosure column.
+        x += 1;
 
         const addControl = (
           text: string,
           action: string,
           metaOverride: Record<string, unknown> = rowMeta,
+          gap = 1,
         ): void => {
           if (x >= contentRight) return;
           const width = Math.max(1, stringDisplayWidth(text));
@@ -786,70 +801,119 @@ export function renderLayersOverlay(
             action,
             meta: metaOverride,
           });
-          x += width;
+          x += width + gap;
         };
 
         const isLayerRow = row.kind === "layer";
         const isStackItemRow = row.treeKind === "stack-item" && Boolean(row.stackId && row.itemId);
+        let rightX = contentRight;
+
         if (isLayerRow || isStackItemRow) {
           addControl(row.visible ? "●" : "○", "layers-eye");
           addControl(row.locked ? "🔒" : "·", "layers-lock");
           addControl(row.follow ? "⚓" : "↕", "layers-follow");
           if (isLayerRow) addControl(row.linked ? "[M]" : "[ ]", "layers-draggable");
-          grid.text(x, y, " ", baseStyle);
+          // Extra separation between control cluster and name.
           x += 1;
+
+          // Right-side opacity controls for layer/stack-item rows.
+          const opacityWidth = 9;
+          rightX = Math.max(x, contentRight - opacityWidth);
+          if (rightX > x) {
+            const minusX = rightX;
+            const valueX = minusX + 2;
+            const plusX = valueX + 5;
+            grid.text(minusX, y, "←", { fg: theme.accent, bg, bold: true });
+            grid.text(valueX, y, `${row.opacityPercent}%`.padStart(4, " "), {
+              fg: theme.fg,
+              bg,
+            }, 4);
+            grid.text(plusX, y, "→", { fg: theme.accent, bg, bold: true });
+            hitMap.add({
+              kind: "overlay",
+              rect: { x: minusX, y, width: 1, height: 1 },
+              action: "layers-opacity-minus",
+              meta: rowMeta,
+            });
+            hitMap.add({
+              kind: "overlay",
+              rect: { x: valueX, y, width: 4, height: 1 },
+              action: "layers-opacity-reset",
+              meta: rowMeta,
+            });
+            hitMap.add({
+              kind: "overlay",
+              rect: { x: plusX, y, width: 1, height: 1 },
+              action: "layers-opacity-plus",
+              meta: rowMeta,
+            });
+          } else {
+            rightX = contentRight;
+          }
         } else {
+          // Child pipe/pane/stack rows: indent + disclosure + type icon + name
+          // on the left, right-aligned action buttons with 1-cell gaps.
+          const icon =
+            row.treeKind === "pipe" ? "▤" : row.treeKind === "stack" ? "▣" : "▢";
+          if (x < contentRight) {
+            grid.text(x, y, icon, { fg: theme.muted, bg }, 1);
+            x += 2;
+          }
+          const actions: Array<{
+            text: string;
+            action: string;
+            meta: Record<string, unknown>;
+          }> = [];
           if (row.treeKind === "pipe") {
-            addControl("[⚙]", "layers-open-pipe-settings", {
-              ...rowMeta,
-              pipeId: row.nodeId,
+            actions.push({
+              text: "[⚙]",
+              action: "layers-open-pipe-settings",
+              meta: { ...rowMeta, pipeId: row.nodeId },
             });
           }
-          addControl("[Open]", "layers-open-node", {
-            ...rowMeta,
-            ...(row.paneId ? { paneId: row.paneId } : {}),
+          actions.push({
+            text: "[Open]",
+            action: "layers-open-node",
+            meta: {
+              ...rowMeta,
+              ...(row.paneId ? { paneId: row.paneId } : {}),
+            },
           });
           const disabledClose = row.closeable === false;
-          addControl(
-            disabledClose ? "[×]" : "[×]",
-            disabledClose ? "layers-close-node-disabled" : "layers-close-node",
-            { ...rowMeta, closeable: !disabledClose },
+          actions.push({
+            text: "[×]",
+            action: disabledClose ? "layers-close-node-disabled" : "layers-close-node",
+            meta: { ...rowMeta, closeable: !disabledClose },
+          });
+          const actionWidths = actions.map((action) =>
+            Math.max(1, stringDisplayWidth(action.text)),
           );
-        }
-
-        // Right-side opacity controls for layer/stack-item rows.
-        const opacityWidth = 12;
-        let rightX = Math.max(x, contentRight - opacityWidth);
-        if ((isLayerRow || isStackItemRow) && rightX > x) {
-          const minusX = rightX;
-          const valueX = minusX + 3;
-          const plusX = valueX + 5;
-          grid.text(minusX, y, "←", { fg: theme.accent, bg, bold: true });
-          grid.text(valueX, y, `${row.opacityPercent}%`.padStart(4, " "), {
-            fg: theme.fg,
-            bg,
-          }, 5);
-          grid.text(plusX, y, "→", { fg: theme.accent, bg, bold: true });
-          hitMap.add({
-            kind: "overlay",
-            rect: { x: minusX, y, width: 3, height: 1 },
-            action: "layers-opacity-minus",
-            meta: rowMeta,
-          });
-          hitMap.add({
-            kind: "overlay",
-            rect: { x: valueX, y, width: 4, height: 1 },
-            action: "layers-opacity-reset",
-            meta: rowMeta,
-          });
-          hitMap.add({
-            kind: "overlay",
-            rect: { x: plusX, y, width: 3, height: 1 },
-            action: "layers-opacity-plus",
-            meta: rowMeta,
-          });
-        } else {
-          rightX = contentRight;
+          const actionsTotal =
+            actionWidths.reduce((sum, width) => sum + width, 0) +
+            Math.max(0, actions.length - 1);
+          const actionsX = contentRight - actionsTotal;
+          if (actionsX > x) {
+            let drawX = actionsX;
+            for (let index = 0; index < actions.length; index += 1) {
+              const action = actions[index]!;
+              const width = actionWidths[index]!;
+              grid.text(
+                drawX,
+                y,
+                truncateDisplay(action.text, width, "…"),
+                { fg: theme.accent, bg, bold: false },
+                width,
+              );
+              hitMap.add({
+                kind: "overlay",
+                rect: { x: drawX, y, width, height: 1 },
+                action: action.action,
+                meta: action.meta,
+              });
+              drawX += width + 1;
+            }
+            rightX = actionsX - 1;
+          }
         }
 
         const nameAreaEnd = Math.max(x, rightX - 1);

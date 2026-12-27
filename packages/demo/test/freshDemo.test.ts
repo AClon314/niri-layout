@@ -367,7 +367,7 @@ describe("Fresh demo plugin", () => {
 
     clickFresh(editor, session, (hit) => hit.action === "toolbar:settings");
     expect(session.demo.getLayoutHandle().overlays.getSettingsState().open).toBe(true);
-    expect(bufferContent(editor, session.bufferId)).toContain("Layout settings");
+    expect(bufferContent(editor, session.bufferId)).toContain("⚙ niri · Settings");
     expect(editor.invokeKey("Esc")).toBe(true);
     expect(session.demo.getLayoutHandle().overlays.getSettingsState().open).toBe(false);
 
@@ -405,7 +405,7 @@ describe("Fresh demo plugin", () => {
     expect(session.locale).toBe("zh_CN");
     expect(session.demo.getLocale()).toBe("zh_CN");
     clickFresh(editor, session, (hit) => hit.action === "toolbar:settings");
-    expect(bufferContent(editor, session.bufferId)).toContain("布局设置");
+    expect(bufferContent(editor, session.bufferId)).toContain("⚙ niri · 设置");
     const settingsLineHasCjk = session
       .getLineTexts()
       .some((line) => /[\u4e00-\u9fff]/.test(line));
@@ -421,7 +421,7 @@ describe("Fresh demo plugin", () => {
     );
     expect(await editor.runCommand(FRESH_DEMO_COMMANDS.toggleLanguage)).toBe(true);
     expect(session.locale).toBe("en_US");
-    expect(bufferContent(editor, session.bufferId)).toContain("Layout settings");
+    expect(bufferContent(editor, session.bufferId)).toContain("⚙ niri · Settings");
     expect(editor.invokeKey("Esc")).toBe(true);
     expect(session.demo.getLayoutHandle().overlays.getSettingsState().open).toBe(false);
 
@@ -614,7 +614,7 @@ describe("Fresh bundled plugin", () => {
         expect(buffer.content).toContain("Cube");
         expect(editor.statusCalls.at(-1)).toBe("Niri Layout: blender (zh_CN, warm)");
         expect(editor.invokeKey("A-s")).toBe(true);
-        expect(buffer.content).toContain("布局设置");
+        expect(buffer.content).toContain("· 设置");
       } finally {
         for (const [key, value] of previous) {
           if (value === undefined) delete target[key];

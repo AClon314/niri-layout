@@ -65,6 +65,10 @@ function readInitialSize(
 ): FreshViewportSize {
   let width: number | undefined;
   let height: number | undefined;
+  // Fresh `getViewport()` reports the inner text viewport (tab bar and any
+  // gutter/scrollbar column already excluded; e.g. 119×35 on a 120×38
+  // terminal). Use those exact visible columns/rows without subtracting again
+  // so the rightmost layout column stays inside the rendered buffer.
   const viewport: FreshViewportInfo | null = editor.getViewport?.() ?? null;
   if (viewport) {
     width = finitePositive(viewport.width);

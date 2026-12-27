@@ -11,6 +11,7 @@ import {
   TuiHitMap,
   mixRgb,
   renderLayoutFrame,
+  stringDisplayWidth,
   renderLayoutToGrid,
   resolveTuiTheme,
   type TuiHitTarget,
@@ -137,7 +138,58 @@ describe("layout rendering — pipes and panes", () => {
     expect(left.title.rect.x).toBeLessThan(left.body.rect.x);
     expect(right.title.rect.x).toBeGreaterThan(right.body.rect.x);
     expect(left.title.rect.height).toBeGreaterThan(left.title.rect.width);
-    expect(Math.abs(left.body.rect.height - left.title.rect.height)).toBeLessThanOrEqual(1);
+    // Title hit area reserves one blank row before the rail close control.
+    expect(Math.abs(left.body.rect.height - left.title.rect.height)).toBeLessThanOrEqual(2);
+  });
+
+  test("vertical strips draw a content-facing accent line instead of a top block", () => {
+    for (const position of ["left", "right"] as const) {
+      const result = renderLayoutToGrid(simpleDoc({ stripPosition: position }), {
+        cols: 100,
+        rows: 32,
+        theme: "night",
+      });
+      const lines = result.grid.toPlainText().split("\n");
+      const strip = hitsByKind(result.hitMap.all(), "strip-drag").find(
+        (hit) => hit.pipeId === "root",
+      )!;
+      const edgeCol =
+        position === "left"
+          ? strip.rect.x + strip.rect.width - 1
+          : strip.rect.x;
+      expect(lines[strip.rect.y]?.[edgeCol]).toBe("│");
+      expect(result.grid.toPlainText()).not.toContain("▀");
+    }
+  });
+
+  test("vertical pane header rails paint a distinct header surface", () => {
+    const result = renderLayoutToGrid(simpleDoc({ stripPosition: "left" }), {
+      cols: 100,
+      rows: 32,
+      theme: "night",
+    });
+    const title = hitsByKind(result.hitMap.all(), "pane-title").find(
+      (hit) => hit.paneId === "p1",
+    )!;
+    const body = hitsByKind(result.hitMap.all(), "pane-body").find(
+      (hit) => hit.paneId === "p1",
+    )!;
+    const frame = result.grid.toFrame();
+    const bgAt = (col: number, row: number) => {
+      let x = 0;
+      for (const run of frame.lines[row] ?? []) {
+        const width = stringDisplayWidth(run.text);
+        if (col >= x && col < x + width) return run.bg;
+        x += width;
+      }
+      return undefined;
+    };
+    const titleCol = title.rect.x + Math.max(0, title.rect.width - 1);
+    const titleRow = title.rect.y + 2;
+    const bodyBg = bgAt(body.rect.x + 1, body.rect.y + 2);
+    const titleBg = bgAt(titleCol, titleRow);
+    expect(titleBg).toBeDefined();
+    expect(titleBg).not.toEqual(bodyBg);
   });
 
   test("singleTabsBar hides nested pipes' strips", () => {
@@ -474,6 +526,88 @@ describe("layout rendering — windows, follow, opacity, pointer events and hidd
     });
   });
 
+  test("window header actions are spaced, sole-pane windows use one ×, multi-pane separates pane close", () => {
+    const sole = renderLayoutToGrid(windowDoc(), { cols: 100, rows: 32 });
+    const soleText = sole.grid.toPlainText();
+    expect(soleText).not.toContain("××");
+    expect(soleText).toContain("_ □ ↙ ×");
+    expect(
+      hitsByKind(sole.hitMap.all(), "pane-close").filter(
+        (hit) => hit.layerId === "win",
+      ),
+    ).toHaveLength(0);
+    const soleActions = hitsByKind(sole.hitMap.all(), "pane-window-action")
+      .filter((hit) => hit.layerId === "win")
+      .sort((a, b) => a.rect.x - b.rect.x);
+    for (let index = 1; index < soleActions.length; index += 1) {
+      const previous = soleActions[index - 1]!;
+      const current = soleActions[index]!;
+      expect(current.rect.x).toBeGreaterThanOrEqual(
+        previous.rect.x + previous.rect.width + 1,
+      );
+    }
+
+    const multi = createLayout({
+      activeLayerId: "win",
+      layers: [
+        {
+          id: "win",
+          name: "Float",
+          world: { x: 8, y: 8 },
+          window: { width: 500, height: 300 },
+          activePaneId: "win-p1",
+          root: {
+            kind: "pipe",
+            id: "win-root",
+            flowAxis: "x",
+            label: "Float",
+            children: [
+              { kind: "pane", id: "win-p1", title: "One" },
+              { kind: "pane", id: "win-p2", title: "Two" },
+            ],
+          },
+        },
+      ],
+    });
+    const multiResult = renderLayoutToGrid(multi, { cols: 100, rows: 32 });
+    const multiText = multiResult.grid.toPlainText();
+    expect(multiText).not.toContain("××");
+    expect(multiText).toContain("_ □ ↙ × │ ×");
+    expect(
+      hitsByKind(multiResult.hitMap.all(), "pane-close").filter(
+        (hit) => hit.layerId === "win",
+      ),
+    ).toHaveLength(2);
+  });
+
+  test("narrow pane titles always keep one blank cell before the close button", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            label: "niri",
+            children: [
+              { kind: "pane", id: "p", title: "toolongtitle", size: 120 },
+            ],
+          },
+        },
+      ],
+    });
+    const result = renderLayoutToGrid(doc, { cols: 30, rows: 12 });
+    const close = hitsByKind(result.hitMap.all(), "pane-close")[0]!;
+    const row = close.rect.y + Math.floor((close.rect.height - 1) / 2);
+    const line = result.grid.toPlainText().split("\n")[row]!;
+    const closeCol = close.rect.x;
+    expect(line[closeCol]).toBe("×");
+    expect(line[closeCol - 1]).toBe(" ");
+  });
+
   test("maximized window fills the viewport and hides resize handles; minimized windows dock", () => {
     const maximized = renderLayoutToGrid(windowDoc("maximized"), { cols: 100, rows: 32 });
     expect(maximized.grid.toPlainText()).toContain("❐");
@@ -698,6 +832,17 @@ describe("layout rendering — windows, follow, opacity, pointer events and hidd
     expect(text).toContain("drag-me");
     const row2 = text.split("\n")[2]!;
     expect(row2).toContain("drag-me");
+
+    // Resize crosshair suppresses the redundant floating drag preview badge.
+    const resizing = renderLayoutToGrid(doc, {
+      cols: 80,
+      rows: 24,
+      resizeCrosshair: ["p"],
+      dragPreview: { col: 3, row: 2, label: "size 999" },
+    });
+    const resizingText = resizing.grid.toPlainText();
+    expect(resizingText).not.toContain("size 999");
+    expect(resizingText).toContain("┼");
 
     const first = renderLayoutFrame(doc, { cols: 50, rows: 16 });
     expect(first.frame.dirtyRows).toBeUndefined();
