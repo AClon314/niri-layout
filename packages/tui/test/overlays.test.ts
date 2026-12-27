@@ -201,14 +201,38 @@ describe("Settings overlay", () => {
     expect(text).toContain("Auto (day)");
     expect(text).toContain("Auto (compact)");
 
-    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "resizeMode");
-    expect(handle.getDoc().resizeMode).toBe("split");
-    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "titleDoubleClick");
-    expect(handle.getDoc().titleDoubleClick).toBe("web");
-    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "singleTabsBar");
-    expect(handle.getDoc().singleTabsBar).toBe(true);
-    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "dragBackend");
-    expect(handle.getDoc().dragBackend).toBe("pointer");
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-trait" &&
+        hit.meta?.trait === "resizeMode" &&
+        hit.meta?.pipeId === "root",
+    );
+    expect((handle.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBe("split");
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-trait" &&
+        hit.meta?.trait === "titleDoubleClick" &&
+        hit.meta?.pipeId === "root",
+    );
+    expect((handle.getDoc().nodes.root as { titleDoubleClick?: string }).titleDoubleClick).toBe("web");
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-trait" &&
+        hit.meta?.trait === "singleTabsBar" &&
+        hit.meta?.pipeId === "root",
+    );
+    expect((handle.getDoc().nodes.root as { singleTabsBar?: boolean }).singleTabsBar).toBe(true);
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-trait" &&
+        hit.meta?.trait === "dragBackend" &&
+        hit.meta?.pipeId === "root",
+    );
+    expect((handle.getDoc().nodes.root as { dragBackend?: string }).dragBackend).toBe("pointer");
     scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "theme");
     expect(prefCalls).toContain("theme:day");
     expect(handle.controls.getTheme()).toBe("day");

@@ -109,8 +109,7 @@ function popoutOriginResolver(
 
 /** The slice of `doc` that belongs to `layerId`, ready to be mounted alone. */
 export function filterDocForLayer(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
-  // Preserve every document-global property (version, resizeMode,
-  // titleDoubleClick, and any future global fields); only slice layers/nodes.
+  // Preserve document fields (version/ui) and all per-pipe traits; only slice layers/nodes.
   // A layer slice is never the host page: keep doc.ui fields but force
   // fullPage off so floating mini/pop-out mounts cannot steal the top layer.
   const { layers: _layers, nodes: _nodes, activeLayerId: _active, ui, ...rest } = doc;

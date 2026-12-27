@@ -3,16 +3,8 @@ import {
   DEFAULT_DEFAULT_LENGTH,
   DEFAULT_NEW_PANE_TYPE,
   isRootPipe,
-  resolveDoubleClickInterval,
-  resolveDragBackend,
-  resolveLongPressDuration,
-  resolveDragOutPopout,
   resolveParentPipeTraits,
   resolvePipeTraits,
-  resolveInputPriority,
-  resolveResizeMode,
-  resolveSingleTabsBar,
-  resolveTitleDoubleClick,
   defaultPipeTraits,
 } from "@niri-layout/core";
 import { el } from "./dom.ts";
@@ -34,7 +26,7 @@ export interface SettingsFieldsContext {
   gap: number;
   onCommand(command: LayoutCommand): void;
   render(): void;
-  /** Host preferences injected into the root Global fieldset. */
+  /** Host preferences appended to the root flat form. */
   renderPreferences?: (slot: HTMLElement) => (() => void) | void;
 }
 
@@ -230,10 +222,11 @@ export function renderPipeFieldsPane(
       input.value = String(average);
       input.setCustomValidity("");
       refreshDetector();
-      const command: LayoutCommand =
-        kind === "doubleClickInterval"
-          ? { type: "set-double-click-interval", interval: average }
-          : { type: "set-long-press-duration", duration: average };
+      const command: LayoutCommand = {
+        type: "set-pipe-traits",
+        pipeId: recordId,
+        patches: [{ trait: kind, value: average }],
+      };
       ctx.onCommand(command);
       ctx.render();
     };
@@ -305,229 +298,17 @@ export function renderPipeFieldsPane(
     };
   };
 
-  const section = (key: string, legendText: string): HTMLFieldSetElement => {
-    const fieldset = el("fieldset", {
-      className: "nl-pipe-settings-fieldset",
-      attrs: { "data-settings-section": key },
-    }) as HTMLFieldSetElement;
-    fieldset.appendChild(
-      el("legend", { className: "nl-pipe-settings-legend", text: legendText }),
-    );
-    return fieldset;
-  };
-  const identitySection = section(
-    "identity",
-    ctx.t("dom.settings.fields.sections.identity"),
-  );
-  identitySection.appendChild(
+  form.appendChild(
     fieldRow("label", ctx.t("dom.settings.fields.label"), textInput(pipe.label ?? "", ctx.t("dom.settings.fields.labelPlaceholder"))),
   );
-  identitySection.appendChild(
+  form.appendChild(
     fieldRow("color", ctx.t("dom.settings.fields.color"), textInput(pipe.color ?? "", ctx.t("dom.settings.fields.colorPlaceholder"))),
   );
-  identitySection.appendChild(
+  form.appendChild(
     el("p", {
       className: "nl-pipe-settings-note muted",
       text: ctx.t("dom.settings.fields.sections.identityNote"),
     }),
-  );
-  form.appendChild(identitySection);
-  if (rootPipe) {
-    const globalSection = section(
-      "global",
-      ctx.t("dom.settings.fields.sections.global"),
-    );
-    globalSection.appendChild(
-      radioRow(
-        "resizeMode",
-        ctx.t("dom.settings.fields.resizeMode"),
-        [
-          ["push", ctx.t("dom.settings.fields.resizeModeOptions.push")],
-          ["split", ctx.t("dom.settings.fields.resizeModeOptions.split")],
-        ],
-        resolveResizeMode(ctx.doc()),
-      ),
-    );
-    globalSection.appendChild(
-      radioRow(
-        "titleDoubleClick",
-        ctx.t("dom.settings.fields.titleDoubleClick"),
-        [
-          ["niri", ctx.t("dom.settings.fields.titleDoubleClickOptions.niri")],
-          ["web", ctx.t("dom.settings.fields.titleDoubleClickOptions.web")],
-          ["screen", ctx.t("dom.settings.fields.titleDoubleClickOptions.screen")],
-        ],
-        resolveTitleDoubleClick(ctx.doc()),
-      ),
-    );
-    const priorityOrders: Array<readonly ["layout" | "host" | "pane", "layout" | "host" | "pane", "layout" | "host" | "pane"]> = [
-      ["layout", "pane", "host"],
-      ["layout", "host", "pane"],
-      ["pane", "layout", "host"],
-      ["pane", "host", "layout"],
-      ["host", "layout", "pane"],
-      ["host", "pane", "layout"],
-    ];
-    const priorityOrderText = (order: readonly ("layout" | "host" | "pane")[]): string =>
-      order
-        .map((scope) => ctx.t(`dom.settings.fields.inputPriorityScopes.${scope}`))
-        .join(" → ");
-    const prioritySelect = (
-      field: "inputPriorityShortcuts" | "inputPriorityGestures",
-      labelKey: string,
-      current: readonly ("layout" | "host" | "pane")[],
-    ): HTMLElement => {
-      const select = el("select", {
-        className: "nl-pipe-settings-field-control",
-      }) as HTMLSelectElement;
-      for (const order of priorityOrders) {
-        const option = document.createElement("option");
-        option.value = order.join(">");
-        option.textContent = priorityOrderText(order);
-        select.appendChild(option);
-      }
-      select.value = current.join(">");
-      return fieldRow(field, ctx.t(labelKey), select);
-    };
-    const inputPriority = resolveInputPriority(ctx.doc());
-    globalSection.appendChild(
-      prioritySelect(
-        "inputPriorityShortcuts",
-        "dom.settings.fields.inputPriorityShortcuts",
-        inputPriority.shortcuts,
-      ),
-    );
-    globalSection.appendChild(
-      prioritySelect(
-        "inputPriorityGestures",
-        "dom.settings.fields.inputPriorityGestures",
-        inputPriority.gestures,
-      ),
-    );
-    globalSection.appendChild(
-      el("p", {
-        className: "nl-pipe-settings-note muted",
-        text: ctx.t("dom.settings.fields.inputPriorityNote"),
-      }),
-    );
-    const dragOutPopout = resolveDragOutPopout(ctx.doc());
-    const resolvedPopout = selectPopoutForEnvironment();
-    // `"none"` is host-only (not offered as a choice), but reflect it when
-    // an existing/imported doc resolves to it so the radio group stays honest.
-    const dragOutOptions: Array<[string, string]> = [
-      ...(dragOutPopout === "none"
-        ? ([["none", ctx.t("dom.settings.fields.dragOutPopoutOptions.none")]] as Array<
-            [string, string]
-          >)
-        : []),
-      [
-        "auto",
-        ctx.t("dom.settings.fields.autoWith", {
-          value: ctx.t(`dom.settings.fields.dragOutPopoutOptions.${resolvedPopout}`),
-        }),
-      ],
-      ["pip", ctx.t("dom.settings.fields.dragOutPopoutOptions.pip")],
-      ["window", ctx.t("dom.settings.fields.dragOutPopoutOptions.window")],
-      ["tab", ctx.t("dom.settings.fields.dragOutPopoutOptions.tab")],
-    ];
-    globalSection.appendChild(
-      radioRow(
-        "dragOutPopout",
-        ctx.t("dom.settings.fields.dragOutPopout"),
-        dragOutOptions,
-        dragOutPopout,
-      ),
-    );
-    const resolvedBackend = selectDragBackendForEnvironment();
-    globalSection.appendChild(
-      radioRow(
-        "dragBackend",
-        ctx.t("dom.settings.fields.dragBackend"),
-        [
-          [
-            "auto",
-            ctx.t("dom.settings.fields.autoWith", {
-              value: ctx.t(`dom.settings.fields.dragBackendOptions.${resolvedBackend}`),
-            }),
-          ],
-          ["pointer", ctx.t("dom.settings.fields.dragBackendOptions.pointer")],
-          ["native", ctx.t("dom.settings.fields.dragBackendOptions.native")],
-        ],
-        resolveDragBackend(ctx.doc()),
-      ),
-    );
-    globalSection.appendChild(
-      radioRow(
-        "singleTabsBar",
-        ctx.t("dom.settings.fields.singleTabsBar"),
-        [
-          ["false", ctx.t("dom.settings.fields.singleTabsBarOptions.perPipe")],
-          ["true", ctx.t("dom.settings.fields.singleTabsBarOptions.single")],
-        ],
-        resolveSingleTabsBar(ctx.doc()) ? "true" : "false",
-      ),
-    );
-    const doubleClickInput = el("input", {
-      className: "nl-pipe-settings-field-control",
-      attrs: {
-        type: "number",
-        min: "10",
-        max: "10000",
-        step: "10",
-        inputmode: "numeric",
-      },
-    }) as HTMLInputElement;
-    doubleClickInput.value = String(resolveDoubleClickInterval(ctx.doc()));
-    globalSection.appendChild(
-      fieldRow(
-        "doubleClickInterval",
-        ctx.t("dom.settings.fields.doubleClickInterval"),
-        doubleClickInput,
-        createDurationDetector("doubleClickInterval", doubleClickInput),
-      ),
-    );
-    const longPressInput = el("input", {
-      className: "nl-pipe-settings-field-control",
-      attrs: {
-        type: "number",
-        min: "10",
-        max: "10000",
-        step: "10",
-        inputmode: "numeric",
-      },
-    }) as HTMLInputElement;
-    longPressInput.value = String(resolveLongPressDuration(ctx.doc()));
-    globalSection.appendChild(
-      fieldRow(
-        "longPressDuration",
-        ctx.t("dom.settings.fields.longPressDuration"),
-        longPressInput,
-        createDurationDetector("longPressDuration", longPressInput),
-      ),
-    );
-    if (ctx.renderPreferences) {
-      const preferences = el("div", {
-        className: "nl-pipe-settings-preferences",
-        attrs: { "data-settings-preferences": "host" },
-      });
-      globalSection.appendChild(preferences);
-      preferencesCleanup = ctx.renderPreferences(preferences);
-    }
-    globalSection.appendChild(
-      el("p", {
-        className: "nl-pipe-settings-note muted",
-        text: ctx.t("dom.settings.fields.sections.globalNote"),
-      }),
-    );
-    form.appendChild(globalSection);
-  }
-  const inheritedSection = section(
-    "inherited",
-    ctx.t(
-      rootPipe
-        ? "dom.settings.fields.sections.inherited"
-        : "dom.settings.fields.sections.inheritedNonRoot",
-    ),
   );
   const flowLabel = (value: "scroll" | "tabs"): string =>
     ctx.t(`dom.settings.fields.flowOptions.${value}`);
@@ -540,7 +321,7 @@ export function renderPipeFieldsPane(
     flowLabel(parentTraits.flow),
     traits.flow,
   );
-  inheritedSection.appendChild(
+  form.appendChild(
     radioRow("flow", ctx.t("dom.settings.fields.flow"), flow.options, flow.value),
   );
   const gapListId = `${idBase}-gap-list`;
@@ -570,7 +351,7 @@ export function renderPipeFieldsPane(
     gapList.appendChild(option);
   }
   gapWrap.appendChild(gapList);
-  inheritedSection.appendChild(gapWrap);
+  form.appendChild(gapWrap);
   const autoCloseInput = el("input", {
     className: "nl-pipe-settings-check",
     attrs: { type: "checkbox" },
@@ -601,7 +382,7 @@ export function renderPipeFieldsPane(
     }) as HTMLButtonElement;
     autoCloseWrap.appendChild(resetAutoClose);
   }
-  inheritedSection.appendChild(autoCloseWrap);
+  form.appendChild(autoCloseWrap);
   const stripLabel = (position: "bottom" | "top" | "left" | "right"): string =>
     ctx.t(`dom.settings.stripPositions.${position}`);
   const stripOptions: Array<[string, string]> = (
@@ -613,7 +394,7 @@ export function renderPipeFieldsPane(
     stripLabel(parentTraits.stripPosition),
     traits.stripPosition,
   );
-  inheritedSection.appendChild(
+  form.appendChild(
     radioRow(
       "stripPosition",
       ctx.t("dom.settings.fields.stripPosition"),
@@ -649,7 +430,7 @@ export function renderPipeFieldsPane(
     datalist.appendChild(option);
   }
   maxLengthWrap.appendChild(datalist);
-  inheritedSection.appendChild(maxLengthWrap);
+  form.appendChild(maxLengthWrap);
   const defaultLengthListId = `${idBase}-defaultlength-list`;
   const defaultLengthValue = rootPipe
     ? pipe.defaultLength === undefined || pipe.defaultLength === null
@@ -684,7 +465,7 @@ export function renderPipeFieldsPane(
     defaultLengthList.appendChild(option);
   }
   defaultLengthWrap.appendChild(defaultLengthList);
-  inheritedSection.appendChild(defaultLengthWrap);
+  form.appendChild(defaultLengthWrap);
   const minLengthListId = `${idBase}-minlength-list`;
   const minLengthValue = rootPipe
     ? pipe.minLength === undefined || pipe.minLength === null
@@ -716,7 +497,7 @@ export function renderPipeFieldsPane(
     minLengthList.appendChild(option);
   }
   minLengthWrap.appendChild(minLengthList);
-  inheritedSection.appendChild(minLengthWrap);
+  form.appendChild(minLengthWrap);
   const rawPaneTypes = ctx.paneTypes();
   const builtinPaneChoices: Array<[string, string]> = [];
   const hostPaneChoices: Array<[string, string]> = [];
@@ -759,7 +540,7 @@ export function renderPipeFieldsPane(
       : pipe.newPaneType === null
         ? (builtinPaneChoices[0]?.[0] ?? hostPaneChoices[0]?.[0] ?? "")
         : pipe.newPaneType;
-  inheritedSection.appendChild(
+  form.appendChild(
     radioRowsField(
       "newPaneType",
       ctx.t("dom.settings.fields.newPaneType"),
@@ -767,7 +548,229 @@ export function renderPipeFieldsPane(
       paneTypeValue,
     ),
   );
-  inheritedSection.appendChild(
+  const priorityOrders: Array<
+    readonly ["layout" | "host" | "pane", "layout" | "host" | "pane", "layout" | "host" | "pane"]
+  > = [
+    ["layout", "pane", "host"],
+    ["layout", "host", "pane"],
+    ["pane", "layout", "host"],
+    ["pane", "host", "layout"],
+    ["host", "layout", "pane"],
+    ["host", "pane", "layout"],
+  ];
+  const priorityOrderText = (order: readonly ("layout" | "host" | "pane")[]): string =>
+    order
+      .map((scope) => ctx.t(`dom.settings.fields.inputPriorityScopes.${scope}`))
+      .join(" → ");
+  const resizeOptions: Array<[string, string]> = [
+    ["push", ctx.t("dom.settings.fields.resizeModeOptions.push")],
+    ["split", ctx.t("dom.settings.fields.resizeModeOptions.split")],
+  ];
+  const resize = inheritedOptions(
+    resizeOptions,
+    pipe.resizeMode,
+    traits.resizeMode,
+    traits.resizeMode,
+  );
+  form.appendChild(
+    radioRow("resizeMode", ctx.t("dom.settings.fields.resizeMode"), resize.options, resize.value),
+  );
+  const titleOptions: Array<[string, string]> = [
+    ["niri", ctx.t("dom.settings.fields.titleDoubleClickOptions.niri")],
+    ["web", ctx.t("dom.settings.fields.titleDoubleClickOptions.web")],
+    ["screen", ctx.t("dom.settings.fields.titleDoubleClickOptions.screen")],
+  ];
+  const title = inheritedOptions(
+    titleOptions,
+    pipe.titleDoubleClick,
+    traits.titleDoubleClick,
+    traits.titleDoubleClick,
+  );
+  form.appendChild(
+    radioRow(
+      "titleDoubleClick",
+      ctx.t("dom.settings.fields.titleDoubleClick"),
+      title.options,
+      title.value,
+    ),
+  );
+  const singleOptions: Array<[string, string]> = [
+    ["false", ctx.t("dom.settings.fields.singleTabsBarOptions.perPipe")],
+    ["true", ctx.t("dom.settings.fields.singleTabsBarOptions.single")],
+  ];
+  const singleExplicit =
+    pipe.singleTabsBar === undefined
+      ? undefined
+      : pipe.singleTabsBar === null
+        ? null
+        : String(pipe.singleTabsBar);
+  const single = inheritedOptions(
+    singleOptions,
+    singleExplicit,
+    String(parentTraits.singleTabsBar),
+    String(traits.singleTabsBar),
+  );
+  if (rootPipe) single.value = String(traits.singleTabsBar);
+  form.appendChild(
+    radioRow(
+      "singleTabsBar",
+      ctx.t("dom.settings.fields.singleTabsBar"),
+      single.options,
+      single.value,
+    ),
+  );
+  const popoutLabel = (mode: string): string => {
+    if (mode === "auto") {
+      return ctx.t("dom.settings.fields.autoWith", {
+        value: ctx.t(`dom.settings.fields.dragOutPopoutOptions.${selectPopoutForEnvironment()}`),
+      });
+    }
+    return ctx.t(`dom.settings.fields.dragOutPopoutOptions.${mode}`);
+  };
+  const dragOutOptions: Array<[string, string]> = [
+    ...(traits.dragOutPopout === "none"
+      ? ([["none", popoutLabel("none")]] as Array<[string, string]>)
+      : []),
+    ["auto", popoutLabel("auto")],
+    ["pip", popoutLabel("pip")],
+    ["window", popoutLabel("window")],
+    ["tab", popoutLabel("tab")],
+  ];
+  const dragOut = inheritedOptions(
+    dragOutOptions,
+    pipe.dragOutPopout,
+    popoutLabel(parentTraits.dragOutPopout),
+    traits.dragOutPopout,
+  );
+  form.appendChild(
+    radioRow(
+      "dragOutPopout",
+      ctx.t("dom.settings.fields.dragOutPopout"),
+      dragOut.options,
+      dragOut.value,
+    ),
+  );
+  const backendLabel = (mode: string): string =>
+    mode === "auto"
+      ? ctx.t("dom.settings.fields.autoWith", {
+          value: ctx.t(`dom.settings.fields.dragBackendOptions.${selectDragBackendForEnvironment()}`),
+        })
+      : ctx.t(`dom.settings.fields.dragBackendOptions.${mode}`);
+  const backendOptions: Array<[string, string]> = [
+    ["auto", backendLabel("auto")],
+    ["pointer", backendLabel("pointer")],
+    ["native", backendLabel("native")],
+  ];
+  const backend = inheritedOptions(
+    backendOptions,
+    pipe.dragBackend,
+    backendLabel(parentTraits.dragBackend),
+    traits.dragBackend,
+  );
+  form.appendChild(
+    radioRow(
+      "dragBackend",
+      ctx.t("dom.settings.fields.dragBackend"),
+      backend.options,
+      backend.value,
+    ),
+  );
+  const durationInput = (
+    kind: "doubleClickInterval" | "longPressDuration",
+    labelKey: string,
+  ): HTMLElement => {
+    const raw = pipe[kind];
+    const computed = traits[kind];
+    const parentValue = parentTraits[kind];
+    const resolvedValue =
+      raw === undefined || raw === null
+        ? computed
+        : raw;
+    const shownValue = rootPipe
+      ? String(resolvedValue)
+      : raw === undefined
+        ? ""
+        : String(resolvedValue);
+    const input = el("input", {
+      className: "nl-pipe-settings-field-control",
+      attrs: {
+        type: "number",
+        min: "10",
+        max: "10000",
+        step: "10",
+        inputmode: "numeric",
+        ...(rootPipe ? {} : { placeholder: inheritLabel(String(parentValue)) }),
+      },
+    }) as HTMLInputElement;
+    input.value = shownValue;
+    return fieldRow(
+      kind,
+      ctx.t(labelKey),
+      input,
+      createDurationDetector(kind, input),
+    );
+  };
+  form.appendChild(
+    durationInput("doubleClickInterval", "dom.settings.fields.doubleClickInterval"),
+  );
+  form.appendChild(
+    durationInput("longPressDuration", "dom.settings.fields.longPressDuration"),
+  );
+  const inputPriority = traits.inputPriority;
+  const explicitPriority = pipe.inputPriority;
+  const priorityValue = (channel: "shortcuts" | "gestures"): string => {
+    if (!rootPipe) {
+      if (explicitPriority === undefined) return "";
+      if (explicitPriority === null) return inputPriority[channel].join(">");
+      return explicitPriority[channel].join(">");
+    }
+    return inputPriority[channel].join(">");
+  };
+  const prioritySelect = (
+    field: "inputPriorityShortcuts" | "inputPriorityGestures",
+    labelKey: string,
+    channel: "shortcuts" | "gestures",
+  ): HTMLElement => {
+    const select = el("select", {
+      className: "nl-pipe-settings-field-control",
+      attrs: { "aria-label": ctx.t(labelKey) },
+    }) as HTMLSelectElement;
+    if (!rootPipe) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = inheritLabel(priorityOrderText(parentTraits.inputPriority[channel]));
+      select.appendChild(option);
+    }
+    for (const order of priorityOrders) {
+      const option = document.createElement("option");
+      option.value = order.join(">");
+      option.textContent = priorityOrderText(order);
+      select.appendChild(option);
+    }
+    select.value = priorityValue(channel);
+    return fieldRow(field, ctx.t(labelKey), select);
+  };
+  form.appendChild(
+    prioritySelect(
+      "inputPriorityShortcuts",
+      "dom.settings.fields.inputPriorityShortcuts",
+      "shortcuts",
+    ),
+  );
+  form.appendChild(
+    prioritySelect(
+      "inputPriorityGestures",
+      "dom.settings.fields.inputPriorityGestures",
+      "gestures",
+    ),
+  );
+  form.appendChild(
+    el("p", {
+      className: "nl-pipe-settings-note muted",
+      text: ctx.t("dom.settings.fields.inputPriorityNote"),
+    }),
+  );
+  form.appendChild(
     el("p", {
       className: "nl-pipe-settings-note muted",
       text: ctx.t(
@@ -777,7 +780,14 @@ export function renderPipeFieldsPane(
       ),
     }),
   );
-  form.appendChild(inheritedSection);
+  if (rootPipe && ctx.renderPreferences) {
+    const preferences = el("div", {
+      className: "nl-pipe-settings-preferences",
+      attrs: { "data-settings-preferences": "host" },
+    });
+    preferencesCleanup = ctx.renderPreferences(preferences);
+    form.appendChild(preferences);
+  }
   slot.replaceChildren(form);
   return preferencesCleanup;
 }

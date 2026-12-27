@@ -49,6 +49,7 @@ import {
   type NodeBox,
   type NodeId,
   type CanvasCamera,
+  DEFAULT_LONG_PRESS_DURATION,
   resolveDoubleClickInterval,
   resolveLongPressDuration,
   resolveInputPriority,
@@ -118,17 +119,18 @@ export function normalizeDragBackend(
 }
 
 /**
- * Resolve the effective backend for a document: explicit `doc.dragBackend`
- * (`"pointer"`/`"native"`) always wins; when the document is `"auto"` use an
- * explicit host `interaction.dragBackend` if given, otherwise the environment
+ * Resolve the effective backend for a document: explicit active-root-pipe
+ * `dragBackend` (`"pointer"`/`"native"`) wins; when it resolves to `"auto"` use
+ * an explicit host `interaction.dragBackend` if given, otherwise the environment
  * default.
  */
 export function resolveEffectiveDragBackend(
   doc: LayoutDoc,
   configured?: DragBackendKind | "auto",
   source?: DragBackendEnvironmentSource,
+  pipeId?: NodeId,
 ): DragBackendKind {
-  const preference = resolveDragBackend(doc);
+  const preference = resolveDragBackend(doc, pipeId);
   if (preference === "pointer" || preference === "native") return preference;
   return normalizeDragBackend(configured, source);
 }
@@ -316,17 +318,20 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   const dragEnabled = config.drag ?? true;
   const resizeEnabled = config.resize ?? true;
   const autoScrollConfig = config.autoScroll === false ? null : (config.autoScroll ?? {});
-  const longPressMsFor = (kind: "chip" | "splitter"): number => {
+  const longPressMsFor = (
+    kind: "chip" | "splitter",
+    pipeId?: NodeId,
+  ): number => {
     const docNow = host.getDoc();
-    const docValue = docNow.longPressDuration;
-    if (typeof docValue === "number" && Number.isFinite(docValue) && docValue > 0) {
-      return Math.max(1, docValue);
+    const resolved = resolveLongPressDuration(docNow, pipeId);
+    if (resolved !== DEFAULT_LONG_PRESS_DURATION) {
+      return Math.max(1, resolved);
     }
     const override = kind === "chip" ? config.chipLongPressMs : config.splitterLongPressMs;
     if (override !== undefined && Number.isFinite(override) && override > 0) {
       return Math.max(1, override);
     }
-    return Math.max(1, resolveLongPressDuration(docNow));
+    return Math.max(1, resolved);
   };
   const middleClickClose = config.middleClickClose ?? true;
   const threeFingerScroll = config.threeFingerScroll ?? true;
@@ -346,9 +351,33 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   let presentation: PresentationMode = "layout";
   let suppressClick = false;
   let suppressTimer: number | null = null;
+  let doubleClickPipeId: NodeId | undefined;
   const layoutDoubleClick = createDoubleClickTracker({
-    interval: () => resolveDoubleClickInterval(host.getDoc()),
+    interval: () => resolveDoubleClickInterval(host.getDoc(), doubleClickPipeId),
   });
+
+  function pipeScopeForTarget(target: EventTarget | null): NodeId | undefined {
+    if (!(target instanceof Element)) return undefined;
+    const nodeEl = target.closest<HTMLElement>(
+      ".nl-pane[data-node-id], .nl-pipe[data-node-id]",
+    );
+    const id = nodeEl?.dataset.nodeId;
+    if (!id) return undefined;
+    const docNow = host.getDoc();
+    const node = docNow.nodes[id];
+    if (!node) return undefined;
+    if (node.kind === "pipe") return id;
+    return parentPipeOf(docNow, id)?.id;
+  }
+
+  function effectiveDragBackendForPipe(
+    docNow: LayoutDoc,
+    pipeId?: NodeId,
+  ): DragBackendKind {
+    const preference = pipeId ? resolveDragBackend(docNow, pipeId) : "auto";
+    if (preference === "pointer" || preference === "native") return preference;
+    return dragBackend;
+  }
   let lastAnnouncement = "";
   let frameQueued = false;
   let hoveredEdge: HTMLElement | null = null;
@@ -475,7 +504,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!modifierKey) return false;
     if (presentation === "document" || inputExclusive) return false;
     const docNow = host.getDoc();
-    if (resolveInputPriority(docNow).gestures[0] !== "layout") return false;
+    if (
+      resolveInputPriority(docNow, pipeScopeForTarget(target ?? null)).gestures[0] !== "layout"
+    ) {
+      return false;
+    }
     if (target !== undefined && target !== null && isModifierBlockedTarget(target)) return false;
     const active = activeLayer(docNow);
     if (!active || !isLayerLive(active) || !isLayerInteractive(active)) return false;
@@ -923,7 +956,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (paneId && host.isPaneExclusive(paneId)) return false;
     }
     const docNow = host.getDoc();
-    if (resolveInputPriority(docNow).gestures[0] !== "layout") return false;
+    if (
+      resolveInputPriority(docNow, pipeScopeForTarget(target ?? null)).gestures[0] !== "layout"
+    ) {
+      return false;
+    }
     if (target && gesturesYieldToPane(target, docNow)) return false;
     return true;
   }
@@ -1383,7 +1420,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const trailing = edge.dataset.trailing === "true" || index === visible.length - 1;
     const nextBox = trailing ? undefined : visible[index + 1];
     const docNow = host.getDoc();
-    const mode = resize ? resize.mode : trailing ? "push" : resolveResizeMode(docNow);
+    const mode = resize
+      ? resize.mode
+      : trailing
+        ? "push"
+        : (parentBox.resizeMode ?? resolveResizeMode(docNow, parentBox.id));
     const activePaneId = activeLayer(docNow)?.activePaneId ?? null;
     const activeBox = activePaneId ? geometry.byId.get(activePaneId) : undefined;
     const containsActive = (id: NodeId): boolean =>
@@ -1812,7 +1853,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       modifierKey &&
       (modifierPressed(event) || (modActive && modifierHeld)) &&
       (event.pointerType || "mouse") === "mouse" &&
-      resolveInputPriority(host.getDoc()).gestures[0] === "layout" &&
+      resolveInputPriority(host.getDoc(), pipeScopeForTarget(target)).gestures[0] === "layout" &&
       canModifierActivate(target)
     ) {
       modifierHeld = true;
@@ -1900,7 +1941,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
           startClientX: event.clientX,
           startClientY: event.clientY,
           mode: pointerType === "mouse" ? "mouse" : "pending",
-          dragEnabled: dragEnabled && (dragBackend === "pointer" || pointerType !== "mouse"),
+          dragEnabled:
+            dragEnabled &&
+            (effectiveDragBackendForPipe(docNow, pipeId) === "pointer" ||
+              pointerType !== "mouse"),
           scrollEl: null,
           scrollAxis: "x",
           startScroll: 0,
@@ -1946,7 +1990,13 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         startClientX: event.clientX,
         startClientY: event.clientY,
         mode: pointerType === "mouse" ? "mouse" : "pending",
-        dragEnabled: dragEnabled && (dragBackend === "pointer" || pointerType !== "mouse"),
+        dragEnabled:
+          dragEnabled &&
+          (effectiveDragBackendForPipe(
+            host.getDoc(),
+            pipeId,
+          ) === "pointer" ||
+            pointerType !== "mouse"),
         scrollEl: tabs,
         scrollAxis,
         startScroll: tabs ? (scrollAxis === "x" ? tabs.scrollLeft : tabs.scrollTop) : 0,
@@ -2019,7 +2069,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (
       host.isPaneExclusive(paneId) &&
       !inHeader &&
-      resolveInputPriority(host.getDoc()).gestures[0] === "pane"
+      resolveInputPriority(host.getDoc(), pipeScopeForTarget(paneEl)).gestures[0] === "pane"
     ) {
       return;
     }
@@ -2041,7 +2091,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       mode: "mouse",
       dragEnabled:
         dragEnabled &&
-        (dragBackend === "pointer" || (event.pointerType || "mouse") !== "mouse"),
+        (effectiveDragBackendForPipe(host.getDoc(), panePosition?.parentId) === "pointer" ||
+          (event.pointerType || "mouse") !== "mouse"),
       scrollEl: null,
       scrollAxis: "x",
       startScroll: 0,
@@ -2249,7 +2300,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         }
         state.longPressDragStarted = true;
         beginNodeDrag(state);
-      }, longPressMsFor("chip"));
+      }, longPressMsFor("chip", state.sourcePipeId));
     }
     return state;
   }
@@ -2355,7 +2406,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const startExtent = axis === "x" ? box.width : box.height;
     const nextStartExtent = nextBox ? (axis === "x" ? nextBox.width : nextBox.height) : 0;
     const docNow = host.getDoc();
-    const mode = trailing ? "push" : resolveResizeMode(docNow);
+    const mode = trailing
+      ? "push"
+      : (parentBox.resizeMode ?? resolveResizeMode(docNow, parentBox.id));
     event.preventDefault();
     event.stopPropagation();
     const state: ResizeState = {
@@ -2525,7 +2578,8 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       const current = host.getDoc();
       host.emit({
         type: "set-resize-mode",
-        mode: resolveResizeMode(current) === "split" ? "push" : "split",
+        mode: resolveResizeMode(current, state.parentPipeId) === "split" ? "push" : "split",
+        pipeId: state.parentPipeId,
       });
       finishHighlight();
     }
@@ -2573,7 +2627,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       activeResize &&
         !activeResize.moved &&
         activeResize.nextNodeId !== null &&
-        isLongPressRelease(activeResize.startedAt, longPressMsFor("splitter")),
+        isLongPressRelease(
+          activeResize.startedAt,
+          longPressMsFor("splitter", activeResize.parentPipeId),
+        ),
     );
     // Long-press a pipe chip / group header (or pipe label) without moving to
     // enter its settings panel. Works for mouse (no pre-drag) and touch/pen
@@ -2583,7 +2640,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         activeDrag.isPipe &&
         !activeDrag.movedAfterDragStart &&
         (!activeDrag.started || activeDrag.longPressDragStarted) &&
-        isLongPressRelease(activeDrag.startedAt, longPressMsFor("chip")),
+        isLongPressRelease(
+          activeDrag.startedAt,
+          longPressMsFor("chip", activeDrag.sourcePipeId),
+        ),
     );
     const wasGesture = Boolean(
       pipeLongPress ||
@@ -2799,7 +2859,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (
       modifierKey &&
       (modifierPressed(event) || (modActive && modifierHeld)) &&
-      resolveInputPriority(host.getDoc()).gestures[0] === "layout" &&
+      resolveInputPriority(host.getDoc(), pipeScopeForTarget(target)).gestures[0] === "layout" &&
       canModifierActivate(target)
     ) {
       modifierHeld = true;
@@ -2998,7 +3058,11 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (handleSplitterKeyboard(event)) return;
     }
     if (isInteractiveTarget(event.target)) return;
-    if (resolveInputPriority(host.getDoc()).shortcuts[0] !== "layout") return;
+    if (
+      resolveInputPriority(host.getDoc(), pipeScopeForTarget(event.target)).shortcuts[0] !== "layout"
+    ) {
+      return;
+    }
     const layoutModifier = config.keymapModifier ?? NIRI_MODIFIER;
     const hasLayoutModifier =
       layoutModifier === "Alt"
@@ -3095,6 +3159,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       layoutDoubleClick.reset();
       return;
     }
+    doubleClickPipeId = pipeScopeForTarget(target);
     if (layoutDoubleClick.note(key, event)) {
       // Let the second click's own click handler run first (matching native
       // dblclick ordering: click, click, dblclick) before applying the double

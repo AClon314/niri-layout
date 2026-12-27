@@ -27,7 +27,6 @@ interface EdgeDoc {
 async function edgeDoc(page: Page, pipeId: string): Promise<EdgeDoc> {
   return page.evaluate((id) => {
     const doc = window.__niriDemo.doc() as {
-      resizeMode?: string;
       nodes: Record<string, { kind: string; size?: number | "fit" | "fill"; children?: string[] }>;
     };
     const pipe = doc.nodes[id];
@@ -35,8 +34,11 @@ async function edgeDoc(page: Page, pipeId: string): Promise<EdgeDoc> {
     for (const childId of pipe?.children ?? []) {
       sizes[childId] = doc.nodes[childId]?.size;
     }
-    // Resize mode is a single global document property, not per pipe.
-    return { mode: doc.resizeMode ?? "push", sizes };
+    // Resize mode is an inheritable per-pipe trait; read the resolved geometry box.
+    const box = window.__niriDemo.handle.layout.geometry.byId.get(id) as
+      | { resizeMode?: string }
+      | undefined;
+    return { mode: box?.resizeMode ?? "push", sizes };
   }, pipeId);
 }
 
@@ -281,23 +283,61 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   );
 });
 
-test("width×height tail is hidden normally and appears only while resizing", async ({ page }) => {
+test("in-pane resize crosshair shows live width×height while resizing and header tail stays hidden", async ({ page }) => {
   await open(page);
-  const tail = page.locator('.nl-pane[data-pane-id="source"] .nl-pane-header-tail');
+  const pane = page.locator('.nl-pane[data-pane-id="source"]');
+  const tail = pane.locator(".nl-pane-header-tail");
+  const crosshair = pane.locator(".nl-pane-resize-crosshair");
   await expect(tail).toBeHidden();
+  await expect(crosshair).toBeHidden();
   await hoverEdge(page, SOURCE_EDGE);
-  await expect(tail).toBeHidden();
+  await expect(crosshair).toBeHidden();
   const { x, y } = await edgeCenter(page, SOURCE_EDGE);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x, y + 14, { steps: 4 });
   await expect(page.locator(".nl-root")).toHaveClass(/is-resizing/);
-  await expect(tail).toBeVisible();
-  await expect(tail).toContainText("×");
+  await expect(crosshair).toBeVisible();
+  await expect(tail).toBeHidden();
+  const widthText = (await crosshair.locator('[data-resize-dim="width"]').textContent()) ?? "";
+  const heightText = (await crosshair.locator('[data-resize-dim="height"]').textContent()) ?? "";
+  expect(widthText).toMatch(/^\d+px$/);
+  expect(heightText).toMatch(/^\d+px$/);
+  await expect(crosshair).toHaveAttribute("data-resize-width", widthText);
+  await expect(crosshair).toHaveAttribute("data-resize-height", heightText);
+  const inside = await pane.evaluate((paneEl) => {
+    const cross = paneEl.querySelector<HTMLElement>(".nl-pane-resize-crosshair")!;
+    const widthPill = cross.querySelector<HTMLElement>('[data-resize-dim="width"]')!;
+    const heightPill = cross.querySelector<HTMLElement>('[data-resize-dim="height"]')!;
+    const p = paneEl.getBoundingClientRect();
+    const w = widthPill.getBoundingClientRect();
+    const h = heightPill.getBoundingClientRect();
+    const within = (r: DOMRect) =>
+      r.left >= p.left - 1 &&
+      r.top >= p.top - 1 &&
+      r.right <= p.right + 1 &&
+      r.bottom <= p.bottom + 1;
+    return {
+      hasAxes: cross.querySelectorAll(".nl-resize-axis-x, .nl-resize-axis-y").length === 2,
+      hasCenter: cross.querySelector(".nl-resize-crosshair-center") !== null,
+      widthInside: within(w),
+      heightInside: within(h),
+    };
+  });
+  expect(inside).toEqual({
+    hasAxes: true,
+    hasCenter: true,
+    widthInside: true,
+    heightInside: true,
+  });
   await page.mouse.move(x, y + 24, { steps: 4 });
+  await expect
+    .poll(async () => (await crosshair.locator('[data-resize-dim="height"]').textContent()) ?? "")
+    .not.toBe(heightText);
   await page.mouse.up();
   await page.waitForTimeout(180);
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-resizing/);
+  await expect(crosshair).toBeHidden();
   await expect(tail).toBeHidden();
 });
 

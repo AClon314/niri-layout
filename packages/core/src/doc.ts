@@ -19,12 +19,14 @@ import {
   clonePaneRecord,
   clonePipeRecord,
   cloneStackRecord,
-  pickDocGlobalFields,
+  pickDocUiFields,
   sanitizeLayerAttributes,
   sanitizePaneRecord,
   sanitizePipeRecord,
   sanitizeStackItemRecord,
   sanitizeStackRecord,
+  isGapValue,
+  isMaxLengthValue,
 } from "./schema.ts";
 
 export {
@@ -91,12 +93,13 @@ export const DEFAULT_MIN_LENGTH: MinLength | null = null;
 export type DefaultLength = MaxLength | "fit" | "fill";
 export const DEFAULT_DEFAULT_LENGTH = "50%";
 
-/** Splitter resize behavior; global to the document (no inheritance chain). */
+/** Splitter resize behavior (inherited pipe trait). */
 export type ResizeMode = "push" | "split";
 export const DEFAULT_RESIZE_MODE: ResizeMode = "push";
 
-/** What double-clicking a pane/pipe title does; global to the document. */
+/** What double-clicking a pane/pipe title does (inherited pipe trait). */
 export type TitleDoubleClickAction = "niri" | "web" | "screen";
+export type TitleDoubleClick = TitleDoubleClickAction;
 export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 
 /**
@@ -108,6 +111,7 @@ export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
  * in-layout detach/wrap behavior. Global, not inherited.
  */
 export type DragOutPopoutAction = "none" | "auto" | "pip" | "window" | "tab";
+export type DragOutPopout = DragOutPopoutAction;
 export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "auto";
 
 export function isDragOutPopoutAction(value: unknown): value is DragOutPopoutAction {
@@ -126,6 +130,7 @@ export function isDragOutPopoutAction(value: unknown): value is DragOutPopoutAct
  * Global document property, never inherited.
  */
 export type DocDragBackend = "auto" | "pointer" | "native";
+export type DragBackend = DocDragBackend;
 export const DEFAULT_DRAG_BACKEND: DocDragBackend = "auto";
 
 export function isDocDragBackend(value: unknown): value is DocDragBackend {
@@ -335,27 +340,39 @@ export function sameInputPriority(
   );
 }
 
-/** Clone a valid input priority or return a fresh default copy. */
-export function resolveInputPriority(doc: LayoutDoc): InputPriority {
-  const value = doc.inputPriority;
-  if (isInputPriority(value)) {
-    return {
-      shortcuts: [...value.shortcuts],
-      gestures: [...value.gestures],
-    };
-  }
+function cloneInputPriority(value: InputPriority): InputPriority {
   return {
-    shortcuts: [...DEFAULT_INPUT_PRIORITY.shortcuts],
-    gestures: [...DEFAULT_INPUT_PRIORITY.gestures],
+    shortcuts: [...value.shortcuts],
+    gestures: [...value.gestures],
   };
+}
+
+function resolvedTraitsForPipeOrActiveRoot(
+  doc: LayoutDoc,
+  pipeId?: NodeId,
+): ResolvedPipeTraits | null {
+  if (pipeId !== undefined) {
+    return doc.nodes[pipeId]?.kind === "pipe" ? resolvePipeTraits(doc, pipeId) : null;
+  }
+  const rootId = activeRootPipeId(doc);
+  return rootId ? resolvePipeTraits(doc, rootId) : null;
+}
+
+/** Resolve inherited input priority for a pipe (default active layer root). */
+export function resolveInputPriority(doc: LayoutDoc, pipeId?: NodeId): InputPriority {
+  const traits = resolvedTraitsForPipeOrActiveRoot(doc, pipeId);
+  const value = traits?.inputPriority;
+  if (isInputPriority(value)) return cloneInputPriority(value);
+  return cloneInputPriority(DEFAULT_INPUT_PRIORITY);
 }
 
 /** Highest-priority consumer for a channel ("shortcuts" or "gestures"). */
 export function resolveInputPriorityWinner(
   doc: LayoutDoc,
   channel: keyof InputPriority,
+  pipeId?: NodeId,
 ): InputPriorityScope {
-  return resolveInputPriority(doc)[channel][0] ?? "layout";
+  return resolveInputPriority(doc, pipeId)[channel][0] ?? "layout";
 }
 
 /** True when `scope` ranks above every listed competitor for `channel`. */
@@ -364,8 +381,9 @@ export function inputPriorityPrefers(
   channel: keyof InputPriority,
   scope: InputPriorityScope,
   competitor: InputPriorityScope,
+  pipeId?: NodeId,
 ): boolean {
-  const order = resolveInputPriority(doc)[channel];
+  const order = resolveInputPriority(doc, pipeId)[channel];
   const a = order.indexOf(scope);
   const b = order.indexOf(competitor);
   return a >= 0 && b >= 0 && a < b;
@@ -525,6 +543,25 @@ export interface Pipe {
    * reset to the schema default (`true`), explicit boolean overrides.
    */
   autoCloseEmpty?: boolean | null;
+  /**
+   * Inherited splitter resize behavior. Omitted = inherit; `null` = reset to
+   * `"push"` (schema default); explicit value overrides descendants.
+   */
+  resizeMode?: ResizeMode | null;
+  /** Inherited title double-click action (`null` resets to `"niri"`). */
+  titleDoubleClick?: TitleDoubleClickAction | null;
+  /** Inherited single-tabs-bar mode (`null` resets to `false`). */
+  singleTabsBar?: boolean | null;
+  /** Inherited double-click max interval in ms (`null` resets to 200). */
+  doubleClickInterval?: DurationMs | null;
+  /** Inherited long-press hold duration in ms (`null` resets to 500). */
+  longPressDuration?: DurationMs | null;
+  /** Inherited drag-out surface mode (`null` resets to `"auto"`). */
+  dragOutPopout?: DragOutPopoutAction | null;
+  /** Inherited drag backend preference (`null` resets to `"auto"`). */
+  dragBackend?: DocDragBackend | null;
+  /** Inherited input routing priority (`null` resets to schema default). */
+  inputPriority?: InputPriority | null;
   /**
    * Non-inherited pipe protection flag. Omitted = `true`; `false` prevents the
    * pipe from being dissolved/ungrouped/removed and prevents moving children
@@ -974,32 +1011,7 @@ export function ensureLiveLayer(layers: Layer[]): void {
 /** The complete serializable layout state. */
 export interface LayoutDoc {
   version: typeof LAYOUT_VERSION;
-  /**
-   * Global splitter resize behavior for the whole layout:
-   * `"push"` (default, omitted): only the previous sibling changes;
-   * `"split"`: both adjacent siblings change keeping their sum constant.
-   * Global document property — not per pipe, not inherited.
-   */
-  resizeMode?: ResizeMode;
-  /**
-   * Global title double-click action: `"niri"` (default Full niri; root pipe
-   * falls back to native fullscreen), `"web"` (Web fill), or `"screen"`
-   * (native Fullscreen API + Full niri for non-root nodes). Not inherited.
-   */
-  titleDoubleClick?: TitleDoubleClickAction;
-  /** Global single tabs bar toggle (default false / omitted). */
-  singleTabsBar?: boolean;
-  /** Global double-click max interval in ms (default 500 / omitted). */
-  doubleClickInterval?: number;
-  /** Global long-press duration in ms for mouse/touch/pen (default 500 / omitted). */
-  longPressDuration?: number;
-  /** Global drag-out surface choice (default `"auto"` / omitted). */
-  dragOutPopout?: DragOutPopoutAction;
-  /** Global drag backend preference (default `"auto"` / omitted). */
-  dragBackend?: DocDragBackend;
-  /** Global input routing priority for shortcuts and gestures (not inherited). */
-  inputPriority?: InputPriority;
-  /** Global UI preferences (only explicitly set fields are stored). */
+  /** Document-level UI preferences (only explicitly set fields are stored). */
   ui?: UiPreferences;
   /** Bottom to top (last one is on top). */
   layers: Layer[];
@@ -1064,6 +1076,14 @@ export interface PipeInput {
   minLength?: MinLength | null;
   newPaneType?: string | null;
   autoCloseEmpty?: boolean | null;
+  resizeMode?: ResizeMode | null;
+  titleDoubleClick?: TitleDoubleClickAction | null;
+  singleTabsBar?: boolean | null;
+  doubleClickInterval?: DurationMs | null;
+  longPressDuration?: DurationMs | null;
+  dragOutPopout?: DragOutPopoutAction | null;
+  dragBackend?: DocDragBackend | null;
+  inputPriority?: InputPriority | null;
   ungroupable?: boolean;
   children?: NodeInput[];
 }
@@ -1092,23 +1112,23 @@ export interface LayerInput {
 }
 
 export interface CreateLayoutInput {
-  /** Global splitter resize mode (default `"push"`). */
+  /** Convenience default applied onto initial layer root pipe(s) (`resizeMode` trait). */
   resizeMode?: ResizeMode;
-  /** Global title double-click action (default `"niri"`). */
+  /** Convenience default applied onto initial layer root pipe(s) (`titleDoubleClick` trait). */
   titleDoubleClick?: TitleDoubleClickAction;
-  /** Global single tabs bar (default false). */
+  /** Convenience default applied onto initial layer root pipe(s) (`singleTabsBar` trait). */
   singleTabsBar?: boolean;
-  /** Global double-click interval in ms (default 500). */
+  /** Convenience default applied onto initial layer root pipe(s) (`doubleClickInterval` trait). */
   doubleClickInterval?: number;
-  /** Global long-press duration in ms (default 500). */
+  /** Convenience default applied onto initial layer root pipe(s) (`longPressDuration` trait). */
   longPressDuration?: number;
-  /** Global drag-out surface choice (default `"pip"`). */
+  /** Convenience default applied onto initial layer root pipe(s) (`dragOutPopout` trait). */
   dragOutPopout?: DragOutPopoutAction;
-  /** Global drag backend preference (default `"auto"`). */
+  /** Convenience default applied onto initial layer root pipe(s) (`dragBackend` trait). */
   dragBackend?: DocDragBackend;
-  /** Global input routing priority for shortcuts and gestures. */
+  /** Convenience default applied onto initial layer root pipe(s) (`inputPriority` trait). */
   inputPriority?: InputPriority;
-  /** Global UI preferences (only valid explicitly provided fields are stored). */
+  /** UI preferences (only valid explicitly provided fields are stored). */
   ui?: UiPreferences;
   layers?: LayerInput[];
   /** Panes referenced by id that you do not want to declare inline. */
@@ -1151,6 +1171,14 @@ export function createPipe(input: {
   minLength?: MinLength | null;
   newPaneType?: string | null;
   autoCloseEmpty?: boolean | null;
+  resizeMode?: ResizeMode | null;
+  titleDoubleClick?: TitleDoubleClickAction | null;
+  singleTabsBar?: boolean | null;
+  doubleClickInterval?: DurationMs | null;
+  longPressDuration?: DurationMs | null;
+  dragOutPopout?: DragOutPopoutAction | null;
+  dragBackend?: DocDragBackend | null;
+  inputPriority?: InputPriority | null;
   ungroupable?: boolean;
   children?: NodeId[];
 }): Pipe {
@@ -1344,6 +1372,75 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
     if (pipe && pipe.kind === "pipe") pipe.label = nextPipeLabel(nodes);
   }
 
+  // Top-level convenience fields migrate onto each initial layer's root pipe
+  // (and only when the root did not specify the trait explicitly). They are
+  // never stored on LayoutDoc: every one of the 16 settings is a Pipe trait.
+  const applyConvenienceTrait = (
+    trait:
+      | "resizeMode"
+      | "titleDoubleClick"
+      | "singleTabsBar"
+      | "doubleClickInterval"
+      | "longPressDuration"
+      | "dragOutPopout"
+      | "dragBackend"
+      | "inputPriority",
+    value: unknown,
+  ): void => {
+    if (value === undefined) return;
+    const applyToRoot = (rootId: NodeId, seen: Set<NodeId>): void => {
+      if (seen.has(rootId)) return;
+      seen.add(rootId);
+      const node = nodes[rootId];
+      if (!node) return;
+      if (node.kind === "pipe") {
+        if (node[trait] !== undefined) return;
+        if (trait === "resizeMode" && (value === "split" || value === "push")) {
+          if (value !== DEFAULT_RESIZE_MODE) node.resizeMode = value;
+        } else if (
+          trait === "titleDoubleClick" &&
+          (value === "niri" || value === "web" || value === "screen")
+        ) {
+          if (value !== DEFAULT_TITLE_DOUBLE_CLICK) node.titleDoubleClick = value;
+        } else if (trait === "singleTabsBar" && typeof value === "boolean") {
+          if (value !== DEFAULT_SINGLE_TABS_BAR) node.singleTabsBar = value;
+        } else if (
+          (trait === "doubleClickInterval" || trait === "longPressDuration") &&
+          typeof value === "number" &&
+          Number.isFinite(value) &&
+          value > 0
+        ) {
+          const fallback =
+            trait === "doubleClickInterval"
+              ? DEFAULT_DOUBLE_CLICK_INTERVAL
+              : DEFAULT_LONG_PRESS_DURATION;
+          if (value !== fallback) node[trait] = value;
+        } else if (trait === "dragOutPopout" && isDragOutPopoutAction(value)) {
+          if (value !== DEFAULT_DRAG_OUT_POPOUT) node.dragOutPopout = value;
+        } else if (trait === "dragBackend" && isDocDragBackend(value)) {
+          if (value !== DEFAULT_DRAG_BACKEND) node.dragBackend = value;
+        } else if (trait === "inputPriority" && isInputPriority(value)) {
+          if (!sameInputPriority(value, DEFAULT_INPUT_PRIORITY)) {
+            node.inputPriority = cloneInputPriority(value);
+          }
+        }
+        return;
+      }
+      if (node.kind === "stack") {
+        for (const item of node.items) applyToRoot(item.nodeId, seen);
+      }
+    };
+    for (const layer of layers) applyToRoot(layer.rootId, new Set());
+  };
+  applyConvenienceTrait("resizeMode", input.resizeMode);
+  applyConvenienceTrait("titleDoubleClick", input.titleDoubleClick);
+  applyConvenienceTrait("singleTabsBar", input.singleTabsBar);
+  applyConvenienceTrait("doubleClickInterval", input.doubleClickInterval);
+  applyConvenienceTrait("longPressDuration", input.longPressDuration);
+  applyConvenienceTrait("dragOutPopout", input.dragOutPopout);
+  applyConvenienceTrait("dragBackend", input.dragBackend);
+  applyConvenienceTrait("inputPriority", input.inputPriority);
+
   ensureInteractiveLiveLayer(layers);
   const preferred = input.activeLayerId;
   const requestedActive =
@@ -1354,7 +1451,7 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
 
   return {
     version: LAYOUT_VERSION,
-    ...pickDocGlobalFields(input, "create"),
+    ...pickDocUiFields(input),
     layers,
     nodes,
     activeLayerId,
@@ -1411,7 +1508,7 @@ export function layerOfRootPipe(doc: LayoutDoc, pipeId: NodeId): Layer | null {
 }
 
 /** Resolved, inherited attributes of a pipe. Never stored on the node. */
-export interface PipeTraits {
+export interface ResolvedPipeTraits {
   flow: "scroll" | "tabs";
   /** Effective gap token, or `null` to use the layout root default gap. */
   gap: GapValue | null;
@@ -1427,7 +1524,48 @@ export interface PipeTraits {
   newPaneType: string;
   /** Whether empty standalone pop-out carrier layers auto-close. */
   autoCloseEmpty: boolean;
+  /** Effective splitter resize mode for this pipe. */
+  resizeMode: ResizeMode;
+  /** Effective pane/pipe title double-click action. */
+  titleDoubleClick: TitleDoubleClickAction;
+  /** Effective single-tabs-bar mode. */
+  singleTabsBar: boolean;
+  /** Effective double-click max interval in ms. */
+  doubleClickInterval: number;
+  /** Effective long-press hold duration in ms. */
+  longPressDuration: number;
+  /** Effective drag-out surface choice. */
+  dragOutPopout: DragOutPopoutAction;
+  /** Effective drag backend preference. */
+  dragBackend: DocDragBackend;
+  /** Effective input routing priority (fresh object per resolution helper). */
+  inputPriority: InputPriority;
 }
+
+/** Historical name kept as the resolved pipe traits interface. */
+export type PipeTraits = ResolvedPipeTraits;
+
+/** Stable list of all 16 inheritable pipe trait names. */
+export const PIPE_TRAIT_KEYS = [
+  "flow",
+  "gap",
+  "stripPosition",
+  "maxLength",
+  "defaultLength",
+  "minLength",
+  "newPaneType",
+  "autoCloseEmpty",
+  "resizeMode",
+  "titleDoubleClick",
+  "singleTabsBar",
+  "doubleClickInterval",
+  "longPressDuration",
+  "dragOutPopout",
+  "dragBackend",
+  "inputPriority",
+] as const;
+
+export type PipeTraitKey = (typeof PIPE_TRAIT_KEYS)[number];
 
 export interface LayoutIndex {
   parents: Map<NodeId, NodeId>;
@@ -1441,12 +1579,12 @@ export interface LayoutIndex {
 }
 
 interface TraitCache {
-  resolved: Map<NodeId, PipeTraits>;
+  resolved: Map<NodeId, ResolvedPipeTraits>;
 }
 
 const treeIndexes = new WeakMap<LayoutDoc, LayoutIndex>();
 const traitCaches = new WeakMap<LayoutDoc, TraitCache>();
-const DEFAULT_PIPE_TRAITS: PipeTraits = {
+const DEFAULT_PIPE_TRAITS: ResolvedPipeTraits = {
   flow: "scroll",
   gap: null,
   stripPosition: "bottom",
@@ -1455,67 +1593,133 @@ const DEFAULT_PIPE_TRAITS: PipeTraits = {
   minLength: DEFAULT_MIN_LENGTH,
   newPaneType: DEFAULT_NEW_PANE_TYPE,
   autoCloseEmpty: DEFAULT_AUTO_CLOSE_EMPTY,
+  resizeMode: DEFAULT_RESIZE_MODE,
+  titleDoubleClick: DEFAULT_TITLE_DOUBLE_CLICK,
+  singleTabsBar: DEFAULT_SINGLE_TABS_BAR,
+  doubleClickInterval: DEFAULT_DOUBLE_CLICK_INTERVAL,
+  longPressDuration: DEFAULT_LONG_PRESS_DURATION,
+  dragOutPopout: DEFAULT_DRAG_OUT_POPOUT,
+  dragBackend: DEFAULT_DRAG_BACKEND,
+  inputPriority: DEFAULT_INPUT_PRIORITY,
 };
 
-/** Schema/root default pipe traits (useful for root parent previews). */
-export function defaultPipeTraits(): PipeTraits {
-  return { ...DEFAULT_PIPE_TRAITS };
+/** Schema/root default pipe traits (fresh object; safe to mutate). */
+export function defaultPipeTraits(): ResolvedPipeTraits {
+  return {
+    ...DEFAULT_PIPE_TRAITS,
+    inputPriority: cloneInputPriority(DEFAULT_INPUT_PRIORITY),
+  };
 }
 
 /**
- * Resolved traits of a pipe's nearest parent (what an omitted non-root field
- * would inherit), or `null` for a root pipe.
+ * First pipe found beneath a layer root following active/focus stack item
+ * order (walks `StackNode`s when a layer root is a PS-style layer group).
  */
-export function resolveParentPipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits | null {
-  const parent = parentOf(doc, pipeId);
-  return parent && doc.nodes[parent]?.kind === "pipe" ? resolvePipeTraits(doc, parent) : null;
+export function activeRootPipeId(doc: LayoutDoc): NodeId | null {
+  const layer =
+    doc.layers.find((entry) => entry.id === doc.activeLayerId) ??
+    doc.layers.at(-1) ??
+    null;
+  if (!layer) return null;
+  const seen = new Set<NodeId>();
+  const visit = (id: NodeId): NodeId | null => {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const node = doc.nodes[id];
+    if (!node) return null;
+    if (node.kind === "pipe") return node.id;
+    if (node.kind === "pane") {
+      return node.stackId ? visit(node.stackId) : null;
+    }
+    for (const candidate of orderedStackItemNodeIdsForFocus(node)) {
+      const found = visit(candidate);
+      if (found !== null) return found;
+    }
+    for (const item of node.items) {
+      const found = visit(item.nodeId);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return visit(layer.rootId);
 }
 
-/** Global splitter resize mode of a document (default `"push"`). */
-export function resolveResizeMode(doc: LayoutDoc): ResizeMode {
-  return doc.resizeMode === "split" ? "split" : DEFAULT_RESIZE_MODE;
+/**
+ * Resolved traits of a pipe's nearest ancestor pipe (what an omitted non-root
+ * field would inherit), or `null` for a root pipe / stack-rooted layer pipe.
+ */
+export function resolveParentPipeTraits(
+  doc: LayoutDoc,
+  pipeId: NodeId,
+): ResolvedPipeTraits | null {
+  const parentId = nearestAncestorPipeId(doc, pipeId);
+  return parentId && doc.nodes[parentId]?.kind === "pipe"
+    ? resolvePipeTraits(doc, parentId)
+    : null;
 }
 
-/** Global title double-click action of a document (default `"niri"`). */
-export function resolveTitleDoubleClick(doc: LayoutDoc): TitleDoubleClickAction {
-  return doc.titleDoubleClick === "web" || doc.titleDoubleClick === "screen"
-    ? doc.titleDoubleClick
-    : DEFAULT_TITLE_DOUBLE_CLICK;
+function nearestAncestorPipeId(doc: LayoutDoc, pipeId: NodeId): NodeId | null {
+  const parents = treeIndexFor(doc).parents;
+  const seen = new Set<NodeId>([pipeId]);
+  let cursor = parents.get(pipeId) ?? null;
+  while (cursor !== null && !seen.has(cursor)) {
+    seen.add(cursor);
+    if (doc.nodes[cursor]?.kind === "pipe") return cursor;
+    cursor = parents.get(cursor) ?? null;
+  }
+  return null;
 }
 
-/** Global single tabs bar mode of a document (default `false`). */
-export function resolveSingleTabsBar(doc: LayoutDoc): boolean {
-  return doc.singleTabsBar === true;
+/** Effective splitter resize mode (pipe trait; default active root pipe). */
+export function resolveResizeMode(doc: LayoutDoc, pipeId?: NodeId): ResizeMode {
+  return resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.resizeMode ?? DEFAULT_RESIZE_MODE;
 }
 
-/** Global max double-click interval (ms), default 500. */
-export function resolveDoubleClickInterval(doc: LayoutDoc): number {
-  const value = doc.doubleClickInterval;
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : DEFAULT_DOUBLE_CLICK_INTERVAL;
+/** Effective title double-click action (pipe trait; default active root pipe). */
+export function resolveTitleDoubleClick(
+  doc: LayoutDoc,
+  pipeId?: NodeId,
+): TitleDoubleClickAction {
+  return (
+    resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.titleDoubleClick ??
+    DEFAULT_TITLE_DOUBLE_CLICK
+  );
 }
 
-/** Global drag-out surface choice (default `"auto"`). `"none"` disables pop-out. */
-export function resolveDragOutPopout(doc: LayoutDoc): DragOutPopoutAction {
-  const value = doc.dragOutPopout;
-  return isDragOutPopoutAction(value) ? value : DEFAULT_DRAG_OUT_POPOUT;
+/** Effective single tabs bar mode (pipe trait; default active root pipe). */
+export function resolveSingleTabsBar(doc: LayoutDoc, pipeId?: NodeId): boolean {
+  return resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.singleTabsBar ?? DEFAULT_SINGLE_TABS_BAR;
 }
 
-/** Global drag backend preference (default `"auto"`). */
-export function resolveDragBackend(doc: LayoutDoc): DocDragBackend {
-  const value = doc.dragBackend;
-  return value === "pointer" || value === "native" || value === "auto"
-    ? value
-    : DEFAULT_DRAG_BACKEND;
+/** Effective max double-click interval in ms (pipe trait). */
+export function resolveDoubleClickInterval(doc: LayoutDoc, pipeId?: NodeId): number {
+  return (
+    resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.doubleClickInterval ??
+    DEFAULT_DOUBLE_CLICK_INTERVAL
+  );
 }
 
-/** Global long-press hold duration (ms), default 500. */
-export function resolveLongPressDuration(doc: LayoutDoc): number {
-  const value = doc.longPressDuration;
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : DEFAULT_LONG_PRESS_DURATION;
+/** Effective drag-out surface choice (pipe trait). */
+export function resolveDragOutPopout(
+  doc: LayoutDoc,
+  pipeId?: NodeId,
+): DragOutPopoutAction {
+  return (
+    resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.dragOutPopout ?? DEFAULT_DRAG_OUT_POPOUT
+  );
+}
+
+/** Effective drag backend preference (pipe trait). */
+export function resolveDragBackend(doc: LayoutDoc, pipeId?: NodeId): DocDragBackend {
+  return resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.dragBackend ?? DEFAULT_DRAG_BACKEND;
+}
+
+/** Effective long-press hold duration in ms (pipe trait). */
+export function resolveLongPressDuration(doc: LayoutDoc, pipeId?: NodeId): number {
+  return (
+    resolvedTraitsForPipeOrActiveRoot(doc, pipeId)?.longPressDuration ??
+    DEFAULT_LONG_PRESS_DURATION
+  );
 }
 
 /** Resolved new-pane paneType for a target pipe (default `"shell"`). */
@@ -1653,13 +1857,12 @@ function traitCacheFor(doc: LayoutDoc): TraitCache {
  * document in a WeakMap — documents are immutable, so no reactive signal graph
  * is needed: a new document gets a fresh cache and re-renders once.
  */
-export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
+export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): ResolvedPipeTraits {
   const cache = traitCacheFor(doc);
   const cached = cache.resolved.get(pipeId);
   if (cached) return cached;
   const node = doc.nodes[pipeId];
   if (!node || node.kind !== "pipe") return DEFAULT_PIPE_TRAITS;
-  const parents = treeIndexFor(doc).parents;
 
   const stack: Pipe[] = [];
   const seen = new Set<NodeId>();
@@ -1672,56 +1875,156 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
     const known = cache.resolved.get(current.id);
     if (known) break;
     stack.push(current);
-    const parentId: NodeId | undefined = parents.get(current.id);
-    cursor = parentId ?? null;
+    cursor = nearestAncestorPipeId(doc, current.id);
   }
 
-  let traits: PipeTraits = cursor ? (cache.resolved.get(cursor) ?? DEFAULT_PIPE_TRAITS) : DEFAULT_PIPE_TRAITS;
+  let traits: ResolvedPipeTraits = cursor
+    ? (cache.resolved.get(cursor) ?? DEFAULT_PIPE_TRAITS)
+    : DEFAULT_PIPE_TRAITS;
   for (let index = stack.length - 1; index >= 0; index -= 1) {
     const current = stack[index]!;
     const flow =
       current.flow === undefined ? traits.flow : current.flow === null ? "scroll" : current.flow;
     const gap =
-      current.gap === undefined ? traits.gap : current.gap === null ? null : current.gap;
+      current.gap === undefined
+        ? traits.gap
+        : current.gap === null
+          ? null
+          : isGapValue(current.gap)
+            ? current.gap
+            : traits.gap;
     const stripPosition =
       current.stripPosition === undefined
         ? traits.stripPosition
         : current.stripPosition === null
           ? "bottom"
-          : current.stripPosition;
-    const maxLength = current.maxLength === undefined ? traits.maxLength : current.maxLength;
+          : current.stripPosition === "bottom" ||
+              current.stripPosition === "top" ||
+              current.stripPosition === "left" ||
+              current.stripPosition === "right"
+            ? current.stripPosition
+            : traits.stripPosition;
+    const maxLength =
+      current.maxLength === undefined
+        ? traits.maxLength
+        : current.maxLength === null || isMaxLengthValue(current.maxLength)
+          ? current.maxLength
+          : traits.maxLength;
     let explicitDefault: DefaultLength | null | undefined = current.defaultLength;
     if (explicitDefault === undefined) {
-      let ancestorId: NodeId | undefined = parents.get(current.id);
-      while (ancestorId) {
+      let ancestorId: NodeId | undefined = nearestAncestorPipeId(doc, current.id) ?? undefined;
+      const seenAncestors = new Set<NodeId>();
+      while (ancestorId && !seenAncestors.has(ancestorId)) {
+        seenAncestors.add(ancestorId);
         const ancestor = doc.nodes[ancestorId];
         if (!ancestor || ancestor.kind !== "pipe") break;
         if (ancestor.defaultLength !== undefined) {
           explicitDefault = ancestor.defaultLength;
           break;
         }
-        ancestorId = parents.get(ancestorId);
+        ancestorId = nearestAncestorPipeId(doc, ancestorId) ?? undefined;
       }
     }
+    const axisDefault: DefaultLength = current.flowAxis === "x" ? "50%" : "fit";
     const defaultLength =
       explicitDefault === undefined || explicitDefault === null
-        ? current.flowAxis === "x"
-          ? DEFAULT_DEFAULT_LENGTH
-          : "fit"
-        : explicitDefault;
-    const minLength = current.minLength === undefined ? traits.minLength : current.minLength;
+        ? axisDefault
+        : explicitDefault === "fit" ||
+            explicitDefault === "fill" ||
+            isMaxLengthValue(explicitDefault)
+          ? explicitDefault
+          : axisDefault;
+    const minLength =
+      current.minLength === undefined
+        ? traits.minLength
+        : current.minLength === null || isMaxLengthValue(current.minLength)
+          ? current.minLength
+          : traits.minLength;
     const newPaneType =
       current.newPaneType === undefined
         ? traits.newPaneType
         : current.newPaneType === null
           ? DEFAULT_NEW_PANE_TYPE
-          : current.newPaneType;
+          : current.newPaneType.length > 0
+            ? current.newPaneType
+            : traits.newPaneType;
     const autoCloseEmpty =
       current.autoCloseEmpty === undefined
         ? traits.autoCloseEmpty
         : current.autoCloseEmpty === null
           ? DEFAULT_AUTO_CLOSE_EMPTY
           : current.autoCloseEmpty;
+    const resizeMode =
+      current.resizeMode === undefined
+        ? traits.resizeMode
+        : current.resizeMode === null
+          ? DEFAULT_RESIZE_MODE
+          : current.resizeMode === "push" || current.resizeMode === "split"
+            ? current.resizeMode
+            : traits.resizeMode;
+    const titleDoubleClick =
+      current.titleDoubleClick === undefined
+        ? traits.titleDoubleClick
+        : current.titleDoubleClick === null
+          ? DEFAULT_TITLE_DOUBLE_CLICK
+          : current.titleDoubleClick === "niri" ||
+              current.titleDoubleClick === "web" ||
+              current.titleDoubleClick === "screen"
+            ? current.titleDoubleClick
+            : traits.titleDoubleClick;
+    const singleTabsBar =
+      current.singleTabsBar === undefined
+        ? traits.singleTabsBar
+        : current.singleTabsBar === null
+          ? DEFAULT_SINGLE_TABS_BAR
+          : typeof current.singleTabsBar === "boolean"
+            ? current.singleTabsBar
+            : traits.singleTabsBar;
+    const readDuration = (
+      value: DurationMs | null | undefined,
+      inherited: number,
+      fallback: number,
+    ): number => {
+      if (value === undefined) return inherited;
+      if (value === null) return fallback;
+      return typeof value === "number" && Number.isFinite(value) && value > 0
+        ? value
+        : inherited;
+    };
+    const doubleClickInterval = readDuration(
+      current.doubleClickInterval,
+      traits.doubleClickInterval,
+      DEFAULT_DOUBLE_CLICK_INTERVAL,
+    );
+    const longPressDuration = readDuration(
+      current.longPressDuration,
+      traits.longPressDuration,
+      DEFAULT_LONG_PRESS_DURATION,
+    );
+    const dragOutPopout =
+      current.dragOutPopout === undefined
+        ? traits.dragOutPopout
+        : current.dragOutPopout === null
+          ? DEFAULT_DRAG_OUT_POPOUT
+          : isDragOutPopoutAction(current.dragOutPopout)
+            ? current.dragOutPopout
+            : traits.dragOutPopout;
+    const dragBackend =
+      current.dragBackend === undefined
+        ? traits.dragBackend
+        : current.dragBackend === null
+          ? DEFAULT_DRAG_BACKEND
+          : isDocDragBackend(current.dragBackend)
+            ? current.dragBackend
+            : traits.dragBackend;
+    const inputPriority =
+      current.inputPriority === undefined
+        ? cloneInputPriority(traits.inputPriority)
+        : current.inputPriority === null
+          ? cloneInputPriority(DEFAULT_INPUT_PRIORITY)
+          : isInputPriority(current.inputPriority)
+            ? cloneInputPriority(current.inputPriority)
+            : cloneInputPriority(traits.inputPriority);
     traits = {
       flow,
       gap,
@@ -1731,6 +2034,14 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits {
       minLength,
       newPaneType,
       autoCloseEmpty,
+      resizeMode,
+      titleDoubleClick,
+      singleTabsBar,
+      doubleClickInterval,
+      longPressDuration,
+      dragOutPopout,
+      dragBackend,
+      inputPriority,
     };
     cache.resolved.set(current.id, traits);
   }

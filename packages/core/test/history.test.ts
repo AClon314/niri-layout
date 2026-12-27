@@ -372,9 +372,9 @@ describe("resize-pair and resize mode history", () => {
     expect((history.doc.nodes.a as Pane).size).toBe(320);
     expect((history.doc.nodes.b as Pane).size).toBe(180);
     expect(history.apply({ type: "set-resize-mode", mode: "split" })).toBe(true);
-    expect(history.doc.resizeMode).toBe("split");
+    expect((history.doc.nodes.root as Pipe).resizeMode).toBe("split");
     expect(history.undo()).toBe(true);
-    expect(history.doc.resizeMode).toBeUndefined();
+    expect((history.doc.nodes.root as Pipe).resizeMode).toBeUndefined();
     expect((history.doc.nodes.a as Pane).size).toBe(320);
     expect(history.undo()).toBe(true);
     expect(history.doc).toBe(initial);
@@ -382,29 +382,29 @@ describe("resize-pair and resize mode history", () => {
     expect(history.redo()).toBe(true);
     expect((history.doc.nodes.a as Pane).size).toBe(320);
     expect((history.doc.nodes.b as Pane).size).toBe(180);
-    expect(history.doc.resizeMode).toBe("split");
+    expect((history.doc.nodes.root as Pipe).resizeMode).toBe("split");
   });
 });
 
-describe("global title double-click and newPaneType history", () => {
-  test("undo/redo restore both global fields and per-pipe inherited trait", () => {
+describe("pipe trait title double-click and newPaneType history", () => {
+  test("undo/redo restore root pipe trait and per-pipe inherited trait", () => {
     const initial = baseDoc();
     const history = createHistory(initial);
     expect(history.apply({ type: "set-title-double-click", mode: "screen" })).toBe(true);
-    expect(history.doc.titleDoubleClick).toBe("screen");
+    expect((history.doc.nodes.root as Pipe).titleDoubleClick).toBe("screen");
     expect(
       history.apply({ type: "set-pipe-traits", pipeId: "p1", patches: [{ trait: "newPaneType", value: "graph" }] }),
     ).toBe(true);
     expect((history.doc.nodes.p1 as Pipe).newPaneType).toBe("graph");
     expect(history.undo()).toBe(true);
     expect((history.doc.nodes.p1 as Pipe).newPaneType).toBeUndefined();
-    expect(history.doc.titleDoubleClick).toBe("screen");
+    expect((history.doc.nodes.root as Pipe).titleDoubleClick).toBe("screen");
     expect(history.undo()).toBe(true);
-    expect(history.doc.titleDoubleClick).toBeUndefined();
+    expect((history.doc.nodes.root as Pipe).titleDoubleClick).toBeUndefined();
     expect(history.doc).toBe(initial);
     expect(history.redo()).toBe(true);
     expect(history.redo()).toBe(true);
-    expect(history.doc.titleDoubleClick).toBe("screen");
+    expect((history.doc.nodes.root as Pipe).titleDoubleClick).toBe("screen");
     expect((history.doc.nodes.p1 as Pipe).newPaneType).toBe("graph");
   });
 });

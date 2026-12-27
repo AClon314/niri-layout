@@ -781,12 +781,12 @@ test("keyboard navigation, roving tabindex, shortcuts, live region and no layout
   await page.waitForTimeout(80);
   // Select a visible row and scroll the list, then click its eye programmatically.
   await row(page, "workbench").locator(".layer-select").click();
+  await row(page, "workbench").locator('[data-layer-action="visibility"]').focus();
   await page.evaluate(() => {
     const listEl = document.querySelector<HTMLElement>("#layer-list")!;
     listEl.scrollTop = Math.min(60, listEl.scrollHeight - listEl.clientHeight);
   });
   const scrollBefore = await page.evaluate(() => document.querySelector<HTMLElement>("#layer-list")!.scrollTop);
-  await row(page, "workbench").locator('[data-layer-action="visibility"]').focus();
   await page.evaluate(() => {
     (document.querySelector('#layer-list .layer-row[data-layer-id="workbench"] [data-layer-action="visibility"]') as HTMLButtonElement).click();
   });
@@ -1792,4 +1792,156 @@ test("toolbar/status/_layers host chrome syncs visibility, opacity and world; ca
       ),
     )
     .toBe("");
+});
+
+test("Global Layer Manager uses a unified pane-style title bar, lazy tree expansion and async search", async ({
+  page,
+}) => {
+  await open(page);
+  await openPanel(page);
+  const panel = page.locator("#layers");
+  const head = panel.locator(":scope > .layer-panel-head");
+  await expect(head).toHaveClass(/nl-pane-header/);
+  await expect(head.locator(".nl-pane-title")).toHaveCount(1);
+  await expect(head.locator(".nl-pane-header-actions")).toHaveCount(1);
+  await expect(head.locator(".pane-close-btn")).toHaveCount(1);
+  await expect(head.locator(".layer-title")).toHaveText("Global Layers");
+  await expect(panel).toHaveAttribute("data-no-drag", "true");
+  await expect(panel).toHaveAttribute("draggable", "false");
+  await expect(head).toHaveAttribute("data-no-drag", "true");
+  await expect(head).toHaveAttribute("draggable", "false");
+
+  const headerMetrics = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(
+      ".nl-layer.is-active .nl-pane:not(.nl-settings-pane)",
+    )!;
+    const paneHeader = pane.querySelector<HTMLElement>(":scope > .nl-pane-header")!;
+    const layerHeader = document.querySelector<HTMLElement>(
+      "#layers > .layer-panel-head",
+    )!;
+    const cs = getComputedStyle;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d")!;
+    const rgb = (value: string): string => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = value;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data).join(",");
+    };
+    return {
+      paneHeight: Math.round(paneHeader.getBoundingClientRect().height),
+      layerHeight: Math.round(layerHeader.getBoundingClientRect().height),
+      paneBg: rgb(cs(paneHeader).backgroundColor),
+      layerBg: rgb(cs(layerHeader).backgroundColor),
+      paneColor: rgb(cs(paneHeader).color),
+      layerColor: rgb(cs(layerHeader).color),
+      paneFont: cs(paneHeader).fontFamily,
+      layerFont: cs(layerHeader).fontFamily,
+      paneBorderTop: rgb(cs(paneHeader).borderTopColor),
+      layerBorderTop: rgb(cs(layerHeader).borderTopColor),
+    };
+  });
+  expect(headerMetrics.layerHeight).toBe(headerMetrics.paneHeight);
+  expect(headerMetrics.layerBg).toBe(headerMetrics.paneBg);
+  expect(headerMetrics.layerColor).toBe(headerMetrics.paneColor);
+  expect(headerMetrics.layerFont).toBe(headerMetrics.paneFont);
+  expect(headerMetrics.layerBorderTop).toBe(headerMetrics.paneBorderTop);
+
+  // Lazy expansion: layer -> root pipe -> nested pipe -> pane.
+  await expect(page.locator("#layer-list .layer-tree-row")).toHaveCount(0);
+  await page.locator('[data-layer-tree-toggle="layer:workbench"]').click();
+  const rootPipeRow = page.locator(
+    '.layer-tree-row[data-tree-kind="pipe"][data-node-id="root"]',
+  );
+  await expect(rootPipeRow).toHaveCount(1);
+  await expect(rootPipeRow).toHaveAttribute("data-expanded", "false");
+  await page.locator('[data-layer-tree-toggle="node:root"]').click();
+  const graphPipeRow = page.locator(
+    '.layer-tree-row[data-tree-kind="pipe"][data-node-id="pipe-graph"]',
+  );
+  await expect(graphPipeRow).toHaveCount(1);
+  await page.locator('[data-layer-tree-toggle="node:pipe-graph"]').click();
+  const graphPaneRow = page.locator(
+    '.layer-tree-row[data-tree-kind="pane"][data-node-id="graph"]',
+  );
+  await expect(graphPaneRow).toHaveCount(1);
+  const depths = await page.evaluate(() => {
+    const read = (sel: string) =>
+      Number(
+        document
+          .querySelector<HTMLElement>(sel)!
+          .style.getPropertyValue("--layer-depth"),
+      );
+    return {
+      root: read('.layer-tree-row[data-node-id="root"]'),
+      pipe: read('.layer-tree-row[data-node-id="pipe-graph"]'),
+      pane: read('.layer-tree-row[data-node-id="graph"]'),
+    };
+  });
+  expect(depths.root).toBeLessThan(depths.pipe);
+  expect(depths.pipe).toBeLessThan(depths.pane);
+  await expect(graphPaneRow.locator(".nl-pipe-settings-open-pipe")).toHaveCount(0);
+  await expect(
+    graphPipeRow.locator(".nl-pipe-settings-open-pipe .nl-icon-gear"),
+  ).toHaveCount(1);
+
+  // Async search filters the tree; clearing restores the expanded tree.
+  const search = page.locator("#layers [data-layers-search]");
+  await search.fill("symbols");
+  await expect
+    .poll(async () =>
+      page.locator('#layer-list .layer-tree-row[data-node-id="symbols"]').count(),
+    )
+    .toBe(1);
+  await expect(page.locator("#layers [data-layers-search-status]")).toContainText(/match/i);
+  await search.fill("");
+  await expect(graphPaneRow).toHaveCount(1);
+  await expect(page.locator("#layers [data-layers-search-status]")).toBeHidden();
+});
+
+test("Global Layer Manager title-bar drag only moves the floating HUD and never drops into the layout", async ({
+  page,
+}) => {
+  await open(page);
+  await openPanel(page);
+  const panel = page.locator("#layers");
+  const head = panel.locator(":scope > .layer-panel-head");
+  const before = await page.evaluate(() => {
+    (window as unknown as { __layerDragStarts: number }).__layerDragStarts = 0;
+    document.addEventListener("dragstart", () => {
+      (window as unknown as { __layerDragStarts: number }).__layerDragStarts += 1;
+    });
+    return {
+      doc: window.__niriDemo.serialize(),
+      panel: document.querySelector<HTMLElement>("#layers")!.getBoundingClientRect().toJSON(),
+    };
+  });
+  const headBox = (await head.boundingBox())!;
+  const paneBox = (await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').boundingBox())!;
+  await page.mouse.move(headBox.x + 48, headBox.y + headBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(paneBox.x + paneBox.width / 2, paneBox.y + paneBox.height / 2, {
+    steps: 12,
+  });
+  await expect(page.locator(".nl-drop-line")).toHaveCount(0);
+  await expect(page.locator(".nl-drag-ghost")).toHaveCount(0);
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+  const after = await page.evaluate(() => ({
+    doc: window.__niriDemo.serialize(),
+    panel: document.querySelector<HTMLElement>("#layers")!.getBoundingClientRect().toJSON(),
+    dragStarts: (window as unknown as { __layerDragStarts: number }).__layerDragStarts,
+    ghost: document.querySelectorAll(".nl-drag-ghost").length,
+    dropLine: document.querySelectorAll(".nl-drop-line").length,
+  }));
+  expect(after.doc).toBe(before.doc);
+  expect(after.dragStarts).toBe(0);
+  expect(after.ghost).toBe(0);
+  expect(after.dropLine).toBe(0);
+  expect(Math.round(after.panel.x)).not.toBe(Math.round(before.panel.x));
+  expect(Math.round(after.panel.y)).not.toBe(Math.round(before.panel.y));
+  await expect(panel).toBeVisible();
+  await expect(page.locator('.nl-layer[data-layer-id="workbench"]')).toHaveCount(1);
 });

@@ -125,7 +125,7 @@ export interface InteractionConfig {
    * (Chromium mobile → `"pointer"`, otherwise `"native"`). `"pointer"` uses
    * Pointer Events; `"native"` uses HTML5 Drag & Drop for mouse drags
    * (touch/pen still use the pointer backend), enabling cross-window drags.
-   * A document-global `doc.dragBackend` explicit value takes precedence in
+   * A resolved pipe `dragBackend` trait explicit value takes precedence in
    * `mountLayout`; this config is the host fallback when the doc is `"auto"`.
    */
   dragBackend?: DragBackendKind | "auto";

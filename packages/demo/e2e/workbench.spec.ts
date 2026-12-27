@@ -585,10 +585,15 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
       expect(icons.runFont).toBe("0px");
     }
   }
-  // During resizing the size tail must not squeeze Run/Clear away at narrow widths.
+  // During resizing the in-pane crosshair shows live dimensions while the old
+  // header size tail stays hidden and must not squeeze Run/Clear away.
   await setWidth(120);
   await page.evaluate(() => document.querySelector(".nl-root")!.classList.add("is-resizing"));
   await expect(shellPane.locator(".nl-pane-header-tail")).toBeHidden();
+  const shellCrosshair = shellPane.locator(".nl-pane-resize-crosshair");
+  await expect(shellCrosshair).toBeVisible();
+  await expect(shellCrosshair.locator('[data-resize-dim="width"]')).toContainText("px");
+  await expect(shellCrosshair.locator('[data-resize-dim="height"]')).toContainText("px");
   await expect(shellPane.locator(".nl-shell-run")).toBeVisible();
   await expect(shellPane.locator(".nl-shell-clear")).toBeVisible();
   await page.evaluate(() => document.querySelector(".nl-root")!.classList.remove("is-resizing"));

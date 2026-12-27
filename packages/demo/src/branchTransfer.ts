@@ -6,7 +6,9 @@
  * 成为单步历史（popout 保存时也可离线重放到副本）。
  */
 import {
+  PIPE_TRAIT_KEYS,
   activeLayer,
+  defaultPipeTraits,
   findNodePosition,
   firstPaneInSubtree,
   getLayer,
@@ -16,6 +18,7 @@ import {
   isLayerLive,
   layerOfNode,
   resolvePipeTraits,
+  sameInputPriority,
   type Axis,
   type CrossSize,
   type Layer,
@@ -24,6 +27,7 @@ import {
   type LayoutDoc,
   type NodeId,
   type PaneId,
+  type InputPriority,
   type Pipe,
   type Size,
 } from "@niri-layout/core";
@@ -133,18 +137,37 @@ export function planBranchDetach(
   if (!parent) return null;
 
   const activePaneId = focusPaneOfBranch(doc, nodeId, options.activePaneId);
-  // Inherit the source pipe's resolved auto-close-empty policy onto the
-  // carrier root (only store explicit false; default true stays omitted).
-  const sourceAutoCloseEmpty = resolvePipeTraits(
+  // Carry the source pipe's resolved inherited traits onto the carrier root
+  // whenever they differ from schema defaults, so a popped-out/floating window
+  // preserves all 16 settings (resizeMode/dragBackend/.../autoCloseEmpty).
+  const sourceTraits = resolvePipeTraits(
     doc,
     node.kind === "pipe" ? nodeId : parent.id,
-  ).autoCloseEmpty;
+  );
+  const defaultTraits = defaultPipeTraits();
+  const traitFields: Record<string, unknown> = {};
+  for (const trait of PIPE_TRAIT_KEYS) {
+    const value = sourceTraits[trait];
+    const fallback = defaultTraits[trait];
+    if (trait === "inputPriority") {
+      const priority = value as InputPriority;
+      const fallbackPriority = fallback as InputPriority;
+      if (!sameInputPriority(priority, fallbackPriority)) {
+        traitFields[trait] = {
+          shortcuts: [...priority.shortcuts],
+          gestures: [...priority.gestures],
+        };
+      }
+      continue;
+    }
+    if (value !== fallback) traitFields[trait] = value;
+  }
   const rootPipe: Pipe = {
     kind: "pipe",
     id: carrier.rootId,
     flowAxis: carrier.flowAxis ?? "y",
     label: carrier.label,
-    ...(sourceAutoCloseEmpty === false ? { autoCloseEmpty: false } : {}),
+    ...(traitFields as Partial<Pipe>),
     children: [],
   };
   const layer: Layer = {

@@ -468,16 +468,19 @@ describe("TUI window layers, settings and layers panels", () => {
     expect(text).toContain("Edge drag resize");
     clickHit(
       demo,
-      (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "resizeMode",
+      (hit) =>
+        hit.action === "settings-trait" &&
+        hit.meta?.trait === "resizeMode" &&
+        hit.meta?.pipeId === "root",
     );
-    expect(demo.getDoc().resizeMode).toBe("split");
+    expect((demo.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBe("split");
 
     clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "history");
     expect(frameText(demo)).toContain("Undo");
     clickHit(demo, (hit) => hit.action === "settings-history-undo");
-    expect(demo.getDoc().resizeMode).toBeUndefined();
+    expect((demo.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBeUndefined();
     clickHit(demo, (hit) => hit.action === "settings-history-redo");
-    expect(demo.getDoc().resizeMode).toBe("split");
+    expect((demo.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBe("split");
 
     clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "keys");
     text = frameText(demo);

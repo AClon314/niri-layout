@@ -12,6 +12,7 @@ import type { Axis } from "./doc.ts";
 import { DEFAULT_LAYOUT_OPTIONS } from "./geometry.ts";
 import {
   LAYOUT_VERSION,
+  activeRootPipeId,
   collectSubtreeIds,
   collectSubtreePaneIds,
   findNodePosition,
@@ -48,14 +49,9 @@ import {
   resolvePaneCloseable,
   resolvePipeTraits,
   resolvePipeUngroupable,
-  resolveDragBackend,
-  resolveDragOutPopout,
-  resolveInputPriority,
   resolveLayerFollow,
   resolveLayerOpacity,
   resolveLayerWorld,
-  resolveResizeMode,
-  resolveSingleTabsBar,
   resolveStackItemOpacity,
   resolveStackItemWorld,
   resolveUiPreferences,
@@ -63,6 +59,12 @@ import {
   isUiPreferenceValue,
   uiPreferenceValidationError,
   DEFAULT_DRAG_BACKEND,
+  sameInputPriority,
+  isDocDragBackend,
+  isDragOutPopoutAction,
+  DEFAULT_SINGLE_TABS_BAR,
+  DEFAULT_TITLE_DOUBLE_CLICK,
+  DEFAULT_RESIZE_MODE,
   DEFAULT_DRAG_OUT_POPOUT,
   DEFAULT_DOUBLE_CLICK_INTERVAL,
   DEFAULT_INPUT_PRIORITY,
@@ -126,6 +128,14 @@ export type PipeTraitPatch =
   | { trait: "minLength"; value: MinLength | null }
   | { trait: "newPaneType"; value: string | null }
   | { trait: "autoCloseEmpty"; value: boolean | null }
+  | { trait: "resizeMode"; value: ResizeMode | null }
+  | { trait: "titleDoubleClick"; value: TitleDoubleClickAction | null }
+  | { trait: "singleTabsBar"; value: boolean | null }
+  | { trait: "doubleClickInterval"; value: number | null }
+  | { trait: "longPressDuration"; value: number | null }
+  | { trait: "dragOutPopout"; value: DragOutPopoutAction | null }
+  | { trait: "dragBackend"; value: DocDragBackend | null }
+  | { trait: "inputPriority"; value: InputPriority | null }
   | {
       trait:
         | "flow"
@@ -135,7 +145,15 @@ export type PipeTraitPatch =
         | "defaultLength"
         | "minLength"
         | "newPaneType"
-        | "autoCloseEmpty";
+        | "autoCloseEmpty"
+        | "resizeMode"
+        | "titleDoubleClick"
+        | "singleTabsBar"
+        | "doubleClickInterval"
+        | "longPressDuration"
+        | "dragOutPopout"
+        | "dragBackend"
+        | "inputPriority";
       inherit: true;
     };
 
@@ -200,14 +218,14 @@ export type LayoutCommand =
   | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
   | { type: "set-pane-closeable"; paneId: PaneId; closeable: boolean }
   | { type: "set-pipe-traits"; pipeId: PipeId; patches: readonly PipeTraitPatch[] }
-  | { type: "set-resize-mode"; mode: ResizeMode }
-  | { type: "set-title-double-click"; mode: TitleDoubleClickAction }
-  | { type: "set-drag-out-popout"; popout: DragOutPopoutAction }
-  | { type: "set-drag-backend"; mode: DocDragBackend }
-  | { type: "set-single-tabs-bar"; enabled: boolean }
-  | { type: "set-double-click-interval"; interval: number }
-  | { type: "set-long-press-duration"; duration: number }
-  | { type: "set-input-priority"; inputPriority: InputPriority }
+  | { type: "set-resize-mode"; mode: ResizeMode; pipeId?: PipeId }
+  | { type: "set-title-double-click"; mode: TitleDoubleClickAction; pipeId?: PipeId }
+  | { type: "set-drag-out-popout"; popout: DragOutPopoutAction; pipeId?: PipeId }
+  | { type: "set-drag-backend"; mode: DocDragBackend; pipeId?: PipeId }
+  | { type: "set-single-tabs-bar"; enabled: boolean; pipeId?: PipeId }
+  | { type: "set-double-click-interval"; interval: number; pipeId?: PipeId }
+  | { type: "set-long-press-duration"; duration: number; pipeId?: PipeId }
+  | { type: "set-input-priority"; inputPriority: InputPriority; pipeId?: PipeId }
   | { type: "set-ui-preferences"; patch: Partial<UiPreferences> }
   | { type: "reset-layout"; doc: LayoutDoc }
   | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
@@ -437,6 +455,8 @@ function isHiddenStackItem(doc: LayoutDoc, stackId: NodeId, itemId: LayerId): bo
 export function isHiddenCommand(doc: LayoutDoc, command: LayoutCommand): boolean {
   switch (command.type) {
     case "reset-layout":
+    case "set-ui-preferences":
+      return false;
     case "set-resize-mode":
     case "set-title-double-click":
     case "set-drag-out-popout":
@@ -444,9 +464,10 @@ export function isHiddenCommand(doc: LayoutDoc, command: LayoutCommand): boolean
     case "set-single-tabs-bar":
     case "set-double-click-interval":
     case "set-long-press-duration":
-    case "set-input-priority":
-    case "set-ui-preferences":
-      return false;
+    case "set-input-priority": {
+      const targetId = command.pipeId ?? activeRootPipeId(doc);
+      return targetId ? isNodeInHiddenScope(doc, targetId) : false;
+    }
 
     case "insert-layer":
       return isHiddenId(command.layer?.id);
@@ -812,6 +833,14 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "minLength",
         "newPaneType",
         "autoCloseEmpty",
+        "resizeMode",
+        "titleDoubleClick",
+        "singleTabsBar",
+        "doubleClickInterval",
+        "longPressDuration",
+        "dragOutPopout",
+        "dragBackend",
+        "inputPriority",
       ]);
       const inheritable = new Set([
         "flow",
@@ -822,6 +851,14 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "minLength",
         "newPaneType",
         "autoCloseEmpty",
+        "resizeMode",
+        "titleDoubleClick",
+        "singleTabsBar",
+        "doubleClickInterval",
+        "longPressDuration",
+        "dragOutPopout",
+        "dragBackend",
+        "inputPriority",
       ]);
       const seen = new Set<string>();
       for (const rawPatch of command.patches) {
@@ -917,6 +954,56 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
                 ? null
                 : "set-pipe-traits: autoCloseEmpty must be boolean or null";
             break;
+          case "resizeMode":
+            error =
+              value === null || value === "push" || value === "split"
+                ? null
+                : 'set-pipe-traits: resizeMode must be "push" | "split" | null';
+            break;
+          case "titleDoubleClick":
+            error =
+              value === null || value === "niri" || value === "web" || value === "screen"
+                ? null
+                : 'set-pipe-traits: titleDoubleClick must be "niri" | "web" | "screen" | null';
+            break;
+          case "singleTabsBar":
+            error =
+              value === null || typeof value === "boolean"
+                ? null
+                : "set-pipe-traits: singleTabsBar must be boolean or null";
+            break;
+          case "doubleClickInterval":
+            error =
+              value === null ||
+              (typeof value === "number" && Number.isFinite(value) && value > 0)
+                ? null
+                : "set-pipe-traits: doubleClickInterval must be a positive finite number or null";
+            break;
+          case "longPressDuration":
+            error =
+              value === null ||
+              (typeof value === "number" && Number.isFinite(value) && value > 0)
+                ? null
+                : "set-pipe-traits: longPressDuration must be a positive finite number or null";
+            break;
+          case "dragOutPopout":
+            error =
+              value === null || isDragOutPopoutAction(value)
+                ? null
+                : 'set-pipe-traits: dragOutPopout must be "none" | "auto" | "pip" | "window" | "tab" | null';
+            break;
+          case "dragBackend":
+            error =
+              value === null || isDocDragBackend(value)
+                ? null
+                : 'set-pipe-traits: dragBackend must be "auto" | "pointer" | "native" | null';
+            break;
+          case "inputPriority":
+            error =
+              value === null || isInputPriority(value)
+                ? null
+                : 'set-pipe-traits: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane" or null';
+            break;
         }
         if (error) return error;
       }
@@ -926,10 +1013,16 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (command.mode !== "push" && command.mode !== "split") {
         return 'set-resize-mode: mode must be "push" | "split"';
       }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-resize-mode: unknown pipe ${command.pipeId}`;
+      }
       return null;
     case "set-title-double-click":
       if (command.mode !== "niri" && command.mode !== "web" && command.mode !== "screen") {
         return 'set-title-double-click: mode must be "niri" | "web" | "screen"';
+      }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-title-double-click: unknown pipe ${command.pipeId}`;
       }
       return null;
     case "set-drag-out-popout":
@@ -942,32 +1035,62 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       ) {
         return 'set-drag-out-popout: popout must be "none" | "auto" | "pip" | "window" | "tab"';
       }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-drag-out-popout: unknown pipe ${command.pipeId}`;
+      }
       return null;
     case "set-drag-backend":
       if (command.mode !== "auto" && command.mode !== "pointer" && command.mode !== "native") {
         return 'set-drag-backend: mode must be "auto" | "pointer" | "native"';
       }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-drag-backend: unknown pipe ${command.pipeId}`;
+      }
       return null;
     case "set-single-tabs-bar":
-      return typeof command.enabled === "boolean"
-        ? null
-        : "set-single-tabs-bar: enabled must be boolean";
+      if (typeof command.enabled !== "boolean") {
+        return "set-single-tabs-bar: enabled must be boolean";
+      }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-single-tabs-bar: unknown pipe ${command.pipeId}`;
+      }
+      return null;
     case "set-double-click-interval":
-      return typeof command.interval === "number" &&
-        Number.isFinite(command.interval) &&
-        command.interval > 0
-        ? null
-        : "set-double-click-interval: interval must be a positive finite number";
+      if (
+        !(
+          typeof command.interval === "number" &&
+          Number.isFinite(command.interval) &&
+          command.interval > 0
+        )
+      ) {
+        return "set-double-click-interval: interval must be a positive finite number";
+      }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-double-click-interval: unknown pipe ${command.pipeId}`;
+      }
+      return null;
     case "set-long-press-duration":
-      return typeof command.duration === "number" &&
-        Number.isFinite(command.duration) &&
-        command.duration > 0
-        ? null
-        : "set-long-press-duration: duration must be a positive finite number";
+      if (
+        !(
+          typeof command.duration === "number" &&
+          Number.isFinite(command.duration) &&
+          command.duration > 0
+        )
+      ) {
+        return "set-long-press-duration: duration must be a positive finite number";
+      }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-long-press-duration: unknown pipe ${command.pipeId}`;
+      }
+      return null;
     case "set-input-priority":
-      return isInputPriority(command.inputPriority)
-        ? null
-        : 'set-input-priority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
+      if (!isInputPriority(command.inputPriority)) {
+        return 'set-input-priority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
+      }
+      if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
+        return `set-input-priority: unknown pipe ${command.pipeId}`;
+      }
+      return null;
     case "set-ui-preferences": {
       const patch = command.patch as unknown;
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
@@ -1772,21 +1895,22 @@ function applyCommandInternal(
       return next;
     }
     case "set-resize-mode":
-      return setResizeMode(doc, command.mode);
+      return setResizeMode(doc, command.mode, command.pipeId);
     case "set-title-double-click":
-      return setTitleDoubleClick(doc, command.mode);
+      return setTitleDoubleClick(doc, command.mode, command.pipeId);
     case "set-drag-out-popout":
-      return setDragOutPopout(doc, command.popout);
+      return setDragOutPopout(doc, command.popout, command.pipeId);
     case "set-drag-backend":
-      return setDragBackend(doc, command.mode);
+      return setDragBackend(doc, command.mode, command.pipeId);
     case "set-single-tabs-bar":
-      return setSingleTabsBar(doc, command.enabled);
+      return setSingleTabsBar(doc, command.enabled, command.pipeId);
     case "set-double-click-interval":
       return setDurationGlobal(
         doc,
         "doubleClickInterval",
         command.interval,
         DEFAULT_DOUBLE_CLICK_INTERVAL,
+        command.pipeId,
       );
     case "set-long-press-duration":
       return setDurationGlobal(
@@ -1794,9 +1918,10 @@ function applyCommandInternal(
         "longPressDuration",
         command.duration,
         DEFAULT_LONG_PRESS_DURATION,
+        command.pipeId,
       );
     case "set-input-priority":
-      return setInputPriority(doc, command.inputPriority);
+      return setInputPriority(doc, command.inputPriority, command.pipeId);
     case "set-ui-preferences":
       return setUiPreferences(doc, command.patch);
     case "reset-layout":
@@ -2425,6 +2550,110 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
       next.autoCloseEmpty = autoCloseEmpty;
       break;
     }
+    case "resizeMode": {
+      const resizeMode = value as ResizeMode | null;
+      if (resizeMode === null) {
+        if (pipe.resizeMode === null) return doc;
+      } else {
+        if (resizeMode !== "push" && resizeMode !== "split") return doc;
+        if (resolvePipeTraits(doc, pipeId).resizeMode === resizeMode) return doc;
+      }
+      next.resizeMode = resizeMode;
+      break;
+    }
+    case "titleDoubleClick": {
+      const titleDoubleClick = value as TitleDoubleClickAction | null;
+      if (titleDoubleClick === null) {
+        if (pipe.titleDoubleClick === null) return doc;
+      } else {
+        if (
+          titleDoubleClick !== "niri" &&
+          titleDoubleClick !== "web" &&
+          titleDoubleClick !== "screen"
+        ) {
+          return doc;
+        }
+        if (resolvePipeTraits(doc, pipeId).titleDoubleClick === titleDoubleClick) return doc;
+      }
+      next.titleDoubleClick = titleDoubleClick;
+      break;
+    }
+    case "singleTabsBar": {
+      const singleTabsBar = value as boolean | null;
+      if (singleTabsBar === null) {
+        if (pipe.singleTabsBar === null) return doc;
+      } else {
+        if (typeof singleTabsBar !== "boolean") return doc;
+        if (resolvePipeTraits(doc, pipeId).singleTabsBar === singleTabsBar) return doc;
+      }
+      next.singleTabsBar = singleTabsBar;
+      break;
+    }
+    case "doubleClickInterval": {
+      const interval = value as number | null;
+      if (interval === null) {
+        if (pipe.doubleClickInterval === null) return doc;
+      } else {
+        if (typeof interval !== "number" || !Number.isFinite(interval) || interval <= 0) {
+          return doc;
+        }
+        if (resolvePipeTraits(doc, pipeId).doubleClickInterval === interval) return doc;
+      }
+      next.doubleClickInterval = interval;
+      break;
+    }
+    case "longPressDuration": {
+      const duration = value as number | null;
+      if (duration === null) {
+        if (pipe.longPressDuration === null) return doc;
+      } else {
+        if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
+          return doc;
+        }
+        if (resolvePipeTraits(doc, pipeId).longPressDuration === duration) return doc;
+      }
+      next.longPressDuration = duration;
+      break;
+    }
+    case "dragOutPopout": {
+      const popout = value as DragOutPopoutAction | null;
+      if (popout === null) {
+        if (pipe.dragOutPopout === null) return doc;
+      } else {
+        if (!isDragOutPopoutAction(popout)) return doc;
+        if (resolvePipeTraits(doc, pipeId).dragOutPopout === popout) return doc;
+      }
+      next.dragOutPopout = popout;
+      break;
+    }
+    case "dragBackend": {
+      const mode = value as DocDragBackend | null;
+      if (mode === null) {
+        if (pipe.dragBackend === null) return doc;
+      } else {
+        if (!isDocDragBackend(mode)) return doc;
+        if (resolvePipeTraits(doc, pipeId).dragBackend === mode) return doc;
+      }
+      next.dragBackend = mode;
+      break;
+    }
+    case "inputPriority": {
+      const priority = value as InputPriority | null;
+      if (priority === null) {
+        if (pipe.inputPriority === null) return doc;
+      } else {
+        if (!isInputPriority(priority)) return doc;
+        if (sameInputPriority(resolvePipeTraits(doc, pipeId).inputPriority, priority)) return doc;
+      }
+      next.inputPriority =
+        priority === null
+          ? null
+          : {
+              shortcuts: [...priority.shortcuts],
+              gestures: [...priority.gestures],
+            };
+      break;
+    }
   }
   if (
     (pipe.label ?? null) === (next.label ?? null) &&
@@ -2437,74 +2666,107 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
     pipe.defaultLength === next.defaultLength &&
     pipe.minLength === next.minLength &&
     pipe.newPaneType === next.newPaneType &&
-    pipe.autoCloseEmpty === next.autoCloseEmpty
+    pipe.autoCloseEmpty === next.autoCloseEmpty &&
+    pipe.resizeMode === next.resizeMode &&
+    pipe.titleDoubleClick === next.titleDoubleClick &&
+    pipe.singleTabsBar === next.singleTabsBar &&
+    pipe.doubleClickInterval === next.doubleClickInterval &&
+    pipe.longPressDuration === next.longPressDuration &&
+    pipe.dragOutPopout === next.dragOutPopout &&
+    pipe.dragBackend === next.dragBackend &&
+    sameOptionalInputPriority(pipe.inputPriority, next.inputPriority)
   ) {
     return doc;
   }
   return { ...doc, nodes: { ...doc.nodes, [pipeId]: next } };
 }
 
-function setResizeMode(doc: LayoutDoc, mode: ResizeMode): LayoutDoc {
-  if (resolveResizeMode(doc) === mode) return doc;
-  if (mode === "split") return { ...doc, resizeMode: "split" };
-  const next = { ...doc };
-  delete next.resizeMode;
-  return next;
-}
-
-function setTitleDoubleClick(doc: LayoutDoc, mode: TitleDoubleClickAction): LayoutDoc {
-  const current = doc.titleDoubleClick ?? "niri";
-  if (current === mode) return doc;
-  if (mode === "niri") {
-    if (doc.titleDoubleClick === undefined) return doc;
-    const next = { ...doc };
-    delete next.titleDoubleClick;
-    return next;
+function sameOptionalInputPriority(
+  a: InputPriority | null | undefined,
+  b: InputPriority | null | undefined,
+): boolean {
+  if (a === undefined || a === null || b === undefined || b === null) {
+    return (a ?? null) === (b ?? null);
   }
-  return { ...doc, titleDoubleClick: mode };
+  return sameInputPriority(a, b);
 }
 
-function setDragOutPopout(doc: LayoutDoc, popout: DragOutPopoutAction): LayoutDoc {
-  if (popout === DEFAULT_DRAG_OUT_POPOUT) {
-    if (doc.dragOutPopout === undefined) return doc;
-    const next = { ...doc };
-    delete next.dragOutPopout;
-    return next;
+function setInheritedTraitValue(
+  doc: LayoutDoc,
+  pipeId: PipeId | undefined,
+  patch: Extract<PipeTraitPatch, { value: unknown }>,
+  isDefault: boolean,
+): LayoutDoc {
+  const targetId = pipeId ?? activeRootPipeId(doc);
+  if (!targetId) return doc;
+  const pipe = getPipe(doc, targetId);
+  if (!pipe) return doc;
+  if (isDefault) {
+    const trait = patch.trait as keyof Pipe;
+    if (pipe[trait] === undefined) return doc;
+    const next: Pipe = { ...pipe };
+    delete next[trait];
+    return { ...doc, nodes: { ...doc.nodes, [targetId]: next } };
   }
-  if (resolveDragOutPopout(doc) === popout) return doc;
-  return { ...doc, dragOutPopout: popout };
+  return setPipeTrait(doc, targetId, patch);
 }
 
-function setDragBackend(doc: LayoutDoc, mode: DocDragBackend): LayoutDoc {
-  if (mode === DEFAULT_DRAG_BACKEND) {
-    if (doc.dragBackend === undefined) return doc;
-    const next = { ...doc };
-    delete next.dragBackend;
-    return next;
-  }
-  if (resolveDragBackend(doc) === mode) return doc;
-  return { ...doc, dragBackend: mode };
+function setResizeMode(doc: LayoutDoc, mode: ResizeMode, pipeId?: PipeId): LayoutDoc {
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: "resizeMode", value: mode },
+    mode === DEFAULT_RESIZE_MODE,
+  );
 }
 
-function setInputPriority(doc: LayoutDoc, inputPriority: InputPriority): LayoutDoc {
+function setTitleDoubleClick(
+  doc: LayoutDoc,
+  mode: TitleDoubleClickAction,
+  pipeId?: PipeId,
+): LayoutDoc {
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: "titleDoubleClick", value: mode },
+    mode === DEFAULT_TITLE_DOUBLE_CLICK,
+  );
+}
+
+function setDragOutPopout(
+  doc: LayoutDoc,
+  popout: DragOutPopoutAction,
+  pipeId?: PipeId,
+): LayoutDoc {
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: "dragOutPopout", value: popout },
+    popout === DEFAULT_DRAG_OUT_POPOUT,
+  );
+}
+
+function setDragBackend(doc: LayoutDoc, mode: DocDragBackend, pipeId?: PipeId): LayoutDoc {
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: "dragBackend", value: mode },
+    mode === DEFAULT_DRAG_BACKEND,
+  );
+}
+
+function setInputPriority(
+  doc: LayoutDoc,
+  inputPriority: InputPriority,
+  pipeId?: PipeId,
+): LayoutDoc {
   if (!isInputPriority(inputPriority)) return doc;
-  const current = resolveInputPriority(doc);
-  const same = (a: InputPriority, b: InputPriority): boolean =>
-    a.shortcuts.length === b.shortcuts.length &&
-    a.gestures.length === b.gestures.length &&
-    a.shortcuts.every((scope, index) => scope === b.shortcuts[index]) &&
-    a.gestures.every((scope, index) => scope === b.gestures[index]);
-  if (same(current, inputPriority)) return doc;
-  const next = { ...doc };
-  if (same(inputPriority, DEFAULT_INPUT_PRIORITY)) {
-    delete next.inputPriority;
-  } else {
-    next.inputPriority = {
-      shortcuts: [...inputPriority.shortcuts],
-      gestures: [...inputPriority.gestures],
-    };
-  }
-  return next;
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: "inputPriority", value: inputPriority },
+    sameInputPriority(inputPriority, DEFAULT_INPUT_PRIORITY),
+  );
 }
 
 function setUiPreferences(doc: LayoutDoc, patch: Partial<UiPreferences>): LayoutDoc {
@@ -2540,12 +2802,13 @@ function setUiPreferences(doc: LayoutDoc, patch: Partial<UiPreferences>): Layout
   return { ...doc, ui: nextUi };
 }
 
-function setSingleTabsBar(doc: LayoutDoc, enabled: boolean): LayoutDoc {
-  if (resolveSingleTabsBar(doc) === enabled) return doc;
-  if (enabled) return { ...doc, singleTabsBar: true };
-  const next = { ...doc };
-  delete next.singleTabsBar;
-  return next;
+function setSingleTabsBar(doc: LayoutDoc, enabled: boolean, pipeId?: PipeId): LayoutDoc {
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: "singleTabsBar", value: enabled },
+    enabled === DEFAULT_SINGLE_TABS_BAR,
+  );
 }
 
 function setDurationGlobal(
@@ -2553,15 +2816,14 @@ function setDurationGlobal(
   key: "doubleClickInterval" | "longPressDuration",
   value: number,
   fallback: number,
+  pipeId?: PipeId,
 ): LayoutDoc {
-  if (value === fallback) {
-    if (doc[key] === undefined) return doc;
-    const next = { ...doc };
-    delete next[key];
-    return next;
-  }
-  if (doc[key] === value) return doc;
-  return { ...doc, [key]: value };
+  return setInheritedTraitValue(
+    doc,
+    pipeId,
+    { trait: key, value },
+    value === fallback,
+  );
 }
 
 function insertPipe(

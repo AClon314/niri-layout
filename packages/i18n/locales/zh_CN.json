@@ -115,7 +115,9 @@
         "expandGroupAria": "展开「{title}」",
         "collapseGroupAria": "收起「{title}」",
         "openPipeSettingsAria": "打开「{title}」设置",
-        "openPipeSettingsTitle": "「{title}」设置"
+        "openPipeSettingsTitle": "「{title}」设置",
+        "badgeItem": "项",
+        "badgeLayer": "图层"
       },
       "footer": {
         "selectAllAria": "全选",
@@ -128,7 +130,8 @@
       },
       "tabs": {
         "list": "标签页",
-        "fields": "偏好"
+        "fields": "偏好",
+        "layers": "图层"
       },
       "resetAll": "恢复默认",
       "resetAllAria": "恢复默认布局",
@@ -240,7 +243,47 @@
         "autoWith": "自动（{value}）"
       },
       "rootLinkAria": "前往根分组设置",
-      "treeAriaLabel": "标签与分组列表"
+      "treeAriaLabel": "标签与分组列表",
+      "tree": {
+        "searchPlaceholder": "搜索标签页…",
+        "searchAria": "搜索标签页与分组",
+        "searching": "搜索中…",
+        "noMatches": "没有匹配项",
+        "resultCount": "{count} 个匹配项",
+        "searchTruncated": "{count} 个匹配项（已截断）",
+        "loadMore": "加载更多"
+      },
+      "layers": {
+        "searchPlaceholder": "搜索堆叠与窗格…",
+        "searchAria": "搜索当前分组内的堆叠与窗格",
+        "showHidden": "显示隐藏项（_）",
+        "showHiddenAria": "显示 _ 前缀的隐藏堆叠与项",
+        "addStack": "+ 堆叠",
+        "addStackTitle": "在当前分组内添加堆叠",
+        "empty": "当前分组内还没有堆叠，点击「+ 堆叠」新建。",
+        "newStackLabel": "堆叠",
+        "overlayStackLabel": "叠加堆叠",
+        "newItemTitle": "叠加窗格",
+        "treeAriaLabel": "当前分组内的堆叠与窗格",
+        "actions": {
+          "addItem": "向「{title}」添加项",
+          "removeStack": "删除堆叠「{title}」",
+          "hide": "隐藏「{title}」",
+          "show": "显示「{title}」",
+          "lock": "锁定「{title}」",
+          "unlock": "解锁「{title}」",
+          "follow": "将「{title}」钉在容器上",
+          "unfollow": "让「{title}」跟随容器滚动",
+          "opacity": "「{title}」不透明度",
+          "opacityDown": "降低「{title}」不透明度",
+          "opacityUp": "提高「{title}」不透明度",
+          "moveUp": "上移「{title}」",
+          "moveDown": "下移「{title}」",
+          "removeItem": "移除「{title}」",
+          "expandOverlay": "展开「{title}」的叠加堆叠",
+          "attachOverlay": "为「{title}」附加叠加堆叠"
+        }
+      }
     },
     "drop": {
       "hoist": "移到「{pipe}」",
@@ -744,9 +787,11 @@
       }
     },
     "layers": {
-      "title": "图层",
-      "ariaLabel": "图层面板",
-      "listAria": "图层列表（自上而下）",
+      "title": "全局图层管理器",
+      "ariaLabel": "全局图层管理器",
+      "listAria": "全局图层列表（自上而下）",
+      "searchPlaceholder": "搜索图层、管道与窗格…",
+      "searchAria": "搜索图层与布局树",
       "close": "关闭图层面板",
       "rename": "重命名图层",
       "propertiesAria": "图层属性",

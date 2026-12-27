@@ -1,0 +1,292 @@
+import { expect, test, type Page } from "@playwright/test";
+import { clearLayout } from "./helpers.ts";
+
+async function open(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator(".nl-pane").first()).toBeVisible();
+  await page.waitForTimeout(260);
+}
+
+async function openRootSettings(page: Page) {
+  const label = page.locator(
+    '.nl-pipe[data-node-id="root"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await label.click();
+  const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
+test("gear icon is a crisp SVG >= 15px and the flat form lets a nested pipe override resizeMode independently", async ({
+  page,
+}) => {
+  await open(page);
+  const rootSettings = await openRootSettings(page);
+  // Tabs tree pipe rows expose the SVG gear open-settings control.
+  const gear = rootSettings
+    .locator('.nl-pipe-settings-open-pipe .nl-icon-gear')
+    .first();
+  await expect(gear).toBeVisible();
+  const gearInfo = await gear.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return {
+      tag: el.tagName.toLowerCase(),
+      viewBox: el.getAttribute("viewBox"),
+      paths: el.querySelectorAll("path").length,
+      width: rect.width,
+      height: rect.height,
+    };
+  });
+  expect(gearInfo.tag).toBe("svg");
+  expect(gearInfo.viewBox).toBe("0 0 16 16");
+  expect(gearInfo.paths).toBeGreaterThanOrEqual(1);
+  expect(gearInfo.width).toBeGreaterThanOrEqual(15);
+  expect(gearInfo.height).toBeGreaterThanOrEqual(15);
+
+  await rootSettings.locator('[data-settings-embed-tab="fields"]').click();
+  const rootForm = rootSettings.locator(".nl-pipe-settings-form");
+  await expect(rootForm).toHaveCount(1);
+  await expect(rootSettings.locator("fieldset")).toHaveCount(0);
+  await expect(rootSettings.locator("[data-settings-section]")).toHaveCount(0);
+  await expect(rootForm.locator("[data-settings-field]")).toHaveCount(45);
+  const rootResize = rootForm.locator(
+    'input[type="radio"][data-settings-field="resizeMode"]',
+  );
+  await expect(rootResize).toHaveCount(2);
+  await expect(rootResize.first()).toBeChecked();
+  expect(await rootResize.first().inputValue()).toBe("push");
+  await page.keyboard.press("Escape");
+  await expect(rootSettings).toHaveCount(0);
+
+  // Nested pipe inherits root push, overrides split locally; root stays push.
+  const nestedLabel = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await nestedLabel.click();
+  const nestedSettings = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings',
+  );
+  await expect(nestedSettings).toBeVisible();
+  await nestedSettings.locator('[data-settings-embed-tab="fields"]').click();
+  await expect(nestedSettings.locator("fieldset")).toHaveCount(0);
+  await expect(nestedSettings.locator("[data-settings-section]")).toHaveCount(0);
+  const nestedForm = nestedSettings.locator(".nl-pipe-settings-form");
+  const nestedResize = nestedForm.locator(
+    'input[type="radio"][data-settings-field="resizeMode"]',
+  );
+  await expect(nestedResize).toHaveCount(3);
+  expect(await nestedResize.first().inputValue()).toBe("");
+  await expect(nestedResize.first()).toBeChecked();
+  const nestedInherited = await page.evaluate(() => {
+    const box = window.__niriDemo.handle.layout.geometry.byId.get("pipe-graph")!;
+    return box.resizeMode;
+  });
+  expect(nestedInherited).toBe("push");
+  await nestedResize
+    .locator('xpath=..')
+    .locator('input[value="split"]')
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes["pipe-graph"] as {
+          resizeMode?: string;
+        };
+        return node.resizeMode ?? null;
+      }),
+    )
+    .toBe("split");
+  const independence = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const geo = window.__niriDemo.handle.layout.geometry;
+    return {
+      rootTrait: (doc.nodes.root as { resizeMode?: string }).resizeMode ?? null,
+      nestedTrait: (doc.nodes["pipe-graph"] as { resizeMode?: string }).resizeMode ?? null,
+      rootBox: geo.byId.get("root")!.resizeMode,
+      nestedBox: geo.byId.get("pipe-graph")!.resizeMode,
+    };
+  });
+  expect(independence).toEqual({
+    rootTrait: null,
+    nestedTrait: "split",
+    rootBox: "push",
+    nestedBox: "split",
+  });
+});
+
+test("pipe-scoped layers tab exists in root and nested settings, is protected, and manages only its subtree", async ({
+  page,
+}) => {
+  await open(page);
+  const rootSettings = await openRootSettings(page);
+  await expect(rootSettings.locator('[data-settings-embed-tab="layers"]')).toHaveCount(1);
+  const rootLayersPane = rootSettings.locator(
+    '.nl-settings-pane[data-settings-panel="layers"]',
+  );
+  await expect(rootLayersPane).toHaveAttribute("data-protected", "true");
+  await expect(rootLayersPane).toHaveAttribute("data-closeable", "false");
+  await rootSettings.locator('[data-settings-embed-tab="layers"]').click();
+  await expect(rootLayersPane).toBeVisible();
+  await expect(rootLayersPane.locator("[data-settings-layers-add-stack]")).toBeVisible();
+  await expect(rootLayersPane.locator("[data-settings-close]")).toHaveCount(0);
+  const beforeDrag = await page.evaluate(() => window.__niriDemo.serialize());
+  const layersTab = rootSettings.locator('[data-settings-embed-tab="layers"]');
+  const tabBox = (await layersTab.boundingBox())!;
+  await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(24, 24, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+  await expect(rootLayersPane).toBeVisible();
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(beforeDrag);
+  await page.keyboard.press("Escape");
+  await expect(rootSettings).toHaveCount(0);
+
+  // Nested pipe-scoped layers pane: add stack/item, toggle item visibility.
+  const nestedLabel = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await nestedLabel.click();
+  const nestedSettings = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings',
+  );
+  await expect(nestedSettings).toBeVisible();
+  await expect(nestedSettings.locator('[data-settings-embed-tab="layers"]')).toHaveCount(1);
+  await nestedSettings.locator('[data-settings-embed-tab="layers"]').click();
+  const nestedLayers = nestedSettings.locator(
+    '.nl-settings-pane[data-settings-panel="layers"]',
+  );
+  await expect(nestedLayers).toBeVisible();
+  await expect(nestedLayers).toHaveAttribute("data-protected", "true");
+  await nestedLayers.locator("[data-settings-layers-add-stack]").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        const pipe = doc.nodes["pipe-graph"];
+        if (!pipe || pipe.kind !== "pipe") return null;
+        return (
+          pipe.children.find((id) => doc.nodes[id]?.kind === "stack") ?? null
+        );
+      }),
+    )
+    .not.toBeNull();
+  const stackId = await page.evaluate(() => {
+    const doc = window.__niriDemo.doc();
+    const pipe = doc.nodes["pipe-graph"] as { children: string[] };
+    return pipe.children.find((id) => doc.nodes[id]?.kind === "stack")!;
+  });
+  const scopedRows = await nestedLayers
+    .locator("[data-settings-layers-row]")
+    .evaluateAll((rows) =>
+      rows.map((row) => (row as HTMLElement).dataset.settingsLayersId),
+    );
+  expect(scopedRows).toContain(stackId);
+  expect(scopedRows).not.toContain("source");
+  expect(scopedRows).not.toContain("root");
+  const stackRow = nestedLayers.locator(
+    `[data-settings-layers-id="${stackId}"][data-settings-layers-kind="stack"]`,
+  );
+  await expect(stackRow).toHaveCount(1);
+  await nestedLayers
+    .locator(
+      `[data-settings-layers-action="add-item"][data-settings-layers-target="${stackId}"]`,
+    )
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const node = window.__niriDemo.doc().nodes[id];
+        return node?.kind === "stack" ? node.items.length : -1;
+      }, stackId),
+    )
+    .toBe(1);
+  const itemId = await page.evaluate((id) => {
+    const node = window.__niriDemo.doc().nodes[id] as { items: Array<{ id: string }> };
+    return node.items[0]!.id;
+  }, stackId);
+  const toggleVisible = nestedLayers.locator(
+    `[data-settings-layers-action="toggle-visible"][data-settings-layers-stack="${stackId}"][data-settings-layers-item="${itemId}"]`,
+  );
+  await expect(toggleVisible).toHaveCount(1);
+  await toggleVisible.click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ([id, item]) => {
+          const node = window.__niriDemo.doc().nodes[id!];
+          if (node?.kind !== "stack") return null;
+          return node.items.find((entry) => entry.id === item)?.visible ?? true;
+        },
+        [stackId, itemId],
+      ),
+    )
+    .toBe(false);
+  const scopeCheck = await page.evaluate((id) => {
+    const doc = window.__niriDemo.doc();
+    const rootPipe = doc.nodes.root as { children: string[] };
+    const graphPipe = doc.nodes["pipe-graph"] as { children: string[] };
+    return {
+      underGraph: graphPipe.children.includes(id),
+      directUnderRoot: rootPipe.children.includes(id),
+      rootKind: doc.nodes.root?.kind,
+    };
+  }, stackId);
+  expect(scopeCheck).toEqual({
+    underGraph: true,
+    directUnderRoot: false,
+    rootKind: "pipe",
+  });
+});
+
+test("lazy tree pagination shows Load more for >60 items in settings tabs and global layers trees", async ({
+  page,
+}) => {
+  await open(page);
+  await clearLayout(page);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const commands = [];
+    for (let index = 0; index < 65; index += 1) {
+      commands.push({
+        type: "insert-pane" as const,
+        pane: { kind: "pane" as const, id: `bulk-${index}`, title: `Bulk ${index}` },
+        parentId: "root",
+      });
+    }
+    demo.history.applyBatch(commands, "bulk panes");
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const root = window.__niriDemo.doc().nodes.root;
+        return root?.kind === "pipe" ? root.children.length : 0;
+      }),
+    )
+    .toBe(65);
+  const settings = await openRootSettings(page);
+  const tabsPane = settings.locator('.nl-settings-pane[data-settings-panel="tabs"]');
+  await expect(tabsPane).toBeVisible();
+  await expect(tabsPane.locator(".nl-pipe-settings-tree-row")).toHaveCount(60);
+  const tabsMore = tabsPane.locator("[data-settings-tree-more]");
+  await expect(tabsMore).toBeVisible();
+  await tabsMore.click();
+  await expect(tabsPane.locator(".nl-pipe-settings-tree-row")).toHaveCount(65);
+  await expect(tabsPane.locator("[data-settings-tree-more]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  // Global Layer Manager tree shares the same lazy page limit + Load more.
+  await page.keyboard.press("Alt+Shift+L");
+  const panel = page.locator("#layers");
+  await expect(panel).toBeVisible();
+  await page.locator('[data-layer-tree-toggle="layer:workbench"]').click();
+  await page.locator('[data-layer-tree-toggle="node:root"]').click();
+  await expect(page.locator("#layer-list .layer-tree-row")).toHaveCount(56);
+  const layersMore = page.locator("#layers [data-layers-tree-more]");
+  await expect(layersMore).toBeVisible();
+  await layersMore.click();
+  await expect(page.locator("#layer-list .layer-tree-row")).toHaveCount(66);
+  await expect(page.locator("#layers [data-layers-tree-more]")).toHaveCount(0);
+});

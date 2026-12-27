@@ -159,7 +159,7 @@ test("Escape cancels a drag without touching the document", async ({ page }) => 
   const state = await snapshot(page);
   expect(state.children["pipe-source"]).toEqual(["source", "diagnostics", "imports"]);
   expect(state.children["pipe-graph"]).toEqual(["graph", "symbols"]);
-  expect(state.panes).toBe(23);
+  expect(state.panes).toBe(24);
   await expect(page.locator("#status-command")).not.toContainText("move-pane");
 });
 
@@ -246,7 +246,7 @@ test("corrupt storage falls back to the seed layout with a warning chip", async 
   await page.goto("/");
   await expect(page.locator("#chip")).toBeVisible();
   await expect(page.locator("#chip-text")).toContainText(/parse|repair|invalid/i);
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(23);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(24);
   await expect(page.locator(`${WORKBENCH} .nl-pipe`)).toHaveCount(8);
 });
 
@@ -254,11 +254,11 @@ test("the layout persists across reloads and reports no repair warnings", async 
   await page.goto("/");
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
   await page.keyboard.press("Alt+t");
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(24);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(25);
   await page.waitForTimeout(400); // debounced save (200ms)
 
   await page.reload();
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(24);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(25);
   await expect(page.locator("#chip")).toBeHidden();
   await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(14);
 });
@@ -452,8 +452,12 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
     "_settings",
   ]);
   await expect.poll(async () => (await snapshot(page)).children.root).toEqual(beforeRoot.children.root);
-  expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("split");
-  expect(await page.evaluate(() => window.__niriDemo.doc().titleDoubleClick)).toBe("web");
+  expect(
+    await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).resizeMode),
+  ).toBe("split");
+  expect(
+    await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).titleDoubleClick),
+  ).toBe("web");
 });
 
 test("pop-out tab: same active branch bridge and restore", async ({ page }) => {
@@ -1394,10 +1398,22 @@ test("pointer drag-out of a PiP window docks the branch back through the same-re
     const sx = rect.left + rect.width / 2;
     const sy = rect.top + rect.height / 2;
     label.dispatchEvent(make("pointerdown", sx, sy));
-    pip.dispatchEvent(make("pointermove", sx + 30, sy + 10));
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    pip.dispatchEvent(make("pointermove", -80, -80));
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      pip.dispatchEvent(make("pointermove", sx + 30 + attempt, sy + 10));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (pipDoc.querySelector(".nl-drag-ghost")) break;
+    }
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      pip.dispatchEvent(make("pointermove", -80 - attempt, -80));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const rootEl = pipDoc.querySelector(".nl-root");
+      if (
+        pipDoc.querySelector(".nl-popout-hint") &&
+        rootEl?.classList.contains("is-detaching-popout")
+      ) {
+        break;
+      }
+    }
     const before = {
       hint: pipDoc.querySelectorAll(".nl-popout-hint").length,
       detaching: pipDoc.querySelector(".nl-root")?.classList.contains("is-detaching-popout"),

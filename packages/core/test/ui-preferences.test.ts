@@ -160,7 +160,7 @@ describe("ui preferences schema", () => {
       },
     };
     expect(validate(withNodeUi).errors).toContain(
-      "nodes.root.ui: ui is a global document property",
+      "nodes.root.ui: ui is a document property",
     );
     const repaired = repair(withNodeUi);
     expect((repaired.nodes.root as unknown as { ui?: unknown }).ui).toBeUndefined();

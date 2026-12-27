@@ -19,9 +19,9 @@ import {
   resolveNewPaneType,
   resolveDoubleClickInterval,
   resolveDragOutPopout,
+  resolveDragBackend,
   resolveInputPriority,
   DEFAULT_INPUT_PRIORITY,
-  isInputPriority,
   resolveLongPressDuration,
   resolveResizeMode,
   resolveSingleTabsBar,
@@ -30,6 +30,7 @@ import {
   validate,
   validateCommand,
   type LayoutDoc,
+  type InputPriority,
   type Pipe,
 } from "../src/index.ts";
 
@@ -84,7 +85,7 @@ function nestedDoc(): LayoutDoc {
 describe("inherited pipe traits", () => {
   test("omitted fields inherit through ancestors; null resets to defaults", () => {
     const doc = nestedDoc();
-    expect(resolvePipeTraits(doc, "root")).toEqual({
+    expect(resolvePipeTraits(doc, "root")).toMatchObject({
       flow: "tabs",
       gap: 14,
       stripPosition: "top",
@@ -94,7 +95,7 @@ describe("inherited pipe traits", () => {
       newPaneType: "shell",
       autoCloseEmpty: true,
     });
-    expect(resolvePipeTraits(doc, "inherit")).toEqual({
+    expect(resolvePipeTraits(doc, "inherit")).toMatchObject({
       flow: "tabs",
       gap: 14,
       stripPosition: "top",
@@ -104,7 +105,7 @@ describe("inherited pipe traits", () => {
       newPaneType: "shell",
       autoCloseEmpty: true,
     });
-    expect(resolvePipeTraits(doc, "override")).toEqual({
+    expect(resolvePipeTraits(doc, "override")).toMatchObject({
       flow: "scroll",
       gap: 4,
       stripPosition: "left",
@@ -114,7 +115,7 @@ describe("inherited pipe traits", () => {
       newPaneType: "shell",
       autoCloseEmpty: true,
     });
-    expect(resolvePipeTraits(doc, "grand")).toEqual({
+    expect(resolvePipeTraits(doc, "grand")).toMatchObject({
       flow: "scroll",
       gap: 4,
       stripPosition: "left",
@@ -124,7 +125,7 @@ describe("inherited pipe traits", () => {
       newPaneType: "shell",
       autoCloseEmpty: true,
     });
-    expect(resolvePipeTraits(doc, "reset")).toEqual({
+    expect(resolvePipeTraits(doc, "reset")).toMatchObject({
       flow: "scroll",
       gap: null,
       stripPosition: "bottom",
@@ -258,7 +259,7 @@ describe("inherited pipe traits", () => {
       parentId: "root",
       panes: [{ kind: "pane", id: "b" }],
     });
-    expect(resolvePipeTraits(inserted, "child")).toEqual({
+    expect(resolvePipeTraits(inserted, "child")).toMatchObject({
       flow: "tabs",
       gap: 16,
       stripPosition: "top",
@@ -452,36 +453,72 @@ describe("inherited pipe traits", () => {
     expect((repaired.nodes.root as Pipe).newPaneType).toBeUndefined();
   });
 
-  test("titleDoubleClick is a global document property, validated and serialized", () => {
-    expect(resolveTitleDoubleClick(createLayout())).toBe("niri");
+  test("titleDoubleClick is an inheritable pipe trait, validated and serialized", () => {
+    const empty = createLayout();
+    expect(resolveTitleDoubleClick(empty)).toBe("niri");
     const doc = createLayout({
       titleDoubleClick: "screen",
       layers: [
-        { id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } },
+        {
+          id: "L",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pipe", id: "inherit", flowAxis: "y", children: [] },
+              { kind: "pipe", id: "override", flowAxis: "y", titleDoubleClick: "web", children: [] },
+              { kind: "pipe", id: "reset", flowAxis: "y", titleDoubleClick: null, children: [] },
+            ],
+          },
+        },
       ],
     });
-    expect(doc.titleDoubleClick).toBe("screen");
+    expect((doc.nodes.root as Pipe).titleDoubleClick).toBe("screen");
     expect(resolveTitleDoubleClick(doc)).toBe("screen");
+    expect(resolveTitleDoubleClick(doc, "inherit")).toBe("screen");
+    expect(resolveTitleDoubleClick(doc, "override")).toBe("web");
+    expect(resolveTitleDoubleClick(doc, "reset")).toBe("niri");
     expect(serialize(doc)).toContain('"titleDoubleClick":"screen"');
-    const raw = JSON.parse(serialize(doc)) as { titleDoubleClick?: unknown };
-    raw.titleDoubleClick = "maximize";
-    expect(validate(raw).errors).toContain('titleDoubleClick: expected "niri" | "web" | "screen"');
-    expect(repair(raw).titleDoubleClick).toBeUndefined();
+    const raw = JSON.parse(serialize(doc)) as { nodes: Record<string, Record<string, unknown>> };
+    raw.nodes.root!.titleDoubleClick = "maximize";
+    expect(validate(raw).errors).toContain(
+      'nodes.root.titleDoubleClick: expected "niri" | "web" | "screen" | null',
+    );
+    expect((repair(raw).nodes.root as Pipe).titleDoubleClick).toBeUndefined();
+    expect(validate({ ...doc, titleDoubleClick: "screen" }).errors).toContain(
+      "titleDoubleClick: unknown field",
+    );
     const web = applyCommand(doc, { type: "set-title-double-click", mode: "web" });
-    expect(web.titleDoubleClick).toBe("web");
+    expect((web.nodes.root as Pipe).titleDoubleClick).toBe("web");
     expect(applyCommand(web, { type: "set-title-double-click", mode: "web" })).toBe(web);
     const niri = applyCommand(web, { type: "set-title-double-click", mode: "niri" });
-    expect(niri.titleDoubleClick).toBeUndefined();
+    expect((niri.nodes.root as Pipe).titleDoubleClick).toBeUndefined();
     expect(applyCommand(niri, { type: "set-title-double-click", mode: "niri" })).toBe(niri);
+    const nested = applyCommand(niri, {
+      type: "set-title-double-click",
+      mode: "screen",
+      pipeId: "override",
+    });
+    expect((nested.nodes.override as Pipe).titleDoubleClick).toBe("screen");
+    expect(resolveTitleDoubleClick(nested)).toBe("niri");
+    expect(resolveTitleDoubleClick(nested, "override")).toBe("screen");
     expect(
       validateCommand(doc, {
         type: "set-title-double-click",
         mode: "bogus" as unknown as "niri",
       }),
     ).toBe('set-title-double-click: mode must be "niri" | "web" | "screen"');
+    expect(
+      validateCommand(doc, {
+        type: "set-title-double-click",
+        mode: "web",
+        pipeId: "ghost",
+      }),
+    ).toContain("unknown pipe");
   });
 
-  test("resizeMode is global on the document, not a pipe trait and not inherited", () => {
+  test("resizeMode is an inheritable pipe trait on every pipe", () => {
     const doc = createLayout({
       resizeMode: "split",
       layers: [
@@ -492,21 +529,20 @@ describe("inherited pipe traits", () => {
             id: "root",
             flowAxis: "x",
             children: [
-              {
-                kind: "pipe",
-                id: "col",
-                flowAxis: "y",
-                children: [{ kind: "pane", id: "a" }],
-              },
+              { kind: "pipe", id: "inherit", flowAxis: "y", children: [] },
+              { kind: "pipe", id: "override", flowAxis: "y", resizeMode: "push", children: [] },
+              { kind: "pipe", id: "reset", flowAxis: "y", resizeMode: null, children: [] },
+              { kind: "pane", id: "a" },
             ],
           },
         },
       ],
     });
+    expect((doc.nodes.root as Pipe).resizeMode).toBe("split");
     expect(resolveResizeMode(doc)).toBe("split");
-    expect(doc.resizeMode).toBe("split");
-    expect("resizeMode" in resolvePipeTraits(doc, "root")).toBe(false);
-    expect("resizeMode" in resolvePipeTraits(doc, "col")).toBe(false);
+    expect(resolveResizeMode(doc, "inherit")).toBe("split");
+    expect(resolveResizeMode(doc, "override")).toBe("push");
+    expect(resolveResizeMode(doc, "reset")).toBe("push");
     const geo = computeGeometry(doc, {
       gap: 8,
       padding: 0,
@@ -521,7 +557,16 @@ describe("inherited pipe traits", () => {
       defaultPipeSize: 400,
     });
     expect(geo.byId.get("root")!.resizeMode).toBe("split");
-    expect(geo.byId.get("col")!.resizeMode).toBe("split");
+    expect(geo.byId.get("inherit")!.resizeMode).toBe("split");
+    expect(geo.byId.get("override")!.resizeMode).toBe("push");
+    expect(geo.byId.get("reset")!.resizeMode).toBe("push");
+    const nested = applyCommand(doc, {
+      type: "set-resize-mode",
+      mode: "split",
+      pipeId: "override",
+    });
+    expect((nested.nodes.override as Pipe).resizeMode).toBe("split");
+    expect(resolveResizeMode(nested, "override")).toBe("split");
     expect(resolveResizeMode(createLayout())).toBe("push");
   });
 
@@ -724,9 +769,287 @@ describe("defaultLength and minLength traits", () => {
 });
 
 
-describe("global single tabs bar", () => {
-  function nestedStripsDoc() {
+describe("all 16 inheritable pipe traits", () => {
+  const customPriority: InputPriority = {
+    shortcuts: ["host", "layout", "pane"],
+    gestures: ["pane", "host", "layout"],
+  };
+  const overridePriority: InputPriority = {
+    shortcuts: ["pane", "layout", "host"],
+    gestures: ["layout", "host", "pane"],
+  };
+  function fullTraitDoc(): LayoutDoc {
     return createLayout({
+      layers: [{
+        id: "L",
+        activePaneId: "a",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          resizeMode: "split",
+          titleDoubleClick: "screen",
+          singleTabsBar: true,
+          doubleClickInterval: 320,
+          longPressDuration: 750,
+          dragOutPopout: "pip",
+          dragBackend: "pointer",
+          inputPriority: { shortcuts: [...customPriority.shortcuts], gestures: [...customPriority.gestures] },
+          children: [
+            { kind: "pipe", id: "inherit", flowAxis: "y", children: [{ kind: "pane", id: "a" }] },
+            {
+              kind: "pipe",
+              id: "override",
+              flowAxis: "y",
+              resizeMode: "push",
+              titleDoubleClick: "niri",
+              singleTabsBar: false,
+              doubleClickInterval: 250,
+              longPressDuration: 600,
+              dragOutPopout: "window",
+              dragBackend: "native",
+              inputPriority: { shortcuts: [...overridePriority.shortcuts], gestures: [...overridePriority.gestures] },
+              children: [{ kind: "pane", id: "b" }],
+            },
+            {
+              kind: "pipe",
+              id: "reset",
+              flowAxis: "y",
+              resizeMode: null,
+              titleDoubleClick: null,
+              singleTabsBar: null,
+              doubleClickInterval: null,
+              longPressDuration: null,
+              dragOutPopout: null,
+              dragBackend: null,
+              inputPriority: null,
+              children: [{ kind: "pane", id: "c" }],
+            },
+          ],
+        },
+      }],
+    });
+  }
+
+  test("all 16 resolve with inheritance, override and null reset", () => {
+    const doc = fullTraitDoc();
+    const root = resolvePipeTraits(doc, "root");
+    expect(root).toMatchObject({
+      resizeMode: "split",
+      titleDoubleClick: "screen",
+      singleTabsBar: true,
+      doubleClickInterval: 320,
+      longPressDuration: 750,
+      dragOutPopout: "pip",
+      dragBackend: "pointer",
+      inputPriority: customPriority,
+    });
+    const inherited = resolvePipeTraits(doc, "inherit");
+    expect(inherited).toMatchObject({
+      resizeMode: "split",
+      titleDoubleClick: "screen",
+      singleTabsBar: true,
+      doubleClickInterval: 320,
+      longPressDuration: 750,
+      dragOutPopout: "pip",
+      dragBackend: "pointer",
+      inputPriority: customPriority,
+    });
+    expect(resolvePipeTraits(doc, "override")).toMatchObject({
+      resizeMode: "push",
+      titleDoubleClick: "niri",
+      singleTabsBar: false,
+      doubleClickInterval: 250,
+      longPressDuration: 600,
+      dragOutPopout: "window",
+      dragBackend: "native",
+      inputPriority: overridePriority,
+    });
+    expect(resolvePipeTraits(doc, "reset")).toMatchObject({
+      resizeMode: "push",
+      titleDoubleClick: "niri",
+      singleTabsBar: false,
+      doubleClickInterval: 200,
+      longPressDuration: 500,
+      dragOutPopout: "auto",
+      dragBackend: "auto",
+      inputPriority: DEFAULT_INPUT_PRIORITY,
+    });
+    // Default active-root resolution helpers follow the active layer root.
+    expect(resolveResizeMode(doc)).toBe("split");
+    expect(resolveResizeMode(doc, "override")).toBe("push");
+    expect(resolveTitleDoubleClick(doc)).toBe("screen");
+    expect(resolveTitleDoubleClick(doc, "override")).toBe("niri");
+    expect(resolveSingleTabsBar(doc)).toBe(true);
+    expect(resolveSingleTabsBar(doc, "override")).toBe(false);
+    expect(resolveDoubleClickInterval(doc)).toBe(320);
+    expect(resolveDoubleClickInterval(doc, "reset")).toBe(200);
+    expect(resolveLongPressDuration(doc)).toBe(750);
+    expect(resolveLongPressDuration(doc, "reset")).toBe(500);
+    expect(resolveDragOutPopout(doc)).toBe("pip");
+    expect(resolveDragOutPopout(doc, "override")).toBe("window");
+    expect(resolveDragBackend(doc)).toBe("pointer");
+    expect(resolveDragBackend(doc, "override")).toBe("native");
+    expect(resolveInputPriority(doc)).toEqual(customPriority);
+    const priority = resolveInputPriority(doc);
+    priority.shortcuts.reverse();
+    expect(resolveInputPriority(doc)).toEqual(customPriority);
+  });
+
+  test("serializes traits on pipes, rejects top-level globals and repairs invalid values", () => {
+    const doc = fullTraitDoc();
+    expect(validate(doc).ok).toBe(true);
+    const text = serialize(doc);
+    expect(text).toContain('"resizeMode":"split"');
+    expect(text).toContain('"titleDoubleClick":"screen"');
+    expect(text).toContain('"singleTabsBar":true');
+    expect(text).toContain('"doubleClickInterval":320');
+    expect(text).toContain('"longPressDuration":750');
+    expect(text).toContain('"dragOutPopout":"pip"');
+    expect(text).toContain('"dragBackend":"pointer"');
+    expect(text).toContain('"inputPriority"');
+    expect(text).toContain('"resizeMode":null');
+    const roundtrip = repair(JSON.parse(text) as unknown);
+    expect(validate(roundtrip).ok).toBe(true);
+    expect(serialize(roundtrip)).toBe(text);
+    expect(resolvePipeTraits(roundtrip, "reset").dragBackend).toBe("auto");
+
+    const raw = JSON.parse(text) as {
+      nodes: Record<string, Record<string, unknown>>;
+      dragBackend?: unknown;
+    };
+    raw.dragBackend = "pointer";
+    expect(validate(raw).errors).toContain("dragBackend: unknown field");
+    raw.nodes.root!.dragBackend = "touch";
+    raw.nodes.root!.resizeMode = "stretch";
+    raw.nodes.root!.doubleClickInterval = 0;
+    const errors = validate(raw).errors.join("\n");
+    expect(errors).toContain('nodes.root.dragBackend: expected "auto" | "pointer" | "native" | null');
+    expect(errors).toContain('nodes.root.resizeMode: expected "push" | "split" | null');
+    expect(errors).toContain("nodes.root.doubleClickInterval: expected a positive finite number or null");
+    const dropped = repair(raw);
+    expect((dropped.nodes.root as Pipe).dragBackend).toBeUndefined();
+    expect((dropped.nodes.root as Pipe).resizeMode).toBeUndefined();
+    expect((dropped.nodes.root as Pipe).doubleClickInterval).toBeUndefined();
+    expect((repair(raw) as unknown as { dragBackend?: unknown }).dragBackend).toBeUndefined();
+  });
+
+  test("all 8 formerly-global commands target the active root pipe or an explicit pipeId", () => {
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [{ kind: "pipe", id: "child", flowAxis: "y", children: [] }],
+        },
+      }],
+    });
+    expect(applyCommand(doc, { type: "set-single-tabs-bar", enabled: false })).toBe(doc);
+    const on = applyCommand(doc, { type: "set-single-tabs-bar", enabled: true });
+    expect((on.nodes.root as Pipe).singleTabsBar).toBe(true);
+    expect(resolveSingleTabsBar(on)).toBe(true);
+    expect(applyCommand(on, { type: "set-single-tabs-bar", enabled: true })).toBe(on);
+    expect(validateCommand(doc, {
+      type: "set-single-tabs-bar",
+      enabled: "yes" as unknown as boolean,
+    })).toContain("boolean");
+    const off = applyCommand(on, { type: "set-single-tabs-bar", enabled: false });
+    expect((off.nodes.root as Pipe).singleTabsBar).toBeUndefined();
+    expect(applyCommand(off, { type: "set-single-tabs-bar", enabled: false })).toBe(off);
+
+    const withDouble = applyCommand(doc, { type: "set-double-click-interval", interval: 320 });
+    expect((withDouble.nodes.root as Pipe).doubleClickInterval).toBe(320);
+    expect(resolveDoubleClickInterval(withDouble)).toBe(320);
+    expect(applyCommand(withDouble, { type: "set-double-click-interval", interval: 320 })).toBe(withDouble);
+    const resetDouble = applyCommand(withDouble, { type: "set-double-click-interval", interval: 200 });
+    expect((resetDouble.nodes.root as Pipe).doubleClickInterval).toBeUndefined();
+    const nestedDouble = applyCommand(resetDouble, {
+      type: "set-double-click-interval",
+      interval: 420,
+      pipeId: "child",
+    });
+    expect((nestedDouble.nodes.child as Pipe).doubleClickInterval).toBe(420);
+    expect(resolveDoubleClickInterval(nestedDouble)).toBe(200);
+    expect(resolveDoubleClickInterval(nestedDouble, "child")).toBe(420);
+
+    const withPress = applyCommand(doc, { type: "set-long-press-duration", duration: 750 });
+    expect((withPress.nodes.root as Pipe).longPressDuration).toBe(750);
+    expect(resolveLongPressDuration(withPress)).toBe(750);
+    const resetPress = applyCommand(withPress, { type: "set-long-press-duration", duration: 500 });
+    expect((resetPress.nodes.root as Pipe).longPressDuration).toBeUndefined();
+    expect(validateCommand(doc, { type: "set-double-click-interval", interval: 0 })).toContain(
+      "positive finite",
+    );
+    expect(validateCommand(doc, { type: "set-long-press-duration", duration: -5 })).toContain(
+      "positive finite",
+    );
+    const timingRoundtrip = repair(JSON.parse(serialize(withPress)) as unknown);
+    expect((timingRoundtrip.nodes.root as Pipe).longPressDuration).toBe(750);
+    expect(resolveDoubleClickInterval(timingRoundtrip)).toBe(200);
+
+    const pipMode = applyCommand(doc, { type: "set-drag-out-popout", popout: "pip" });
+    expect((pipMode.nodes.root as Pipe).dragOutPopout).toBe("pip");
+    expect(resolveDragOutPopout(pipMode)).toBe("pip");
+    expect(applyCommand(pipMode, { type: "set-drag-out-popout", popout: "pip" })).toBe(pipMode);
+    const windowMode = applyCommand(pipMode, { type: "set-drag-out-popout", popout: "window" });
+    expect(resolveDragOutPopout(windowMode)).toBe("window");
+    const noPopout = applyCommand(windowMode, { type: "set-drag-out-popout", popout: "none" });
+    expect(resolveDragOutPopout(noPopout)).toBe("none");
+    const resetPopout = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "auto" });
+    expect((resetPopout.nodes.root as Pipe).dragOutPopout).toBeUndefined();
+    expect(validateCommand(doc, { type: "set-drag-out-popout", popout: "layer" as never })).toContain(
+      'set-drag-out-popout: popout must be "none" | "auto" | "pip" | "window" | "tab"',
+    );
+
+    const pointerMode = applyCommand(doc, { type: "set-drag-backend", mode: "pointer" });
+    expect(resolveDragBackend(pointerMode)).toBe("pointer");
+    const nativeMode = applyCommand(doc, {
+      type: "set-drag-backend",
+      mode: "native",
+      pipeId: "child",
+    });
+    expect((nativeMode.nodes.child as Pipe).dragBackend).toBe("native");
+    expect(resolveDragBackend(nativeMode)).toBe("auto");
+    expect(resolveDragBackend(nativeMode, "child")).toBe("native");
+    const resetBackend = applyCommand(nativeMode, {
+      type: "set-drag-backend",
+      mode: "auto",
+      pipeId: "child",
+    });
+    expect((resetBackend.nodes.child as Pipe).dragBackend).toBeUndefined();
+
+    expect(
+      applyCommand(doc, {
+        type: "set-input-priority",
+        inputPriority: DEFAULT_INPUT_PRIORITY,
+      }),
+    ).toBe(doc);
+    const updated = applyCommand(doc, {
+      type: "set-input-priority",
+      inputPriority: {
+        shortcuts: ["layout", "host", "pane"],
+        gestures: ["pane", "layout", "host"],
+      },
+    });
+    expect((updated.nodes.root as Pipe).inputPriority).toEqual({
+      shortcuts: ["layout", "host", "pane"],
+      gestures: ["pane", "layout", "host"],
+    });
+    const defaulted = applyCommand(updated, {
+      type: "set-input-priority",
+      inputPriority: DEFAULT_INPUT_PRIORITY,
+    });
+    expect((defaulted.nodes.root as Pipe).inputPriority).toBeUndefined();
+    expect(validateCommand(doc, {
+      type: "set-input-priority",
+      inputPriority: { shortcuts: ["host", "host", "layout"], gestures: ["layout", "pane", "host"] } as never,
+    })).toContain("set-input-priority");
+  });
+
+  test("set-single-tabs-bar trait gates geometry strips on every pipe", () => {
+    const base = createLayout({
       layers: [{
         id: "L",
         root: {
@@ -746,196 +1069,129 @@ describe("global single tabs bar", () => {
         },
       }],
     });
-  }
-
-  test("default false; set-single-tabs-bar toggles, validates, serializes and repairs", () => {
-    const doc = nestedStripsDoc();
-    expect(doc.singleTabsBar).toBeUndefined();
-    expect(resolveSingleTabsBar(doc)).toBe(false);
-    const on = applyCommand(doc, { type: "set-single-tabs-bar", enabled: true });
-    expect(on.singleTabsBar).toBe(true);
-    expect(resolveSingleTabsBar(on)).toBe(true);
-    expect(applyCommand(on, { type: "set-single-tabs-bar", enabled: true })).toBe(on);
-    expect(validateCommand(doc, {
-      type: "set-single-tabs-bar",
-      enabled: "yes" as unknown as boolean,
-    })).toContain("boolean");
-    const roundtrip = repair(JSON.parse(serialize(on)) as unknown);
-    expect(roundtrip.singleTabsBar).toBe(true);
-    expect(resolveSingleTabsBar(roundtrip)).toBe(true);
-    const off = applyCommand(on, { type: "set-single-tabs-bar", enabled: false });
-    expect(off.singleTabsBar).toBeUndefined();
-    expect(applyCommand(off, { type: "set-single-tabs-bar", enabled: false })).toBe(off);
-    expect(
-      validate({
-        version: "0.1.0",
-        layers: [{ id: "L", rootId: "root", activePaneId: null }],
-        nodes: {
-          root: { kind: "pipe", id: "root", flowAxis: "x", label: "niri", children: ["col"] },
-          col: { kind: "pipe", id: "col", flowAxis: "y", label: "Col", children: [], singleTabsBar: true } as never,
-        },
-        activeLayerId: "L",
-      }).errors.join("\n"),
-    ).toContain("nodes.col.singleTabsBar: singleTabsBar is a global document property");
-  });
-
-  test("geometry hides nested strips and keeps one root strip (including vertical roots)", () => {
-    const doc = nestedStripsDoc();
-    const normal = computeGeometry(doc, { scrollPadding: 0 });
+    const normal = computeGeometry(base, { scrollPadding: 0 });
     expect(normal.byId.get("root")!.stripHeight).toBeGreaterThan(0);
     expect(normal.byId.get("col")!.stripHeight).toBeGreaterThan(0);
-    const single = { ...doc, singleTabsBar: true };
+    expect(resolvePipeTraits(base, "root").singleTabsBar).toBe(false);
+    const single = applyCommand(base, { type: "set-single-tabs-bar", enabled: true });
     const geo = computeGeometry(single, { scrollPadding: 0 });
     expect(geo.byId.get("root")!.stripHeight).toBeGreaterThan(0);
     expect(geo.byId.get("col")!.stripHeight).toBe(0);
-    expect(pipeHasStrip(doc.nodes.col as Pipe, false, true)).toBe(false);
-    expect(pipeHasStrip(doc.nodes.root as Pipe, true, true)).toBe(true);
+    expect(pipeHasStrip(single.nodes.col as Pipe, false, true)).toBe(false);
+    expect(pipeHasStrip(single.nodes.root as Pipe, true, true)).toBe(true);
 
     const verticalRoot = createLayout({
       layers: [{
         id: "L",
-        root: { kind: "pipe", id: "root", flowAxis: "y", children: [{ kind: "pane", id: "a" }] },
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "y",
+          singleTabsBar: true,
+          children: [{ kind: "pane", id: "a" }],
+        },
       }],
     });
-    expect(computeGeometry(verticalRoot).byId.get("root")!.stripHeight).toBe(0);
-    const verticalSingle = computeGeometry({ ...verticalRoot, singleTabsBar: true });
-    expect(verticalSingle.byId.get("root")!.stripHeight).toBeGreaterThan(0);
+    expect(computeGeometry(verticalRoot).byId.get("root")!.stripHeight).toBeGreaterThan(0);
   });
 });
 
-
-describe("global timing fields", () => {
-  test("defaults and commands for doubleClickInterval / longPressDuration", () => {
-    const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
-    expect(resolveDoubleClickInterval(doc)).toBe(200);
-    expect(resolveLongPressDuration(doc)).toBe(500);
-    const withDouble = applyCommand(doc, { type: "set-double-click-interval", interval: 320 });
-    expect(withDouble.doubleClickInterval).toBe(320);
-    expect(resolveDoubleClickInterval(withDouble)).toBe(320);
-    expect(applyCommand(withDouble, { type: "set-double-click-interval", interval: 320 })).toBe(withDouble);
-    const resetDouble = applyCommand(withDouble, { type: "set-double-click-interval", interval: 200 });
-    expect(resetDouble.doubleClickInterval).toBeUndefined();
-    expect(resolveDoubleClickInterval(resetDouble)).toBe(200);
-
-    const withPress = applyCommand(doc, { type: "set-long-press-duration", duration: 750 });
-    expect(withPress.longPressDuration).toBe(750);
-    expect(resolveLongPressDuration(withPress)).toBe(750);
-    const resetPress = applyCommand(withPress, { type: "set-long-press-duration", duration: 500 });
-    expect(resetPress.longPressDuration).toBeUndefined();
-    expect(validateCommand(doc, { type: "set-double-click-interval", interval: 0 })).toContain(
-      "positive finite",
-    );
-    expect(validateCommand(doc, { type: "set-long-press-duration", duration: -5 })).toContain(
-      "positive finite",
-    );
-    const roundtrip = repair(JSON.parse(serialize(withPress)) as unknown);
-    expect(roundtrip.longPressDuration).toBe(750);
-    expect(resolveDoubleClickInterval(roundtrip)).toBe(200);
-    expect(
-      validate({
-        version: "0.1.0",
-        layers: [{ id: "L", rootId: "root", activePaneId: null }],
-        nodes: {
-          root: {
-            kind: "pipe",
-            id: "root",
-            flowAxis: "x",
-            label: "niri",
-            children: [],
-            longPressDuration: 200,
-          } as never,
+describe("legacy globals are rejected at document level", () => {
+  test("all 8 formerly-global fields are unknown on LayoutDoc and rejected on non-pipe nodes", () => {
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        root: { kind: "pipe", id: "root", flowAxis: "x", children: [{ kind: "pane", id: "a" }] },
+      }],
+    });
+    for (const [key, value] of [
+      ["resizeMode", "split"],
+      ["titleDoubleClick", "web"],
+      ["singleTabsBar", true],
+      ["doubleClickInterval", 300],
+      ["longPressDuration", 700],
+      ["dragOutPopout", "pip"],
+      ["dragBackend", "pointer"],
+      ["inputPriority", "x"],
+    ] as const) {
+      expect(validate({ ...doc, [key]: value }).errors).toContain(`${key}: unknown field`);
+      expect(key in (repair({ ...doc, [key]: value }) as unknown as Record<string, unknown>)).toBe(false);
+    }
+    const stackDoc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "stack",
+          id: "s",
+          items: [{ id: "i", node: { kind: "pipe", id: "rp", flowAxis: "x", children: [] } }],
         },
-        activeLayerId: "L",
-      }).errors.join("\n"),
-    ).toContain("nodes.root.longPressDuration: longPressDuration is a global document property");
+      }],
+    });
+    const raw = JSON.parse(serialize(stackDoc)) as { nodes: Record<string, Record<string, unknown>> };
+    raw.nodes.s!.resizeMode = "split";
+    expect(validate(raw).errors).toContain("nodes.s.resizeMode: resizeMode is a pipe trait");
+  });
+
+  test("set-pipe-traits supports all new traits with value, null reset and inherit", () => {
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          resizeMode: "split",
+          dragBackend: "pointer",
+          children: [{ kind: "pipe", id: "child", flowAxis: "y", children: [] }],
+        },
+      }],
+    });
+    const inherited = applyCommand(doc, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "resizeMode", value: "push" }],
+    });
+    expect((inherited.nodes.child as Pipe).resizeMode).toBe("push");
+    expect(resolveResizeMode(inherited, "child")).toBe("push");
+    const reset = applyCommand(inherited, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "resizeMode", value: null }],
+    });
+    expect((reset.nodes.child as Pipe).resizeMode).toBeNull();
+    expect(resolveResizeMode(reset, "child")).toBe("push");
+    const cleaved = applyCommand(reset, {
+      type: "set-pipe-traits",
+      pipeId: "child",
+      patches: [{ trait: "resizeMode", inherit: true }],
+    });
+    expect((cleaved.nodes.child as Pipe).resizeMode).toBeUndefined();
+    expect(resolveResizeMode(cleaved, "child")).toBe("split");
+    expect(
+      validateCommand(doc, {
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "dragBackend", value: "touch" as never }],
+      }),
+    ).toContain("dragBackend");
+    expect(
+      validateCommand(doc, {
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "inputPriority", value: { shortcuts: ["layout"], gestures: [] } as never }],
+      }),
+    ).toContain("inputPriority");
+    expect(
+      validateCommand(doc, {
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "resizeMode", inherit: true }],
+      }),
+    ).toBeNull();
   });
 });
 
-describe("global drag-out popout and tagged trait patches", () => {
-  test("dragOutPopout is global, defaults to auto, validates, serializes and repairs", () => {
-    const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
-    expect(doc.dragOutPopout).toBeUndefined();
-    expect(resolveDragOutPopout(doc)).toBe("auto");
-    expect(serialize(doc)).not.toContain("dragOutPopout");
-    const pipMode = applyCommand(doc, { type: "set-drag-out-popout", popout: "pip" });
-    expect(pipMode.dragOutPopout).toBe("pip");
-    expect(resolveDragOutPopout(pipMode)).toBe("pip");
-    expect(applyCommand(pipMode, { type: "set-drag-out-popout", popout: "pip" })).toBe(pipMode);
-    const windowMode = applyCommand(pipMode, { type: "set-drag-out-popout", popout: "window" });
-    expect(windowMode.dragOutPopout).toBe("window");
-    expect(resolveDragOutPopout(windowMode)).toBe("window");
-    expect(applyCommand(windowMode, { type: "set-drag-out-popout", popout: "window" })).toBe(windowMode);
-    const noPopout = applyCommand(windowMode, { type: "set-drag-out-popout", popout: "none" });
-    expect(noPopout.dragOutPopout).toBe("none");
-    expect(resolveDragOutPopout(noPopout)).toBe("none");
-    const reset = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "auto" });
-    expect(reset.dragOutPopout).toBeUndefined();
-    expect(reset).toEqual(doc);
-    expect(applyCommand(reset, { type: "set-drag-out-popout", popout: "auto" })).toBe(reset);
-    const roundtripPip = repair(JSON.parse(serialize(pipMode)) as unknown);
-    expect(roundtripPip.dragOutPopout).toBe("pip");
-    const roundtrip = repair(JSON.parse(serialize(windowMode)) as unknown);
-    expect(roundtrip.dragOutPopout).toBe("window");
-    const roundtripNone = repair(JSON.parse(serialize(noPopout)) as unknown);
-    expect(roundtripNone.dragOutPopout).toBe("none");
-    expect(validate({ ...doc, dragOutPopout: "auto" }).errors).toEqual([]);
-    expect(serialize({ ...doc, dragOutPopout: "auto" })).not.toContain("dragOutPopout");
-    expect(validate({ ...doc, dragOutPopout: "bogus" }).errors).toContain(
-      'dragOutPopout: expected "none" | "auto" | "pip" | "window" | "tab"',
-    );
-    // Removed legacy "layer" mode is rejected and repaired away.
-    expect(validateCommand(doc, { type: "set-drag-out-popout", popout: "layer" as never })).toContain(
-      'set-drag-out-popout: popout must be "none" | "auto" | "pip" | "window" | "tab"',
-    );
-    expect(validate({ ...doc, dragOutPopout: "layer" as never }).errors).toContain(
-      'dragOutPopout: expected "none" | "auto" | "pip" | "window" | "tab"',
-    );
-    expect(repair({ ...doc, dragOutPopout: "layer" as never }).dragOutPopout).toBeUndefined();
-    expect(
-      validate({
-        ...doc,
-        nodes: {
-          ...doc.nodes,
-          root: { ...doc.nodes.root!, dragOutPopout: "window" } as never,
-        },
-      }).errors,
-    ).toContain("nodes.root.dragOutPopout: dragOutPopout is a global document property");
-  });
-
-  test("inputPriority is a global ordered routing list per shortcuts/gestures", () => {
-    const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
-    expect(doc.inputPriority).toBeUndefined();
-    expect(resolveInputPriority(doc)).toEqual(DEFAULT_INPUT_PRIORITY);
-    expect(serialize(doc)).not.toContain("inputPriority");
-    const custom = createLayout({
-      inputPriority: { shortcuts: ["host", "layout", "pane"], gestures: ["pane", "host", "layout"] },
-      layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }],
-    });
-    expect(isInputPriority(custom.inputPriority)).toBe(true);
-    expect(resolveInputPriority(custom)).toEqual({
-      shortcuts: ["host", "layout", "pane"],
-      gestures: ["pane", "host", "layout"],
-    });
-    const roundtrip = repair(JSON.parse(serialize(custom)) as unknown);
-    expect(roundtrip.inputPriority).toEqual(custom.inputPriority);
-    expect(applyCommand(doc, { type: "set-input-priority", inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] } })).toBe(doc);
-    const updated = applyCommand(doc, { type: "set-input-priority", inputPriority: { shortcuts: ["layout", "host", "pane"], gestures: ["pane", "layout", "host"] } });
-    expect(updated.inputPriority).toEqual({ shortcuts: ["layout", "host", "pane"], gestures: ["pane", "layout", "host"] });
-    const defaulted = applyCommand(updated, { type: "set-input-priority", inputPriority: DEFAULT_INPUT_PRIORITY });
-    expect(defaulted.inputPriority).toBeUndefined();
-    expect(defaulted).toEqual(doc);
-    expect(validateCommand(doc, { type: "set-input-priority", inputPriority: { shortcuts: ["host", "host", "layout"], gestures: ["layout", "pane", "host"] } as never })).toContain("set-input-priority");
-    expect(validate({ ...doc, inputPriority: { shortcuts: ["layout", "host", "pane"], gestures: ["pane", "layout"] } }).errors).toContain(
-      'inputPriority: expected { shortcuts, gestures } orders of "layout" | "host" | "pane"',
-    );
-    expect(
-      validate({
-        ...doc,
-        nodes: { ...doc.nodes, root: { ...doc.nodes.root!, inputPriority: DEFAULT_INPUT_PRIORITY } as never },
-      }).errors,
-    ).toContain("nodes.root.inputPriority: inputPriority is a global document property");
-  });
-
+describe("reset-layout and set-pipe-traits", () => {
   test("reset-layout replaces the whole document and is undoable/redoable", () => {
     const base = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
     const target = createLayout({

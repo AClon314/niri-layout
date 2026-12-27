@@ -39,14 +39,22 @@ async function buttonAria(page: Page): Promise<string> {
   );
 }
 
-/** Read the persisted LayoutDoc's dragBackend field: "absent" means auto. */
+/** Read the persisted LayoutDoc root pipe dragBackend trait: "absent" means auto. */
 async function storedDragBackend(page: Page): Promise<string> {
   return page.evaluate((key) => {
     const raw = localStorage.getItem(key);
     if (!raw) return "missing";
     try {
-      const parsed = JSON.parse(raw) as { dragBackend?: unknown };
-      return typeof parsed.dragBackend === "string" ? parsed.dragBackend : "absent";
+      const parsed = JSON.parse(raw) as {
+        activeLayerId?: string;
+        layers?: Array<{ id: string; rootId: string }>;
+        nodes?: Record<string, { dragBackend?: unknown }>;
+      };
+      const layer =
+        parsed.layers?.find((entry) => entry.id === parsed.activeLayerId) ??
+        parsed.layers?.[parsed.layers.length - 1];
+      const root = layer ? parsed.nodes?.[layer.rootId] : undefined;
+      return typeof root?.dragBackend === "string" ? root.dragBackend : "absent";
     } catch {
       return "invalid";
     }
@@ -75,7 +83,7 @@ test("desktop Chrome defaults to auto → native and marks draggable sources", a
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendDefault())).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
     expect(await page.evaluate(() => window.__niriDemo.serialize())).not.toContain("dragBackend");
     await expectLegacyKeyUnused(page);
@@ -108,7 +116,7 @@ test("Android Chrome defaults to auto → pointer and shows Chromium issue + bug
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendDefault())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
     await expectLegacyKeyUnused(page);
 
@@ -151,7 +159,7 @@ test("Android Firefox defaults to auto → native without the Chromium-mobile no
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendDefault())).toBe("native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     await expectLegacyKeyUnused(page);
 
     const title = await buttonTitle(page);
@@ -177,7 +185,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
 
     // auto → pointer: explicit doc field, root attr, button state, JSON/export.
     const entriesBefore = await page.evaluate(() => window.__niriDemo.history.entries.length);
@@ -192,11 +200,11 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
-    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).dragBackend)).toBe(
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
+    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).nodes.root.dragBackend)).toBe(
       "pointer",
     );
-    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).dragBackend)).toBe(
+    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).nodes.root.dragBackend)).toBe(
       "pointer",
     );
     expect(
@@ -211,12 +219,12 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await page.locator('#actions button[data-action="undo"]').click();
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
     await page.locator('#actions button[data-action="redo"]').click();
     await expect(button).toHaveText("Drag: Pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
 
     // LayoutDoc storage persists the explicit pointer field (not the legacy key).
     await expect.poll(() => storedDragBackend(page)).toBe("pointer");
@@ -225,10 +233,10 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await waitForLayout(page);
     await expect(button).toHaveText("Drag: Pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendDefault())).toBe("native");
-    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).dragBackend)).toBe(
+    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).nodes.root.dragBackend)).toBe(
       "pointer",
     );
     await expectLegacyKeyUnused(page);
@@ -241,11 +249,11 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#status-command")).toContainText("drag-backend · native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
-    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).dragBackend)).toBe(
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
+    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).nodes.root.dragBackend)).toBe(
       "native",
     );
-    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).dragBackend)).toBe(
+    expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).nodes.root.dragBackend)).toBe(
       "native",
     );
 
@@ -256,7 +264,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#status-command")).toContainText("drag-backend · auto");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
     expect(await page.evaluate(() => window.__niriDemo.serialize())).not.toContain("dragBackend");
@@ -267,7 +275,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await waitForLayout(page);
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("native");
     await expectLegacyKeyUnused(page);
@@ -289,7 +297,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
     await expect(button).toHaveText("Drag: Pointer");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
 
     // pointer → native overrides the Chromium-mobile environment default.
     await button.click();
@@ -299,7 +307,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator(".nl-pane-header").first()).toHaveAttribute("draggable", "true");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendDefault())).toBe("pointer");
@@ -317,7 +325,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
     await waitForLayout(page);
     await expect(button).toHaveText("Drag: Native DnD");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("native");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendDefault())).toBe("pointer");
     await expectLegacyKeyUnused(page);
@@ -329,7 +337,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
     await expect(button).toHaveAttribute("data-drag-backend", "pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
     await expect(page.locator(".nl-pane-header").first()).not.toHaveAttribute("draggable", "true");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
@@ -341,7 +349,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
     await waitForLayout(page);
     await expect(button).toHaveText("Drag: Auto (Pointer)");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
   } finally {
@@ -369,10 +377,10 @@ test("tabs keep independent dragBackend doc fields and never use localStorage st
     await mainButton.click();
     await expect(mainButton).toHaveText("Drag: Pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
     await expect(secondButton).toHaveText("Drag: Auto (Native DnD)");
     await expect(second.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    expect(await second.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+    expect(await second.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     await expectLegacyKeyUnused(page);
     await expectLegacyKeyUnused(second);
 
@@ -381,10 +389,10 @@ test("tabs keep independent dragBackend doc fields and never use localStorage st
     await secondButton.click(); // pointer → native
     await expect(secondButton).toHaveText("Drag: Native DnD");
     await expect(second.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    expect(await second.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
+    expect(await second.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
     await expect(mainButton).toHaveText("Drag: Pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+    expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
     await page.waitForTimeout(260);
     await expectLegacyKeyUnused(page);
     await expectLegacyKeyUnused(second);

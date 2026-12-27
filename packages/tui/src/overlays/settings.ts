@@ -12,18 +12,10 @@ import {
   isRootPipe,
   nextId,
   nodeDisplayTitle,
-  resolveDragBackend,
-  resolveDragOutPopout,
-  resolveDoubleClickInterval,
-  resolveInputPriority,
-  resolveLongPressDuration,
   resolvePaneCloseable,
   resolveParentPipeTraits,
   resolvePipeTraits,
   resolvePipeUngroupable,
-  resolveResizeMode,
-  resolveSingleTabsBar,
-  resolveTitleDoubleClick,
   resolveUiPreferences,
   serialize,
   type LayoutDoc,
@@ -159,7 +151,15 @@ export type SettingsTraitName =
   | "defaultLength"
   | "minLength"
   | "newPaneType"
-  | "autoCloseEmpty";
+  | "autoCloseEmpty"
+  | "resizeMode"
+  | "titleDoubleClick"
+  | "singleTabsBar"
+  | "doubleClickInterval"
+  | "longPressDuration"
+  | "dragOutPopout"
+  | "dragBackend"
+  | "inputPriority";
 
 export const SETTINGS_TRAITS: readonly SettingsTraitName[] = [
   "flow",
@@ -170,6 +170,14 @@ export const SETTINGS_TRAITS: readonly SettingsTraitName[] = [
   "minLength",
   "newPaneType",
   "autoCloseEmpty",
+  "resizeMode",
+  "titleDoubleClick",
+  "singleTabsBar",
+  "doubleClickInterval",
+  "longPressDuration",
+  "dragOutPopout",
+  "dragBackend",
+  "inputPriority",
 ];
 
 export const RESIZE_MODE_OPTIONS = ["push", "split"] as const;
@@ -221,8 +229,14 @@ function traitValueLabel(trait: SettingsTraitName, value: unknown): string {
   if (trait === "maxLength" || trait === "minLength") {
     return value === null || value === undefined ? "Unlimited" : String(value);
   }
-  if (trait === "autoCloseEmpty") return value === true ? "on" : "off";
-  if (value === null || value === undefined) return trait === "gap" ? "default" : "default";
+  if (trait === "autoCloseEmpty" || trait === "singleTabsBar") {
+    return value === true ? "on" : "off";
+  }
+  if (trait === "inputPriority" && value && typeof value === "object") {
+    const priority = value as { shortcuts: readonly string[]; gestures: readonly string[] };
+    return `${priority.shortcuts.join(">")} | ${priority.gestures.join(">")}`;
+  }
+  if (value === null || value === undefined) return "default";
   return String(value);
 }
 
@@ -251,7 +265,13 @@ export function traitInitialEditBuffer(
   if (trait === "maxLength" || trait === "minLength") {
     return value === null || value === undefined ? "" : String(value);
   }
-  if (trait === "autoCloseEmpty") return value === false ? "false" : "true";
+  if (trait === "autoCloseEmpty" || trait === "singleTabsBar") {
+    return value === true ? "true" : "false";
+  }
+  if (trait === "inputPriority" && value && typeof value === "object") {
+    const priority = value as { shortcuts: readonly string[]; gestures: readonly string[] };
+    return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
+  }
   if (value === null || value === undefined) return "";
   return String(value);
 }
@@ -406,27 +426,6 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
   return rows;
 }
 
-function globalFieldRow(
-  doc: LayoutDoc,
-  i18n: I18n,
-  field: string,
-  labelKey: string,
-  fallback: string,
-  value: string,
-  editable: boolean,
-): SettingsRow {
-  void doc;
-  return {
-    id: `global:${field}`,
-    kind: "field",
-    label: tr(i18n, labelKey, fallback),
-    value,
-    action: "settings-cycle-global",
-    meta: { field },
-    ...(editable ? { editable: true } : { cycle: true }),
-  };
-}
-
 function traitLabel(i18n: I18n, trait: SettingsTraitName): string {
   const map: Record<SettingsTraitName, [string, string]> = {
     flow: ["dom.settings.fields.flow", "Flow"],
@@ -437,6 +436,14 @@ function traitLabel(i18n: I18n, trait: SettingsTraitName): string {
     minLength: ["dom.settings.fields.minLength", "Min size"],
     newPaneType: ["dom.settings.fields.newPaneType", "New pane type"],
     autoCloseEmpty: ["dom.settings.fields.autoCloseEmpty", "Close pop-out when empty"],
+    resizeMode: ["dom.settings.fields.resizeMode", "Edge drag resize"],
+    titleDoubleClick: ["dom.settings.fields.titleDoubleClick", "Title double-click"],
+    singleTabsBar: ["dom.settings.fields.singleTabsBar", "Tabs bar style"],
+    doubleClickInterval: ["dom.settings.fields.doubleClickInterval", "Double-click speed (ms)"],
+    longPressDuration: ["dom.settings.fields.longPressDuration", "Long-press delay (ms)"],
+    dragOutPopout: ["dom.settings.fields.dragOutPopout", "Pop-out mode"],
+    dragBackend: ["dom.settings.fields.dragBackend", "Drag engine"],
+    inputPriority: ["dom.settings.fields.inputPriorityShortcuts", "Input priority"],
   };
   const [key, fallback] = map[trait];
   return tr(i18n, key, fallback);
@@ -450,35 +457,52 @@ function buildPreferencesRows(
 ): SettingsRow[] {
   const rows: SettingsRow[] = [];
   const root = isRootPipe(doc, pipe.id);
+  const parentTraits = resolveParentPipeTraits(doc, pipe.id);
+  const traits = resolvePipeTraits(doc, pipe.id);
+  // Unified flat inheritable traits list: no Global/Pipe or defaults section
+  // split remains. Root host preferences append at the end of the same list.
+  for (const trait of SETTINGS_TRAITS) {
+    const explicit = hasExplicitTrait(pipe, trait);
+    const resolved = traits[trait];
+    const inheritedValue = parentTraits
+      ? parentTraits[trait]
+      : defaultPipeTraits()[trait];
+    let display = traitValueLabel(trait, resolved);
+    if (!root && !explicit) {
+      display = `${fmtInherited(i18n, traitValueLabel(trait, inheritedValue))} · ${display}`;
+    } else if (!explicit) {
+      display = `${display} (default)`;
+    }
+    const editable =
+      trait === "gap" ||
+      trait === "maxLength" ||
+      trait === "defaultLength" ||
+      trait === "minLength" ||
+      trait === "newPaneType" ||
+      trait === "doubleClickInterval" ||
+      trait === "longPressDuration";
+    rows.push({
+      id: `trait:${pipe.id}:${trait}`,
+      kind: "field",
+      label: traitLabel(i18n, trait),
+      value: display,
+      action: "settings-trait",
+      meta: { pipeId: pipe.id, trait, explicit },
+      ...(editable ? { editable: true } : { cycle: true }),
+      ...(explicit
+        ? {
+            buttons: [
+              {
+                label: "↺",
+                action: "settings-trait-reset",
+                meta: { pipeId: pipe.id, trait },
+              },
+            ],
+          }
+        : {}),
+    });
+  }
   if (root) {
-    rows.push({ id: "hdr-global", kind: "header", label: tr(i18n, "dom.settings.fields.sections.global", "Global") });
-    rows.push(
-      globalFieldRow(doc, i18n, "resizeMode", "dom.settings.fields.resizeMode", "Edge drag resize", resolveResizeMode(doc), false),
-    );
-    rows.push(
-      globalFieldRow(doc, i18n, "titleDoubleClick", "dom.settings.fields.titleDoubleClick", "Title double-click", resolveTitleDoubleClick(doc), false),
-    );
-    rows.push(
-      globalFieldRow(doc, i18n, "singleTabsBar", "dom.settings.fields.singleTabsBar", "Tabs bar style", resolveSingleTabsBar(doc) ? "single" : "perPipe", false),
-    );
-    const dragOutRaw = doc.dragOutPopout;
-    const dragOutValue =
-      dragOutRaw === "pip" || dragOutRaw === "window" || dragOutRaw === "tab" || dragOutRaw === "none"
-        ? dragOutRaw
-        : fmtAuto(i18n, "auto", resolveDragOutPopout(doc));
-    rows.push(
-      globalFieldRow(doc, i18n, "dragOutPopout", "dom.settings.fields.dragOutPopout", "Pop-out mode", dragOutValue, false),
-    );
-    rows.push(
-      globalFieldRow(doc, i18n, "dragBackend", "dom.settings.fields.dragBackend", "Drag engine", resolveDragBackend(doc), false),
-    );
-    rows.push(
-      globalFieldRow(doc, i18n, "doubleClickInterval", "dom.settings.fields.doubleClickInterval", "Double-click speed (ms)", String(resolveDoubleClickInterval(doc)), true),
-    );
-    rows.push(
-      globalFieldRow(doc, i18n, "longPressDuration", "dom.settings.fields.longPressDuration", "Long-press delay (ms)", String(resolveLongPressDuration(doc)), true),
-    );
-    rows.push({ id: "hdr-prefs", kind: "header", label: tr(i18n, "dom.settings.tabs.fields", "Preferences") });
     const pref = providers.preferences;
     const ui = resolveUiPreferences(doc);
     const themeValue = pref?.theme ?? ui.theme;
@@ -519,55 +543,6 @@ function buildPreferencesRows(
       kind: "button",
       label: tr(i18n, "dom.settings.resetAll", "Reset all"),
       action: "settings-reset-defaults",
-    });
-  }
-
-  rows.push({
-    id: "hdr-traits",
-    kind: "header",
-    label: root
-      ? tr(i18n, "dom.settings.fields.sections.inherited", "Defaults for child groups")
-      : tr(i18n, "dom.settings.fields.sections.inheritedNonRoot", "Group rules (blank inherits parent)"),
-  });
-  const parentTraits = resolveParentPipeTraits(doc, pipe.id);
-  const traits = resolvePipeTraits(doc, pipe.id);
-  for (const trait of SETTINGS_TRAITS) {
-    const explicit = hasExplicitTrait(pipe, trait);
-    const resolved = traits[trait];
-    const inheritedValue = parentTraits
-      ? parentTraits[trait]
-      : defaultPipeTraits()[trait];
-    let display = traitValueLabel(trait, resolved);
-    if (!root && !explicit) {
-      display = `${fmtInherited(i18n, traitValueLabel(trait, inheritedValue))} · ${display}`;
-    } else if (!explicit) {
-      display = `${display} (default)`;
-    }
-    const editable =
-      trait === "gap" ||
-      trait === "maxLength" ||
-      trait === "defaultLength" ||
-      trait === "minLength" ||
-      trait === "newPaneType";
-    rows.push({
-      id: `trait:${pipe.id}:${trait}`,
-      kind: "field",
-      label: traitLabel(i18n, trait),
-      value: display,
-      action: "settings-trait",
-      meta: { pipeId: pipe.id, trait, explicit },
-      ...(editable ? { editable: true } : { cycle: true }),
-      ...(explicit
-        ? {
-            buttons: [
-              {
-                label: "↺",
-                action: "settings-trait-reset",
-                meta: { pipeId: pipe.id, trait },
-              },
-            ],
-          }
-        : {}),
     });
   }
   return rows;
@@ -1041,7 +1016,6 @@ export function renderSettingsOverlay(
   }
   void getPane;
   void getStack;
-  void resolveInputPriority;
   void nextId;
   return metrics;
 }

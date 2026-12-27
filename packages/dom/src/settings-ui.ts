@@ -3,6 +3,7 @@ import type {
   LayoutCommand,
   LayoutDoc,
   LayoutGeometry,
+  LayoutTreeRow,
   NodeId,
   Pane,
   Pipe,
@@ -24,6 +25,11 @@ import { el, px, stripAxis } from "./dom.ts";
 import type { LayoutI18n } from "./i18n.ts";
 import type { CameraCenterMode } from "./mount-options.ts";
 import type { PipeSettingsState, SettingsScrollSnapshot } from "./settings-state.ts";
+import {
+  collectLazyTreePage,
+  type AsyncTreeSearchResult,
+  type LazyTreeState,
+} from "./tree-view.ts";
 
 export type SettingsTranslate = LayoutI18n["t"];
 export type SettingsFlow = "scroll" | "tabs";
@@ -51,7 +57,15 @@ export function buildSettingsPipeModel(options: {
   flow: SettingsFlow;
   stripPosition: "bottom" | "top" | "left" | "right";
 }): SettingsPipeModel {
-  const panes = options.tabs.map((tab) =>
+  const tabs: SettingsTabSnapshot[] = [...options.tabs];
+  if (!tabs.some((tab) => tab.id === "layers")) {
+    const fieldsIndex = tabs.findIndex((tab) => tab.id === "fields");
+    const tabsIndex = tabs.findIndex((tab) => tab.id === "tabs");
+    const insertAt =
+      fieldsIndex >= 0 ? fieldsIndex : tabsIndex >= 0 ? tabsIndex + 1 : tabs.length;
+    tabs.splice(insertAt, 0, { id: "layers", label: "Layers" });
+  }
+  const panes = tabs.map((tab) =>
     createPane({
       id: `${SETTINGS_PANE_PREFIX}${tab.id}`,
       title: tab.label,
@@ -100,20 +114,25 @@ export interface SettingsRenderKey {
   newPaneType: string;
   inputPriority: string;
   singleTabsBar: boolean;
+  doubleClickInterval: number;
+  longPressDuration: number;
+  dragOutPopout: string;
+  dragBackend: string;
   showHidden: boolean;
   ungroupable: boolean;
-  tree: Array<{
-    id: string;
-    kind: string;
-    title: string;
-    depth: number;
-    collapsed: boolean;
-    activePath: boolean;
-    hiddenPrefix: boolean;
-    closeable: boolean;
-    ungroupable: boolean;
-  }>;
+  tree: SettingsTreeRow[];
+  treeHasMore: boolean;
+  treeQuery: string;
+  treePending: boolean;
+  treeSearchMeta: string;
   treeCollapsed: string[];
+  layers: SettingsTreeRow[];
+  layersHasMore: boolean;
+  layersQuery: string;
+  layersPending: boolean;
+  layersSearchMeta: string;
+  layersShowHidden: boolean;
+  layersDetails: string[];
   fieldsState: string[];
   selection: string[];
   children: Array<{ id: string; kind: string; title: string }>;
@@ -145,29 +164,31 @@ export function sameSettingsRenderKey(
     a.newPaneType !== b.newPaneType ||
     a.inputPriority !== b.inputPriority ||
     a.singleTabsBar !== b.singleTabsBar ||
+    a.doubleClickInterval !== b.doubleClickInterval ||
+    a.longPressDuration !== b.longPressDuration ||
+    a.dragOutPopout !== b.dragOutPopout ||
+    a.dragBackend !== b.dragBackend ||
     a.showHidden !== b.showHidden ||
     a.ungroupable !== b.ungroupable
   ) {
     return false;
   }
   if (
-    a.tree.length !== b.tree.length ||
-    a.tree.some((row, index) => {
-      const other = b.tree[index]!;
-      return (
-        row.id !== other.id ||
-        row.kind !== other.kind ||
-        row.title !== other.title ||
-        row.depth !== other.depth ||
-        row.collapsed !== other.collapsed ||
-        row.activePath !== other.activePath ||
-        row.hiddenPrefix !== other.hiddenPrefix ||
-        row.closeable !== other.closeable ||
-        row.ungroupable !== other.ungroupable
-      );
-    }) ||
+    !sameSettingsTreeRows(a.tree, b.tree) ||
+    a.treeHasMore !== b.treeHasMore ||
+    a.treeQuery !== b.treeQuery ||
+    a.treePending !== b.treePending ||
+    a.treeSearchMeta !== b.treeSearchMeta ||
     a.treeCollapsed.length !== b.treeCollapsed.length ||
-    a.treeCollapsed.some((value, index) => value !== b.treeCollapsed[index])
+    a.treeCollapsed.some((value, index) => value !== b.treeCollapsed[index]) ||
+    !sameSettingsTreeRows(a.layers, b.layers) ||
+    a.layersHasMore !== b.layersHasMore ||
+    a.layersQuery !== b.layersQuery ||
+    a.layersPending !== b.layersPending ||
+    a.layersSearchMeta !== b.layersSearchMeta ||
+    a.layersShowHidden !== b.layersShowHidden ||
+    a.layersDetails.length !== b.layersDetails.length ||
+    a.layersDetails.some((value, index) => value !== b.layersDetails[index])
   ) {
     return false;
   }
@@ -248,8 +269,9 @@ export function descendantIdsOf(
 }
 
 export interface SettingsTreeRow {
+  key: string;
   id: NodeId;
-  kind: "pane" | "pipe" | "stack";
+  kind: "pane" | "pipe" | "stack" | "stack-item" | "layer";
   title: string;
   depth: number;
   collapsed: boolean;
@@ -258,8 +280,176 @@ export interface SettingsTreeRow {
   hiddenPrefix: boolean;
   closeable: boolean;
   ungroupable: boolean;
+  stackId?: NodeId;
+  paneId?: NodeId;
+  searchResult?: boolean;
   synthetic?: boolean;
   settingsTabId?: string;
+}
+
+export interface SettingsSearchSnapshot {
+  query: string;
+  pending: boolean;
+  result: AsyncTreeSearchResult | null;
+}
+
+function sameSettingsTreeRows(
+  a: ReadonlyArray<SettingsTreeRow>,
+  b: ReadonlyArray<SettingsTreeRow>,
+): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((row, index) => {
+    const other = b[index]!;
+    return (
+      row.key === other.key &&
+      row.id === other.id &&
+      row.kind === other.kind &&
+      row.title === other.title &&
+      row.depth === other.depth &&
+      row.collapsed === other.collapsed &&
+      row.activePath === other.activePath &&
+      row.childCount === other.childCount &&
+      row.hiddenPrefix === other.hiddenPrefix &&
+      row.closeable === other.closeable &&
+      row.ungroupable === other.ungroupable &&
+      (row.stackId ?? "") === (other.stackId ?? "") &&
+      (row.paneId ?? "") === (other.paneId ?? "") &&
+      Boolean(row.searchResult) === Boolean(other.searchResult) &&
+      Boolean(row.synthetic) === Boolean(other.synthetic) &&
+      (row.settingsTabId ?? "") === (other.settingsTabId ?? "")
+    );
+  });
+}
+
+export function settingsTreeRowFromLayout(
+  doc: LayoutDoc,
+  row: LayoutTreeRow,
+  extra: Partial<SettingsTreeRow> = {},
+): SettingsTreeRow {
+  let id: string = row.id;
+  let kind: SettingsTreeRow["kind"] = row.kind;
+  let paneId = row.paneId;
+  if (row.kind === "stack-item" && row.stackId) {
+    const stack = doc.nodes[row.stackId];
+    if (stack?.kind === "stack") {
+      const item = stack.items.find((entry) => entry.id === row.id);
+      const node = item ? doc.nodes[item.nodeId] : undefined;
+      if (item && node) {
+        id = item.nodeId;
+        kind = node.kind;
+        if (node.kind === "pane") paneId = node.id;
+      }
+    }
+  }
+  return {
+    key: row.key,
+    id,
+    kind,
+    title: row.label,
+    depth: row.depth,
+    collapsed: row.hasChildren && !row.expanded,
+    activePath: row.activePath || row.active,
+    childCount: row.childCount,
+    hiddenPrefix: row.hiddenPrefix,
+    closeable: row.closeable,
+    ungroupable: row.ungroupable,
+    ...(row.stackId !== undefined ? { stackId: row.stackId } : {}),
+    ...(paneId !== undefined ? { paneId } : {}),
+    ...extra,
+  };
+}
+
+export interface CollectSettingsTabTreeOptions {
+  showHidden?: boolean;
+  settingsTabs?: ReadonlyArray<SettingsTabSnapshot>;
+  settingsTitle?: string;
+  activeSettingsTab?: string;
+  syntheticExpanded?: boolean;
+}
+
+export interface SettingsTabTreeModel {
+  rows: SettingsTreeRow[];
+  hasMore: boolean;
+  activePathKeys: Set<string>;
+  descendantIds: NodeId[];
+}
+
+export function collectSettingsTabTreeModel(
+  doc: LayoutDoc,
+  pipeId: NodeId,
+  activePane: NodeId | null,
+  treeState: LazyTreeState,
+  search: SettingsSearchSnapshot | undefined,
+  options: CollectSettingsTabTreeOptions = {},
+): SettingsTabTreeModel {
+  const showHidden = options.showHidden === true;
+  const descendantIds = descendantIdsOf(doc, pipeId, showHidden).filter((id) =>
+    isNodeRemovable(doc, id),
+  );
+  const query = treeState.query.trim();
+  if (query.length > 0) {
+    const matches = search?.result?.matches ?? [];
+    return {
+      rows: matches.map((row) =>
+        settingsTreeRowFromLayout(doc, row, { searchResult: true }),
+      ),
+      hasMore: false,
+      activePathKeys: new Set<string>(),
+      descendantIds,
+    };
+  }
+  const page = collectLazyTreePage(
+    doc,
+    { kind: "pipe-tabs", pipeId },
+    treeState,
+    { showHidden },
+  );
+  const rows = page.rows.map((row) => {
+    const activePath =
+      row.activePath ||
+      row.active ||
+      (activePane !== null &&
+        row.kind !== "stack-item" &&
+        (row.id === activePane || isAncestor(doc, row.id, activePane)));
+    return settingsTreeRowFromLayout(doc, row, { activePath });
+  });
+  if (showHidden && options.settingsTabs && options.settingsTabs.length > 0) {
+    const expanded = options.syntheticExpanded !== false;
+    rows.push({
+      key: "synthetic:settings",
+      id: SETTINGS_PIPE_ID,
+      kind: "pipe",
+      title: options.settingsTitle ?? SETTINGS_PIPE_ID,
+      depth: 0,
+      collapsed: !expanded,
+      activePath: true,
+      childCount: options.settingsTabs.length,
+      hiddenPrefix: true,
+      closeable: false,
+      ungroupable: false,
+      synthetic: true,
+    });
+    if (expanded) {
+      for (const tab of options.settingsTabs) {
+        rows.push({
+          key: `synthetic:settings:${tab.id}`,
+          id: `${SETTINGS_PANE_PREFIX}${tab.id}`,
+          kind: "pane",
+          title: tab.label,
+          depth: 1,
+          collapsed: false,
+          activePath: options.activeSettingsTab === tab.id,
+          childCount: 0,
+          hiddenPrefix: true,
+          closeable: false,
+          ungroupable: true,
+          synthetic: true,
+          settingsTabId: tab.id,
+        });
+      }
+    }
+  }
+  return { rows, hasMore: page.hasMore, activePathKeys: page.activePathKeys, descendantIds };
 }
 
 export interface CollectSettingsTreeOptions {
@@ -303,6 +493,7 @@ export function collectSettingsTree(
                 ).length
               : 0;
         rows.push({
+          key: `node:${childId}`,
           id: childId,
           kind: child.kind,
           title: nodeDisplayTitle(doc, childId),
@@ -337,6 +528,7 @@ export function collectSettingsTree(
                 ).length
               : 0;
         rows.push({
+          key: `node:${item.nodeId}`,
           id: item.nodeId,
           kind: child.kind,
           title: item.name ?? nodeDisplayTitle(doc, item.nodeId),
@@ -359,6 +551,7 @@ export function collectSettingsTree(
   if (showHidden && options.settingsTabs && options.settingsTabs.length > 0) {
     const collapsed = isCollapsed(SETTINGS_PIPE_ID);
     rows.push({
+      key: "synthetic:settings",
       id: SETTINGS_PIPE_ID,
       kind: "pipe",
       title: options.settingsTitle ?? SETTINGS_PIPE_ID,
@@ -374,6 +567,7 @@ export function collectSettingsTree(
     if (!collapsed) {
       for (const tab of options.settingsTabs) {
         rows.push({
+          key: `synthetic:settings:${tab.id}`,
           id: `${SETTINGS_PANE_PREFIX}${tab.id}`,
           kind: "pane",
           title: tab.label,
@@ -975,11 +1169,39 @@ export interface SettingsTabsSectionOptions {
   fillState: string;
   expanded: boolean;
   cameraCenterMode: CameraCenterMode;
+  treeHasMore: boolean;
+  treeQuery: string;
+  treePending: boolean;
+  treeSearchMeta: string;
   renderHostActions?: (
     pipe: Pipe,
     slot: HTMLElement,
     context: { pipeId: NodeId; root: boolean },
   ) => void | (() => void);
+}
+
+function createGearIcon(ownerDocument: Document): Element {
+  const useSvg = typeof ownerDocument.createElementNS === "function";
+  const svg = useSvg
+    ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg")
+    : ownerDocument.createElement("svg");
+  svg.setAttribute("class", "nl-icon-gear");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.45");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = useSvg
+    ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path")
+    : ownerDocument.createElement("path");
+  path.setAttribute(
+    "d",
+    "M6.45 1.75h3.1l.38 1.62c.36.13.7.3 1.02.5l1.45-.8 2.2 2.2-.8 1.45c.2.32.37.66.5 1.02l1.62.38v3.1l-1.62.38a5.5 5.5 0 0 1-.5 1.02l.8 1.45-2.2 2.2-1.45-.8a5.5 5.5 0 0 1-1.02.5l-.38 1.62h-3.1l-.38-1.62a5.5 5.5 0 0 1-1.02-.5l-1.45.8-2.2-2.2.8-1.45a5.5 5.5 0 0 1-.5-1.02l-1.62-.38v-3.1l1.62-.38c.13-.36.3-.7.5-1.02l-.8-1.45 2.2-2.2 1.45.8c.32-.2.66-.37 1.02-.5l.38-1.62ZM8 5.15a2.85 2.85 0 1 0 0 5.7a2.85 2.85 0 1 0 0-5.7",
+  );
+  svg.appendChild(path);
+  return svg;
 }
 
 export function renderSettingsTabsSection(
@@ -999,6 +1221,10 @@ export function renderSettingsTabsSection(
     fillState,
     expanded,
     cameraCenterMode,
+    treeHasMore,
+    treeQuery,
+    treePending,
+    treeSearchMeta,
     renderHostActions,
   } = options;
   const head = el("div", { className: "nl-pipe-settings-head" });
@@ -1082,6 +1308,37 @@ export function renderSettingsTabsSection(
   const hostCleanup = renderHostActions?.(pipe, actions, { pipeId, root: rootPipe });
   slot.appendChild(actions);
 
+  const searchRow = el("div", { className: "nl-settings-tree-search-row" });
+  const searchInput = el("input", {
+    className: "nl-pipe-settings-field-control nl-settings-tree-search",
+    attrs: {
+      type: "search",
+      placeholder: t("dom.settings.tree.searchPlaceholder"),
+      "aria-label": t("dom.settings.tree.searchAria"),
+      spellcheck: "false",
+      autocomplete: "off",
+      "data-settings-tree-search": "true",
+    },
+  }) as HTMLInputElement;
+  searchInput.value = treeQuery;
+  searchRow.appendChild(searchInput);
+  slot.appendChild(searchRow);
+  const trimmedQuery = treeQuery.trim();
+  if (trimmedQuery.length > 0) {
+    const statusText = treePending
+      ? t("dom.settings.tree.searching")
+      : treeSearchMeta === "truncated"
+        ? t("dom.settings.tree.searchTruncated", { count: treeRows.length })
+        : t("dom.settings.tree.resultCount", { count: treeRows.length });
+    slot.appendChild(
+      el("div", {
+        className: "nl-pipe-settings-tree-status",
+        text: statusText,
+        attrs: { "data-settings-tree-status": "true" },
+      }),
+    );
+  }
+
   const list = el("div", {
     className: "nl-pipe-settings-list nl-pipe-settings-tree",
     attrs: { role: "list", "aria-label": t("dom.settings.treeAriaLabel") },
@@ -1090,7 +1347,10 @@ export function renderSettingsTabsSection(
     list.appendChild(
       el("div", {
         className: "nl-pipe-settings-empty",
-        text: t("dom.settings.empty"),
+        text:
+          trimmedQuery.length > 0
+            ? t("dom.settings.tree.noMatches")
+            : t("dom.settings.empty"),
       }),
     );
   }
@@ -1113,10 +1373,18 @@ export function renderSettingsTabsSection(
         "data-child-depth": String(treeRow.depth),
         ...(treeRow.hiddenPrefix ? { "data-hidden-prefix": "true" } : {}),
         ...(treeRow.synthetic ? { "data-settings-synthetic": "true" } : {}),
+        ...(treeRow.searchResult ? { "data-settings-search-result": "true" } : {}),
       },
     });
     row.style.setProperty("--_nl-settings-tree-depth", String(treeRow.depth));
-    if ((treeRow.kind === "pipe" || treeRow.kind === "stack") && treeRow.childCount > 0) {
+    const expandable =
+      !treeRow.synthetic &&
+      !treeRow.searchResult &&
+      (treeRow.kind === "pipe" ||
+        treeRow.kind === "stack" ||
+        treeRow.kind === "stack-item") &&
+      treeRow.childCount > 0;
+    if (expandable) {
       row.appendChild(
         el("button", {
           className: "nl-pipe-settings-tree-toggle",
@@ -1124,6 +1392,7 @@ export function renderSettingsTabsSection(
           attrs: {
             type: "button",
             "data-settings-tree-toggle": childId,
+            "data-settings-tree-key": treeRow.key,
             "aria-expanded": treeRow.collapsed ? "false" : "true",
             "aria-label": t(
               treeRow.collapsed
@@ -1159,7 +1428,11 @@ export function renderSettingsTabsSection(
           ? "dom.settings.rows.badgePane"
           : treeRow.kind === "stack"
             ? "dom.settings.rows.badgeStack"
-            : "dom.settings.rows.badgeGroup",
+            : treeRow.kind === "stack-item"
+              ? "dom.settings.rows.badgeItem"
+              : treeRow.kind === "layer"
+                ? "dom.settings.rows.badgeLayer"
+                : "dom.settings.rows.badgeGroup",
       ),
     });
     const name = el("span", {
@@ -1187,7 +1460,6 @@ export function renderSettingsTabsSection(
     if (treeRow.kind === "pipe" && !treeRow.synthetic) {
       const openPipe = el("button", {
         className: "nl-pipe-settings-open-pipe",
-        text: "⚙",
         attrs: {
           type: "button",
           "data-settings-open-pipe": childId,
@@ -1195,6 +1467,9 @@ export function renderSettingsTabsSection(
           title: t("dom.settings.rows.openPipeSettingsTitle", { title }),
         },
       });
+      openPipe.appendChild(
+        createGearIcon(slot.ownerDocument ?? document),
+      );
       row.appendChild(openPipe);
     }
     const focus = el("button", {
@@ -1224,6 +1499,19 @@ export function renderSettingsTabsSection(
     list.appendChild(row);
   }
   slot.appendChild(list);
+  if (trimmedQuery.length === 0 && treeHasMore) {
+    slot.appendChild(
+      el("button", {
+        className: "nl-pipe-settings-btn nl-settings-tree-more",
+        text: t("dom.settings.tree.loadMore"),
+        attrs: {
+          type: "button",
+          "data-settings-tree-more": "true",
+          "aria-label": t("dom.settings.tree.loadMore"),
+        },
+      }),
+    );
+  }
 
   const foot = el("div", { className: "nl-pipe-settings-foot" });
   const selectAllWrap = el("label", { className: "nl-pipe-settings-select-all" });

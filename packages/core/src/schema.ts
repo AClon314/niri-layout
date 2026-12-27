@@ -8,26 +8,20 @@
 import type {
   CrossSize,
   DefaultLength,
-  DocDragBackend,
-  DragOutPopoutAction,
-  InputPriority,
   Layer,
   LayerId,
   LayoutNode,
   NodeId,
   Pane,
   Pipe,
-  ResizeMode,
   Size,
   StackItem,
   StackNode,
   StripPosition,
-  TitleDoubleClickAction,
   UiPreferences,
   UiPreferenceKey,
 } from "./doc.ts";
 import {
-  DEFAULT_INPUT_PRIORITY,
   UI_PREFERENCE_KEYS,
   isInputPriority,
   isLayerFollow,
@@ -36,7 +30,6 @@ import {
   isLayerPointerEvents,
   isLayerWindow,
   isLayerWorld,
-  sameInputPriority,
   uiPreferenceValidationError,
 } from "./doc.ts";
 
@@ -125,18 +118,19 @@ const isFlow = (value: unknown): value is "scroll" | "tabs" | null =>
 const isNewPaneType = (value: unknown): value is string | null =>
   value === null || (typeof value === "string" && value.length > 0);
 
-/** Document-level global fields (stored on LayoutDoc, never inherited). */
+/** Document-level fields stored directly on LayoutDoc (UI preferences only). */
 export const DOC_GLOBAL_FIELDS: readonly SchemaField[] = [
-  { key: "resizeMode", kind: "resizeMode" },
-  { key: "titleDoubleClick", kind: "titleDoubleClick" },
-  { key: "dragOutPopout", kind: "dragOutPopout" },
-  { key: "dragBackend", kind: "dragBackend" },
-  { key: "singleTabsBar", kind: "singleTabsBar" },
-  { key: "doubleClickInterval", kind: "duration" },
-  { key: "longPressDuration", kind: "duration" },
-  { key: "inputPriority", kind: "inputPriority" },
   { key: "ui", kind: "uiPreferences" },
 ];
+
+/** Fields allowed at the top level of a LayoutDoc. */
+export const LAYOUT_DOC_ALLOWED_KEYS = new Set([
+  "version",
+  "ui",
+  "layers",
+  "nodes",
+  "activeLayerId",
+]);
 
 /** Layer fields other than the structural id/rootId traversal keys. */
 export const LAYER_FIELDS: readonly SchemaField[] = [
@@ -217,21 +211,39 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "minLength", kind: "minLength" },
   { key: "newPaneType", kind: "newPaneType" },
   { key: "autoCloseEmpty", kind: "autoCloseEmpty" },
+  { key: "resizeMode", kind: "resizeMode" },
+  { key: "titleDoubleClick", kind: "titleDoubleClick" },
+  { key: "singleTabsBar", kind: "singleTabsBar" },
+  { key: "doubleClickInterval", kind: "duration" },
+  { key: "longPressDuration", kind: "duration" },
+  { key: "dragOutPopout", kind: "dragOutPopout" },
+  { key: "dragBackend", kind: "dragBackend" },
+  { key: "inputPriority", kind: "inputPriority" },
   { key: "ungroupable", kind: "ungroupable" },
 ];
 
-/** Fields that are valid only on a LayoutDoc (rejected on node objects). */
-export const GLOBAL_FIELDS_FORBIDDEN_ON_NODES = [
+/** All inheritable pipe trait field names (valid only on Pipe nodes). */
+export const PIPE_TRAIT_FIELD_NAMES = [
+  "flow",
+  "gap",
+  "stripPosition",
+  "maxLength",
+  "defaultLength",
+  "minLength",
+  "newPaneType",
+  "autoCloseEmpty",
   "resizeMode",
   "titleDoubleClick",
-  "dragOutPopout",
-  "dragBackend",
   "singleTabsBar",
   "doubleClickInterval",
   "longPressDuration",
+  "dragOutPopout",
+  "dragBackend",
   "inputPriority",
-  "ui",
 ] as const;
+
+/** Document-only fields rejected on node objects (UI preferences). */
+export const DOCUMENT_FIELDS_FORBIDDEN_ON_NODES = ["ui"] as const;
 
 /** Error message suffix for a field value, or null when accepted. */
 export function fieldValidationError(
@@ -279,6 +291,7 @@ export function fieldValidationError(
     case "flow":
       return isFlow(value) ? null : 'expected "scroll" | "tabs" | null';
     case "autoCloseEmpty":
+    case "singleTabsBar":
       return value === undefined || value === null || typeof value === "boolean"
         ? null
         : "expected boolean or null";
@@ -334,40 +347,45 @@ export function fieldValidationError(
     case "layerFollow":
       return isLayerFollow(value) ? null : "expected boolean";
     case "resizeMode":
-      return value === undefined || value === "push" || value === "split"
+      return value === undefined || value === null || value === "push" || value === "split"
         ? null
-        : 'expected "push" | "split"';
+        : 'expected "push" | "split" | null';
     case "titleDoubleClick":
-      return value === undefined || value === "niri" || value === "web" || value === "screen"
+      return value === undefined ||
+        value === null ||
+        value === "niri" ||
+        value === "web" ||
+        value === "screen"
         ? null
-        : 'expected "niri" | "web" | "screen"';
+        : 'expected "niri" | "web" | "screen" | null';
     case "dragOutPopout":
       return value === undefined ||
+        value === null ||
         value === "none" ||
         value === "auto" ||
         value === "pip" ||
         value === "window" ||
         value === "tab"
         ? null
-        : 'expected "none" | "auto" | "pip" | "window" | "tab"';
+        : 'expected "none" | "auto" | "pip" | "window" | "tab" | null';
     case "dragBackend":
       return value === undefined ||
+        value === null ||
         value === "auto" ||
         value === "pointer" ||
         value === "native"
         ? null
-        : 'expected "auto" | "pointer" | "native"';
-    case "singleTabsBar":
-      return value === undefined || typeof value === "boolean" ? null : "expected boolean";
+        : 'expected "auto" | "pointer" | "native" | null';
     case "duration":
       return value === undefined ||
+        value === null ||
         (typeof value === "number" && Number.isFinite(value) && value > 0)
         ? null
-        : "expected a positive finite number";
+        : "expected a positive finite number or null";
     case "inputPriority":
-      return value === undefined || isInputPriority(value)
+      return value === undefined || value === null || isInputPriority(value)
         ? null
-        : 'expected { shortcuts, gestures } orders of "layout" | "host" | "pane"';
+        : 'expected { shortcuts, gestures } orders of "layout" | "host" | "pane" | null';
     case "uiPreferences":
       return value === undefined || isRecord(value) ? null : "expected an object";
   }
@@ -383,7 +401,8 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null;
 }
 
-const FORBIDDEN_GLOBAL_FIELD_SET = new Set<string>(GLOBAL_FIELDS_FORBIDDEN_ON_NODES);
+const FORBIDDEN_PIPE_TRAIT_FIELD_SET = new Set<string>(PIPE_TRAIT_FIELD_NAMES);
+const FORBIDDEN_DOCUMENT_FIELD_SET = new Set<string>(DOCUMENT_FIELDS_FORBIDDEN_ON_NODES);
 
 /** Validate a single StackItem record; appends path-prefixed errors. */
 export function validateStackItemRecord(
@@ -463,8 +482,12 @@ export function validateStackNodeRecord(
       errors.push(`${path}.${key}: forbidden key`);
       continue;
     }
-    if (FORBIDDEN_GLOBAL_FIELD_SET.has(key)) {
-      errors.push(`${path}.${key}: ${key} is a global document property`);
+    if (FORBIDDEN_PIPE_TRAIT_FIELD_SET.has(key)) {
+      errors.push(`${path}.${key}: ${key} is a pipe trait`);
+      continue;
+    }
+    if (FORBIDDEN_DOCUMENT_FIELD_SET.has(key)) {
+      errors.push(`${path}.${key}: ${key} is a document property`);
       continue;
     }
     if (key === "window") {
@@ -586,7 +609,7 @@ export function validateChildrenField(
   return errors;
 }
 
-/** Validate the document-level global fields. */
+/** Validate document-level fields stored on LayoutDoc (UI preferences). */
 export function validateDocGlobalFields(doc: Record<string, unknown>, errors: string[]): void {
   for (const field of DOC_GLOBAL_FIELDS) {
     if (field.kind === "uiPreferences") {
@@ -623,6 +646,7 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
     case "flow":
       return isFlow(value) ? value : undefined;
     case "autoCloseEmpty":
+    case "singleTabsBar":
       return value === null || typeof value === "boolean" ? value : undefined;
     case "label":
       return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -669,11 +693,14 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
     case "layerFollow":
       return value === false ? false : undefined;
     case "resizeMode":
-      return value === "split" || value === "push" ? value : undefined;
+      return value === null || value === "split" || value === "push" ? value : undefined;
     case "titleDoubleClick":
-      return value === "niri" || value === "web" || value === "screen" ? value : undefined;
+      return value === null || value === "niri" || value === "web" || value === "screen"
+        ? value
+        : undefined;
     case "dragOutPopout":
-      return value === "none" ||
+      return value === null ||
+        value === "none" ||
         value === "auto" ||
         value === "pip" ||
         value === "window" ||
@@ -681,16 +708,16 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
         ? value
         : undefined;
     case "dragBackend":
-      return value === "auto" || value === "pointer" || value === "native"
+      return value === null || value === "auto" || value === "pointer" || value === "native"
         ? value
         : undefined;
-    case "singleTabsBar":
-      return typeof value === "boolean" ? value : undefined;
     case "duration":
-      return typeof value === "number" && Number.isFinite(value) && value > 0
+      return value === null ||
+        (typeof value === "number" && Number.isFinite(value) && value > 0)
         ? value
         : undefined;
     case "inputPriority":
+      if (value === null) return null;
       return isInputPriority(value)
         ? {
             shortcuts: [...value.shortcuts],
@@ -915,95 +942,10 @@ export function cloneLayerRecord(layer: Layer): Layer {
   return sanitizeLayerAttributes(layer, layer as unknown as Record<string, unknown>);
 }
 
-/** Global fields for serialization/create/clone; defaults are omitted. */
-export function pickDocGlobalFields(
-  raw: {
-    resizeMode?: ResizeMode | undefined;
-    titleDoubleClick?: TitleDoubleClickAction | undefined;
-    dragOutPopout?: DragOutPopoutAction | undefined;
-    dragBackend?: DocDragBackend | undefined;
-    singleTabsBar?: boolean | undefined;
-    doubleClickInterval?: number | undefined;
-    longPressDuration?: number | undefined;
-    inputPriority?: InputPriority | undefined;
-    ui?: UiPreferences | undefined;
-  },
-  mode: "storage" | "create",
-): {
-  resizeMode?: ResizeMode;
-  titleDoubleClick?: TitleDoubleClickAction;
-  dragOutPopout?: DragOutPopoutAction;
-  dragBackend?: DocDragBackend;
-  singleTabsBar?: boolean;
-  doubleClickInterval?: number;
-  longPressDuration?: number;
-  inputPriority?: InputPriority;
-  ui?: UiPreferences;
-} {
-  const out: {
-    resizeMode?: ResizeMode;
-    titleDoubleClick?: TitleDoubleClickAction;
-    dragOutPopout?: DragOutPopoutAction;
-    dragBackend?: DocDragBackend;
-    singleTabsBar?: boolean;
-    doubleClickInterval?: number;
-    longPressDuration?: number;
-    inputPriority?: InputPriority;
-    ui?: UiPreferences;
-  } = {};
-  if (raw.resizeMode === "split") {
-    out.resizeMode = "split";
-  }
-  if (
-    raw.titleDoubleClick === "web" ||
-    raw.titleDoubleClick === "screen" ||
-    (mode === "storage" && raw.titleDoubleClick === "niri")
-  ) {
-    out.titleDoubleClick = raw.titleDoubleClick;
-  }
-  if (
-    raw.dragOutPopout === "none" ||
-    raw.dragOutPopout === "pip" ||
-    raw.dragOutPopout === "window" ||
-    raw.dragOutPopout === "tab"
-  ) {
-    out.dragOutPopout = raw.dragOutPopout;
-  }
-  if (raw.dragBackend === "pointer" || raw.dragBackend === "native") {
-    out.dragBackend = raw.dragBackend;
-  }
-  if (raw.singleTabsBar === true || (mode === "storage" && raw.singleTabsBar === false)) {
-    out.singleTabsBar = raw.singleTabsBar;
-  }
-  if (
-    typeof raw.doubleClickInterval === "number" &&
-    Number.isFinite(raw.doubleClickInterval) &&
-    raw.doubleClickInterval > 0
-  ) {
-    out.doubleClickInterval = raw.doubleClickInterval;
-  }
-  if (
-    typeof raw.longPressDuration === "number" &&
-    Number.isFinite(raw.longPressDuration) &&
-    raw.longPressDuration > 0
-  ) {
-    out.longPressDuration = raw.longPressDuration;
-  }
-  if (isInputPriority(raw.inputPriority)) {
-    if (!sameInputPriority(raw.inputPriority, DEFAULT_INPUT_PRIORITY)) {
-      out.inputPriority = {
-        shortcuts: [...raw.inputPriority.shortcuts],
-        gestures: [...raw.inputPriority.gestures],
-      };
-    }
-  } else if (
-    mode === "storage" &&
-    raw.inputPriority !== undefined &&
-    !isInputPriority(raw.inputPriority)
-  ) {
-    // Invalid input fields were already dropped by repair/validate.
-  }
+/** Document-level UI field for create/clone/serialize (omitted when empty). */
+export function pickDocUiFields(raw: {
+  ui?: UiPreferences | undefined;
+}): { ui?: UiPreferences } {
   const ui = sanitizeUiPreferences(raw.ui);
-  if (ui !== undefined) out.ui = ui;
-  return out;
+  return ui !== undefined ? { ui } : {};
 }

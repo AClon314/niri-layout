@@ -179,6 +179,13 @@ export {
   type UiShellEditor,
   type UiTheme,
   type ResolvedUiPreferences,
+  PIPE_TRAIT_KEYS,
+  activeRootPipeId,
+  type PipeTraitKey,
+  type ResolvedPipeTraits,
+  type DragBackend,
+  type DragOutPopout,
+  type TitleDoubleClick,
 } from "./doc.ts";
 
 export {
@@ -343,6 +350,19 @@ export {
   rootBranchInsertIndex,
   type PaneInsertionPlan,
 } from "./operations.ts";
+
+export {
+  collectActivePathKeys,
+  iterateLayoutTree,
+  searchLayoutTreeAsync,
+  takeTreePage,
+  type IterateTreeOptions,
+  type LayoutTreeRow,
+  type LayoutTreeRowKind,
+  type LayoutTreeScope,
+  type SearchTreeOptions,
+  type TreeAbortSignal,
+} from "./tree.ts";
 
 export {
   assertValid,

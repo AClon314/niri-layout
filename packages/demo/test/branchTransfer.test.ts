@@ -5,6 +5,7 @@ import {
   getLayer,
   resolvePipeTraits,
   validate,
+  type InputPriority,
   type LayoutCommand,
   type LayoutDoc,
   type Pipe,
@@ -567,6 +568,88 @@ describe("branch transfer plans", () => {
     expect(history.doc).toBe(popped);
     expect(history.redo()).toBe(true);
     expect(getLayer(history.doc, "popout")).toBeNull();
+  });
+
+
+  test("carrier root carries all 16 resolved traits from the source pipe branch", () => {
+    const priority: InputPriority = {
+      shortcuts: ["host", "layout", "pane"],
+      gestures: ["pane", "host", "layout"],
+    };
+    const doc = createLayout({
+      layers: [{
+        id: "L",
+        activePaneId: "p",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          autoCloseEmpty: false,
+          resizeMode: "split",
+          titleDoubleClick: "screen",
+          singleTabsBar: true,
+          doubleClickInterval: 320,
+          longPressDuration: 750,
+          dragOutPopout: "pip",
+          dragBackend: "pointer",
+          inputPriority: priority,
+          children: [
+            {
+              kind: "pipe",
+              id: "group",
+              flowAxis: "y",
+              children: [{ kind: "pane", id: "p" }],
+            },
+            {
+              kind: "pipe",
+              id: "own",
+              flowAxis: "y",
+              resizeMode: "push",
+              dragBackend: "native",
+              children: [{ kind: "pane", id: "own-pane" }],
+            },
+          ],
+        },
+      }],
+    });
+    const inheritedPlan = planBranchDetach(doc, "p", {
+      layerId: "c1",
+      rootId: "c1-root",
+      label: "floating",
+      detached: true,
+    })!;
+    const inheritedDoc = apply(doc, inheritedPlan.commands);
+    const inherited = resolvePipeTraits(inheritedDoc, "c1-root");
+    expect(inherited).toMatchObject({
+      autoCloseEmpty: false,
+      resizeMode: "split",
+      titleDoubleClick: "screen",
+      singleTabsBar: true,
+      doubleClickInterval: 320,
+      longPressDuration: 750,
+      dragOutPopout: "pip",
+      dragBackend: "pointer",
+      inputPriority: priority,
+    });
+    expect((inheritedDoc.nodes["c1-root"] as Pipe).autoCloseEmpty).toBe(false);
+    expect((inheritedDoc.nodes["c1-root"] as Pipe).inputPriority).toEqual(priority);
+
+    // A detached pipe branch uses its own resolved overrides while inheriting
+    // unaffected traits from ancestors.
+    const ownPlan = planBranchDetach(doc, "own", {
+      layerId: "c2",
+      rootId: "c2-root",
+      label: "floating",
+      detached: true,
+    })!;
+    const own = resolvePipeTraits(apply(doc, ownPlan.commands), "c2-root");
+    expect(own).toMatchObject({
+      resizeMode: "push",
+      dragBackend: "native",
+      dragOutPopout: "pip",
+      titleDoubleClick: "screen",
+      inputPriority: priority,
+    });
   });
 
   test("carrier-keyed origins keep interleaved float/dock undo distinct when ids repeat", () => {

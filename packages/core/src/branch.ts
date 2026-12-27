@@ -23,10 +23,11 @@ import {
   type Pipe,
 } from "./doc.ts";
 import {
-  GLOBAL_FIELDS_FORBIDDEN_ON_NODES,
+  DOCUMENT_FIELDS_FORBIDDEN_ON_NODES,
   PANE_FIELDS,
   PIPE_FIELDS,
   PIPE_STRUCTURAL_FIELDS,
+  PIPE_TRAIT_FIELD_NAMES,
   clonePaneRecord,
   clonePipeRecord,
   cloneStackRecord,
@@ -102,7 +103,8 @@ export interface BranchImportPlan {
 }
 
 const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-const GLOBAL_FIELD_SET = new Set<string>(GLOBAL_FIELDS_FORBIDDEN_ON_NODES);
+const PIPE_TRAIT_FIELD_SET = new Set<string>(PIPE_TRAIT_FIELD_NAMES);
+const DOCUMENT_FIELD_SET = new Set<string>(DOCUMENT_FIELDS_FORBIDDEN_ON_NODES);
 const PANE_KEYS = new Set<string>(["kind", "id", ...PANE_FIELDS.map((field) => field.key)]);
 const PIPE_KEYS = new Set<string>([
   "kind",
@@ -257,8 +259,11 @@ export function validateBranchNodes(
       const allowedKeys = kind === "pane" ? PANE_KEYS : PIPE_KEYS;
       for (const fieldKey of Object.keys(raw)) {
         if (allowedKeys.has(fieldKey)) continue;
-        if (GLOBAL_FIELD_SET.has(fieldKey)) {
-          return fail(`${path}.${fieldKey}: ${fieldKey} is a global document property`);
+        if (PIPE_TRAIT_FIELD_SET.has(fieldKey)) {
+          return fail(`${path}.${fieldKey}: ${fieldKey} is a pipe trait`);
+        }
+        if (DOCUMENT_FIELD_SET.has(fieldKey)) {
+          return fail(`${path}.${fieldKey}: ${fieldKey} is a document property`);
         }
         return fail(`${path}.${fieldKey}: unknown field`);
       }

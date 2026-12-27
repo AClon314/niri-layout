@@ -22,6 +22,7 @@ import {
   layerDisplayName,
   layerThumbnailBlocks,
   listedDocIndexToVisualIndex,
+  collectGlobalLayersTreePage,
   listedVisualIndexToDocIndex,
   moveLayerCommandForVisualTarget,
   moveLayerVisualStep,
@@ -44,6 +45,12 @@ import {
   visualIndexToDocIndex,
   visualLayers,
 } from "../src/layersPanel.ts";
+import {
+  DEFAULT_TREE_PAGE_SIZE,
+  createAsyncTreeSearcher,
+  createLazyTreeState,
+  growLazyTreePage,
+} from "@niri-layout/dom";
 
 function sampleDoc(): LayoutDoc {
   return createLayout({
@@ -1101,5 +1108,229 @@ describe("layers panel hidden _ meta layers (Phase 4B-2)", () => {
     expect(listed.childCount).toBe(1);
     const all = deriveLayerRowStates(grouped, "workbench", [], true)[0]!;
     expect(all.childCount).toBe(2);
+  });
+});
+
+describe("global layers unified lazy tree and pane-style header", () => {
+  test("collectGlobalLayersTreePage lazily expands layers → pipes → panes → stacks/overlays", () => {
+    const doc = createLayout({
+      activeLayerId: "workbench",
+      layers: [
+        {
+          id: "workbench",
+          name: "Workbench",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pane", id: "p1", title: "Pane 1" },
+              {
+                kind: "pipe",
+                id: "column",
+                flowAxis: "y",
+                children: [
+                  { kind: "pane", id: "p2", title: "Pane 2" },
+                ],
+              },
+              {
+                kind: "stack",
+                id: "stack",
+                activeItemId: "item-a",
+                items: [
+                  { id: "item-a", node: { kind: "pane", id: "p3", title: "Pane 3" } },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          id: "overlay-layer",
+          name: "Overlay",
+          root: { kind: "pipe", id: "overlay-root", flowAxis: "y", children: [] },
+        },
+      ],
+    });
+    const docWithOverlay = applyCommand(doc, {
+      type: "insert-stack",
+      parentId: "p2",
+      stack: { kind: "stack", id: "overlay", label: "Overlay", items: [] },
+    });
+    const state = createLazyTreeState();
+    state.initialized = true;
+
+    // Collapsed: only top-level layer rows (top-to-bottom).
+    const collapsed = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(collapsed.rows.map((row) => [row.kind, row.id])).toEqual([
+      ["layer", "overlay-layer"],
+      ["layer", "workbench"],
+    ]);
+
+    // Expand the workbench layer → root pipe row only.
+    state.expandedIds.add("layer:workbench");
+    let page = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(page.rows.map((row) => [row.kind, row.id])).toEqual([
+      ["layer", "overlay-layer"],
+      ["layer", "workbench"],
+      ["pipe", "root"],
+    ]);
+
+    // Expand root pipe → panes + nested column + stack.
+    state.expandedIds.add("node:root");
+    page = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(page.rows.map((row) => [row.kind, row.id])).toEqual([
+      ["layer", "overlay-layer"],
+      ["layer", "workbench"],
+      ["pipe", "root"],
+      ["pane", "p1"],
+      ["pipe", "column"],
+      ["stack", "stack"],
+    ]);
+
+    // Expand nested column → pane with overlay stack → expand pane → overlay.
+    state.expandedIds.add("node:column");
+    page = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(page.rows.some((row) => row.kind === "pane" && row.id === "p2")).toBe(true);
+    state.expandedIds.add("node:p2");
+    page = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(page.rows.some((row) => row.kind === "stack" && row.id === "overlay")).toBe(true);
+
+    // Expand nested stack → stack-item → pane child.
+    state.expandedIds.add("node:stack");
+    page = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(page.rows.some((row) => row.kind === "stack-item" && row.id === "item-a")).toBe(true);
+    state.expandedIds.add("stack-item:stack:item-a");
+    page = collectGlobalLayersTreePage(docWithOverlay, state);
+    expect(page.rows.some((row) => row.kind === "pane" && row.id === "p3")).toBe(true);
+    // Depths increase monotonically through the expanded chain.
+    const depthOf = (kind: string, id: string) =>
+      page.rows.find((row) => row.kind === kind && row.id === id)!.depth;
+    expect(depthOf("layer", "workbench")).toBeLessThan(depthOf("pipe", "root"));
+    expect(depthOf("pipe", "root")).toBeLessThan(depthOf("pane", "p1"));
+    expect(depthOf("pane", "p2")).toBeLessThan(depthOf("stack", "overlay"));
+  });
+
+  test("global layers pagination loads one page at a time and grows via growLazyTreePage", () => {
+    const children = Array.from({ length: 70 }, (_, index) => ({
+      kind: "pane" as const,
+      id: `p${index}`,
+      title: `Pane ${index}`,
+    }));
+    const doc = createLayout({
+      layers: [
+        {
+          id: "workbench",
+          root: { kind: "pipe", id: "root", flowAxis: "x", children },
+        },
+      ],
+    });
+    const state = createLazyTreeState();
+    state.initialized = true;
+    state.expandedIds.add("layer:workbench");
+    state.expandedIds.add("node:root");
+    expect(state.pageLimit).toBe(DEFAULT_TREE_PAGE_SIZE);
+    const first = collectGlobalLayersTreePage(doc, state);
+    expect(first.rows).toHaveLength(DEFAULT_TREE_PAGE_SIZE);
+    expect(first.rows[0]!.kind).toBe("layer");
+    expect(first.hasMore).toBe(true);
+    growLazyTreePage(state, DEFAULT_TREE_PAGE_SIZE);
+    expect(state.pageLimit).toBe(DEFAULT_TREE_PAGE_SIZE * 2);
+    const second = collectGlobalLayersTreePage(doc, state);
+    // layer + root pipe + 70 panes = 72 rows, all rendered after growing.
+    expect(second.rows).toHaveLength(72);
+    expect(second.hasMore).toBe(false);
+  });
+
+  test("global layers async search filters lazily and cancels stale queries", async () => {
+    const doc = createLayout({
+      layers: [
+        {
+          id: "workbench",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pane", id: "graph", title: "Graph" },
+              { kind: "pane", id: "symbols", title: "Symbols" },
+              { kind: "pipe", id: "column", flowAxis: "y", children: [{ kind: "pane", id: "notes", title: "Notes" }] },
+            ],
+          },
+        },
+      ],
+    });
+    const results: Array<{ rows: string[]; truncated: boolean }> = [];
+    const searcher = createAsyncTreeSearcher({
+      getDoc: () => doc,
+      scope: { kind: "global-layers" },
+      limit: 10,
+      chunkSize: 8,
+      yieldToHost: () => Promise.resolve(),
+      onResult: (result) => {
+        results.push({
+          rows: result.matches.map((row) => `${row.kind}:${row.id}`),
+          truncated: result.truncated,
+        });
+      },
+    });
+    searcher.search("symbols");
+    searcher.search("notes");
+    expect(searcher.pending).toBe(true);
+    for (let index = 0; index < 200 && results.length === 0; index += 1) {
+      await Promise.resolve();
+    }
+    expect(results).toHaveLength(1);
+    expect(results[0]!.rows).toEqual(["pipe:column", "pane:notes"]);
+
+    // Cancelling drops an in-flight search and clears pending.
+    const cancelled: number[] = [];
+    const second = createAsyncTreeSearcher({
+      getDoc: () => doc,
+      scope: { kind: "global-layers" },
+      yieldToHost: () => Promise.resolve(),
+      onResult: () => cancelled.push(1),
+    });
+    second.search("graph");
+    second.cancel();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cancelled).toEqual([]);
+    expect(second.pending).toBe(false);
+  });
+
+  test("index.html and stylesheet carry the unified pane-style title bar and drag guard", () => {
+    const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+    expect(html).toContain('id="layers"');
+    expect(html).toContain('data-no-drag="true"');
+    expect(html).toContain('draggable="false"');
+    expect(html).toContain("layer-panel-head nl-pane-header");
+    expect(html).toContain("nl-pane-title layer-title-wrap");
+    expect(html).toContain("nl-pane-header-actions layer-head-actions");
+    expect(html).toContain("pane-close-btn layer-close");
+    expect(html).toContain('class="nl-pane-title-text layer-title">Global Layers</h2>');
+
+    const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+    const start = css.indexOf("/* --- layers panel");
+    const end = css.indexOf("/* --- status bar", start);
+    const section = css.slice(start, end);
+    for (const token of [
+      "--layout-pane-header-bg",
+      "--layout-pane-header-fg",
+      "--layout-pane-border",
+      "--layout-pane-header-height",
+      "--layout-font-family",
+      "--layout-font-size",
+    ]) {
+      expect(section).toContain(token);
+    }
+    expect(section).toContain(".layer-panel-head .nl-pane-title");
+    expect(section).toContain(".layer-panel-head .nl-pane-header-actions");
+    expect(section).toContain(".layers-panel .layer-head-actions > .pane-close-btn");
+    expect(section).toContain(".layer-search-input");
+    expect(section).toContain(".layer-tree-row");
+    expect(section).toContain(".layer-tree-more");
+    expect(section).toContain(".layer-tree-gear .nl-icon-gear");
+    expect(section).toMatch(/\.layer-tree-gear \.nl-icon-gear[\s\S]*min-width:\s*15px/);
   });
 });

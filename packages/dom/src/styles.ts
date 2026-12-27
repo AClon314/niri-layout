@@ -163,6 +163,7 @@ ${root} .nl-pipe-strip-add,
 ${root} .nl-window-resize,
 ${root} .nl-pane-header-actions,
 ${root} .nl-pane-header-tail,
+${root} .nl-pane-resize-crosshair,
 ${root} .nl-pane-title-slot {
   display: none !important;
 }
@@ -1594,14 +1595,93 @@ export const LAYOUT_STYLES = `
   opacity: .55;
   font-variant-numeric: tabular-nums;
 }
-/* Show width×height only while a pane/pipe is actually being resized. */
-.nl-root.is-resizing .nl-pane-header-tail { display: flex; }
-/* On narrow panes the size readout is auxiliary: hide it while resizing so it
-   never squeezes the title/toolbar controls out of the header. */
-@container nl-pane-header (max-width: 360px) {
-  .nl-root.is-resizing .nl-pane-header-tail { display: none; }
-}
 
+/* In-pane resize crosshair + live dimension pills (replaces header-tail text). */
+.nl-root .nl-pane-resize-crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  display: none;
+  overflow: hidden;
+}
+.nl-root.is-resizing .nl-pane-resize-crosshair { display: block; }
+.nl-root .nl-resize-axis-x {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 50%;
+  height: 1px;
+  box-sizing: border-box;
+  transform: translateY(-50%);
+  border-top: 1px dashed color-mix(in oklab, var(--layout-accent) 68%, transparent);
+}
+.nl-root .nl-resize-axis-x::before,
+.nl-root .nl-resize-axis-x::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  width: 1px;
+  height: 8px;
+  background: color-mix(in oklab, var(--layout-accent) 68%, transparent);
+}
+.nl-root .nl-resize-axis-x::before { left: 0; }
+.nl-root .nl-resize-axis-x::after { right: 0; }
+.nl-root .nl-resize-axis-y {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  border-left: 1px dashed color-mix(in oklab, var(--layout-accent) 68%, transparent);
+}
+.nl-root .nl-resize-axis-y::before,
+.nl-root .nl-resize-axis-y::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  width: 8px;
+  height: 1px;
+  background: color-mix(in oklab, var(--layout-accent) 68%, transparent);
+}
+.nl-root .nl-resize-axis-y::before { top: 0; }
+.nl-root .nl-resize-axis-y::after { bottom: 0; }
+.nl-root .nl-resize-axis-x > .nl-resize-dim {
+  position: absolute;
+  left: 25%;
+  top: -12px;
+  transform: translate(-50%, -50%);
+}
+.nl-root .nl-resize-axis-y > .nl-resize-dim {
+  position: absolute;
+  top: 28%;
+  left: 10px;
+  transform: translateY(-50%);
+}
+.nl-root .nl-resize-dim {
+  display: inline-block;
+  font: 600 var(--layout-font-size-xs)/1.2 var(--layout-font-family);
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--layout-pane-bg) 90%, transparent);
+  border: 1px solid color-mix(in oklab, var(--layout-accent) 55%, var(--layout-pane-border));
+  color: var(--layout-fg);
+  white-space: nowrap;
+}
+.nl-root .nl-resize-crosshair-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid color-mix(in oklab, var(--layout-accent) 72%, transparent);
+  background: color-mix(in oklab, var(--layout-accent) 18%, transparent);
+}
 /* Pane title bars follow the active layer root pipe's tab strip edge. */
 .nl-root[data-root-strip-position="bottom"] .nl-pane { flex-direction: column; }
 .nl-root[data-root-strip-position="bottom"] .nl-pane-body { order: 1; }
@@ -2059,26 +2139,6 @@ export const LAYOUT_STYLES = `
   outline: 2px solid var(--layout-accent);
   outline-offset: 1px;
 }
-.nl-root .nl-pipe-settings-fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--layout-ui-gap) * .7);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.nl-root .nl-pipe-settings-fieldset + .nl-pipe-settings-fieldset {
-  padding-top: calc(var(--layout-ui-gap) * .6);
-  border-top: 1px solid var(--layout-pane-border);
-}
-.nl-root .nl-pipe-settings-legend {
-  padding: 0;
-  margin: 0 0 2px;
-  font: 600 var(--layout-font-size)/1.35 var(--layout-font-family);
-  color: var(--layout-pane-header-fg);
-  opacity: .9;
-}
 .nl-root .nl-pipe-settings-form {
   display: flex;
   flex-direction: column;
@@ -2404,6 +2464,20 @@ export const LAYOUT_STYLES = `
   font: 500 var(--layout-font-size-sm)/1.35 var(--layout-font-family);
   cursor: pointer;
 }
+.nl-root .nl-pipe-settings-open-pipe {
+  width: auto;
+  min-width: calc(var(--layout-control-size) + 2px);
+  padding: 0 4px;
+}
+.nl-root .nl-icon-gear {
+  display: block;
+  flex: 0 0 auto;
+  width: calc(var(--layout-font-size) * 1.35);
+  height: calc(var(--layout-font-size) * 1.35);
+  min-width: 15px;
+  min-height: 15px;
+  pointer-events: none;
+}
 .nl-root .nl-pipe-settings-tree-toggle {
   font: 700 calc(var(--layout-font-size) * 1.55)/1 var(--layout-font-family);
   line-height: 1;
@@ -2487,6 +2561,57 @@ export const LAYOUT_STYLES = `
   cursor: pointer;
 }
 .nl-root .nl-pipe-settings-select-all input { accent-color: var(--layout-accent); margin: 0; }
+.nl-root .nl-settings-tree-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--layout-ui-gap);
+  min-width: 0;
+}
+.nl-root .nl-settings-tree-search { flex: 1 1 auto; min-width: 0; }
+.nl-root .nl-pipe-settings-tree-status {
+  font-size: var(--layout-font-size-xs);
+  opacity: .65;
+  line-height: 1.4;
+}
+.nl-root .nl-settings-tree-more,
+.nl-root .nl-settings-layers-more {
+  align-self: flex-start;
+}
+.nl-root .nl-settings-layers-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--layout-ui-gap);
+  min-width: 0;
+}
+.nl-root .nl-settings-layers-search {
+  flex: 1 1 160px;
+  min-width: 0;
+  width: auto;
+}
+.nl-root .nl-settings-layers-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.nl-root .nl-settings-layers-mini {
+  min-width: calc(var(--layout-control-size) - 10px);
+  min-height: calc(var(--layout-control-size) - 10px);
+  padding: 0 5px;
+  font-size: var(--layout-font-size-xs);
+  line-height: 1;
+}
+.nl-root .nl-settings-layers-opacity {
+  font-size: var(--layout-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  opacity: .75;
+  min-width: 3.2ch;
+  text-align: center;
+}
 
 /* --- fill overlays (full niri / web fill / screen) --------------------- */
 

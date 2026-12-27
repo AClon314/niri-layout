@@ -225,6 +225,7 @@ function metaLayerLabels(): MetaLayerLabels {
     settingsName: t("demo.layers.meta.settingsName"),
     settingsTabs: [
       { id: "tabs", label: t("dom.settings.tabs.list") },
+      { id: "layers", label: t("dom.settings.tabs.layers") },
       { id: "fields", label: t("dom.settings.tabs.fields") },
       { id: "keys", label: t("demo.settingsTabs.keys.label") },
       { id: "json", label: t("demo.settingsTabs.import.label") },
@@ -374,9 +375,9 @@ function applyDragBackendButton(): void {
 }
 
 /**
- * Apply the document-global drag backend preference through normal history
- * (one undoable command; persisted/exported in LayoutDoc and synced to
- * pop-out surfaces and window layers via the layout doc).
+ * Apply the active root pipe dragBackend trait through normal history
+ * (one undoable command; persisted/exported on Pipe and synced to pop-out
+ * surfaces and window layers via the layout doc).
  */
 function setDragBackendPreference(
   mode: DocDragBackend,
@@ -2490,7 +2491,7 @@ const ACTIONS: readonly ToolbarAction[] = [
   {
     id: "drag-backend",
     label: "Drag: Auto",
-    hint: "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (global document property, stored in layout JSON and undoable). Auto resolves by environment: Chromium mobile → Pointer Events (Chromium issue 363930156), other environments → native DnD.",
+    hint: "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (inheritable Pipe trait, stored on pipe in layout JSON and undoable). Auto resolves by environment: Chromium mobile → Pointer Events (Chromium issue 363930156), other environments → native DnD.",
     category: "View",
     defaultKeys: actionKeys("drag-backend"),
     inKeys: false,
@@ -3673,6 +3674,9 @@ layersPanel = createLayersPanel({
       handle?.controls.fitCamera();
     },
     focusActivePane: () => focusActivePane(),
+    openPipeSettings: (pipeId) => {
+      handle?.overlays.openPipeSettings(pipeId);
+    },
     notify: (message, kind) => notify(message, kind),
     surfaceInfo: (layerId) => {
       const record = surfaces.get(layerId);

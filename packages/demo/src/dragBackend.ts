@@ -1,7 +1,7 @@
 /**
  * Demo-only drag backend helpers: environment detection and the pure
- * preference cycle. The selected preference lives in the document-global
- * `LayoutDoc.dragBackend` field (`"auto"` when omitted), so it is undoable,
+ * preference cycle. The selected preference lives in the inherited
+ * `Pipe.dragBackend` trait (`"auto"` when omitted), so it is undoable,
  * persisted/exported with the layout and synced to pop-outs via their doc
  * snapshot. This module never touches localStorage or LayoutDoc.
  */
@@ -20,7 +20,7 @@ export const DRAG_BACKEND_PREFERENCES: readonly DocDragBackend[] = [
   "native",
 ];
 
-/** Cycle the document-global preference: auto → pointer → native → auto. */
+/** Cycle the inherited pipe preference: auto → pointer → native → auto. */
 export function nextDragBackendPreference(mode: DocDragBackend): DocDragBackend {
   if (mode === "auto") return "pointer";
   if (mode === "pointer") return "native";

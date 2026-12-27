@@ -293,7 +293,7 @@ describe("StackNode data model, helpers, validation, repair & serialization", ()
     globalOnStack.nodes.s.window = { width: 100, height: 100 };
     const globalRes = validate(globalOnStack);
     expect(globalRes.ok).toBe(false);
-    expect(globalRes.errors).toContain("nodes.s.resizeMode: resizeMode is a global document property");
+    expect(globalRes.errors).toContain("nodes.s.resizeMode: resizeMode is a pipe trait");
     expect(globalRes.errors).toContain("nodes.s.window: window is a layer property");
 
     // Prototype pollution key on StackNode & StackItem

@@ -60,7 +60,9 @@ test("pipeName settings tab: batch close selected / others and add pane", async 
   const settings = page.locator('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-settings');
   await expect(settings).toBeVisible();
   await expect(label).toHaveClass(/is-active/);
-  await expect(settings.locator(".nl-pipe-settings-row")).toHaveCount(3);
+  await expect(
+    settings.locator('.nl-settings-pane[data-settings-panel="tabs"] .nl-pipe-settings-row'),
+  ).toHaveCount(3);
   const closeSelected = settings.locator('[data-settings-action="close-selected"]');
   await expect(closeSelected).toBeDisabled();
 

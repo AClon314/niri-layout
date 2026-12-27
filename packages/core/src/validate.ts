@@ -25,22 +25,23 @@ import {
   type StackItem,
 } from "./doc.ts";
 import {
-  GLOBAL_FIELDS_FORBIDDEN_ON_NODES,
+  DOCUMENT_FIELDS_FORBIDDEN_ON_NODES,
   LAYER_FIELDS,
   PANE_FIELDS,
   PIPE_FIELDS,
   PIPE_STRUCTURAL_FIELDS,
+  PIPE_TRAIT_FIELD_NAMES,
+  LAYOUT_DOC_ALLOWED_KEYS,
   cloneLayerRecord,
   clonePaneRecord,
   clonePipeRecord,
   cloneStackRecord,
   fieldError,
-  pickDocGlobalFields,
+  pickDocUiFields,
   sanitizeLayerAttributes,
   sanitizePaneRecord,
   sanitizePipeRecord,
   sanitizeStackRecord,
-  sanitizeUiPreferences,
   serializeLayerRecord,
   serializePaneRecord,
   serializePipeRecord,
@@ -65,6 +66,10 @@ export function validate(doc: unknown): ValidationResult {
   if (!isRecord(doc)) return { ok: false, errors: ["doc: expected an object"] };
   if (doc.version !== LAYOUT_VERSION) {
     errors.push(`version: expected ${LAYOUT_VERSION}, got ${String(doc.version)}`);
+  }
+  for (const key of Object.keys(doc)) {
+    if (LAYOUT_DOC_ALLOWED_KEYS.has(key)) continue;
+    errors.push(`${key}: unknown field`);
   }
   validateDocGlobalFields(doc, errors);
   if (!Array.isArray(doc.layers)) {
@@ -97,9 +102,14 @@ export function validate(doc: unknown): ValidationResult {
         });
         if (error) errors.push(error);
       }
-      for (const forbidden of GLOBAL_FIELDS_FORBIDDEN_ON_NODES) {
+      for (const forbidden of PIPE_TRAIT_FIELD_NAMES) {
         if (value[forbidden] !== undefined) {
-          errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a global document property`);
+          errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a pipe trait`);
+        }
+      }
+      for (const forbidden of DOCUMENT_FIELDS_FORBIDDEN_ON_NODES) {
+        if (value[forbidden] !== undefined) {
+          errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a document property`);
         }
       }
       if (value.window !== undefined) {
@@ -129,9 +139,9 @@ export function validate(doc: unknown): ValidationResult {
       const error = fieldError(field, `nodes.${key}.${field.key}`, value[field.key]);
       if (error) errors.push(error);
     }
-    for (const forbidden of GLOBAL_FIELDS_FORBIDDEN_ON_NODES) {
+    for (const forbidden of DOCUMENT_FIELDS_FORBIDDEN_ON_NODES) {
       if (value[forbidden] !== undefined) {
-        errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a global document property`);
+        errors.push(`nodes.${key}.${forbidden}: ${forbidden} is a document property`);
       }
     }
     if (value.window !== undefined) {
@@ -444,71 +454,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
   return {
     version: LAYOUT_VERSION,
-    ...pickDocGlobalFields(
-      {
-        resizeMode:
-          raw.resizeMode === "split" || raw.resizeMode === "push"
-            ? raw.resizeMode
-            : undefined,
-        titleDoubleClick:
-          raw.titleDoubleClick === "niri" ||
-          raw.titleDoubleClick === "web" ||
-          raw.titleDoubleClick === "screen"
-            ? raw.titleDoubleClick
-            : undefined,
-        dragOutPopout:
-          raw.dragOutPopout === "none" ||
-          raw.dragOutPopout === "auto" ||
-          raw.dragOutPopout === "pip" ||
-          raw.dragOutPopout === "window" ||
-          raw.dragOutPopout === "tab"
-            ? raw.dragOutPopout
-            : undefined,
-        dragBackend:
-          raw.dragBackend === "auto" ||
-          raw.dragBackend === "pointer" ||
-          raw.dragBackend === "native"
-            ? raw.dragBackend
-            : undefined,
-        singleTabsBar: typeof raw.singleTabsBar === "boolean" ? raw.singleTabsBar : undefined,
-        doubleClickInterval:
-          typeof raw.doubleClickInterval === "number" &&
-          Number.isFinite(raw.doubleClickInterval) &&
-          raw.doubleClickInterval > 0
-            ? raw.doubleClickInterval
-            : undefined,
-        longPressDuration:
-          typeof raw.longPressDuration === "number" &&
-          Number.isFinite(raw.longPressDuration) &&
-          raw.longPressDuration > 0
-            ? raw.longPressDuration
-            : undefined,
-        inputPriority: (() => {
-          const value = raw.inputPriority;
-          if (
-            typeof value !== "object" ||
-            value === null ||
-            Array.isArray(value)
-          ) {
-            return undefined;
-          }
-          const record = value as Record<string, unknown>;
-          const isOrder = (order: unknown): order is ("layout" | "host" | "pane")[] =>
-            Array.isArray(order) &&
-            order.length === 3 &&
-            new Set(order).size === 3 &&
-            order.every((item) => item === "layout" || item === "host" || item === "pane");
-          return isOrder(record.shortcuts) && isOrder(record.gestures)
-            ? {
-                shortcuts: [...record.shortcuts],
-                gestures: [...record.gestures],
-              }
-            : undefined;
-        })(),
-        ui: sanitizeUiPreferences(raw.ui),
-      },
-      "storage",
-    ),
+    ...pickDocUiFields({ ui: raw.ui as never }),
     layers,
     nodes,
     activeLayerId,
@@ -530,7 +476,7 @@ export function clone(doc: LayoutDoc): LayoutDoc {
   }
   return {
     version: LAYOUT_VERSION,
-    ...pickDocGlobalFields(doc, "storage"),
+    ...pickDocUiFields(doc),
     layers: doc.layers.map(cloneLayerRecord),
     nodes,
     activeLayerId: doc.activeLayerId,
@@ -551,7 +497,7 @@ export function serialize(doc: LayoutDoc): string {
   }
   return JSON.stringify({
     version: doc.version,
-    ...pickDocGlobalFields(doc, "storage"),
+    ...pickDocUiFields(doc),
     layers: doc.layers.map(serializeLayerRecord),
     nodes,
     activeLayerId: doc.activeLayerId,

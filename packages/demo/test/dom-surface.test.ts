@@ -3,7 +3,7 @@ import { createLayout } from "@niri-layout/core";
 import { filterDocForLayer } from "@niri-layout/dom";
 
 describe("DOM surface layer slice", () => {
-  test("filterDocForLayer preserves every document-global property", () => {
+  test("filterDocForLayer preserves UI prefs and per-pipe traits", () => {
     const doc = createLayout({
       resizeMode: "split",
       titleDoubleClick: "screen",
@@ -22,8 +22,8 @@ describe("DOM surface layer slice", () => {
       ],
     });
     const slice = filterDocForLayer(doc, "L");
-    expect(slice.resizeMode).toBe("split");
-    expect(slice.titleDoubleClick).toBe("screen");
+    expect((slice.nodes.root as { resizeMode?: string }).resizeMode).toBe("split");
+    expect((slice.nodes.root as { titleDoubleClick?: string }).titleDoubleClick).toBe("screen");
     expect(slice.ui).toEqual({
       theme: "warm",
       density: "compact",
@@ -34,13 +34,14 @@ describe("DOM surface layer slice", () => {
     expect(slice.nodes.root).toBeDefined();
     expect(slice.nodes.p).toBeDefined();
     expect(Object.keys(slice).sort()).toEqual(Object.keys(doc).sort());
-    // Missing layer still carries globals but no layers/nodes.
+    // Missing layer still carries UI prefs but no layers/nodes/traits.
     const missing = filterDocForLayer(doc, "missing");
-    expect(missing.resizeMode).toBe("split");
-    expect(missing.titleDoubleClick).toBe("screen");
     expect(missing.ui).toEqual(slice.ui);
     expect(missing.layers).toEqual([]);
     expect(missing.nodes).toEqual({});
+    expect(Object.keys(missing).sort()).toEqual(
+      ["activeLayerId", "layers", "nodes", "ui", "version"].sort(),
+    );
   });
 
   test("filterDocForLayer forces fullPage off without mutating shared doc.ui", () => {

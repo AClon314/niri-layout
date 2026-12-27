@@ -62,7 +62,9 @@ test("every pipe has a default pipeName and its label button renames it", async 
   const settings = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings');
   await expect(settings).toBeVisible();
   await expect(label).toHaveClass(/is-active/);
-  await expect(settings.locator(".nl-pipe-settings-row")).toHaveCount(2);
+  await expect(
+    settings.locator('.nl-settings-pane[data-settings-panel="tabs"] .nl-pipe-settings-row'),
+  ).toHaveCount(2);
   page.once("dialog", (dialog) => void dialog.accept("Renamed Group"));
   await settings.locator('[data-settings-action="rename"]').click();
   await expect(label).toHaveText("Renamed Group");

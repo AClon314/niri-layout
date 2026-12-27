@@ -173,6 +173,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(settings.locator('[data-settings-action="close-all"]')).toHaveText("全部关闭");
   await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签/);
   await expect(settings.locator('[data-settings-embed-tab="tabs"]')).toHaveText("标签页");
+  await expect(settings.locator('[data-settings-embed-tab="layers"]')).toHaveText("图层");
   await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("偏好");
   await expect(settings.locator('[data-settings-embed-tab="history"]')).toHaveText("历史");
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
@@ -211,7 +212,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(popoutButton).toHaveText("弹窗（新标签页）");
   await expect(popoutButton).toHaveAttribute("title", /电脑优先画中画/);
   await settings.locator('[data-settings-embed-tab="fields"]').click();
-  await expect(settings.locator('[data-settings-section="global"]')).toContainText("拖出弹窗方式");
+  await expect(settings.locator('[data-settings-form="pipe"]')).toContainText("拖出弹窗方式");
   await expect(settings.locator('input[data-settings-field="dragOutPopout"]')).toHaveCount(4);
   const radioLabels = async (field: string) =>
     settings

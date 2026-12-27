@@ -1290,11 +1290,19 @@ describe("modifier gestures and canvas runtime bridge", () => {
       expect(env.root.dataset.modActive).toBeUndefined();
 
       // gestures[0] !== layout blocks modifier activation
+      const prior = env.currentDoc();
+      const priorRootId = prior.layers[0]!.rootId;
       env.setDoc({
-        ...env.currentDoc(),
-        inputPriority: {
-          shortcuts: ["layout", "pane", "host"],
-          gestures: ["pane", "layout", "host"],
+        ...prior,
+        nodes: {
+          ...prior.nodes,
+          [priorRootId]: {
+            ...(prior.nodes[priorRootId] as { kind: "pipe" }),
+            inputPriority: {
+              shortcuts: ["layout", "pane", "host"],
+              gestures: ["pane", "layout", "host"],
+            },
+          } as never,
         },
       });
       env.doc.stack = [a];
@@ -2244,6 +2252,17 @@ describe("root strip position dataset and settings fields localization", () => {
             flowAxis: "x",
             flow: "tabs",
             stripPosition: "top",
+            resizeMode: "split",
+            titleDoubleClick: "screen",
+            singleTabsBar: true,
+            doubleClickInterval: 320,
+            longPressDuration: 750,
+            dragOutPopout: "pip",
+            dragBackend: "pointer",
+            inputPriority: {
+              shortcuts: ["host", "layout", "pane"],
+              gestures: ["pane", "host", "layout"],
+            },
             children: [
               {
                 kind: "pipe",
@@ -2319,6 +2338,51 @@ describe("root strip position dataset and settings fields localization", () => {
       };
       expect(inheritedLabel("flow")).toBe("沿用上级：标签页");
       expect(inheritedLabel("stripPosition")).toBe("沿用上级：顶部");
+      // The flat preferences form renders ALL 16 inherited traits directly on
+      // every pipe without fieldsets or section wrappers.
+      const allTraitFields = [
+        "flow",
+        "stripPosition",
+        "resizeMode",
+        "titleDoubleClick",
+        "singleTabsBar",
+        "dragOutPopout",
+        "dragBackend",
+        "doubleClickInterval",
+        "longPressDuration",
+        "gap",
+        "defaultLength",
+        "minLength",
+        "maxLength",
+        "newPaneType",
+        "autoCloseEmpty",
+      ];
+      for (const field of allTraitFields) {
+        expect(inputs.some((item) => item.dataset.settingsField === field)).toBe(true);
+        expect(childInputs.some((item) => item.dataset.settingsField === field)).toBe(true);
+      }
+      expect(
+        childSlot
+          .querySelectorAll<FakeElement>("select")
+          .some((item) => item.dataset.settingsField === "inputPriorityShortcuts"),
+      ).toBe(true);
+      expect(
+        childSlot
+          .querySelectorAll<FakeElement>("select")
+          .some((item) => item.dataset.settingsField === "inputPriorityGestures"),
+      ).toBe(true);
+      expect(
+        childInputs.some(
+          (item) => item.dataset.settingsField === "resizeMode" && item.getAttribute("value") === "",
+        ),
+      ).toBe(true);
+      expect(slot.querySelectorAll<FakeElement>("fieldset")).toEqual([]);
+      expect(childSlot.querySelectorAll<FakeElement>("fieldset")).toEqual([]);
+      expect(slot.querySelectorAll<FakeElement>("[data-settings-section]")).toEqual([]);
+      expect(childSlot.querySelectorAll<FakeElement>("[data-settings-section]")).toEqual([]);
+      expect(slot.querySelectorAll<FakeElement>("legend")).toEqual([]);
+      const rootForm = slot.querySelector<FakeElement>("form.nl-pipe-settings-form");
+      expect(rootForm?.dataset.settingsForm).toBe("pipe");
     } finally {
       env.restore();
     }

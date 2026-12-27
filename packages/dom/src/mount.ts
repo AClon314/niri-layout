@@ -49,6 +49,7 @@ import {
   resolveSingleTabsBar,
   resolveStackItemWorld,
   resolveTitleDoubleClick,
+  parentPipeOf,
   resolveUiPreferences,
   DEFAULT_LAYOUT_OPTIONS,
   scrollPlanForNode,
@@ -195,6 +196,9 @@ interface PaneRecord {
   titleSlot: HTMLElement;
   actions: HTMLElement;
   tail: HTMLElement;
+  resizeCrosshair: HTMLElement;
+  dimWidth: HTMLElement;
+  dimHeight: HTMLElement;
   pane: Pane;
   layerChromeKey: string;
   cleanup?: (() => void) | undefined;
@@ -207,7 +211,6 @@ interface PaneRecord {
   width: number;
   height: number;
   measuredWidth: number | null;
-  tailText: string;
 }
 
 interface StackRecord {
@@ -1850,7 +1853,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const activePane = layer?.activePaneId ?? null;
     const settingsOpen = pipeSettings.isOpen(record.id);
     const singleBarRoot =
-      resolveSingleTabsBar(currentDoc) && isRootPipe(currentDoc, record.id);
+      resolveSingleTabsBar(currentDoc, record.id) && isRootPipe(currentDoc, record.id);
     if (singleBarRoot && layer) {
       syncSingleTabsBarState(singleTabsContext, record, pipe, activePane, settingsOpen);
       return;
@@ -2060,7 +2063,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   ): void {
     const axis = box.flowAxis ?? "x";
     const limit = mountOptions.maxSplitterChildren ?? 12;
-    const resizeMode = resolveResizeMode(currentDoc);
+    const resizeMode = box.resizeMode ?? resolveResizeMode(currentDoc, record.id);
     const wanted = new Map<
       NodeId,
       {
@@ -2334,12 +2337,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.el.setAttribute("aria-labelledby", labelledBy);
     }
     record.el.removeAttribute("aria-label");
-    const tailText = box.autoSize
-      ? t("dom.pane.fitSize", { height: Math.round(box.height) })
-      : t("dom.pane.dimensions", { width: Math.round(box.width), height: Math.round(box.height) });
-    if (record.tailText !== tailText) {
-      record.tail.textContent = tailText;
-      record.tailText = tailText;
+    const widthText = `${Math.round(box.width)}px`;
+    const heightText = `${Math.round(box.height)}px`;
+    if (record.dimWidth.textContent !== widthText) {
+      record.dimWidth.textContent = widthText;
+      record.resizeCrosshair.setAttribute("data-resize-width", widthText);
+    }
+    if (record.dimHeight.textContent !== heightText) {
+      record.dimHeight.textContent = heightText;
+      record.resizeCrosshair.setAttribute("data-resize-height", heightText);
     }
     const chromeKey = paneLayerChromeKey(box.id);
     if (record.pane !== pane) {
@@ -2455,7 +2461,28 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       attrs: { "data-nl-part": "pane-tail" },
     });
     header.append(title, actions, tail);
-    paneEl.append(body, header);
+    const resizeCrosshair = el("div", {
+      className: "nl-pane-resize-crosshair",
+      attrs: { "data-nl-part": "resize-crosshair", "aria-hidden": "true" },
+    });
+    const axisX = el("div", { className: "nl-resize-axis-x" });
+    const dimWidth = el("span", {
+      className: "nl-resize-dim",
+      attrs: { "data-resize-dim": "width" },
+    });
+    axisX.appendChild(dimWidth);
+    const axisY = el("div", { className: "nl-resize-axis-y" });
+    const dimHeight = el("span", {
+      className: "nl-resize-dim",
+      attrs: { "data-resize-dim": "height" },
+    });
+    axisY.appendChild(dimHeight);
+    resizeCrosshair.append(
+      axisX,
+      axisY,
+      el("span", { className: "nl-resize-crosshair-center" }),
+    );
+    paneEl.append(body, header, resizeCrosshair);
     const record: PaneRecord = {
       kind: "pane",
       id,
@@ -2468,6 +2495,9 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       titleSlot,
       actions,
       tail,
+      resizeCrosshair,
+      dimWidth,
+      dimHeight,
       pane,
       layerChromeKey: paneLayerChromeKey(id),
       cleanup: undefined,
@@ -2476,7 +2506,6 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       width: -1,
       height: -1,
       measuredWidth: null,
-      tailText: "",
       customTitle: false,
       exclusive: false,
     };
@@ -2995,7 +3024,9 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   function activateDefaultFill(nodeId: NodeId): void {
     const node = currentDoc.nodes[nodeId];
     if (!node) return;
-    const action = resolveTitleDoubleClick(currentDoc);
+    const traitPipeId =
+      node.kind === "pipe" ? node.id : (parentPipeOf(currentDoc, nodeId)?.id ?? undefined);
+    const action = resolveTitleDoubleClick(currentDoc, traitPipeId);
     const isRoot = node.kind === "pipe" && layerOfRootPipe(currentDoc, nodeId);
     if (action === "web") {
       toggleFillAction(nodeId, "web");

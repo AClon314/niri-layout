@@ -166,20 +166,65 @@ audits and research notes live in [`UX.md`](./UX.md).
   than `history.reset`.
   Resolution is cached per immutable doc in `resolvePipeTraits`; all DOM/TUI/
   geometry consumers read the resolved values, not raw pipe fields.
-- Global document fields (not inherited, never on nodes; validation rejects them on node objects and branch payloads exclude them): `resizeMode` (`"push"` is omitted on serialize; `"split"` persisted; legacy `extend`/`resize` rejected)
-  (`"push"` default | `"split"`), `titleDoubleClick` (`"niri"` | `"web"` |
-  `"screen"`), `singleTabsBar`, `doubleClickInterval` (ms, default 200),
-  `longPressDuration` (ms, default 500), `dragOutPopout` (default omitted =
-  `"auto"`; `"auto"` prefers `"pip"` on desktop with `"window"` fallback and
-  `"tab"` on mobile via `selectPopoutForEnvironment` /
-  `resolveEffectiveDragOutPopout`; `"pip" | "window" | "tab"` force a surface;
-  `"none"` is a host-only disable and DOM settings show it read-only only when
-  the current doc resolves to it), `dragBackend` (default omitted = `"auto"`;
-  `"auto" | "pointer" | "native"`; command `set-drag-backend` is a normal
-  undoable document command persisted in doc/JSON/export, `"auto"` deletes the
-  field; `resolveDragBackend`), `inputPriority` (default
-  `{ shortcuts: ["layout","pane","host"], gestures: ["layout","pane","host"] }`),
-  and optional `ui` (see below).
+- **Unified 16 inheritable `Pipe` traits (0.1.0 clean-room model)**: all
+  formerly document-global settings now live on `Pipe` alongside the earlier
+  eight traits and resolve through the same ancestor chain (`pipe → parentPipe
+  → … → layer rootPipe`; omitted inherits, explicit overrides, `null` resets to
+  the schema default). The full set is `flow`, `gap`, `stripPosition`,
+  `maxLength`, `defaultLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
+  `resizeMode` (`"push"` default | `"split"`), `titleDoubleClick` (`"niri"` default
+  | `"web"` | `"screen"`), `singleTabsBar` (default `false`),
+  `doubleClickInterval` (ms, default `200`), `longPressDuration` (ms, default
+  `500`), `dragOutPopout` (default `"auto"`: desktop prefers `"pip"` with
+  `"window"` fallback and mobile `"tab"` via `selectPopoutForEnvironment` /
+  `resolveEffectiveDragOutPopout`; `"none"` is host-only disable shown read-only
+  when resolved), `dragBackend` (default `"auto"` | `"pointer"` | `"native"`),
+  and `inputPriority` (default `{ shortcuts: ["layout","pane","host"],
+  gestures: ["layout","pane","host"] }`). `PIPE_TRAIT_KEYS`,
+  `ResolvedPipeTraits`/`PipeTraits`, `defaultPipeTraits`, `resolvePipeTraits`
+  and `resolveParentPipeTraits` cover all 16. `LayoutDoc` no longer stores any
+  of these fields; its only optional document-level field is `ui` (validation
+  rejects legacy top-level globals as unknown fields, repair drops them, branch
+  payloads reject them). `resolveResizeMode` / `resolveTitleDoubleClick` /
+  `resolveSingleTabsBar` / `resolveDoubleClickInterval` /
+  `resolveLongPressDuration` / `resolveDragOutPopout` / `resolveDragBackend` /
+  `resolveInputPriority` accept optional `pipeId?`; omitted resolves from
+  `activeRootPipeId(doc)` (walking `StackNode` root layers to active/first pipe),
+  falling back to defaults, and `resolveInputPriority` returns a fresh copy.
+  Eight convenience commands (`set-resize-mode`, `set-title-double-click`,
+  `set-single-tabs-bar`, `set-double-click-interval`, `set-long-press-duration`,
+  `set-drag-out-popout`, `set-drag-backend`, `set-input-priority`) accept
+  optional `pipeId?` (default active root pipe) and apply the same pipe trait
+  update; `set-pipe-traits` supports all 16 with `value`/`null`/`inherit:true`.
+  `createLayout(input)` accepts the old eight top-level keys only as
+  convenience defaults written onto initial layer root pipe(s) (defaults
+  omitted); they never enter `LayoutDoc`. Geometry boxes carry per-pipe
+  `resizeMode` and compute strips from per-pipe `singleTabsBar`.
+  `planBranchDetach` carries all resolved traits that differ from defaults onto
+  the carrier root (pipe branch from itself; pane branch from source parent
+  pipe) so popped-out/floating windows preserve inherited settings.
+- **Lazy/iterative & cancellable async tree engine (`core/src/tree.ts`)**:
+  `iterateLayoutTree(doc, options)` is a pull-based generator over
+  `LayoutTreeScope`:
+  `{ kind: "pipe-tabs", pipeId }` (direct children under the pipe),
+  `{ kind: "pipe-layers", pipeId }` (root pipe plus recursive descendants), and
+  `{ kind: "global-layers" }` (all layers top-to-bottom, lazy recursion into
+  root/nested `StackNode`s, `Pipe`s, `Pane`s, `StackItem`s and
+  `Pane.stackId` overlay stacks). Rows carry stable keys (`layer:` / `node:` /
+  `stack-item:`), kind, depth, parent key, layer/stack/pane ids, label,
+  structural child count, expanded state, hidden-prefix flag, closeable/
+  ungroupable/active/activePath/visible metadata; hidden `_` entities are
+  skipped unless `showHidden`, collapsed rows are never descended into,
+  `maxDepth` caps traversal and cycle guards tolerate corrupted graphs.
+  `takeTreePage(iter, pageSize)` pulls at most `pageSize` rows and peeks one
+  buffered step for `hasMore`; `collectActivePathKeys(doc, scope)` returns the
+  minimal key set leading to the active layer/pane. `searchLayoutTreeAsync(doc,
+  options)` traverses lazily with `expandAll:true` in `chunkSize` slices,
+  yields to the host between slices (`yieldToHost` defaults to a microtask),
+  matches case-insensitive substring/token queries over label/id/paneType,
+  stops immediately at `limit` or `maxVisited`, and cancels via `signal`
+  (`TreeAbortSignal`, structurally compatible with `AbortSignal`, keeping core
+  free of DOM/Node libs).
 - `LayoutDoc.ui?: UiPreferences` stores whitelisted UI preferences only:
   `theme` (`auto|day|night|warm`), `density` (`auto|compact|default|touch`),
   `dragPreview` (`label|element`), `shellEditor` (`auto|plain`), `flush`, and
@@ -194,15 +239,14 @@ audits and research notes live in [`UX.md`](./UX.md).
   reports unknown keys/non-objects/invalid values under `ui.<key>`; `repair`
   drops invalid subfields and forbids `ui` on nodes. Runtime-only state
   (shortcuts overrides, settings open state, fill/expand, presentation, demo
-  language) never enters `ui`; `dragBackend` is a document-global field, not
+  language) never enters `ui`; `dragBackend` is an inheritable Pipe trait, not
   `ui` and not runtime storage.
 - Branch payload protocol (`branch.ts`, pure data): `serializeBranch` snapshots
   a subtree as a self-contained payload
   (`format:"niri-layout/branch"`, `version:1`, `layoutVersion`, `rootKind`,
-  `rootId`, `nodes`) including pane/pipe fields and all 8 traits (including
-  `autoCloseEmpty`) but excluding layers, globals (including `dragBackend`),
-  `ui` and runtime state. `validateBranchPayload` /
-  `parseBranchPayload` reject unknown or global fields, prototype-pollution
+  `rootId`, `nodes`) including pane/pipe fields and all 16 traits but excluding layers,
+  document fields (`ui`) and runtime state. `validateBranchPayload` /
+  `parseBranchPayload` reject unknown or document fields, prototype-pollution
   keys, dangling/duplicate/cyclic/shared references, unreachable nodes and
   default byte/node/depth limits. `remapBranchIds` deterministically allocates
   collision-free `import-pane-N` / `import-pipe-N` ids in preorder for a target
@@ -553,9 +597,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   tab jump skips memory and scrolls to that tab. Runtime state lives in
   `settings-state.ts` (`PipeSettingsState`), UI helpers/snapshots in
   `settings-ui.ts`, pointer/keyboard/scroll bindings in `settings-interactions.ts`
-  (returning a cleanup), click/change handling in `settings-events.ts`,
-  fields in `settings-fields.ts`, and orchestration in `settings-panel.ts`;
-  `mount.ts` only wires the panel.
+  (returning a cleanup), click/change/input handling in `settings-events.ts`,
+  flat fields in `settings-fields.ts`, pipe-scoped layers manager in
+  `settings-layers.ts`, and orchestration in `settings-panel.ts`; shared lazy
+  pagination/async-search helpers live in `tree-view.ts` (built on core
+  `iterateLayoutTree`/`takeTreePage`/`searchLayoutTreeAsync`, exported from
+  `@niri-layout/dom`). `mount.ts` only wires the panel.
 - Settings content is never capped with `max-height`/internal scroll: the
   settings pane itself, tag tree, history list and shortcut list show their full
   natural height; only the outer settings viewport scrolls and tabs jump to
@@ -568,6 +615,19 @@ audits and research notes live in [`UX.md`](./UX.md).
   restores its relative scrollTop; tabs→scroll positions that pane at its stacked
   slot plus the relative offset; same-flow rebuilds preserve scrollTop in both
   modes. Explicit tab-chip clicks in tabs mode reset the body scrollTop to 0.
+- In-pane resize crosshair (`mount.ts`/`styles.ts`): each `.nl-pane` mounts
+  `.nl-pane-resize-crosshair` (`data-nl-part="resize-crosshair"`, hidden except
+  under `.nl-root.is-resizing` and in document/print projections) with dashed
+  centered X/Y axes, end ticks, center pip and live `<span class="nl-resize-dim"
+  data-resize-dim="width|height">` pills plus `data-resize-width`/
+  `data-resize-height` attributes updated from geometry/preview renders. Pane
+  header `.nl-pane-header-tail` no longer displays resize dimensions (kept as
+  an empty hidden API slot). Per-pipe trait resolution (`resolvePipeTraits(doc,
+  pipeId)` / optional-`pipeId` helpers) is used in pointer/mount/dnd wherever a
+  specific pipe is in scope (splitter resize mode, title double-click, drag
+  backend, drag-out popout, double-click/long-press timings, input priority
+  target, single tabs bar, settings double-click), falling back to the active
+  root pipe when no pipe applies.
 - Cross-axis trailing splitters (`crossSplitters`, `data-resize-field="crossSize"`)
   follow one uniform rule: **every visible direct child of the root pipe**
   always gets one (bottom edge for x-flow children, right edge for y-flow
@@ -691,7 +751,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   updates sync new same-realm pop-out mounts and all window layers in the main mount,
   and both backends read it per drag start. document mode disables preview/drag.
 - Demo toolbar actions with no default shortcut are not in Keys
-  (`inKeys:false`): `drag-backend` cycles the document-global preference
+  (`inKeys:false`): `drag-backend` cycles the active root pipe preference
   `auto → pointer → native → auto`, committing the normal undoable
   `set-drag-backend` command (persisted in doc/JSON/export, `auto` deletes the
   field); the toolbar button shows preference plus resolved result (e.g.
@@ -754,22 +814,40 @@ audits and research notes live in [`UX.md`](./UX.md).
   shell pane via `Alt+R`). The NO PANES hint interpolates the live `add-pane`
   binding (or the no-shortcut sentence after clearing it) and refreshes on
   `shortcuts.onChange` and locale changes.
-- Demo root settings tabs: `tabs` → `preferences` (label 偏好; native pipe/form
-  fields + host preferences injected via `renderPipePreferences` **directly
-  inside the Global fieldset** with native field styling and no separate
-  heading/note/top-divider panel) → `history` (live operation history moved out of doc panes)
-  → `keys` (shortcut manager) → `import json`. Non-root settings expose `tabs` +
-  `preferences` plus a trailing real `<button type="button">` root-settings
-  link. Global native fields include resizeMode, titleDoubleClick,
-  dragOutPopout, **dragBackend** (Auto / Pointer / Native DnD radios, default
-  Auto), inputPriority, singleTabsBar and the timing fields; host preferences
-  merge theme, density, drag preview, shell editor, flush edges and full-page
-  mode; these live in `doc.ui` through the history-neutral `set-ui-preferences`
-  command (two-option drag preview/shell editor render as radio groups;
-  theme/density/language stay selects). Inherited traits render all 8 traits:
-  `gap` is a text input with datalist suggestions (`var(--layout-gap)`, `8px`,
-  `2cqmin`, `12px`), pure numeric input stores a number and CSS tokens store a
-  string (`gapInvalid` + native validation on bad values); `autoCloseEmpty` is a
+- Settings tabs order is `tabs` → `layers` → `preferences` (label 偏好) → host
+  tabs. `tabs` and `layers` trees are lazy/paginated (`collectLazyTreePage`,
+  `data-settings-tree-more` / `data-settings-layers-more`) with cancellable
+  async search (`createAsyncTreeSearcher`, `data-settings-tree-search` /
+  `data-settings-layers-search`) and render matching rows with early-stop caps.
+  `layers` is a built-in protected (`closeable:false` pane in the
+  `ungroupable:false` `_settings` pipe) per-pipe Layers Manager scoped downwards
+  from the owning pipe (`pipe-layers` tree): `+ Stack` (`insert-stack`), stack
+  item add/remove/reorder/visible/lock/follow/opacity (`insert-stack-item`,
+  `remove-stack-item`, `move-stack-item`, `set-stack-item`), pane overlay-stack
+  attach/expand, and a clean empty state. The `tabs` tree renders pipe rows
+  with an inline SVG gear button (`.nl-icon-gear`) instead of the old `⚙`
+  glyph. `preferences` is one flat `<form class="nl-pipe-settings-form"
+  data-settings-form="pipe">` with NO fieldset/legend/section wrappers: label,
+  color and all 16 inheritable Pipe traits render on every pipe (root and
+  nested; non-root blanks inherit and reset via `{trait, inherit:true}`), and
+  root-only host preferences (`renderPipePreferences`,
+  `data-settings-preferences="host"`) append directly inside the same flat
+  form. Demo root adds `history` (live operation history moved out of doc
+  panes) → `keys` (shortcut manager) → `import json`. Non-root settings expose
+  `tabs` + `layers` + `preferences` plus a trailing real `<button type="button">`
+  root-settings link. The flat trait list includes `flow`, `gap`, `stripPosition`,
+  `maxLength`, `defaultLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
+  `resizeMode`, `titleDoubleClick`, `singleTabsBar`, `doubleClickInterval`,
+  `longPressDuration`, `dragOutPopout`, `dragBackend` (Auto / Pointer / Native
+  DnD radios) and ordered `inputPriority` selects; all emit `set-pipe-traits`
+  with the target `pipeId` and non-root blank values map to `inherit:true`.
+  Host preferences merge theme, density, drag preview, shell editor, flush
+  edges and full-page mode in `doc.ui` via the history-neutral
+  `set-ui-preferences` command (two-option drag preview/shell editor render as
+  radio groups; theme/density/language stay selects). `gap` is a text input
+  with datalist suggestions (`var(--layout-gap)`, `8px`, `2cqmin`, `12px`),
+  pure numeric input stores a number and CSS tokens store a string
+  (`gapInvalid` + native validation on bad values); `autoCloseEmpty` is a
   checkbox default-checked from the resolved trait with an inline Inherit reset
   button when a non-root pipe stores an explicit value; `newPaneType` merges the
   non-root inherit radio into the builtin row (`data-pane-type-row="builtin"`,
@@ -778,7 +856,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `layout.update` so padding/scrollPadding change in the same update. Language
   remains a host-runtime preference (`Auto` browser detection, explicit
   persistence key `niri-layout-demo/locale`) and never enters `doc.ui`.
-  `dragBackend` is a document-global field (see below), not `ui`/localStorage.
+  `dragBackend` is an inherited `Pipe` trait (see above), not `ui`/localStorage.
   The Keys panel embeds the `Mod+ modifier` row inside `#shortcuts-list` as a
   normal `.shortcut-row[data-shortcut-id="modifier"]` whose right-side trigger
   is a `<select id="modifier-preference-select" class="shortcut-key-btn
@@ -809,11 +887,26 @@ audits and research notes live in [`UX.md`](./UX.md).
   layer and detached layers with an open surface), and Fit (`fitCamera`).
   Activating a minimized window row batches `set-layer-window-state normal` +
   `focus-layer`, then reveals/focuses it; `surfaceInfo` only inspects external
-  pop-out surface records. The panel header `.layer-panel-head` moves the HUD,
-  bottom handles `[data-layer-resize="se"|"sw"]` resize it, frames clamp inside
-  the stage (margin 8, minimum 260×220, shrink for small stages) and re-clamp
-  on stage resize; the frame persists in host localStorage
+  pop-out surface records. The panel header `.layer-panel-head` uses the
+  unified pane-style title bar (`.nl-pane-header` / `.nl-pane-title` /
+  `.nl-pane-header-actions` / `.pane-close-btn`, mirroring pane header height,
+  surface, text, border, typography tokens and bottom/top/left/right rail
+  sync); `#layers` and the header carry `data-no-drag="true"` +
+  `draggable="false"` and dragging the title bar only moves the floating HUD
+  (`setFrame`), never starting layout pointer/native DnD or dropping into any
+  pipe/pane. Bottom handles `[data-layer-resize="se"|"sw"]` resize it, frames
+  clamp inside the stage (margin 8, minimum 260×220, shrink for small stages)
+  and re-clamp on stage resize; the frame persists in host localStorage
   `niri-layout-demo/layers-panel` (runtime chrome only — never doc/JSON/undo).
+  A compact `[data-layers-search]` box drives the same lazy/paginated/cancellable
+  async tree engine (`global-layers` scope via `collectLazyTreePage` /
+  `growLazyTreePage` / `createAsyncTreeSearcher`): every layer row has a lazy
+  `[data-layer-tree-toggle]` chevron that expands its root `Pipe`/`StackNode`
+  recursively through nested pipes, panes, stacks, stack items and pane overlay
+  stacks (`--layer-depth` indentation), pipe/pane rows offer Open/close (and a
+  `.nl-pipe-settings-open-pipe` SVG gear on pipes), stack/stack-item rows offer
+  eye/lock/follow/opacity/expand controls, and `hasMore` renders a
+  `[data-layers-tree-more]` Load more button that grows the page limit.
   Pointer-events row drag (no HTML5 DnD; insertion lines; auto-scroll) and
   Alt+ArrowUp/Down reorder emit single `move-layer` commands;
   Eye/Lock/Opacity/Rename/New/Duplicate/Delete/Reorder all commit core commands
@@ -834,7 +927,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   restores the prior focus. Demo mocks, built-in shell and settings
   keys/history/import/preferences use layout/ui density font tokens so
   typography follows `data-density`.
-- Copy/Export JSON produces a pure `LayoutDoc` (including `doc.ui`, global
+- Copy/Export JSON produces a pure `LayoutDoc` (including `doc.ui`, pipe trait
   `dragBackend`, window layers with `window`/`world` states and their pane
   trees) plus top-level `modifierKey` (Alt/Control/Meta always emitted) and
   `shortcuts` (full effective `Record<actionId, string[]>` including defaults,
@@ -1040,10 +1133,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   reveals the layer (batch), hidden when no minimized windows. `#layers.layers-panel`
   is likewise a `#stage` HUD outside `.nl-root` (z-index 3000, not transformed,
   document/print hidden), opened by `Alt+Shift+L` or the root settings Layers
-  button; `.layer-panel-head` drags the panel, `[data-layer-resize="se"|"sw"]`
-  resizes it, frames clamp in stage coordinates (margin 8, min 260×220, shrink
-  for small stages), and persist to host localStorage
-  `niri-layout-demo/layers-panel` (never doc/JSON/undo). Rows expose
+  button; `.layer-panel-head` (unified pane-style title bar, `data-no-drag` +
+  `draggable="false"`, drag-only HUD move) drags the panel,
+  `[data-layer-resize="se"|"sw"]` resizes it, frames clamp in stage coordinates
+  (margin 8, min 260×220, shrink for small stages), and persist to host
+  localStorage `niri-layout-demo/layers-panel` (never doc/JSON/undo); the layer
+  tree is lazy/paginated/async-searchable across every layer. Rows expose
   window/minimized/maximized badges via `LayerRowState.window/minimized/
   maximized`; duplicate deep-copies `window`; minimized-row activation first
   restores normal then focuses/reveals; `surfaceInfo` queries only external
@@ -1097,8 +1192,9 @@ audits and research notes live in [`UX.md`](./UX.md).
   min-size/cancel/projection (`modifier-canvas.test.ts`), shell layer primitives
   (`layer-primitives.test.ts`), model extensions
   (`model-extensions.test.ts`: `autoCloseEmpty` inheritance/validation/geometry/
-  branch payload, global `dragBackend` default/undo/serialization, CSS string
-  gaps + `resolveGapPx`), branch serialize/validate/remap/import
+  branch payload, inherited `dragBackend` trait default/undo/serialization,
+  CSS string gaps + `resolveGapPx`, lazy tree/pagination/search in
+  `tree.test.ts`), branch serialize/validate/remap/import
   (`branch.test.ts`), drag backend doc/resolve options, origin strict
   serialize/parse, `onExternalDrop` origin/return-true fallback copy and runtime
   switching/environment default selection (`dnd.test.ts` / `environment.test.ts`),
@@ -1109,7 +1205,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   float-dock plans (`windowLayer.test.ts`), single-layout history UI neutrality
   (`demoHistory.test.ts`), and layer-slice `ui` preservation with forced
   `fullPage:false` (`dom-surface.test.ts`). Demo unit coverage includes
-  doc-level `dragBackend` defaults/effective resolution/undo and environment
+  pipe `dragBackend` defaults/effective resolution/undo and environment
   fallback without localStorage (`dragBackend.test.ts`), shortcut manager
   `exportKeys`/`replaceAll`/`parseShortcutSettings` full-map import/export and
   storage roundtrip (`shortcuts.test.ts`), Mod+ modifier storage helpers
@@ -1167,7 +1263,7 @@ audits and research notes live in [`UX.md`](./UX.md).
 ## TUI 交互控制器与 Shell 子路径（Stage B2 / T2）
 
 - `packages/tui/src/controller.ts`：`mountTuiLayout(TuiMountOptions)` 仅依赖 core/i18n/自身渲染与纯叠层，零 DOM/Node/计时器全局（时间由 `now?: () => number` 注入）。能力分级 `capabilities.pointer: "none" | "click" | "full"`：full 支持 pane/pipe 拖拽（移动/换位/wrap/group，遵守 `Pipe.ungroupable:false`）、flow/cross splitter 拖拽（flow push 发 `resize-nodes`、split 发 `resize-pair`，cross 发 `resize-nodes [{crossSize}]`；双击 flow 切换 `100% ↔ fit`）、窗口层 strip 拖动世界坐标、`e/s/se` 缩放（最小 160×120）、`Alt+中键` 画布/联动图层移动（非联动时 `panCanvasCamera`，联动时 `planElementsMove` 批量 `set-layer-world`）；click-only 支持全部单击动作、splitter ±60px nudge 与两步 pick→drop（边缘插入/wrap、中心 group）。键盘覆盖 core `resolveLayoutKey`/`planLayoutAction`、独占输入 `Ctrl+Shift+Enter`、`resolveInputPriority` 门控、`closeable:false`/`ungroupable:false` 保护、裁切/权限/切页/帮助/设置/图层快捷键。`controls` 暴露相机（clamp/canvasBounds/fit/reveal/pan）、moveElements、moveLinkedLayers、fillMode（runtime 预览不改文档）、主题/密度/i18n/独占/修饰键/showHidden/pick/toast；`overlays` 暴露设置/图层/帮助开关与状态快照。
-- `packages/tui/src/overlays/`：`chrome.ts`（窗口 Dock `[ ❐ name ]`、空布局提示、toast）、`help.ts`（i18n 帮助模态与快捷键列表，键盘/滚轮滚动）、`settings.ts`（`SettingsOverlayState`；tabs/preferences/history/keys/import 五页，root Global 字段 + 8 项可继承 pipe traits 循环/编辑/重置继承 + 宿主 preferences 循环 + history jump + shortcut 捕获重绑/过滤/重置 + import JSON 预览/编辑/应用；键盘与 overlay hit 指针）、`layers.ts`（`LayersOverlayState`；自上而下图层树、StackNode 递归展开/折叠、每行显隐/锁/跟随/联动/透明度与窗口徽标、底部新建/复制/删除/上下移/分组/解组/适应/显示隐藏/同步隐藏、inline rename、最小化窗口行激活恢复 normal + focus + reveal）。
+- `packages/tui/src/overlays/`：`chrome.ts`（窗口 Dock `[ ❐ name ]`、空布局提示、toast）、`help.ts`（i18n 帮助模态与快捷键列表，键盘/滚轮滚动）、`settings.ts`（`SettingsOverlayState`；tabs/preferences/history/keys/import 五页，preferences 为单一扁平 16 项可继承 pipe traits 列表（无 Global/hdr-traits 分区标题）+ 宿主 preferences 循环 + history jump + shortcut 捕获重绑/过滤/重置 + import JSON 预览/编辑/应用；键盘与 overlay hit 指针）、`layers.ts`（`LayersOverlayState`；自上而下图层树、StackNode 递归展开/折叠、每行显隐/锁/跟随/联动/透明度与窗口徽标、底部新建/复制/删除/上下移/分组/解组/适应/显示隐藏/同步隐藏、inline rename、最小化窗口行激活恢复 normal + focus + reveal）。
 - `packages/tui/src/shell/index.ts`（`@niri-layout/tui/shell`）：基于 `@niri-layout/shell` 的 `createShellSession`/`searchLauncherItems`/`getShellCompletions`/`entriesToText`；launcher 模式实时模糊搜索动作/窗格类型/文档 pane/pipe/layer 并 Enter/点击执行；repl 模式行编辑、历史、Tab 补全弹窗（键盘/点击接受）、Enter 智能运行 / Ctrl+Enter 强制运行、Ctrl+K 清空、滚轮/PageUp/PageDown 输出滚动；`Ctrl+Space`/模式 tab 切换；`renderPaneLines` 直接挂 shell pane，`renderOverlay` 绘制居中 rofi/krunner 风格弹层与完成弹窗；主入口 `@niri-layout/tui` 不 import 该子路径。
 - `packages/demo/src/tui/`：共享宿主无关 demo `createTuiDemo`（chat-like mock panes、scenario/theme/density/locale、Settings/Layers/Help/Launcher、交互 JS shell、点击模式 pick→drop、导出/导入、快捷键与修饰键 runtime 状态），供 `bun run tui`（`cli.ts`，唯一接触 TTY/process 的模块）与 Fresh 插件复用。
 

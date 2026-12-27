@@ -11,6 +11,7 @@ import {
   findNodePosition,
   parseBranchPayload,
   planBranchImport,
+  resolveDragBackend,
   serializeBranch,
   type LayoutDoc,
   type NodeId,
@@ -322,12 +323,22 @@ export function createNativeDragBackend(deps: NativeDragBackendDeps): NativeDrag
     return host.getDoc();
   }
 
+  function nativeSourceAllowed(info: DragSourceInfo): boolean {
+    return resolveDragBackend(sourceDoc(), info.sourcePipeId) !== "pointer";
+  }
+
   function resolveSource(target: Element): DragSourceInfo | null {
     if (!deps.dragEnabled) return null;
     if (deps.isInputExclusive()) return null;
     if (isExcludedSource(target)) return null;
     if (gesturesYieldToPane(target, sourceDoc())) return null;
     if (target.closest(".nl-pipe-settings, .nl-settings-panel")) return null;
+    const result = resolveSourceInfo(target);
+    if (!result || !nativeSourceAllowed(result)) return null;
+    return result;
+  }
+
+  function resolveSourceInfo(target: Element): DragSourceInfo | null {
 
     const labelEl = target.closest<HTMLElement>(".nl-pipe-strip-label");
     if (labelEl) {

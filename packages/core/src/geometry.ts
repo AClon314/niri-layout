@@ -38,8 +38,6 @@ import {
   pathOf,
   resolveLayerFollow,
   resolvePipeTraits,
-  resolveResizeMode,
-  resolveSingleTabsBar,
   resolveStackItemFollow,
   resolveStackItemOpacity,
   resolveStackItemPointerEvents,
@@ -251,7 +249,7 @@ export interface NodeBox {
   flowMode?: "scroll" | "tabs";
   /** Pipe: resolved inherited auto-close-empty pop-out policy. */
   autoCloseEmpty?: boolean;
-  /** Pipe: global splitter resize mode. */
+  /** Pipe: resolved inherited splitter resize mode. */
   resizeMode?: ResizeMode;
   /** Pipe: resolved effective gap between its children in px. */
   gap?: number;
@@ -615,7 +613,7 @@ function layoutHiddenNode(input: {
     hidden: true,
     flowMode: traits.flow,
     autoCloseEmpty: traits.autoCloseEmpty,
-    resizeMode: resolveResizeMode(doc),
+    resizeMode: traits.resizeMode,
     gap: resolveGapPx(traits.gap, options, 0),
     maxLength: traits.maxLength,
     defaultLength: traits.defaultLength,
@@ -734,7 +732,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   const traits = resolvePipeTraits(doc, pipe.id);
   const stripPosition = traits.stripPosition;
   const hasStrip =
-    pipeHasStrip(pipe, input.isRoot, resolveSingleTabsBar(doc)) ||
+    pipeHasStrip(pipe, input.isRoot, traits.singleTabsBar) ||
     (input.isRoot && input.forceStrip === true);
   const { inner, stripRect, stripWidth, stripHeight } = pipeStripGeometry(
     box,
@@ -781,7 +779,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       inner,
       flowMode: traits.flow,
       autoCloseEmpty: traits.autoCloseEmpty,
-      resizeMode: resolveResizeMode(doc),
+      resizeMode: traits.resizeMode,
       gap,
       maxLength: traits.maxLength,
       defaultLength: traits.defaultLength,
@@ -975,7 +973,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     inner,
     flowMode: traits.flow,
     autoCloseEmpty: traits.autoCloseEmpty,
-    resizeMode: resolveResizeMode(doc),
+    resizeMode: traits.resizeMode,
     gap,
     maxLength: traits.maxLength,
     defaultLength: traits.defaultLength,
@@ -1417,7 +1415,7 @@ function pipeIntrinsic(
   const ownerLayer = doc.layers.find((layer) => layer.rootId === pipe.id);
   const isRoot = Boolean(ownerLayer);
   const hasStrip =
-    pipeHasStrip(pipe, isRoot, resolveSingleTabsBar(doc)) ||
+    pipeHasStrip(pipe, isRoot, traits.singleTabsBar) ||
     (isRoot && Boolean(ownerLayer?.window));
   if (
     hasStrip &&
@@ -1490,11 +1488,12 @@ export function planPipeExpandOverrides(
     );
     return { width: inner.width, height: inner.height };
   };
+  const rootTraits = resolvePipeTraits(doc, root.id);
   const rootRecord: BoxRecord = {
     box: rootBox,
-    side: resolvePipeTraits(doc, root.id).stripPosition,
+    side: rootTraits.stripPosition,
     hasStrip:
-      pipeHasStrip(root, true, resolveSingleTabsBar(doc)) ||
+      pipeHasStrip(root, true, rootTraits.singleTabsBar) ||
       Boolean(rootLayer?.window),
   };
   // Walk root → target, forcing each path child to fill its parent's inner flow.
@@ -1515,10 +1514,11 @@ export function planPipeExpandOverrides(
     const child = doc.nodes[childId];
     if (!child) return {};
     if (child.kind === "pipe") {
+      const childTraits = resolvePipeTraits(doc, child.id);
       const record: BoxRecord = {
         box: childBox,
-        side: resolvePipeTraits(doc, child.id).stripPosition,
-        hasStrip: pipeHasStrip(child, false, resolveSingleTabsBar(doc)),
+        side: childTraits.stripPosition,
+        hasStrip: pipeHasStrip(child, false, childTraits.singleTabsBar),
       };
       boxes.set(childId, record);
       parent = child;
@@ -1547,12 +1547,13 @@ export function planPipeExpandOverrides(
           current.pipe.flowAxis === "x"
             ? { width: extent, height: inner.height }
             : { width: inner.width, height: extent };
+        const childTraits = resolvePipeTraits(doc, child.id);
         stack.push({
           pipe: child,
           record: {
             box: childBox,
-            side: resolvePipeTraits(doc, child.id).stripPosition,
-            hasStrip: pipeHasStrip(child, false, resolveSingleTabsBar(doc)),
+            side: childTraits.stripPosition,
+            hasStrip: pipeHasStrip(child, false, childTraits.singleTabsBar),
           },
           seen: new Set([...current.seen, childId]),
         });

@@ -6,6 +6,7 @@ import {
   resolveDragBackend,
   validateCommand,
   type LayoutCommand,
+  type Pipe,
 } from "@niri-layout/core";
 import {
   resolveEffectiveDragBackend,
@@ -43,6 +44,9 @@ const ANDROID_FIREFOX: DragBackendEnvironmentSource = {
   platform: "Linux armv8l",
   maxTouchPoints: 5,
 };
+
+const rootPipeOf = (doc: { layers: readonly { rootId: string }[]; nodes: Record<string, unknown> }): Pipe =>
+  doc.nodes[doc.layers[0]!.rootId] as Pipe;
 
 const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
@@ -118,7 +122,7 @@ describe("demo drag backend pure helpers", () => {
         },
       ],
     });
-    expect(base.dragBackend).toBeUndefined();
+    expect(rootPipeOf(base).dragBackend).toBeUndefined();
     expect(resolveDragBackend(base)).toBe("auto");
     expect(isDocDragBackend("auto")).toBe(true);
     expect(isDocDragBackend("pointer")).toBe(true);
@@ -129,12 +133,12 @@ describe("demo drag backend pure helpers", () => {
       "set-drag-backend",
     );
     const pointer = applyCommand(base, { type: "set-drag-backend", mode: "pointer" });
-    expect(pointer.dragBackend).toBe("pointer");
+    expect(rootPipeOf(pointer).dragBackend).toBe("pointer");
     expect(resolveDragBackend(pointer)).toBe("pointer");
     const native = applyCommand(pointer, { type: "set-drag-backend", mode: "native" });
-    expect(native.dragBackend).toBe("native");
+    expect(rootPipeOf(native).dragBackend).toBe("native");
     const auto = applyCommand(native, { type: "set-drag-backend", mode: "auto" });
-    expect(auto.dragBackend).toBeUndefined();
+    expect(rootPipeOf(auto).dragBackend).toBeUndefined();
     expect(resolveDragBackend(auto)).toBe("auto");
     // Same preference is a no-op (same document reference).
     expect(applyCommand(pointer, { type: "set-drag-backend", mode: "pointer" })).toBe(pointer);
@@ -183,12 +187,12 @@ describe("demo drag backend pure helpers", () => {
     const command: LayoutCommand = { type: "set-drag-backend", mode: "pointer" };
     expect(history.apply(command, "drag-backend · pointer")).toBe(true);
     expect(history.entries).toHaveLength(1);
-    expect(history.doc.dragBackend).toBe("pointer");
+    expect(rootPipeOf(history.doc).dragBackend).toBe("pointer");
     expect(history.undo()).toBe(true);
-    expect(history.doc.dragBackend).toBeUndefined();
+    expect(rootPipeOf(history.doc).dragBackend).toBeUndefined();
     expect(history.redo()).toBe(true);
-    expect(history.doc.dragBackend).toBe("pointer");
+    expect(rootPipeOf(history.doc).dragBackend).toBe("pointer");
     expect(history.apply({ type: "set-drag-backend", mode: "auto" })).toBe(true);
-    expect(history.doc.dragBackend).toBeUndefined();
+    expect(rootPipeOf(history.doc).dragBackend).toBeUndefined();
   });
 });

@@ -109,8 +109,9 @@ test("seed renders layers, nested pipes, group strips and the status counts", as
   expect(await page.locator(OVERLAY).evaluate((node) => node.hasAttribute("inert"))).toBe(true);
   expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
 
-  // Doc-level counts: 13 workbench + 2 overlay panes, 8 + 1 overlay root pipes.
-  await expect(page.locator("#status-panes")).toHaveText("23");
+  // Doc-level counts: 13 workbench + 2 overlay + 9 meta panes (settings
+  // includes the pipe-scoped layers tab), 8 + 1 overlay root pipes.
+  await expect(page.locator("#status-panes")).toHaveText("24");
   await expect(page.locator("#status-pipes")).toHaveText("13");
   await expect(page.locator("#status-layers")).toHaveText("6");
   await expect(page.locator("#status-active")).toContainText("workbench");
@@ -169,7 +170,7 @@ test("group strip: chip focuses a child without hiding siblings, + inserts into 
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-tab'),
   ).toHaveCount(3);
   await expect(page.locator("#status-command")).toContainText("insert-pane");
-  await expect(page.locator("#status-panes")).toHaveText("24");
+  await expect(page.locator("#status-panes")).toHaveText("25");
 });
 
 test("keyboard: Alt focus, Alt+Shift move into the next pipe and Alt+=/Minus resize", async ({ page }) => {

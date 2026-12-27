@@ -281,7 +281,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("pointer");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
   expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
   expect(await page.evaluate(() => window.__niriDemo.serialize())).not.toContain("dragBackend");
   expect(await page.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
@@ -296,13 +296,13 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
   await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
   await expect(page.locator("#chip")).toContainText("Drag engine: Pointer");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("pointer");
-  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).dragBackend)).toBe(
+  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).nodes.root.dragBackend)).toBe(
     "pointer",
   );
-  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).dragBackend)).toBe(
+  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).nodes.root.dragBackend)).toBe(
     "pointer",
   );
   expect(
@@ -317,11 +317,11 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await page.locator('#actions button[data-action="undo"]').click();
   await expect(button).toHaveText("Drag: Auto (Pointer)");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
   expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
   await page.locator('#actions button[data-action="redo"]').click();
   await expect(button).toHaveText("Drag: Pointer");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
 
   // pointer → native
   await button.click();
@@ -332,12 +332,12 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
   await expect(page.locator("#status-command")).toContainText("drag-backend · native");
   await expect(page.locator("#chip")).toContainText("Drag engine: Native DnD");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("native");
-  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).dragBackend)).toBe(
+  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).nodes.root.dragBackend)).toBe(
     "native",
   );
-  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).dragBackend)).toBe(
+  expect(await page.evaluate(() => JSON.parse(window.__niriDemo.serialize()).nodes.root.dragBackend)).toBe(
     "native",
   );
 
@@ -354,7 +354,8 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await page.locator("#locale-select").selectOption("en_US");
   await expect(button).toHaveText("Drag: Native DnD");
 
-  // Pop-out pages receive dragBackend through the doc snapshot and follow updates.
+  // Pop-out carriers copy resolved branch traits (dragBackend: native) onto
+  // their carrier root, so clearing the main root trait leaves the popup native.
   await setPopoutMode(page, "window");
   const [popup] = await Promise.all([
     context.waitForEvent("page"),
@@ -368,8 +369,8 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await button.click(); // native → auto (Android auto resolves pointer)
   await expect(button).toHaveText("Drag: Auto (Pointer)");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-  await expect(popup.locator(".nl-root")).toHaveAttribute("data-drag-backend", "pointer");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+  await expect(popup.locator(".nl-root")).toHaveAttribute("data-drag-backend", "native");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
   expect(await popup.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   await popup.close();
   await expect(
@@ -383,7 +384,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(button).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
   await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
   expect(await page.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   await expect(page.locator(".nl-pane-header").first()).not.toHaveAttribute("draggable", "true");
   await dismissChip(page);
@@ -794,8 +795,8 @@ test("synthetic native drop across two windows copies a nested branch with trait
   await expect(
     targetPage.locator('#actions button[data-action="drag-backend"]'),
   ).toHaveText("Drag: Native DnD");
-  expect(await targetPage.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
+  expect(await targetPage.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
   expect(await targetPage.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
 
   // Give the source pipe branch explicit inherited traits and a custom title.
@@ -1030,16 +1031,17 @@ test("dragBackend stays an independent doc field per tab and syncs popout and wi
   await switchToNative(page);
   await expect(mainButton).toHaveText("Drag: Native DnD");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-  expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
+  expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
   await expect(secondButton).toHaveText("Drag: Auto (Pointer)");
   await expect(second.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-  expect(await second.evaluate(() => window.__niriDemo.doc().dragBackend)).toBeUndefined();
+  expect(await second.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
   expect(await second.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   await page.waitForTimeout(260);
   expect(await page.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   expect(await second.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
 
-  // Pop-out pages follow the owning doc snapshot as dragBackend changes.
+  // Pop-out carriers keep their copied resolved dragBackend trait even after
+  // the main root clears back to auto.
   await setPopoutMode(page, "window");
   const [popup] = await Promise.all([
     context.waitForEvent("page"),
@@ -1049,7 +1051,7 @@ test("dragBackend stays an independent doc field per tab and syncs popout and wi
   await expect(popup.locator(".nl-root")).toHaveAttribute("data-drag-backend", "native");
   await mainButton.click(); // native → auto (Android auto resolves pointer)
   await expect(mainButton).toHaveText("Drag: Auto (Pointer)");
-  await expect(popup.locator(".nl-root")).toHaveAttribute("data-drag-backend", "pointer");
+  await expect(popup.locator(".nl-root")).toHaveAttribute("data-drag-backend", "native");
   await popup.close();
   await expect(page.locator('.nl-layer[data-layer-id="workbench"] .nl-pane[data-pane-id="graph"]')).toBeVisible();
 

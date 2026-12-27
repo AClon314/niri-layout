@@ -353,11 +353,11 @@ describe("branch payload validation", () => {
 
     const globalPane = rawBranch();
     globalPane.nodes.a.resizeMode = "split";
-    expectInvalid(globalPane, /global document property/);
+    expectInvalid(globalPane, /pipe trait/);
 
     const uiPane = rawBranch();
     uiPane.nodes.a.ui = { theme: "day" };
-    expectInvalid(uiPane, /global document property/);
+    expectInvalid(uiPane, /document property/);
 
     const layerPipe = rawBranch();
     layerPipe.nodes.col.visible = false;

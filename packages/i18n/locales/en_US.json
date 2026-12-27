@@ -115,7 +115,9 @@
         "expandGroupAria": "Expand {title}",
         "collapseGroupAria": "Collapse {title}",
         "openPipeSettingsAria": "Open settings for {title}",
-        "openPipeSettingsTitle": "Settings: {title}"
+        "openPipeSettingsTitle": "Settings: {title}",
+        "badgeItem": "item",
+        "badgeLayer": "layer"
       },
       "footer": {
         "selectAllAria": "Select all",
@@ -128,7 +130,8 @@
       },
       "tabs": {
         "list": "tabs",
-        "fields": "preferences"
+        "fields": "preferences",
+        "layers": "layers"
       },
       "resetAll": "Reset all",
       "resetAllAria": "Reset to the default layout",
@@ -240,7 +243,47 @@
         "autoWith": "Auto ({value})"
       },
       "rootLinkAria": "Go to root settings",
-      "treeAriaLabel": "Tabs and groups"
+      "treeAriaLabel": "Tabs and groups",
+      "tree": {
+        "searchPlaceholder": "Search tabs…",
+        "searchAria": "Search tabs and groups",
+        "searching": "Searching…",
+        "noMatches": "No matches",
+        "resultCount": "{count} matches",
+        "searchTruncated": "{count} matches (truncated)",
+        "loadMore": "Load more"
+      },
+      "layers": {
+        "searchPlaceholder": "Search stacks and panes…",
+        "searchAria": "Search stacks and panes in this group",
+        "showHidden": "Show hidden (_)",
+        "showHiddenAria": "Show _-prefixed hidden stacks and items",
+        "addStack": "+ Stack",
+        "addStackTitle": "Add a stack inside this group",
+        "empty": "No stacks in this group yet. Click \"+ Stack\" to add one.",
+        "newStackLabel": "Stack",
+        "overlayStackLabel": "Overlay stack",
+        "newItemTitle": "Overlay pane",
+        "treeAriaLabel": "Stacks and panes in this group",
+        "actions": {
+          "addItem": "Add item to {title}",
+          "removeStack": "Remove stack {title}",
+          "hide": "Hide {title}",
+          "show": "Show {title}",
+          "lock": "Lock {title}",
+          "unlock": "Unlock {title}",
+          "follow": "Pin {title} in place",
+          "unfollow": "Follow {title} with container",
+          "opacity": "Opacity of {title}",
+          "opacityDown": "Decrease opacity of {title}",
+          "opacityUp": "Increase opacity of {title}",
+          "moveUp": "Move {title} up",
+          "moveDown": "Move {title} down",
+          "removeItem": "Remove {title}",
+          "expandOverlay": "Expand overlay stack of {title}",
+          "attachOverlay": "Attach overlay stack to {title}"
+        }
+      }
     },
     "drop": {
       "hoist": "Move into {pipe}",
@@ -744,9 +787,11 @@
       }
     },
     "layers": {
-      "title": "Layers",
-      "ariaLabel": "Layers panel",
-      "listAria": "Layers (top to bottom)",
+      "title": "Global Layers",
+      "ariaLabel": "Global layer manager",
+      "listAria": "Global layers (top to bottom)",
+      "searchPlaceholder": "Search layers, pipes and panes…",
+      "searchAria": "Search layers and layout tree",
       "close": "Close layers panel",
       "rename": "Rename layer",
       "propertiesAria": "Layer properties",

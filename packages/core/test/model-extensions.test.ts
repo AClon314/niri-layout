@@ -249,73 +249,97 @@ describe("autoCloseEmpty inherited pipe trait", () => {
   });
 });
 
-describe("global dragBackend document property", () => {
-  test("defaults to auto, omits auto on create/serialize, and persists pointer/native", () => {
+describe("inherited dragBackend pipe trait", () => {
+  const rootOf = (doc: LayoutDoc): Pipe => doc.nodes[doc.layers[0]!.rootId] as Pipe;
+
+  test("defaults to auto, inherits/overrides/resets and persists on pipe nodes", () => {
     const base = createLayout();
-    expect(base.dragBackend).toBeUndefined();
+    expect(defaultPipeTraits().dragBackend).toBe("auto");
     expect(resolveDragBackend(base)).toBe("auto");
-    expect(createLayout({ dragBackend: "auto" }).dragBackend).toBeUndefined();
+    expect(rootOf(createLayout({ dragBackend: "auto" }))).not.toHaveProperty("dragBackend");
 
     const pointer = createLayout({ dragBackend: "pointer" });
-    expect(pointer.dragBackend).toBe("pointer");
+    expect(rootOf(pointer).dragBackend).toBe("pointer");
     expect(resolveDragBackend(pointer)).toBe("pointer");
     expect(serialize(pointer)).toContain('"dragBackend":"pointer"');
-    expect(clone(pointer).dragBackend).toBe("pointer");
-    expect(deserialize(serialize(pointer)).doc.dragBackend).toBe("pointer");
-    expect(repair(pointer).dragBackend).toBe("pointer");
+    expect(rootOf(clone(pointer)).dragBackend).toBe("pointer");
+    expect(rootOf(deserialize(serialize(pointer)).doc).dragBackend).toBe("pointer");
+    expect(rootOf(repair(pointer)).dragBackend).toBe("pointer");
 
     const native = createLayout({ dragBackend: "native" });
     expect(resolveDragBackend(native)).toBe("native");
 
-    const autoOnly = { ...pointer, dragBackend: "auto" } as LayoutDoc;
-    expect(validate(autoOnly).ok).toBe(true);
-    expect(serialize(autoOnly)).not.toContain("dragBackend");
-    expect(repair(autoOnly).dragBackend).toBeUndefined();
+    const inheritedDoc = createLayout({
+      layers: [{
+        id: "L",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          dragBackend: "pointer",
+          children: [
+            { kind: "pipe", id: "child", flowAxis: "y", children: [] },
+            { kind: "pipe", id: "reset", flowAxis: "y", dragBackend: null, children: [] },
+          ],
+        },
+      }],
+    });
+    expect(resolveDragBackend(inheritedDoc, "child")).toBe("pointer");
+    expect(resolveDragBackend(inheritedDoc, "reset")).toBe("auto");
+    expect((inheritedDoc.nodes.reset as Pipe).dragBackend).toBeNull();
   });
 
-  test("is forbidden on nodes and invalid values are rejected/repaired", () => {
+  test("invalid values are rejected/repaired and top-level doc field is unknown", () => {
     const doc = createLayout() as LayoutDoc;
-    const nodes = {
-      ...doc.nodes,
-      root: { ...doc.nodes[doc.layers[0]!.rootId]!, dragBackend: "pointer" } as unknown as Pipe,
+    const rootId = doc.layers[0]!.rootId;
+    const raw = JSON.parse(serialize(doc)) as {
+      nodes: Record<string, Record<string, unknown>>;
+      dragBackend?: unknown;
     };
-    const errors = validate({ ...doc, nodes }).errors;
-    expect(errors).toContain("nodes.root.dragBackend: dragBackend is a global document property");
-    expect((repair({ ...doc, nodes }).nodes.root as Pipe)).not.toHaveProperty(
-      "dragBackend",
-    );
+    raw.dragBackend = "pointer";
+    expect(validate(raw).errors).toContain("dragBackend: unknown field");
+    expect((repair(raw) as unknown as { dragBackend?: unknown }).dragBackend).toBeUndefined();
 
-    const bad = { ...doc, dragBackend: "touch" };
-    expect(validate(bad).errors).toContain(
-      'dragBackend: expected "auto" | "pointer" | "native"',
+    raw.nodes[rootId]!.dragBackend = "touch";
+    expect(validate(raw).errors).toContain(
+      `nodes.${rootId}.dragBackend: expected "auto" | "pointer" | "native" | null`,
     );
-    expect(repair(bad).dragBackend).toBeUndefined();
+    expect((repair(raw).nodes[rootId] as Pipe).dragBackend).toBeUndefined();
 
-    const payload = serializeBranch(doc, doc.layers[0]!.rootId)! as unknown as {
+    const payload = serializeBranch(doc, rootId)! as unknown as {
       nodes: Record<string, Record<string, unknown>>;
     };
-    payload.nodes[doc.layers[0]!.rootId]!.dragBackend = "pointer";
+    payload.nodes[rootId]!.dragBackend = "touch";
     expect(validateBranchPayload(payload).ok).toBe(false);
+    payload.nodes[rootId]!.dragBackend = "pointer";
+    expect(validateBranchPayload(payload).ok).toBe(true);
   });
 
   test("set-drag-backend command validates, applies, resets to omitted auto and is undoable", () => {
     const base = createLayout();
+    const rootId = base.layers[0]!.rootId;
     expect(
       validateCommand(base, { type: "set-drag-backend", mode: "touch" as never }),
     ).toBe('set-drag-backend: mode must be "auto" | "pointer" | "native"');
     const pointer = applyCommand(base, { type: "set-drag-backend", mode: "pointer" });
-    expect(pointer.dragBackend).toBe("pointer");
+    expect((pointer.nodes[rootId] as Pipe).dragBackend).toBe("pointer");
     expect(describeCommand({ type: "set-drag-backend", mode: "pointer" })).toBe(
       "set-drag-backend pointer",
     );
     expect(applyCommand(pointer, { type: "set-drag-backend", mode: "pointer" })).toBe(pointer);
     const native = applyCommand(pointer, { type: "set-drag-backend", mode: "native" });
-    expect(native.dragBackend).toBe("native");
+    expect((native.nodes[rootId] as Pipe).dragBackend).toBe("native");
     const auto = applyCommand(native, { type: "set-drag-backend", mode: "auto" });
-    expect(auto.dragBackend).toBeUndefined();
+    expect((auto.nodes[rootId] as Pipe).dragBackend).toBeUndefined();
     expect(applyCommand(auto, { type: "set-drag-backend", mode: "auto" })).toBe(auto);
     // Explicitly stored "auto" is cleared by an auto command.
-    const explicitAuto = { ...native, dragBackend: "auto" } as LayoutDoc;
+    const explicitAuto = {
+      ...native,
+      nodes: {
+        ...native.nodes,
+        [rootId]: { ...(native.nodes[rootId] as Pipe), dragBackend: "auto" } as Pipe,
+      },
+    } as LayoutDoc;
     expect(
       applyCommand(explicitAuto, { type: "set-drag-backend", mode: "auto" }),
     ).not.toHaveProperty("dragBackend");
@@ -323,11 +347,11 @@ describe("global dragBackend document property", () => {
     expect(isHistoryNeutralCommand({ type: "set-drag-backend", mode: "pointer" })).toBe(false);
     const history = createHistory(base);
     expect(history.apply({ type: "set-drag-backend", mode: "native" })).toBe(true);
-    expect(history.doc.dragBackend).toBe("native");
+    expect((history.doc.nodes[rootId] as Pipe).dragBackend).toBe("native");
     expect(history.undo()).toBe(true);
-    expect(history.doc.dragBackend).toBeUndefined();
+    expect((history.doc.nodes[rootId] as Pipe).dragBackend).toBeUndefined();
     expect(history.redo()).toBe(true);
-    expect(history.doc.dragBackend).toBe("native");
+    expect((history.doc.nodes[rootId] as Pipe).dragBackend).toBe("native");
   });
 });
 

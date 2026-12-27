@@ -118,6 +118,19 @@ export {
   type SettingsPipeModel,
 } from "./settings-ui.ts";
 export {
+  DEFAULT_TREE_PAGE_SIZE,
+  collectLazyTreePage,
+  createAsyncTreeSearcher,
+  createLazyTreeState,
+  growLazyTreePage,
+  type AsyncTreeSearchResult,
+  type AsyncTreeSearcher,
+  type AsyncTreeSearcherOptions,
+  type CollectLazyTreePageOptions,
+  type LazyTreePageResult,
+  type LazyTreeState,
+} from "./tree-view.ts";
+export {
   NATIVE_DRAG_KIND_MIME,
   NATIVE_DRAG_MIME,
   NATIVE_DRAG_ORIGIN_MIME,

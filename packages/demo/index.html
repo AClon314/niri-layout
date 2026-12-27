@@ -27,7 +27,56 @@
 
         <div id="window-dock" class="window-dock" hidden></div>
 
-        <div id="layers" class="layers-panel" data-layers-panel="true" hidden aria-label="Layers">
+        <div
+          id="layers"
+          class="layers-panel"
+          data-layers-panel="true"
+          data-no-drag="true"
+          draggable="false"
+          hidden
+          aria-label="Layers"
+        >
+          <header
+            class="layer-panel-head nl-pane-header"
+            data-layer-panel-handle="true"
+            data-no-drag="true"
+            draggable="false"
+          >
+            <div class="nl-pane-title layer-title-wrap">
+              <span class="layer-title-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path
+                    d="M12 3 3 8l9 5 9-5-9-5Z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="m3 12 9 5 9-5M3 16l9 5 9-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linejoin="round"
+                    opacity="0.75"
+                  />
+                </svg>
+              </span>
+              <h2 class="nl-pane-title-text layer-title">Global Layers</h2>
+              <span class="layer-count">0</span>
+            </div>
+            <div class="nl-pane-header-actions layer-head-actions">
+              <button
+                type="button"
+                class="pane-close-btn layer-close"
+                data-panel-action="close"
+                data-layer-action="close"
+                aria-label="Close layers panel"
+              >
+                ×
+              </button>
+            </div>
+          </header>
           <div id="layer-list" class="layer-list" role="list" aria-label="Layers"></div>
         </div>
 

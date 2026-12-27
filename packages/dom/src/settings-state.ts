@@ -1,4 +1,9 @@
 import type { NodeId } from "@niri-layout/core";
+import {
+  createLazyTreeState,
+  type AsyncTreeSearchResult,
+  type LazyTreeState,
+} from "./tree-view.ts";
 
 /** Scroll positions remembered while a pipe's settings panel is closed/rebuilt. */
 export interface SettingsScrollSnapshot {
@@ -34,6 +39,17 @@ export class PipeSettingsState {
   readonly detectorState = new Map<string, SettingsDetectorState>();
   readonly scrollMemory = new Map<NodeId, SettingsScrollSnapshot>();
   readonly skipScrollMemory = new Set<NodeId>();
+  /** Lazy tabs-tree state per pipe (expanded ids, page limit, query). */
+  readonly tabsTrees = new Map<NodeId, LazyTreeState>();
+  /** Lazy pipe-scoped layers-tree state per pipe. */
+  readonly layersTrees = new Map<NodeId, LazyTreeState>();
+  /** Pipes whose scoped layers tree shows `_`-prefixed hidden entities. */
+  readonly layersShowHidden = new Set<NodeId>();
+  /** Latest async tree search status, keyed by `${kind}:${pipeId}`. */
+  readonly treeSearch = new Map<
+    string,
+    { query: string; pending: boolean; result: AsyncTreeSearchResult | null }
+  >();
 
   private suppressClick = false;
 
@@ -46,6 +62,12 @@ export class PipeSettingsState {
   toggleTreeCollapsed(groupId: NodeId): void {
     if (this.treeCollapsed.has(groupId)) this.treeCollapsed.delete(groupId);
     else this.treeCollapsed.add(groupId);
+  }
+
+  /** Toggle one key in a lazy tree's expanded set. */
+  toggleTreeExpanded(tree: LazyTreeState, key: string): void {
+    if (tree.expandedIds.has(key)) tree.expandedIds.delete(key);
+    else tree.expandedIds.add(key);
   }
 
   collapsedTree(): string[] {
@@ -78,10 +100,49 @@ export class PipeSettingsState {
     return true;
   }
 
+  tabsTreeFor(pipeId: NodeId): LazyTreeState {
+    let tree = this.tabsTrees.get(pipeId);
+    if (!tree) {
+      tree = createLazyTreeState();
+      this.tabsTrees.set(pipeId, tree);
+    }
+    return tree;
+  }
+
+  layersTreeFor(pipeId: NodeId): LazyTreeState {
+    let tree = this.layersTrees.get(pipeId);
+    if (!tree) {
+      tree = createLazyTreeState();
+      this.layersTrees.set(pipeId, tree);
+    }
+    return tree;
+  }
+
+  layersShowsHidden(pipeId: NodeId): boolean {
+    return this.layersShowHidden.has(pipeId);
+  }
+
+  setLayersShowHidden(pipeId: NodeId, show: boolean): void {
+    if (show) this.layersShowHidden.add(pipeId);
+    else this.layersShowHidden.delete(pipeId);
+  }
+
+  treeSearchFor(key: string): { query: string; pending: boolean; result: AsyncTreeSearchResult | null } {
+    return this.treeSearch.get(key) ?? { query: "", pending: false, result: null };
+  }
+
+  resetSearch(key: string): void {
+    this.treeSearch.delete(key);
+  }
+
   resetForDestroy(): void {
     this.activePipeId = null;
     this.selection.clear();
     this.activeTab.clear();
     this.paneWidths.clear();
+    this.tabsTrees.clear();
+    this.layersTrees.clear();
+    this.layersShowHidden.clear();
+    this.treeSearch.clear();
   }
 }

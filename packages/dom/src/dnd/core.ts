@@ -15,6 +15,7 @@ import {
   findNodePosition,
   isAncestor,
   isRootPipe,
+  parentPipeOf,
   resolveInputPriority,
   resolvePipeUngroupable,
   siblingPipeLabels,
@@ -91,9 +92,26 @@ export interface DragCore {
   stopAutoScroll(): void;
 }
 
+function pipeScopeForTarget(target: Element, docNow: LayoutDoc): NodeId | undefined {
+  const nodeEl = target.closest<HTMLElement>(".nl-pane[data-node-id], .nl-pipe[data-node-id]");
+  const id = nodeEl?.dataset.nodeId;
+  if (!id) return undefined;
+  const node = docNow.nodes[id];
+  if (!node) return undefined;
+  if (node.kind === "pipe") return id;
+  return parentPipeOf(docNow, id)?.id;
+}
+
 /** Shared input-priority check used by pointer and native drag starts. */
-export function gesturesYieldToPane(target: Element, docNow: LayoutDoc): boolean {
-  const priority = resolveInputPriority(docNow);
+export function gesturesYieldToPane(
+  target: Element,
+  docNow: LayoutDoc,
+  pipeId?: NodeId,
+): boolean {
+  const priority = resolveInputPriority(
+    docNow,
+    pipeId ?? pipeScopeForTarget(target, docNow),
+  );
   if (priority.gestures[0] === "host") return true;
   if (priority.gestures[0] === "pane") {
     return Boolean(target.closest(".nl-pane-body, .nl-pane-content"));
@@ -640,7 +658,9 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     stateLastX = pointerX;
     stateLastY = pointerY;
     const detachPopout =
-      target?.kind === "detach" ? resolveEffectiveDragOutPopout(host.getDoc()) : "none";
+      target?.kind === "detach"
+        ? resolveEffectiveDragOutPopout(host.getDoc(), undefined, state.sourcePipeId)
+        : "none";
     const detachPopoutKind = detachPopout === "none" ? null : detachPopout;
     if (!target) options.announce("");
     else if (target.kind === "detach") {
@@ -891,7 +911,11 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     const lockedParent = lockedSourceParentId(host.getDoc(), state.nodeId);
     if (target.kind === "detach") {
       if (lockedParent !== null) return;
-      const popout = resolveEffectiveDragOutPopout(host.getDoc());
+      const popout = resolveEffectiveDragOutPopout(
+        host.getDoc(),
+        undefined,
+        state.sourcePipeId,
+      );
       if (popout !== "none") {
         let handled: boolean | void = false;
         try {

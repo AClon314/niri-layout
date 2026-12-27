@@ -57,6 +57,7 @@ export interface EnsureDemoMetaLayersOptions {
 function defaultSettingsTabs(): ReadonlyArray<{ id: string; label: string }> {
   return [
     { id: "tabs", label: "Tabs" },
+    { id: "layers", label: "Layers" },
     { id: "fields", label: "Preferences" },
     { id: "keys", label: "Keys" },
     { id: "json", label: "Import / Export" },

@@ -54,6 +54,13 @@
       "development": "./src/history.ts",
       "import": "./dist/history.js",
       "default": "./dist/history.js"
+    },
+    "./tree": {
+      "types": "./dist/tree.d.ts",
+      "bun": "./src/tree.ts",
+      "development": "./src/tree.ts",
+      "import": "./dist/tree.js",
+      "default": "./dist/tree.js"
     }
   },
   "main": "./dist/index.js",

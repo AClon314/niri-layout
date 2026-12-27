@@ -43,7 +43,11 @@ import {
   planLayoutAction,
   planPaneInsertion,
   resolveDoubleClickInterval,
+  resolveDragBackend,
+  resolveDragOutPopout,
   resolveInputPriority,
+  resolveLongPressDuration,
+  resolveTitleDoubleClick,
   resolveLayerWindow,
   resolveLayerWorld,
   resolveLayoutKey,
@@ -52,11 +56,13 @@ import {
   resolvePipeTraits,
   resolvePipeUngroupable,
   resolveResizeMode,
+  resolveSingleTabsBar,
   resolveUiPreferences,
   validateCommand,
   type Axis,
   type CanvasBounds,
   type CanvasCamera,
+  type InputPriority,
   type LayoutCommand,
   type LayoutDoc,
   type LayoutModifier,
@@ -1295,7 +1301,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const nextBox = nextId ? geometry.byId.get(nextId) : undefined;
       const startExtent = axis === "x" ? box.width : box.height;
       const nextStartExtent = nextBox ? (axis === "x" ? nextBox.width : nextBox.height) : 0;
-      const mode = trailing || field === "crossSize" ? "push" : resolveResizeMode(doc);
+      const mode =
+        trailing || field === "crossSize" ? "push" : resolveResizeMode(doc, parent.id);
       activeDrag = {
         kind: "resize",
         startCol: down.col,
@@ -1869,8 +1876,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const field = row.id.slice("global:".length);
       if (field === "doubleClickInterval") buffer = String(resolveDoubleClickInterval(currentDoc()));
       else if (field === "longPressDuration") {
-        const raw = currentDoc().longPressDuration;
-        buffer = String(typeof raw === "number" && Number.isFinite(raw) ? raw : 500);
+        buffer = String(resolveLongPressDuration(currentDoc()));
       }
     } else if (row.id.startsWith("trait:")) {
       const meta = row.meta ?? {};
@@ -1953,8 +1959,50 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       } else if (trait === "stripPosition") {
         if (!STRIP_POSITION_OPTIONS.includes(raw as StripPosition)) return false;
         patch = { trait, value: raw };
-      } else if (trait === "autoCloseEmpty") {
+      } else if (trait === "autoCloseEmpty" || trait === "singleTabsBar") {
         patch = { trait, value: raw === "true" || raw === "on" || raw === "1" };
+      } else if (trait === "resizeMode") {
+        if (raw !== "push" && raw !== "split") return false;
+        patch = { trait, value: raw };
+      } else if (trait === "titleDoubleClick") {
+        if (raw !== "niri" && raw !== "web" && raw !== "screen") return false;
+        patch = { trait, value: raw };
+      } else if (trait === "dragOutPopout") {
+        if (
+          raw !== "none" &&
+          raw !== "auto" &&
+          raw !== "pip" &&
+          raw !== "window" &&
+          raw !== "tab"
+        ) {
+          return false;
+        }
+        patch = { trait, value: raw };
+      } else if (trait === "dragBackend") {
+        if (raw !== "auto" && raw !== "pointer" && raw !== "native") return false;
+        patch = { trait, value: raw };
+      } else if (trait === "doubleClickInterval" || trait === "longPressDuration") {
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value <= 0) return false;
+        patch = { trait, value: Math.round(value) };
+      } else if (trait === "inputPriority") {
+        const [shortcutsRaw, gesturesRaw] = raw.split("|");
+        if (!shortcutsRaw || !gesturesRaw) return false;
+        const parseOrder = (text: string): ("layout" | "host" | "pane")[] | null => {
+          const order = text.split(">").map((part) => part.trim());
+          if (
+            order.length !== 3 ||
+            new Set(order).size !== 3 ||
+            !order.every((part) => part === "layout" || part === "host" || part === "pane")
+          ) {
+            return null;
+          }
+          return order as ("layout" | "host" | "pane")[];
+        };
+        const shortcuts = parseOrder(shortcutsRaw);
+        const gestures = parseOrder(gesturesRaw);
+        if (!shortcuts || !gestures) return false;
+        patch = { trait, value: { shortcuts, gestures } };
       } else {
         return false;
       }
@@ -1984,7 +2032,31 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     if (trait === "flow") value = cycleValue(FLOW_OPTIONS, resolved.flow, direction);
     else if (trait === "stripPosition") value = cycleValue(STRIP_POSITION_OPTIONS, resolved.stripPosition, direction);
     else if (trait === "autoCloseEmpty") value = !resolved.autoCloseEmpty;
-    else return false;
+    else if (trait === "resizeMode") value = cycleValue(RESIZE_MODE_OPTIONS, resolved.resizeMode, direction);
+    else if (trait === "titleDoubleClick") value = cycleValue(TITLE_DOUBLE_CLICK_OPTIONS, resolved.titleDoubleClick, direction);
+    else if (trait === "singleTabsBar") value = !resolved.singleTabsBar;
+    else if (trait === "dragOutPopout") value = cycleValue(DRAG_OUT_POPOUT_OPTIONS, resolved.dragOutPopout, direction);
+    else if (trait === "dragBackend") value = cycleValue(DRAG_BACKEND_OPTIONS, resolved.dragBackend, direction);
+    else if (trait === "doubleClickInterval") {
+      value = Math.max(10, Math.min(10000, resolved.doubleClickInterval + direction * 50));
+    } else if (trait === "longPressDuration") {
+      value = Math.max(10, Math.min(10000, resolved.longPressDuration + direction * 50));
+    } else if (trait === "inputPriority") {
+      const orders: InputPriority[] = [
+        { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] },
+        { shortcuts: ["layout", "host", "pane"], gestures: ["layout", "host", "pane"] },
+        { shortcuts: ["pane", "layout", "host"], gestures: ["pane", "layout", "host"] },
+        { shortcuts: ["pane", "host", "layout"], gestures: ["pane", "host", "layout"] },
+        { shortcuts: ["host", "layout", "pane"], gestures: ["host", "layout", "pane"] },
+        { shortcuts: ["host", "pane", "layout"], gestures: ["host", "pane", "layout"] },
+      ];
+      const keyOf = (priority: InputPriority): string =>
+        `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
+      const currentKey = keyOf(resolved.inputPriority);
+      const index = orders.findIndex((order) => keyOf(order) === currentKey);
+      const nextIndex = (index + direction + orders.length) % orders.length;
+      value = orders[nextIndex];
+    } else return false;
     type TraitPatch = Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number];
     const command: LayoutCommand = {
       type: "set-pipe-traits",
@@ -2004,24 +2076,21 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         mode: cycleValue(RESIZE_MODE_OPTIONS, resolveResizeMode(doc), direction),
       };
     } else if (field === "titleDoubleClick") {
-      const raw = doc.titleDoubleClick;
-      const current = raw === "web" || raw === "screen" ? raw : "niri";
+      const current = resolveTitleDoubleClick(doc);
       command = {
         type: "set-title-double-click",
         mode: cycleValue(TITLE_DOUBLE_CLICK_OPTIONS, current, direction),
       };
     } else if (field === "singleTabsBar") {
-      command = { type: "set-single-tabs-bar", enabled: doc.singleTabsBar !== true };
+      command = { type: "set-single-tabs-bar", enabled: !resolveSingleTabsBar(doc) };
     } else if (field === "dragOutPopout") {
-      const raw = doc.dragOutPopout;
-      const current = raw === "pip" || raw === "window" || raw === "tab" || raw === "none" ? raw : "auto";
+      const current = resolveDragOutPopout(doc);
       command = {
         type: "set-drag-out-popout",
         popout: cycleValue(DRAG_OUT_POPOUT_OPTIONS, current, direction),
       };
     } else if (field === "dragBackend") {
-      const raw = doc.dragBackend;
-      const current = raw === "pointer" || raw === "native" ? raw : "auto";
+      const current = resolveDragBackend(doc);
       command = {
         type: "set-drag-backend",
         mode: cycleValue(DRAG_BACKEND_OPTIONS, current, direction),
@@ -2032,8 +2101,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         interval: Math.max(10, Math.min(10000, resolveDoubleClickInterval(doc) + direction * 50)),
       };
     } else if (field === "longPressDuration") {
-      const raw = doc.longPressDuration;
-      const current = typeof raw === "number" && Number.isFinite(raw) ? raw : 500;
+      const current = resolveLongPressDuration(doc);
       command = {
         type: "set-long-press-duration",
         duration: Math.max(10, Math.min(10000, current + direction * 50)),

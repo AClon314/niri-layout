@@ -7,11 +7,29 @@ import { defineConfig } from "vite";
 // `DEMO_BASE` lets GitHub Pages build for `/niri-layout/` without changing
 // local dev/preview (which stay at `/`).
 const base = process.env.DEMO_BASE || "/";
+const host = process.env.DEMO_HOST || undefined;
+const allowedHosts: true | string[] | undefined = process.env.DEMO_ALLOWED_HOSTS
+  ? process.env.DEMO_ALLOWED_HOSTS === "true"
+    ? true
+    : process.env.DEMO_ALLOWED_HOSTS.split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+  : undefined;
 
 export default defineConfig({
   base,
-  server: { port: 5173, strictPort: true },
-  preview: { port: 4173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    ...(host ? { host } : {}),
+    ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+  },
+  preview: {
+    port: 4173,
+    strictPort: true,
+    ...(host ? { host } : {}),
+    ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

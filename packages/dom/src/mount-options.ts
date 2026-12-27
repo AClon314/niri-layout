@@ -217,7 +217,7 @@ export interface MountHooks {
   ) => readonly PipeSettingsTab[];
   /**
    * Host preferences rendered inside the merged built-in Preferences (`fields`)
-   * settings pane, below the native fieldset form. Cleanup runs on panel close
+   * settings pane, below the flat pipe settings form. Cleanup runs on panel close
    * or rebuild.
    */
   renderPipePreferences?: (

@@ -12,6 +12,7 @@ import {
   activeLayer,
   createPipe,
   describeCommand,
+  firstPaneInSubtree,
   getStack,
   isHiddenId,
   isLayerInteractive,
@@ -40,11 +41,22 @@ import {
   type LayoutCommand,
   type LayoutDoc,
   type LayoutGeometry,
+  type LayoutTreeRow,
   type NodeId,
   type LayoutNode,
   type StackItem,
   type StackItemPatch,
 } from "@niri-layout/core";
+import {
+  DEFAULT_TREE_PAGE_SIZE,
+  collectLazyTreePage,
+  createAsyncTreeSearcher,
+  createLazyTreeState,
+  growLazyTreePage,
+  type AsyncTreeSearchResult,
+  type AsyncTreeSearcher,
+  type LazyTreeState,
+} from "@niri-layout/dom";
 
 // --- pure helpers ---------------------------------------------------------
 
@@ -871,6 +883,39 @@ export function layerThumbnailBlocks(
   });
 }
 
+// --- unified lazy tree (global-layers scope) ------------------------------
+
+export interface GlobalLayersTreePage {
+  rows: LayoutTreeRow[];
+  hasMore: boolean;
+}
+
+/**
+ * Pull one lazy page of the global layers tree (`global-layers` scope) using
+ * the shared core/dom tree engine. Callers own the `LazyTreeState`; set
+ * `state.initialized = true` before first use to keep layers collapsed.
+ */
+export function collectGlobalLayersTreePage(
+  doc: LayoutDoc,
+  state: LazyTreeState,
+  options: { showHidden?: boolean; activePaneId?: NodeId | null } = {},
+): GlobalLayersTreePage {
+  const page = collectLazyTreePage(
+    doc,
+    { kind: "global-layers" },
+    state,
+    {
+      showHidden: options.showHidden === true,
+      activeLayerId: doc.activeLayerId,
+      activePaneId:
+        options.activePaneId !== undefined
+          ? options.activePaneId
+          : activeLayer(doc)?.activePaneId ?? null,
+    },
+  );
+  return { rows: page.rows, hasMore: page.hasMore };
+}
+
 // --- controller -----------------------------------------------------------
 
 export interface LayersPanelHost {
@@ -884,6 +929,7 @@ export interface LayersPanelHost {
   revealLayer(layerId: LayerId): void;
   fitCamera(): void;
   focusActivePane(): void;
+  openPipeSettings?(pipeId: NodeId): void;
   notify(message: string, kind: "info" | "warn"): void;
   surfaceInfo(layerId: LayerId): { open: boolean; kindLabel: string | null } | null;
   getMoveLinkedLayers?: () => readonly LayerId[];
@@ -914,8 +960,6 @@ const LOCK_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="15.3" r="1.4" fill="currentColor"/></svg>';
 const UNLOCK_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V8a4 4 0 0 1 7.4-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/><circle cx="12" cy="15.3" r="1.4" fill="currentColor"/></svg>';
-const CLOSE_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
 const LAYERS_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 3 8l9 5 9-5-9-5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" opacity="0.75"/></svg>';
 const THUMB_EMPTY_SVG =
@@ -938,8 +982,25 @@ const FOLDER_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
 const UNGROUP_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7v10a2 2 0 0 0 2 2h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 15h8M17 11l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const CHEVRON_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const GEAR_PATH =
+  "M6.45 1.75h3.1l.38 1.62c.36.13.7.3 1.02.5l1.45-.8 2.2 2.2-.8 1.45c.2.32.37.66.5 1.02l1.62.38v3.1l-1.62.38a5.5 5.5 0 0 1-.5 1.02l.8 1.45-2.2 2.2-1.45-.8a5.5 5.5 0 0 1-1.02.5l-.38 1.62h-3.1l-.38-1.62a5.5 5.5 0 0 1-1.02-.5l-1.45.8-2.2-2.2.8-1.45a5.5 5.5 0 0 1-.5-1.02l-1.62-.38v-3.1l1.62-.38c.13-.36.3-.7.5-1.02l-.8-1.45 2.2-2.2 1.45.8c.32-.2.66-.37 1.02-.5l.38-1.62ZM8 5.15a2.85 2.85 0 1 0 0 5.7a2.85 2.85 0 1 0 0-5.7";
+
+function createGearSvg(): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "nl-icon-gear");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.45");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", GEAR_PATH);
+  svg.appendChild(path);
+  return svg;
+}
 
 function svgButton(
   className: string,
@@ -987,6 +1048,23 @@ interface ChildRowView {
   meta: HTMLDivElement;
 }
 
+interface TreeRowView {
+  key: string;
+  kind: "pipe" | "pane" | "stack";
+  row: HTMLDivElement;
+  toggle: HTMLButtonElement;
+  badge: HTMLSpanElement;
+  label: HTMLSpanElement;
+  openBtn: HTMLButtonElement;
+  gearBtn: HTMLButtonElement | null;
+  closeBtn: HTMLButtonElement | null;
+  eye: HTMLButtonElement | null;
+  lock: HTMLButtonElement | null;
+  follow: HTMLButtonElement | null;
+  opacity: HTMLSpanElement | null;
+  meta: HTMLDivElement;
+}
+
 interface OpacityPreview {
   active: boolean;
   layerId: LayerId | null;
@@ -1018,9 +1096,17 @@ interface PanelFrameGesture {
 }
 
 interface FocusDescriptor {
-  kind: "row" | "child-row" | "panel" | "panel-action" | "opacity" | "close";
+  kind:
+    | "row"
+    | "child-row"
+    | "tree-row"
+    | "panel"
+    | "panel-action"
+    | "opacity"
+    | "close";
   rowId?: LayerId;
   childKey?: string;
+  treeKey?: string;
   action?: string;
 }
 
@@ -1033,28 +1119,70 @@ export function createLayersPanel(input: {
   const { container, list, host } = input;
   container.classList.add("layers-panel");
   container.dataset.layersPanel = "true";
+  container.dataset.noDrag = "true";
+  container.setAttribute("draggable", "false");
   container.setAttribute("role", "region");
   list.id = "layer-list";
   list.className = "layer-list";
   list.setAttribute("role", "list");
 
-  // Build static structure inside the existing #layers container.
-  const header = document.createElement("header");
-  header.className = "layer-panel-head";
-  const titleWrap = document.createElement("div");
-  titleWrap.className = "layer-title-wrap";
-  const titleIcon = document.createElement("span");
-  titleIcon.className = "layer-title-icon";
-  titleIcon.innerHTML = LAYERS_SVG;
-  const titleEl = document.createElement("h2");
-  titleEl.className = "layer-title";
-  const countEl = document.createElement("span");
+  // Build static structure inside the existing #layers container. Reuse a
+  // server/HTML-rendered pane-style header when present so index.html owns the
+  // visible title-bar semantics.
+  const existingHeader = container.querySelector<HTMLElement>(":scope > .layer-panel-head");
+  const header = existingHeader ?? document.createElement("header");
+  header.className = "layer-panel-head nl-pane-header";
+  header.dataset.layerPanelHandle = "true";
+  header.dataset.noDrag = "true";
+  header.setAttribute("draggable", "false");
+  const titleWrap =
+    header.querySelector<HTMLElement>(":scope > .nl-pane-title") ??
+    document.createElement("div");
+  titleWrap.className = "nl-pane-title layer-title-wrap";
+  let titleIcon = titleWrap.querySelector<HTMLElement>(".layer-title-icon");
+  if (!titleIcon) {
+    titleIcon = document.createElement("span");
+    titleIcon.className = "layer-title-icon";
+    titleIcon.setAttribute("aria-hidden", "true");
+    titleIcon.innerHTML = LAYERS_SVG;
+  }
+  const titleEl =
+    titleWrap.querySelector<HTMLElement>(".layer-title") ??
+    (() => {
+      const el = document.createElement("h2");
+      el.className = "nl-pane-title-text layer-title";
+      return el;
+    })();
+  const countEl =
+    titleWrap.querySelector<HTMLElement>(".layer-count") ??
+    document.createElement("span");
   countEl.className = "layer-count";
-  const closeBtn = svgButton("layer-icon-btn layer-close", "close");
-  closeBtn.dataset.panelAction = "close";
-  closeBtn.innerHTML = CLOSE_SVG;
-  titleWrap.append(titleIcon, titleEl, countEl);
-  header.append(titleWrap, closeBtn);
+  if (titleWrap.firstElementChild !== titleIcon) {
+    titleWrap.replaceChildren(titleIcon, titleEl, countEl);
+  }
+  let headerActions = header.querySelector<HTMLElement>(":scope > .nl-pane-header-actions");
+  if (!headerActions) {
+    headerActions = document.createElement("div");
+    headerActions.className = "nl-pane-header-actions layer-head-actions";
+  }
+  const closeBtn =
+    headerActions.querySelector<HTMLButtonElement>('[data-panel-action="close"]') ??
+    (() => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "pane-close-btn layer-close";
+      button.dataset.panelAction = "close";
+      button.dataset.layerAction = "close";
+      button.textContent = "×";
+      return button;
+    })();
+  closeBtn.className = "pane-close-btn layer-close";
+  if (headerActions.firstElementChild !== closeBtn) {
+    headerActions.replaceChildren(closeBtn);
+  }
+  if (header.firstElementChild !== titleWrap || header.lastElementChild !== headerActions) {
+    header.replaceChildren(titleWrap, headerActions);
+  }
 
   const props = document.createElement("section");
   props.className = "layer-props";
@@ -1116,10 +1244,30 @@ export function createLayersPanel(input: {
   metaOptions.append(showHiddenLabel, syncHiddenLabel);
   props.append(propsHead, opacityRow, metaOptions);
 
+  const searchRow = document.createElement("div");
+  searchRow.className = "layer-search-row";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "layer-search-input";
+  searchInput.spellcheck = false;
+  searchInput.autocomplete = "off";
+  searchInput.dataset.layersSearch = "true";
+  const searchStatus = document.createElement("span");
+  searchStatus.className = "layer-search-status";
+  searchStatus.dataset.layersSearchStatus = "true";
+  searchStatus.setAttribute("role", "status");
+  searchStatus.setAttribute("aria-live", "polite");
+  searchRow.append(searchInput, searchStatus);
+
   const emptyEl = document.createElement("div");
   emptyEl.className = "layer-empty";
   emptyEl.hidden = true;
-  list.replaceChildren(emptyEl);
+  const loadMoreBtn = document.createElement("button");
+  loadMoreBtn.type = "button";
+  loadMoreBtn.className = "layer-tree-more";
+  loadMoreBtn.dataset.layersTreeMore = "true";
+  loadMoreBtn.hidden = true;
+  list.replaceChildren(emptyEl, loadMoreBtn);
 
   const foot = document.createElement("footer");
   foot.className = "layer-foot";
@@ -1172,8 +1320,6 @@ export function createLayersPanel(input: {
   liveEl.setAttribute("aria-live", "polite");
   liveEl.setAttribute("aria-atomic", "true");
 
-  header.dataset.layerPanelHandle = "true";
-
   const resizeSe = document.createElement("div");
   resizeSe.className = "layer-panel-resize";
   resizeSe.dataset.layerResize = "se";
@@ -1185,12 +1331,23 @@ export function createLayersPanel(input: {
 
   const main = document.createElement("div");
   main.className = "layer-panel-main";
-  main.append(props, list, foot);
+  main.append(props, searchRow, list, foot);
   container.replaceChildren(header, main, liveEl, resizeSe, resizeSw);
 
   const rows = new Map<LayerId, RowView>();
   const childRows = new Map<string, ChildRowView>();
-  const collapsedGroups = new Set<LayerId>();
+  const treeRows = new Map<string, TreeRowView>();
+  const currentTreeRows = new Map<string, LayoutTreeRow>();
+  const treeState = createLazyTreeState(DEFAULT_TREE_PAGE_SIZE);
+  // Layers start collapsed; expanded keys are added lazily by the user (and
+  // group layers auto-expand so PS-style stack children stay visible).
+  treeState.initialized = true;
+  const collapsedLayerIds = new Set<LayerId>();
+  let searchSnapshot: {
+    query: string;
+    pending: boolean;
+    result: AsyncTreeSearchResult | null;
+  } = { query: "", pending: false, result: null };
   let open = !container.hidden;
   let showHidden = false;
   let syncHidden = host.getSyncHidden?.() ?? false;
@@ -1224,6 +1381,17 @@ export function createLayersPanel(input: {
   function docNow(): LayoutDoc {
     return host.getDoc();
   }
+
+  const searcher: AsyncTreeSearcher = createAsyncTreeSearcher({
+    getDoc: docNow,
+    scope: { kind: "global-layers" },
+    limit: 100,
+    onResult: (result) => {
+      if (searcher.query.trim().length === 0) return;
+      searchSnapshot = { query: searcher.query, pending: false, result };
+      sync();
+    },
+  });
 
   function announce(message: string): void {
     liveEl.textContent = message;
@@ -1321,6 +1489,7 @@ export function createLayersPanel(input: {
     const gesture = panelGesture;
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     event.preventDefault();
+    event.stopPropagation();
     const dx = event.clientX - gesture.startX;
     const dy = event.clientY - gesture.startY;
     if (gesture.mode === "move") {
@@ -1472,6 +1641,8 @@ export function createLayersPanel(input: {
     closeBtn.title = t("demo.layers.close");
     list.setAttribute("aria-label", t("demo.layers.listAria"));
     props.setAttribute("aria-label", t("demo.layers.propertiesAria"));
+    searchInput.placeholder = t("demo.layers.searchPlaceholder");
+    searchInput.setAttribute("aria-label", t("demo.layers.searchAria"));
     opacityLabel.textContent = t("demo.layers.opacity");
     slider.setAttribute("aria-label", t("demo.layers.opacityRangeAria"));
     numberInput.setAttribute("aria-label", t("demo.layers.opacityRangeAria"));
@@ -1518,8 +1689,10 @@ export function createLayersPanel(input: {
     const nameLine = document.createElement("div");
     nameLine.className = "layer-name-line";
     const groupToggle = svgButton("layer-icon-btn layer-group-toggle", "toggle-group-expand");
-    groupToggle.innerHTML = CHEVRON_SVG;
-    groupToggle.hidden = true;
+    groupToggle.classList.add("layer-tree-toggle");
+    groupToggle.textContent = "▸";
+    groupToggle.setAttribute("aria-expanded", "false");
+    groupToggle.hidden = false;
     const groupIcon = document.createElement("span");
     groupIcon.className = "layer-group-icon";
     groupIcon.setAttribute("aria-hidden", "true");
@@ -1592,7 +1765,9 @@ export function createLayersPanel(input: {
     const nameLine = document.createElement("div");
     nameLine.className = "layer-name-line";
     const groupToggle = makeChildBtn("layer-icon-btn layer-group-toggle", "toggle-group-expand");
-    groupToggle.innerHTML = CHEVRON_SVG;
+    groupToggle.classList.add("layer-tree-toggle");
+    groupToggle.textContent = "▸";
+    groupToggle.setAttribute("aria-expanded", "false");
     groupToggle.hidden = true;
     const groupIcon = document.createElement("span");
     groupIcon.className = "layer-group-icon";
@@ -1646,6 +1821,7 @@ export function createLayersPanel(input: {
     item: StackItem,
     docIndex: number,
     depth: number,
+    treeRow?: LayoutTreeRow,
   ): void {
     const t = host.t;
     const name = stackItemDisplayName(item);
@@ -1660,10 +1836,15 @@ export function createLayersPanel(input: {
     const maximized = win?.state === "maximized";
     const nestedStack = getStack(doc, item.nodeId);
     const isNestedGroup = nestedStack !== null;
-    const nestedExpanded = isNestedGroup && !collapsedGroups.has(view.key);
+    const treeKey = treeRow?.key ?? `stack-item:${view.stackId}:${view.itemId}`;
+    const hasChildren = treeRow ? treeRow.hasChildren : isNestedGroup;
+    const nestedExpanded = hasChildren && treeState.expandedIds.has(treeKey);
 
     view.row.dataset.parentLayerId = parentLayerId;
     view.row.dataset.stackDepth = String(depth);
+    view.row.dataset.treeKey = treeKey;
+    view.row.dataset.layerTreeRow = "true";
+    view.row.classList.add("layer-tree-row");
     view.row.style.setProperty("--layer-depth", String(depth));
     const hiddenId = isHiddenId(item.id) || isHiddenId(item.nodeId);
     view.row.classList.toggle("is-hidden-id", hiddenId);
@@ -1674,15 +1855,16 @@ export function createLayersPanel(input: {
     view.row.classList.toggle("is-pinned", pinned);
     view.row.classList.toggle("is-group", isNestedGroup);
     view.row.classList.toggle("is-group-collapsed", isNestedGroup && !nestedExpanded);
+    view.row.classList.toggle("is-tree-collapsed", hasChildren && !nestedExpanded);
     view.row.classList.toggle("is-renaming", renamingChild?.key === view.key);
     view.row.dataset.hidden = hidden ? "true" : "false";
     view.row.dataset.locked = locked ? "true" : "false";
     view.row.dataset.stackFollow = follow ? "true" : "false";
-    if (isNestedGroup) {
-      view.row.dataset.layerGroup = "true";
-      view.row.dataset.groupExpanded = nestedExpanded ? "true" : "false";
+    if (hasChildren) {
+      view.row.dataset.treeHasChildren = "true";
       view.groupToggle.hidden = false;
-      view.groupIcon.hidden = false;
+      view.groupToggle.dataset.layerTreeToggle = treeKey;
+      view.groupToggle.textContent = nestedExpanded ? "▾" : "▸";
       view.groupToggle.setAttribute("aria-expanded", String(nestedExpanded));
       const toggleLabel = nestedExpanded
         ? t("demo.layers.actions.collapseGroup", { name })
@@ -1690,9 +1872,16 @@ export function createLayersPanel(input: {
       view.groupToggle.setAttribute("aria-label", toggleLabel);
       view.groupToggle.title = toggleLabel;
     } else {
+      delete view.row.dataset.treeHasChildren;
+      view.groupToggle.hidden = true;
+    }
+    if (isNestedGroup) {
+      view.row.dataset.layerGroup = "true";
+      view.row.dataset.groupExpanded = nestedExpanded ? "true" : "false";
+      view.groupIcon.hidden = false;
+    } else {
       delete view.row.dataset.layerGroup;
       delete view.row.dataset.groupExpanded;
-      view.groupToggle.hidden = true;
       view.groupIcon.hidden = true;
     }
 
@@ -1759,6 +1948,297 @@ export function createLayersPanel(input: {
       `${opacityPercent}%`,
     );
     view.meta.replaceChildren(...badges);
+  }
+
+  function createTreeRowView(kind: "pipe" | "pane" | "stack", key: string): TreeRowView {
+    const row = document.createElement("div");
+    row.className = `layer-tree-row is-${kind}`;
+    row.setAttribute("role", "listitem");
+    row.dataset.treeKey = key;
+    row.dataset.treeKind = kind;
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "layer-icon-btn layer-tree-toggle";
+    toggle.dataset.layerTreeToggle = key;
+    toggle.textContent = "▸";
+    toggle.setAttribute("aria-expanded", "false");
+
+    const badge = document.createElement("span");
+    badge.className = "layer-badge layer-tree-badge";
+    const label = document.createElement("span");
+    label.className = "layer-tree-label";
+    const meta = document.createElement("div");
+    meta.className = "layer-meta";
+
+    const actions = document.createElement("div");
+    actions.className = "layer-tree-actions";
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "layer-tree-open";
+    openBtn.dataset.layerTreeAction = "focus";
+    openBtn.dataset.layerTreeKey = key;
+    actions.appendChild(openBtn);
+
+    let gearBtn: HTMLButtonElement | null = null;
+    if (kind === "pipe") {
+      gearBtn = document.createElement("button");
+      gearBtn.type = "button";
+      gearBtn.className = "nl-pipe-settings-open-pipe layer-tree-gear";
+      gearBtn.dataset.layerTreeAction = "open-pipe-settings";
+      gearBtn.dataset.layerTreeKey = key;
+      gearBtn.appendChild(createGearSvg());
+      actions.appendChild(gearBtn);
+    }
+
+    let closeBtn: HTMLButtonElement | null = null;
+    if (kind !== "stack") {
+      closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "layer-tree-close";
+      closeBtn.dataset.layerTreeAction = "close-node";
+      closeBtn.dataset.layerTreeKey = key;
+      closeBtn.textContent = "×";
+      actions.appendChild(closeBtn);
+    }
+
+    let eye: HTMLButtonElement | null = null;
+    let lock: HTMLButtonElement | null = null;
+    let follow: HTMLButtonElement | null = null;
+    let opacity: HTMLSpanElement | null = null;
+    if (kind === "stack") {
+      const stackBtn = (action: string, className: string): HTMLButtonElement => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = className;
+        button.dataset.layerTreeAction = action;
+        button.dataset.layerTreeKey = key;
+        actions.appendChild(button);
+        return button;
+      };
+      eye = stackBtn("stack-toggle-visible", "layer-icon-btn layer-eye");
+      lock = stackBtn("stack-toggle-lock", "layer-icon-btn layer-lock");
+      follow = stackBtn("stack-toggle-follow", "layer-icon-btn layer-follow");
+      opacity = document.createElement("span");
+      opacity.className = "layer-badge layer-tree-opacity";
+      actions.appendChild(opacity);
+    }
+
+    row.append(toggle, badge, label, meta, actions);
+    const view: TreeRowView = {
+      key,
+      kind,
+      row,
+      toggle,
+      badge,
+      label,
+      openBtn,
+      gearBtn,
+      closeBtn,
+      eye,
+      lock,
+      follow,
+      opacity,
+      meta,
+    };
+    treeRows.set(key, view);
+    return view;
+  }
+
+  function stackRowActiveItem(
+    doc: LayoutDoc,
+    stackId: NodeId,
+  ): { stack: ReturnType<typeof getStack> & object; item: StackItem } | null {
+    const stack = getStack(doc, stackId);
+    if (!stack) return null;
+    const item =
+      stack.items.find((entry) => entry.id === stack.activeItemId) ??
+      stack.items[stack.items.length - 1];
+    return item ? { stack, item } : null;
+  }
+
+  function updateTreeRow(view: TreeRowView, row: LayoutTreeRow, doc: LayoutDoc): void {
+    const t = host.t;
+    const expanded = row.expanded;
+    view.row.dataset.treeKey = row.key;
+    view.row.dataset.treeKind = row.kind;
+    view.row.dataset.nodeId = row.id;
+    view.row.dataset.parentLayerId = row.layerId ?? "";
+    if (row.stackId !== undefined) view.row.dataset.stackId = row.stackId;
+    else delete view.row.dataset.stackId;
+    if (row.paneId !== undefined) view.row.dataset.paneId = row.paneId;
+    else delete view.row.dataset.paneId;
+    if (row.hiddenPrefix) view.row.dataset.hiddenPrefix = "true";
+    else delete view.row.dataset.hiddenPrefix;
+    view.row.style.setProperty("--layer-depth", String(row.depth));
+    view.row.classList.toggle("is-active", row.active);
+    view.row.classList.toggle("is-active-path", row.activePath);
+    view.row.classList.toggle("is-hidden-prefix", row.hiddenPrefix);
+    view.row.classList.toggle("is-protected", !row.closeable || !row.ungroupable);
+    view.row.classList.toggle("is-tree-collapsed", row.hasChildren && !expanded);
+    view.row.dataset.expanded = row.hasChildren ? String(expanded) : "false";
+    view.row.dataset.childCount = String(row.childCount);
+
+    view.toggle.hidden = !row.hasChildren;
+    view.toggle.dataset.layerTreeToggle = row.key;
+    view.toggle.textContent = expanded ? "▾" : "▸";
+    view.toggle.setAttribute("aria-expanded", String(expanded));
+    const toggleLabel = expanded
+      ? t("dom.settings.rows.collapseGroupAria", { title: row.label })
+      : t("dom.settings.rows.expandGroupAria", { title: row.label });
+    view.toggle.setAttribute("aria-label", toggleLabel);
+    view.toggle.title = toggleLabel;
+
+    const badgeKey =
+      row.kind === "pane"
+        ? "dom.settings.rows.badgePane"
+        : row.kind === "pipe"
+          ? "dom.settings.rows.badgeGroup"
+          : "dom.settings.rows.badgeStack";
+    view.badge.textContent = t(badgeKey);
+    view.label.textContent = row.label;
+    view.label.title = row.label;
+    view.openBtn.textContent = t("dom.settings.rows.open");
+    view.openBtn.dataset.layerTreeKey = row.key;
+    view.openBtn.setAttribute(
+      "aria-label",
+      t("dom.settings.rows.openAria", { title: row.label }),
+    );
+    view.openBtn.title = t("dom.settings.rows.openAria", { title: row.label });
+    if (view.gearBtn) {
+      view.gearBtn.dataset.layerTreeKey = row.key;
+      view.gearBtn.dataset.pipeId = row.id;
+      view.gearBtn.setAttribute(
+        "aria-label",
+        t("dom.settings.rows.openPipeSettingsAria", { title: row.label }),
+      );
+      view.gearBtn.title = t("dom.settings.rows.openPipeSettingsTitle", { title: row.label });
+    }
+    if (view.closeBtn) {
+      view.closeBtn.dataset.layerTreeKey = row.key;
+      view.closeBtn.disabled = !row.closeable;
+      view.closeBtn.setAttribute(
+        "aria-label",
+        t("dom.settings.rows.closeAria", { title: row.label }),
+      );
+      view.closeBtn.title = t("dom.settings.rows.closeTitle", { title: row.label });
+    }
+
+    const badges: HTMLElement[] = [];
+    const addBadge = (className: string, text: string): void => {
+      const span = document.createElement("span");
+      span.className = `layer-badge ${className}`;
+      span.textContent = text;
+      badges.push(span);
+    };
+    if (row.activePath) addBadge("layer-badge-active", t("demo.layers.state.active"));
+    if (row.hiddenPrefix) addBadge("layer-badge-hidden", t("dom.settings.rows.badgeHidden"));
+    if (!row.closeable || !row.ungroupable) {
+      addBadge("layer-badge-locked", t("dom.settings.rows.badgeProtected"));
+    }
+    if (row.hasChildren) {
+      addBadge(
+        "layer-badge-group-count",
+        t("demo.layers.state.groupCount", { count: row.childCount }),
+      );
+    }
+
+    if (row.kind === "stack" && view.eye && view.lock && view.follow && view.opacity) {
+      const entry = stackRowActiveItem(doc, row.id);
+      if (!entry) {
+        view.eye.disabled = true;
+        view.lock.disabled = true;
+        view.follow.disabled = true;
+        view.opacity.textContent = "—";
+      } else {
+        const { stack, item } = entry;
+        const name = stackItemDisplayName(item);
+        const visible = isStackItemVisible(item);
+        const locked = resolveStackItemPointerEvents(item) === "none";
+        const follow = resolveStackItemFollow(item);
+        const pinned = !follow;
+        const opacityPercent = opacityToPercent(resolveStackItemOpacity(item));
+        view.eye.innerHTML = visible ? EYE_OPEN_SVG : EYE_OFF_SVG;
+        view.eye.disabled = false;
+        view.eye.dataset.stackId = stack.id;
+        view.eye.dataset.stackItemId = item.id;
+        view.eye.setAttribute("aria-pressed", String(visible));
+        view.eye.setAttribute("aria-label", t("demo.layers.actions.childVisibility", { name }));
+        view.eye.title = visible ? t("demo.layers.actions.hide") : t("demo.layers.actions.show");
+        view.lock.innerHTML = locked ? LOCK_SVG : UNLOCK_SVG;
+        view.lock.disabled = false;
+        view.lock.dataset.stackId = stack.id;
+        view.lock.dataset.stackItemId = item.id;
+        view.lock.setAttribute("aria-pressed", String(locked));
+        const lockLabel = locked
+          ? t("demo.layers.actions.childUnlock", { name })
+          : t("demo.layers.actions.childLock", { name });
+        view.lock.setAttribute("aria-label", lockLabel);
+        view.lock.title = lockLabel;
+        view.follow.innerHTML = pinned ? PIN_FILLED_SVG : PIN_SVG;
+        view.follow.disabled = false;
+        view.follow.dataset.stackId = stack.id;
+        view.follow.dataset.stackItemId = item.id;
+        view.follow.setAttribute("aria-pressed", String(pinned));
+        view.follow.classList.toggle("is-pinned", pinned);
+        const followLabel = pinned
+          ? t("demo.layers.actions.childUnpin", { name })
+          : t("demo.layers.actions.childPin", { name });
+        view.follow.setAttribute("aria-label", followLabel);
+        view.follow.title = followLabel;
+        view.opacity.textContent = `${opacityPercent}%`;
+        view.opacity.title = t("dom.settings.layers.actions.opacity", { title: name });
+      }
+    }
+    view.meta.replaceChildren(...badges);
+  }
+
+  function toggleTreeKey(key: string): void {
+    if (treeState.expandedIds.has(key)) treeState.expandedIds.delete(key);
+    else treeState.expandedIds.add(key);
+    sync();
+  }
+
+  function focusTreeNode(row: LayoutTreeRow): void {
+    const doc = docNow();
+    let paneId: NodeId | null = null;
+    if (row.kind === "pane") {
+      paneId = row.id;
+    } else if (row.kind === "stack-item") {
+      if (!row.stackId) return;
+      const stack = getStack(doc, row.stackId);
+      const item = stack?.items.find((entry) => entry.id === row.id);
+      if (item) paneId = firstPaneInSubtree(doc, item.nodeId);
+    } else if (row.kind === "pipe" || row.kind === "stack") {
+      paneId = firstPaneInSubtree(doc, row.id);
+    }
+    if (!paneId) return;
+    const command: LayoutCommand = { type: "focus-pane", paneId };
+    if (validateCommand(doc, command) !== null) return;
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed && row.layerId) host.revealLayer(row.layerId);
+    sync();
+  }
+
+  function closeTreeNode(row: LayoutTreeRow): void {
+    if (!row.closeable) return;
+    if (row.kind !== "pipe" && row.kind !== "pane") return;
+    const doc = docNow();
+    const command: LayoutCommand =
+      row.kind === "pane"
+        ? { type: "remove-pane", paneId: row.id }
+        : { type: "remove-pipe", pipeId: row.id };
+    if (validateCommand(doc, command) !== null) return;
+    host.commit(describeCommand(command), [command]);
+    sync();
+  }
+
+  function stackRowItemTarget(
+    target: HTMLElement,
+  ): { stackId: NodeId; itemId: LayerId } | null {
+    const stackId = target.dataset.stackId as NodeId | undefined;
+    const itemId = target.dataset.stackItemId as LayerId | undefined;
+    return stackId && itemId ? { stackId, itemId } : null;
   }
 
   function setThumbnail(view: RowView, doc: LayoutDoc, geometry: LayoutGeometry | null, layerId: LayerId): void {
@@ -1854,8 +2334,10 @@ export function createLayersPanel(input: {
     view.row.classList.toggle("is-minimized", state.minimized);
     view.row.classList.toggle("is-maximized", state.maximized);
     view.row.classList.toggle("is-group", state.isGroup);
-    const groupExpanded = state.isGroup && !collapsedGroups.has(id);
+    const layerTreeKey = `layer:${id}`;
+    const groupExpanded = treeState.expandedIds.has(layerTreeKey);
     view.row.classList.toggle("is-group-collapsed", state.isGroup && !groupExpanded);
+    view.row.classList.toggle("is-tree-collapsed", !groupExpanded);
     view.row.classList.toggle("is-renaming", renamingId === id);
     view.row.dataset.selected = state.selected ? "true" : "false";
     view.row.dataset.active = state.active ? "true" : "false";
@@ -1864,21 +2346,24 @@ export function createLayersPanel(input: {
     view.row.dataset.draggable = state.draggable ? "true" : "false";
     view.row.dataset.hidden = state.hidden ? "true" : "false";
     view.row.dataset.detached = state.detached ? "true" : "false";
+    view.row.dataset.treeHasChildren = "true";
+    view.row.classList.toggle("is-tree-collapsed", !groupExpanded);
+    view.groupToggle.hidden = false;
+    view.groupToggle.dataset.layerTreeToggle = layerTreeKey;
+    view.groupToggle.textContent = groupExpanded ? "▾" : "▸";
+    view.groupToggle.setAttribute("aria-expanded", String(groupExpanded));
+    const toggleLabel = groupExpanded
+      ? t("demo.layers.actions.collapseGroup", { name })
+      : t("demo.layers.actions.expandGroup", { name });
+    view.groupToggle.setAttribute("aria-label", toggleLabel);
+    view.groupToggle.title = toggleLabel;
     if (state.isGroup) {
       view.row.dataset.layerGroup = "true";
       view.row.dataset.groupExpanded = groupExpanded ? "true" : "false";
-      view.groupToggle.hidden = false;
       view.groupIcon.hidden = false;
-      view.groupToggle.setAttribute("aria-expanded", String(groupExpanded));
-      const toggleLabel = groupExpanded
-        ? t("demo.layers.actions.collapseGroup", { name })
-        : t("demo.layers.actions.expandGroup", { name });
-      view.groupToggle.setAttribute("aria-label", toggleLabel);
-      view.groupToggle.title = toggleLabel;
     } else {
       delete view.row.dataset.layerGroup;
       delete view.row.dataset.groupExpanded;
-      view.groupToggle.hidden = true;
       view.groupIcon.hidden = true;
     }
     if (state.window) {
@@ -2095,6 +2580,11 @@ export function createLayersPanel(input: {
       const action = active.dataset.layerAction ?? "select";
       return { kind: "row", rowId: rowEl.dataset.layerId, action };
     }
+    const treeEl = active.closest<HTMLElement>(".layer-tree-row:not(.is-stack-child)");
+    if (treeEl?.dataset.treeKey) {
+      const action = active.dataset.layerTreeAction ?? "focus";
+      return { kind: "tree-row", treeKey: treeEl.dataset.treeKey, action };
+    }
     const panelAction = active.dataset.panelAction;
     if (panelAction) return { kind: "panel-action", action: panelAction };
     const action = active.dataset.layerAction;
@@ -2153,6 +2643,27 @@ export function createLayersPanel(input: {
                     ? view.groupToggle
                     : view.select;
         if (!target.hidden) {
+          target.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    if (descriptor.kind === "tree-row" && descriptor.treeKey) {
+      const view = treeRows.get(descriptor.treeKey);
+      if (view) {
+        const target =
+          descriptor.action === "close-node"
+            ? view.closeBtn
+            : descriptor.action === "open-pipe-settings"
+              ? view.gearBtn
+              : descriptor.action === "stack-toggle-visible"
+                ? view.eye
+                : descriptor.action === "stack-toggle-lock"
+                  ? view.lock
+                  : descriptor.action === "stack-toggle-follow"
+                    ? view.follow
+                    : view.openBtn;
+        if (target && !target.hidden && !target.disabled) {
           target.focus({ preventScroll: true });
           return;
         }
@@ -2230,15 +2741,28 @@ export function createLayersPanel(input: {
         renameChildInput = null;
       }
     }
-    for (const groupKey of [...collapsedGroups]) {
-      if (groupKey.includes(":")) {
-        const [stackId, itemId] = groupKey.split(":");
+    // Prune stale expanded tree keys and auto-expand group layers once.
+    for (const key of [...treeState.expandedIds]) {
+      if (key.startsWith("layer:")) {
+        const id = key.slice("layer:".length);
+        if (!doc.layers.some((layer) => layer.id === id)) treeState.expandedIds.delete(key);
+      } else if (key.startsWith("node:")) {
+        const id = key.slice("node:".length);
+        if (!doc.nodes[id]) treeState.expandedIds.delete(key);
+      } else if (key.startsWith("stack-item:")) {
+        const [, stackId, itemId] = key.split(":");
         const stack = stackId ? getStack(doc, stackId) : null;
-        const item = stack?.items.find((entry) => entry.id === itemId);
-        if (!item || !getStack(doc, item.nodeId)) collapsedGroups.delete(groupKey);
-      } else {
-        const layer = doc.layers.find((item) => item.id === groupKey);
-        if (!layer || !getStack(doc, layer.rootId)) collapsedGroups.delete(groupKey);
+        if (!stack?.items.some((item) => item.id === itemId)) treeState.expandedIds.delete(key);
+      }
+    }
+    for (const layer of doc.layers) {
+      if (collapsedLayerIds.has(layer.id)) continue;
+      const root = doc.nodes[layer.rootId];
+      if (root?.kind !== "stack") continue;
+      const layerKey = `layer:${layer.id}`;
+      if (!treeState.expandedIds.has(layerKey)) {
+        treeState.expandedIds.add(layerKey);
+        treeState.expandedIds.add(`node:${root.id}`);
       }
     }
     if (opacityPreview.active && opacityPreview.layerId !== selectedLayerId) {
@@ -2250,6 +2774,35 @@ export function createLayersPanel(input: {
     const states = visualState(doc, selectedLayerId);
     const stateById = new Map(states.map((state) => [state.id, state]));
 
+    const query = treeState.query.trim();
+    const searching =
+      query.length > 0 &&
+      (searchSnapshot.pending || searchSnapshot.query !== treeState.query);
+    const matchedRows =
+      query.length > 0 && searchSnapshot.query === treeState.query
+        ? searchSnapshot.result?.matches ?? []
+        : [];
+    const page =
+      query.length > 0
+        ? { rows: matchedRows, hasMore: false }
+        : collectGlobalLayersTreePage(doc, treeState, {
+            showHidden,
+            activePaneId:
+              doc.layers.find((layer) => layer.id === doc.activeLayerId)?.activePaneId ?? null,
+          });
+    if (searchInput.value !== treeState.query && document.activeElement !== searchInput) {
+      searchInput.value = treeState.query;
+    }
+    searchStatus.hidden = query.length === 0;
+    searchStatus.textContent =
+      query.length > 0
+        ? searching
+          ? host.t("dom.settings.tree.searching")
+          : searchSnapshot.result?.truncated
+            ? host.t("dom.settings.tree.searchTruncated", { count: page.rows.length })
+            : host.t("dom.settings.tree.resultCount", { count: page.rows.length })
+        : "";
+
     // Remove rows whose layers disappeared.
     for (const [id, view] of rows) {
       if (stateById.has(id)) continue;
@@ -2257,40 +2810,47 @@ export function createLayersPanel(input: {
       rows.delete(id);
     }
 
-    // Create/update rows (and expanded group child rows, recursively) in visual top→bottom order.
+    // Render the unified lazy tree in visual top→bottom order.
     const orderedRowEls: HTMLElement[] = [];
     const activeChildKeys = new Set<string>();
-    const appendStackChildren = (
-      stackId: NodeId,
-      parentLayerId: LayerId,
-      depth: number,
-      visited: Set<NodeId>,
-    ): void => {
-      if (visited.has(stackId)) return;
-      visited.add(stackId);
-      const stack = getStack(doc, stackId);
-      if (!stack) return;
-      for (let docIndex = stack.items.length - 1; docIndex >= 0; docIndex -= 1) {
-        const item = stack.items[docIndex]!;
-        if (!showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId))) continue;
-        const key = `${stack.id}:${item.id}`;
+    const activeTreeKeys = new Set<string>();
+    currentTreeRows.clear();
+    for (const row of page.rows) currentTreeRows.set(row.key, row);
+    for (const row of page.rows) {
+      if (row.kind === "layer") {
+        const state = stateById.get(row.id as LayerId);
+        if (!state) continue;
+        const view = rows.get(state.id) ?? createRowView(state.id);
+        updateRow(view, state, doc, geometry);
+        orderedRowEls.push(view.row);
+        continue;
+      }
+      if (row.kind === "stack-item") {
+        if (!row.stackId) continue;
+        const stack = getStack(doc, row.stackId);
+        const item = stack?.items.find((entry) => entry.id === row.id);
+        if (!stack || !item) continue;
+        const key = `${row.stackId}:${row.id}`;
         activeChildKeys.add(key);
-        const childView = childRows.get(key) ?? createChildRowView(stack.id, item.id);
-        updateChildRow(childView, doc, parentLayerId, item, docIndex, depth);
+        const childView = childRows.get(key) ?? createChildRowView(row.stackId, row.id as LayerId);
+        const docIndex = stack.items.findIndex((entry) => entry.id === item.id);
+        updateChildRow(
+          childView,
+          doc,
+          (row.layerId ?? "") as LayerId,
+          item,
+          docIndex >= 0 ? docIndex : 0,
+          row.depth,
+          row,
+        );
         orderedRowEls.push(childView.row);
-        const nestedStack = getStack(doc, item.nodeId);
-        if (nestedStack && !collapsedGroups.has(key)) {
-          appendStackChildren(nestedStack.id, parentLayerId, depth + 1, visited);
-        }
+        continue;
       }
-    };
-    for (const state of states) {
-      const view = rows.get(state.id) ?? createRowView(state.id);
-      updateRow(view, state, doc, geometry);
-      orderedRowEls.push(view.row);
-      if (state.isGroup && !collapsedGroups.has(state.id)) {
-        appendStackChildren(state.layer.rootId, state.id, 1, new Set());
-      }
+      activeTreeKeys.add(row.key);
+      const treeView =
+        treeRows.get(row.key) ?? createTreeRowView(row.kind, row.key);
+      updateTreeRow(treeView, row, doc);
+      orderedRowEls.push(treeView.row);
     }
 
     for (const [key, childView] of childRows) {
@@ -2298,9 +2858,15 @@ export function createLayersPanel(input: {
       childView.row.remove();
       childRows.delete(key);
     }
+    for (const [key, treeView] of treeRows) {
+      if (activeTreeKeys.has(key)) continue;
+      treeView.row.remove();
+      treeRows.delete(key);
+    }
 
     // Reorder row DOM only when it differs; avoids unnecessary blur.
-    const currentRows = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"));
+    const rowSelector = ":scope > .layer-row, :scope > .layer-tree-row";
+    const currentRows = Array.from(list.querySelectorAll<HTMLElement>(rowSelector));
     if (
       currentRows.length !== orderedRowEls.length ||
       currentRows.some((el, index) => el !== orderedRowEls[index])
@@ -2308,11 +2874,24 @@ export function createLayersPanel(input: {
       for (let index = 0; index < orderedRowEls.length; index += 1) {
         const desired = orderedRowEls[index]!;
         const reference =
-          Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"))[index] ?? emptyEl;
+          Array.from(list.querySelectorAll<HTMLElement>(rowSelector))[index] ?? emptyEl;
         if (desired !== reference) list.insertBefore(desired, reference);
       }
     }
-    emptyEl.hidden = states.length > 0;
+    emptyEl.hidden = page.rows.length > 0;
+    emptyEl.textContent =
+      query.length > 0
+        ? host.t("dom.settings.tree.noMatches")
+        : host.t("demo.layers.empty");
+    const showMore = query.length === 0 && page.hasMore;
+    loadMoreBtn.hidden = !showMore;
+    loadMoreBtn.textContent = host.t("dom.settings.tree.loadMore");
+    loadMoreBtn.setAttribute("aria-label", host.t("dom.settings.tree.loadMore"));
+    if (showMore) {
+      if (loadMoreBtn.parentElement !== list) list.appendChild(loadMoreBtn);
+    } else {
+      loadMoreBtn.remove();
+    }
     const count = states.length;
     countEl.textContent = host.t("demo.layers.count", { count });
     countEl.setAttribute("aria-label", host.t("demo.layers.countAria", { count }));
@@ -2515,10 +3094,16 @@ export function createLayersPanel(input: {
   function toggleGroupExpand(layerId: LayerId): void {
     const doc = docNow();
     const layer = doc.layers.find((item) => item.id === layerId);
-    if (!layer || !getStack(doc, layer.rootId)) return;
-    const willExpand = collapsedGroups.has(layerId);
-    if (willExpand) collapsedGroups.delete(layerId);
-    else collapsedGroups.add(layerId);
+    if (!layer) return;
+    const key = `layer:${layerId}`;
+    const willExpand = !treeState.expandedIds.has(key);
+    if (willExpand) {
+      treeState.expandedIds.add(key);
+      collapsedLayerIds.delete(layerId);
+    } else {
+      treeState.expandedIds.delete(key);
+      collapsedLayerIds.add(layerId);
+    }
     const name = layerDisplayName(layer);
     sync();
     announce(
@@ -2536,7 +3121,11 @@ export function createLayersPanel(input: {
     const changed = host.commit(describeCommand(command), [command]);
     if (!changed) return;
     if (fromLinked) host.setMoveLinkedLayers?.([]);
-    collapsedGroups.delete(command.groupLayerId);
+    const createdGroup = docNow().layers.find((item) => item.id === command.groupLayerId);
+    collapsedLayerIds.delete(command.groupLayerId);
+    treeState.expandedIds.add(`layer:${command.groupLayerId}`);
+    if (createdGroup) treeState.expandedIds.add(`node:${createdGroup.rootId}`);
+    treeState.expandedIds.add(`node:${command.stackId}`);
     selectedLayerId = command.groupLayerId;
     userSelected = true;
     sync();
@@ -2559,7 +3148,8 @@ export function createLayersPanel(input: {
     const name = layerDisplayName(layer);
     const changed = host.commit(describeCommand(command), [command]);
     if (!changed) return;
-    collapsedGroups.delete(layerId);
+    treeState.expandedIds.delete(`layer:${layerId}`);
+    treeState.expandedIds.delete(`node:${layer.rootId}`);
     selectedLayerId = null;
     userSelected = false;
     sync();
@@ -3124,6 +3714,42 @@ export function createLayersPanel(input: {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     if (target.closest(".layer-rename-input")) return;
+    const moreButton = target.closest<HTMLElement>("[data-layers-tree-more]");
+    if (moreButton) {
+      growLazyTreePage(treeState, DEFAULT_TREE_PAGE_SIZE);
+      sync();
+      return;
+    }
+    const treeActionEl = target.closest<HTMLElement>("[data-layer-tree-action]");
+    if (treeActionEl?.dataset.layerTreeAction) {
+      const action = treeActionEl.dataset.layerTreeAction;
+      const key = treeActionEl.dataset.layerTreeKey;
+      if (action === "stack-toggle-visible") {
+        const targetItem = stackRowItemTarget(treeActionEl);
+        if (targetItem) toggleStackItemVisible(targetItem.stackId, targetItem.itemId);
+        return;
+      }
+      if (action === "stack-toggle-lock") {
+        const targetItem = stackRowItemTarget(treeActionEl);
+        if (targetItem) toggleStackItemLock(targetItem.stackId, targetItem.itemId);
+        return;
+      }
+      if (action === "stack-toggle-follow") {
+        const targetItem = stackRowItemTarget(treeActionEl);
+        if (targetItem) toggleStackItemFollow(targetItem.stackId, targetItem.itemId);
+        return;
+      }
+      const row = key ? currentTreeRows.get(key) : undefined;
+      if (action === "open-pipe-settings") {
+        const pipeId = treeActionEl.dataset.pipeId as NodeId | undefined;
+        if (pipeId) host.openPipeSettings?.(pipeId);
+        return;
+      }
+      if (!row) return;
+      if (action === "focus") focusTreeNode(row);
+      else if (action === "close-node") closeTreeNode(row);
+      return;
+    }
     const childActionEl = target.closest<HTMLElement>("[data-stack-item-action]");
     if (childActionEl) {
       const childRow = childActionEl.closest<HTMLElement>(".layer-row.is-stack-child");
@@ -3135,10 +3761,8 @@ export function createLayersPanel(input: {
         else if (action === "toggle-lock") toggleStackItemLock(stackId, itemId);
         else if (action === "toggle-follow") toggleStackItemFollow(stackId, itemId);
         else if (action === "toggle-group-expand") {
-          const key = `${stackId}:${itemId}`;
-          if (collapsedGroups.has(key)) collapsedGroups.delete(key);
-          else collapsedGroups.add(key);
-          sync();
+          const key = childRow?.dataset.treeKey ?? `stack-item:${stackId}:${itemId}`;
+          toggleTreeKey(key);
         }
       }
       return;
@@ -3162,6 +3786,22 @@ export function createLayersPanel(input: {
         toggleGroupExpand(layerId);
       }
       return;
+    }
+    const treeToggle = target.closest<HTMLElement>("[data-layer-tree-toggle]");
+    if (treeToggle?.dataset.layerTreeToggle) {
+      toggleTreeKey(treeToggle.dataset.layerTreeToggle);
+      return;
+    }
+    const treeRowEl = target.closest<HTMLElement>(".layer-tree-row");
+    if (treeRowEl?.dataset.treeKey && !treeRowEl.classList.contains("is-stack-child")) {
+      if (target.closest("button, input, select, a")) return;
+      const row = currentTreeRows.get(treeRowEl.dataset.treeKey);
+      if (row) {
+        if (row.kind === "pipe" || row.kind === "pane" || row.kind === "stack") {
+          focusTreeNode(row);
+          return;
+        }
+      }
     }
     const childRow = target.closest<HTMLElement>(".layer-row.is-stack-child");
     if (childRow?.dataset.parentLayerId) {
@@ -3400,7 +4040,36 @@ export function createLayersPanel(input: {
 
   showHiddenCheck.addEventListener("change", () => {
     showHidden = showHiddenCheck.checked;
+    searcher.setShowHidden(showHidden);
+    if (treeState.query.trim().length > 0) {
+      searchSnapshot = { query: treeState.query, pending: true, result: null };
+      searcher.search(treeState.query);
+    }
     sync();
+  });
+  searchInput.addEventListener("input", () => {
+    treeState.query = searchInput.value;
+    if (treeState.query.trim().length === 0) {
+      searcher.cancel();
+      searchSnapshot = { query: treeState.query, pending: false, result: null };
+      sync();
+      return;
+    }
+    searcher.setShowHidden(showHidden);
+    searchSnapshot = { query: treeState.query, pending: true, result: null };
+    searcher.search(treeState.query);
+    sync();
+  });
+  searchInput.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      searcher.cancel();
+      treeState.query = "";
+      searchInput.value = "";
+      searchSnapshot = { query: "", pending: false, result: null };
+      sync();
+    }
   });
   syncHiddenCheck.addEventListener("change", () => {
     syncHidden = syncHiddenCheck.checked;
@@ -3409,6 +4078,12 @@ export function createLayersPanel(input: {
   });
 
   closeBtn.addEventListener("click", () => closePanel({ restoreFocus: true }));
+  const preventNativeDrag = (event: Event): void => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  container.addEventListener("dragstart", preventNativeDrag);
+  header.addEventListener("dragstart", preventNativeDrag);
 
   list.addEventListener("click", onListClick);
   list.addEventListener("dblclick", onListDoubleClick);
@@ -3449,6 +4124,10 @@ export function createLayersPanel(input: {
     if (renamingChild) cancelChildRename(renamingChild.key, false);
     cleanupOpacityPreview(true);
     opacityDragging = false;
+    searcher.cancel();
+    searchSnapshot = { query: "", pending: false, result: null };
+    treeState.query = "";
+    searchInput.value = "";
     savedScrollTop = list.scrollTop;
     open = false;
     container.hidden = true;

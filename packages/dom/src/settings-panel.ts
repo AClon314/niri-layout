@@ -16,7 +16,6 @@ import {
   resolveDoubleClickInterval,
   resolveDragBackend,
   resolveDragOutPopout,
-  resolveInputPriority,
   resolveLongPressDuration,
   resolveParentPipeTraits,
   resolvePipeTraits,
@@ -35,11 +34,17 @@ import {
   type SettingsFieldsContext,
 } from "./settings-fields.ts";
 import { bindSettingsInteractions } from "./settings-interactions.ts";
+import {
+  collectSettingsLayersModel,
+  renderSettingsLayersPane,
+  settingsLayersDetailTokens,
+} from "./settings-layers.ts";
 import { PipeSettingsState } from "./settings-state.ts";
 import {
+  SETTINGS_PIPE_ID,
   captureSettingsFlowAnchor,
   captureSettingsFocus,
-  collectSettingsTree,
+  collectSettingsTabTreeModel,
   createSettingsShell,
   readSettingsScroll,
   renderSettingsTabsSection,
@@ -47,6 +52,7 @@ import {
   restoreSettingsScroll,
   sameSettingsRenderKey,
   scrollSettingsTab,
+  settingsTreeRowFromLayout,
   settingsWidthLimits,
   syncSettingsWidth,
   type SettingsFlow,
@@ -54,6 +60,12 @@ import {
   type SettingsTabSnapshot,
   type SettingsTranslate,
 } from "./settings-ui.ts";
+import {
+  createAsyncTreeSearcher,
+  type AsyncTreeSearcher,
+} from "./tree-view.ts";
+
+type SettingsTreeKind = "tabs" | "layers";
 
 export interface SettingsPanelRecord {
   id: NodeId;
@@ -129,6 +141,69 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
   const syncWidth = (panel: HTMLElement, recordId: NodeId): void => {
     syncSettingsWidth(panel, recordId, state, widthLimits(recordId));
   };
+  const searchKey = (kind: SettingsTreeKind, pipeId: NodeId): string =>
+    `${kind}:${pipeId}`;
+  const searchers = new Map<string, AsyncTreeSearcher>();
+
+  const ensureSearcher = (kind: SettingsTreeKind, pipeId: NodeId): AsyncTreeSearcher => {
+    const key = searchKey(kind, pipeId);
+    let searcher = searchers.get(key);
+    if (!searcher) {
+      const scope =
+        kind === "tabs"
+          ? ({ kind: "pipe-tabs", pipeId } as const)
+          : ({ kind: "pipe-layers", pipeId } as const);
+      const created = createAsyncTreeSearcher({
+        getDoc: options.getDoc,
+        scope,
+        limit: 100,
+        onResult: (result) => {
+          if (searchers.get(key) !== created) return;
+          state.treeSearch.set(key, {
+            query: created.query,
+            pending: false,
+            result,
+          });
+          if (state.activePipeId === pipeId) options.callbacks.render();
+        },
+      });
+      searcher = created;
+      searchers.set(key, searcher);
+    }
+    return searcher;
+  };
+
+  const searchTree = (kind: SettingsTreeKind, pipeId: NodeId, query: string): void => {
+    const key = searchKey(kind, pipeId);
+    const searcher = ensureSearcher(kind, pipeId);
+    searcher.setShowHidden(
+      kind === "tabs" ? state.showHidden : state.layersShowsHidden(pipeId),
+    );
+    if (query.trim().length === 0) {
+      searcher.cancel();
+      state.treeSearch.set(key, {
+        query,
+        pending: false,
+        result: { matches: [], visited: 0, truncated: false },
+      });
+      return;
+    }
+    state.treeSearch.set(key, { query, pending: true, result: null });
+    searcher.search(query);
+  };
+
+  const cancelSearchersFor = (pipeId: NodeId): void => {
+    for (const kind of ["tabs", "layers"] as const) {
+      const key = searchKey(kind, pipeId);
+      searchers.get(key)?.cancel();
+      searchers.delete(key);
+      state.resetSearch(key);
+    }
+    const tabsTree = state.tabsTrees.get(pipeId);
+    if (tabsTree) tabsTree.query = "";
+    const layersTree = state.layersTrees.get(pipeId);
+    if (layersTree) layersTree.query = "";
+  };
 
   const events = createSettingsEvents({
     state,
@@ -139,6 +214,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
     setOpen: (pipeId) => setOpen(pipeId),
     activate: options.callbacks.activate,
     actions: options.callbacks.actions,
+    searchTree,
   });
 
   function focusOpenSettings(pipeId: NodeId): void {
@@ -243,6 +319,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
     if (!open) {
       state.activeTab.delete(record.id);
       state.clearDetectorsFor(record.id);
+      cancelSearchersFor(record.id);
       for (const cleanup of record.settingsCleanups) cleanup();
       record.settingsCleanups = [];
       if (record.settings) {
@@ -270,6 +347,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       events.click(event as MouseEvent, record.id, panel),
     );
     panel.addEventListener("change", (event) => events.change(event, record.id, panel));
+    panel.addEventListener("input", (event) => events.input(event, record.id, panel));
     panel.addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.target;
@@ -310,10 +388,18 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
     const hostTabs = rootPipe
       ? options.host
           .tabs(pipe, { pipeId: record.id, root: rootPipe })
-          .filter((tab) => tab && tab.id && tab.id !== "tabs" && tab.id !== "fields")
+          .filter(
+            (tab) =>
+              tab &&
+              tab.id &&
+              tab.id !== "tabs" &&
+              tab.id !== "layers" &&
+              tab.id !== "fields",
+          )
       : [];
     const allTabs: SettingsTabSnapshot[] = [
       { id: "tabs", label: t("dom.settings.tabs.list") },
+      { id: "layers", label: t("dom.settings.tabs.layers") },
       { id: "fields", label: t("dom.settings.tabs.fields") },
       ...hostTabs.map((tab) => ({ id: tab.id, label: tab.label })),
     ];
@@ -340,18 +426,42 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       normalizedOrder.map((tab) => tab.id),
     );
     const settingsFlow: SettingsFlow = traits.flow === "tabs" ? "tabs" : "scroll";
-    const { descendantIds: allDescendantIds, rows: treeRows } = collectSettingsTree(
+    const tabsTree = state.tabsTreeFor(record.id);
+    const tabsKey = searchKey("tabs", record.id);
+    const tabsSearch = state.treeSearchFor(tabsKey);
+    const tabsModel = collectSettingsTabTreeModel(
       currentDoc,
       record.id,
       activePane,
-      (id) => state.treeCollapsed.has(id),
+      tabsTree,
+      tabsSearch,
       {
         showHidden: state.showHidden,
         settingsTabs: normalizedOrder,
         settingsTitle: t("dom.settings.rows.settingsSelf"),
         activeSettingsTab: activeTab,
+        syntheticExpanded: !state.treeCollapsed.has(SETTINGS_PIPE_ID),
       },
     );
+    const allDescendantIds = tabsModel.descendantIds;
+    const treeRows = tabsModel.rows;
+    const layersTree = state.layersTreeFor(record.id);
+    const layersKey = searchKey("layers", record.id);
+    const layersShowHidden = state.layersShowsHidden(record.id);
+    const layersSearch = state.treeSearchFor(layersKey);
+    const layersModel = collectSettingsLayersModel(
+      currentDoc,
+      record.id,
+      layersTree,
+      layersShowHidden,
+      layersSearch,
+    );
+    const layersKeyRows = layersModel.rows.map((row) =>
+      settingsTreeRowFromLayout(currentDoc, row, {
+        searchResult: layersTree.query.trim().length > 0,
+      }),
+    );
+    const layersDetails = settingsLayersDetailTokens(currentDoc, layersModel.rows);
     state.pruneSelection(new Set(allDescendantIds));
     const key: SettingsRenderKey = {
       i18nRevision: options.i18nRevision(),
@@ -368,32 +478,44 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       rootPipe,
       stripPosition,
       flow: traits.flow,
-      resizeMode: resolveResizeMode(currentDoc),
-      titleDoubleClick: resolveTitleDoubleClick(currentDoc),
+      resizeMode: traits.resizeMode,
+      titleDoubleClick: traits.titleDoubleClick,
       gap: pipe.gap ?? null,
       maxLength: traits.maxLength,
       defaultLength: traits.defaultLength,
       minLength: traits.minLength,
       newPaneType: traits.newPaneType,
-      inputPriority: (() => {
-        const priority = resolveInputPriority(currentDoc);
-        return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
-      })(),
-      singleTabsBar: resolveSingleTabsBar(currentDoc),
+      singleTabsBar: traits.singleTabsBar,
+      doubleClickInterval: traits.doubleClickInterval,
+      longPressDuration: traits.longPressDuration,
+      dragOutPopout: traits.dragOutPopout,
+      dragBackend: traits.dragBackend,
+      inputPriority: `${traits.inputPriority.shortcuts.join(">")}|${traits.inputPriority.gestures.join(">")}`,
       showHidden: state.showHidden,
       ungroupable: resolvePipeUngroupable(pipe),
-      tree: treeRows.map((row) => ({
-        id: row.id,
-        kind: row.kind,
-        title: row.title,
-        depth: row.depth,
-        collapsed: row.collapsed,
-        activePath: row.activePath,
-        hiddenPrefix: row.hiddenPrefix,
-        closeable: row.closeable,
-        ungroupable: row.ungroupable,
-      })),
+      tree: treeRows,
+      treeHasMore: tabsModel.hasMore,
+      treeQuery: tabsTree.query,
+      treePending: tabsSearch.pending,
+      treeSearchMeta:
+        tabsSearch.result === null
+          ? ""
+          : tabsSearch.result.truncated
+            ? "truncated"
+            : String(tabsSearch.result.visited),
       treeCollapsed: state.collapsedTree(),
+      layers: layersKeyRows,
+      layersHasMore: layersModel.hasMore,
+      layersQuery: layersTree.query,
+      layersPending: layersSearch.pending,
+      layersSearchMeta:
+        layersSearch.result === null
+          ? ""
+          : layersSearch.result.truncated
+            ? "truncated"
+            : String(layersSearch.result.visited),
+      layersShowHidden,
+      layersDetails,
       fieldsState: (() => {
         const parent =
           resolveParentPipeTraits(currentDoc, record.id) ?? defaultPipeTraits();
@@ -405,39 +527,25 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
           pipe.defaultLength,
           pipe.minLength,
           pipe.newPaneType,
-          traits.flow,
-          traits.gap,
-          traits.stripPosition,
-          traits.maxLength,
-          traits.defaultLength,
-          traits.minLength,
-          traits.newPaneType,
-          parent.flow,
-          parent.gap,
-          parent.stripPosition,
-          parent.maxLength,
-          parent.defaultLength,
-          parent.minLength,
-          parent.newPaneType,
-          options.getGeometry().options.gap,
-          resolveSingleTabsBar(currentDoc),
-          resolveResizeMode(currentDoc),
-          resolveTitleDoubleClick(currentDoc),
-          resolveDragOutPopout(currentDoc),
-          currentDoc.dragOutPopout,
-          resolveDragBackend(currentDoc),
-          currentDoc.dragBackend,
           pipe.autoCloseEmpty,
-          traits.autoCloseEmpty,
-          parent.autoCloseEmpty,
-          (() => {
-            const priority = resolveInputPriority(currentDoc);
-            return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
-          })(),
-          currentDoc.doubleClickInterval,
-          currentDoc.longPressDuration,
-          resolveDoubleClickInterval(currentDoc),
-          resolveLongPressDuration(currentDoc),
+          pipe.resizeMode,
+          pipe.titleDoubleClick,
+          pipe.singleTabsBar,
+          pipe.doubleClickInterval,
+          pipe.longPressDuration,
+          pipe.dragOutPopout,
+          pipe.dragBackend,
+          pipe.inputPriority,
+          ...Object.values(traits),
+          ...Object.values(parent),
+          options.getGeometry().options.gap,
+          resolveSingleTabsBar(currentDoc, record.id),
+          resolveResizeMode(currentDoc, record.id),
+          resolveTitleDoubleClick(currentDoc, record.id),
+          resolveDragOutPopout(currentDoc, record.id),
+          resolveDragBackend(currentDoc, record.id),
+          resolveDoubleClickInterval(currentDoc, record.id),
+          resolveLongPressDuration(currentDoc, record.id),
         ].map((value) => (value === undefined ? "undefined" : String(value)));
       })(),
       selection: [...state.selection].sort(),
@@ -517,14 +625,14 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
         state,
         widthLimits: () => widthLimits(record.id),
         syncWidth: () => syncWidth(panel, record.id),
-        doubleClickInterval: () => resolveDoubleClickInterval(options.getDoc()),
+        doubleClickInterval: () => resolveDoubleClickInterval(options.getDoc(), record.id),
       }),
     );
 
     // Render every section, not just the focused tab; switching chips scrolls
     // to the existing pane and preserves all content/DOM state.
     for (const tab of orderedTabs) {
-      if (tab.id === "tabs" || tab.id === "fields") continue;
+      if (tab.id === "tabs" || tab.id === "layers" || tab.id === "fields") continue;
       const hostTab = hostTabs.find((item) => item.id === tab.id);
       if (!hostTab) continue;
       const cleanup = hostTab.render(shell.settingsPanes.get(tab.id)!.content, {
@@ -552,11 +660,33 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       fillState,
       expanded,
       cameraCenterMode: options.view.cameraCenter(),
+      treeHasMore: tabsModel.hasMore,
+      treeQuery: tabsTree.query,
+      treePending: tabsSearch.pending,
+      treeSearchMeta:
+        tabsSearch.result === null
+          ? ""
+          : tabsSearch.result.truncated
+            ? "truncated"
+            : String(tabsSearch.result.visited),
       renderHostActions: (hostPipe, slot, context) =>
         options.host.renderActions(hostPipe, slot, context),
     });
     if (typeof hostActionsCleanup === "function") {
       record.settingsCleanups.push(hostActionsCleanup);
+    }
+
+    const layersPane = shell.settingsPanes.get("layers");
+    if (layersPane) {
+      renderSettingsLayersPane(layersPane.content, {
+        doc: currentDoc,
+        pipeId: record.id,
+        model: layersModel,
+        showHidden: layersShowHidden,
+        query: layersTree.query,
+        search: layersSearch,
+        t,
+      });
     }
 
     const fieldsPane = shell.settingsPanes.get("fields");
@@ -617,6 +747,8 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
     closeForViewAction,
     renderPanel,
     destroy() {
+      for (const searcher of searchers.values()) searcher.dispose();
+      searchers.clear();
       state.resetForDestroy();
       panels.clear();
     },

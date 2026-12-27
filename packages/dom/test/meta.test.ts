@@ -62,9 +62,11 @@ describe("DOM meta / protection helpers (Phase 4B-1)", () => {
     expect(model.pipe.ungroupable).toBe(false);
     expect(model.pipe.children).toEqual([
       `${SETTINGS_PANE_PREFIX}tabs`,
+      `${SETTINGS_PANE_PREFIX}layers`,
       `${SETTINGS_PANE_PREFIX}fields`,
     ]);
     expect(model.panes.every((pane) => pane.closeable === false)).toBe(true);
+    expect(model.panes.map((pane) => pane.id)).toContain(`${SETTINGS_PANE_PREFIX}layers`);
   });
 
   test("collectSettingsTree hides _-prefixed nodes & _settings by default, and reveals them with showHidden", () => {

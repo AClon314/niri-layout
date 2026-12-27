@@ -1257,15 +1257,26 @@ describe("insert-layer and pipe template hardening", () => {
 });
 
 describe("set-resize-mode", () => {
-  test("sets one global document resize mode; push resets to omitted default", () => {
+  test("sets the active root pipe resizeMode trait; push resets to omitted default", () => {
     const doc = baseDoc();
     expect(applyCommand(doc, { type: "set-resize-mode", mode: "push" })).toBe(doc);
     const resized = applyCommand(doc, { type: "set-resize-mode", mode: "split" });
-    expect(resized.resizeMode).toBe("split");
+    expect((resized.nodes.root as Pipe).resizeMode).toBe("split");
     expect(applyCommand(resized, { type: "set-resize-mode", mode: "split" })).toBe(resized);
     const back = applyCommand(resized, { type: "set-resize-mode", mode: "push" });
-    expect(back.resizeMode).toBeUndefined();
+    expect((back.nodes.root as Pipe).resizeMode).toBeUndefined();
     expect(applyCommand(back, { type: "set-resize-mode", mode: "push" })).toBe(back);
+    const nested = applyCommand(doc, {
+      type: "set-resize-mode",
+      mode: "split",
+      pipeId: "p1",
+    });
+    expect((nested.nodes.p1 as Pipe).resizeMode).toBe("split");
+    expect(applyCommand(nested, {
+      type: "set-resize-mode",
+      mode: "push",
+      pipeId: "p1",
+    })).not.toHaveProperty("resizeMode");
     expect(
       validateCommand(doc, {
         type: "set-resize-mode",
@@ -1284,16 +1295,16 @@ describe("set-resize-mode", () => {
 });
 
 describe("title double-click and new pane type commands", () => {
-  test("set-title-double-click updates global doc field and rejects invalid modes", () => {
+  test("set-title-double-click updates active root pipe trait and rejects invalid modes", () => {
     const doc = baseDoc();
     expect(applyCommand(doc, { type: "set-title-double-click", mode: "niri" })).toBe(doc);
     const web = applyCommand(doc, { type: "set-title-double-click", mode: "web" });
-    expect(web.titleDoubleClick).toBe("web");
+    expect((web.nodes.root as Pipe).titleDoubleClick).toBe("web");
     expect(applyCommand(web, { type: "set-title-double-click", mode: "web" })).toBe(web);
     const screen = applyCommand(web, { type: "set-title-double-click", mode: "screen" });
-    expect(screen.titleDoubleClick).toBe("screen");
+    expect((screen.nodes.root as Pipe).titleDoubleClick).toBe("screen");
     const niri = applyCommand(screen, { type: "set-title-double-click", mode: "niri" });
-    expect(niri.titleDoubleClick).toBeUndefined();
+    expect((niri.nodes.root as Pipe).titleDoubleClick).toBeUndefined();
     expect(
       validateCommand(doc, {
         type: "set-title-double-click",

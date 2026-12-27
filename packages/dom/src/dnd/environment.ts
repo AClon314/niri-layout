@@ -158,8 +158,9 @@ export function selectPopoutForEnvironment(
 export function resolveEffectiveDragOutPopout(
   doc: LayoutDoc,
   source?: PopoutEnvironmentSource,
+  pipeId?: string,
 ): "none" | SurfaceKind {
-  const mode = resolveDragOutPopout(doc);
+  const mode = resolveDragOutPopout(doc, pipeId);
   if (mode === "none") return "none";
   if (mode === "auto") return selectPopoutForEnvironment(source);
   return mode;

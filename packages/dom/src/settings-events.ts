@@ -1,5 +1,6 @@
 import type { LayoutCommand, LayoutDoc, NodeId, PaneId } from "@niri-layout/core";
 import {
+  defaultPipeTraits,
   findNodePosition,
   focusTargetInSubtree,
   isAncestor,
@@ -8,22 +9,36 @@ import {
   isInputPriority,
   isMaxLengthValue,
   isRootPipe,
+  isStackItemVisible,
   layerOfNode,
   resolveInputPriority,
+  resolvePaneCloseable,
   resolvePipeTraits,
   resolvePipeUngroupable,
+  resolveStackItemFollow,
+  resolveStackItemOpacity,
+  resolveStackItemPointerEvents,
   validateCommand,
 } from "@niri-layout/core";
 import type { ActivateOptions } from "./activation.ts";
 import type { FillMode } from "./layout-handle.ts";
+import {
+  planAddScopedStack,
+  planAddStackItem,
+  planAttachOverlayStack,
+  planMoveStackItem,
+  stackItemOf,
+} from "./settings-layers.ts";
 import type { PipeSettingsState } from "./settings-state.ts";
 import {
+  SETTINGS_PIPE_ID,
   descendantIdsOf,
   scrollSettingsTab,
   settingsFlowMode,
   syncSettingsActive,
   type SettingsTranslate,
 } from "./settings-ui.ts";
+import { DEFAULT_TREE_PAGE_SIZE } from "./tree-view.ts";
 
 export interface SettingsPanelActionHooks {
   resetAll(): void;
@@ -44,11 +59,13 @@ export interface SettingsEventDeps {
   setOpen(pipeId: NodeId | null): void;
   activate(targetId: NodeId, options: ActivateOptions): PaneId | null;
   actions: SettingsPanelActionHooks;
+  searchTree(kind: "tabs" | "layers", pipeId: NodeId, query: string): void;
 }
 
 export interface SettingsEvents {
   click(event: MouseEvent, pipeId: NodeId, panel: HTMLElement): void;
   change(event: Event, pipeId: NodeId, panel: HTMLElement): void;
+  input(event: Event, pipeId: NodeId, panel: HTMLElement): void;
 }
 
 export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
@@ -133,38 +150,119 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         emit({
           type: "set-pipe-traits",
           pipeId,
-          patches: [{ trait: "flow", value: control.value }],
+          patches: [
+            isRoot && control.value === defaultPipeTraits().flow
+              ? { trait: "flow", inherit: true }
+              : { trait: "flow", value: control.value },
+          ],
         });
       }
       return;
     }
-    if (field === "resizeMode" && (control.value === "push" || control.value === "split")) {
-      emit({ type: "set-resize-mode", mode: control.value });
+    if (field === "resizeMode") {
+      if (control.value === "") {
+        if (!isRoot) {
+          emit({ type: "set-pipe-traits", pipeId, patches: [{ trait: "resizeMode", inherit: true }] });
+        }
+        return;
+      }
+      if (control.value === "push" || control.value === "split") {
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [
+            isRoot && control.value === defaultPipeTraits().resizeMode
+              ? { trait: "resizeMode", inherit: true }
+              : { trait: "resizeMode", value: control.value },
+          ],
+        });
+      }
       return;
     }
-    if (
-      field === "titleDoubleClick" &&
-      (control.value === "niri" || control.value === "web" || control.value === "screen")
-    ) {
-      emit({ type: "set-title-double-click", mode: control.value });
+    if (field === "titleDoubleClick") {
+      if (control.value === "") {
+        if (!isRoot) {
+          emit({
+            type: "set-pipe-traits",
+            pipeId,
+            patches: [{ trait: "titleDoubleClick", inherit: true }],
+          });
+        }
+        return;
+      }
+      if (
+        control.value === "niri" ||
+        control.value === "web" ||
+        control.value === "screen"
+      ) {
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [
+            isRoot && control.value === defaultPipeTraits().titleDoubleClick
+              ? { trait: "titleDoubleClick", inherit: true }
+              : { trait: "titleDoubleClick", value: control.value },
+          ],
+        });
+      }
       return;
     }
-    if (
-      field === "dragOutPopout" &&
-      (control.value === "none" ||
+    if (field === "dragOutPopout") {
+      if (control.value === "") {
+        if (!isRoot) {
+          emit({
+            type: "set-pipe-traits",
+            pipeId,
+            patches: [{ trait: "dragOutPopout", inherit: true }],
+          });
+        }
+        return;
+      }
+      if (
+        control.value === "none" ||
         control.value === "auto" ||
         control.value === "pip" ||
         control.value === "window" ||
-        control.value === "tab")
-    ) {
-      emit({ type: "set-drag-out-popout", popout: control.value });
+        control.value === "tab"
+      ) {
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [
+            isRoot && control.value === defaultPipeTraits().dragOutPopout
+              ? { trait: "dragOutPopout", inherit: true }
+              : { trait: "dragOutPopout", value: control.value },
+          ],
+        });
+      }
       return;
     }
-    if (
-      field === "dragBackend" &&
-      (control.value === "auto" || control.value === "pointer" || control.value === "native")
-    ) {
-      emit({ type: "set-drag-backend", mode: control.value });
+    if (field === "dragBackend") {
+      if (control.value === "") {
+        if (!isRoot) {
+          emit({
+            type: "set-pipe-traits",
+            pipeId,
+            patches: [{ trait: "dragBackend", inherit: true }],
+          });
+        }
+        return;
+      }
+      if (
+        control.value === "auto" ||
+        control.value === "pointer" ||
+        control.value === "native"
+      ) {
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [
+            isRoot && control.value === defaultPipeTraits().dragBackend
+              ? { trait: "dragBackend", inherit: true }
+              : { trait: "dragBackend", value: control.value },
+          ],
+        });
+      }
       return;
     }
     if (field === "autoCloseEmpty") {
@@ -177,7 +275,28 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       return;
     }
     if (field === "singleTabsBar") {
-      emit({ type: "set-single-tabs-bar", enabled: control.value === "true" });
+      if (control.value === "") {
+        if (!isRoot) {
+          emit({
+            type: "set-pipe-traits",
+            pipeId,
+            patches: [{ trait: "singleTabsBar", inherit: true }],
+          });
+        }
+        return;
+      }
+      if (control.value === "true" || control.value === "false") {
+        const enabled = control.value === "true";
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [
+            isRoot && enabled === defaultPipeTraits().singleTabsBar
+              ? { trait: "singleTabsBar", inherit: true }
+              : { trait: "singleTabsBar", value: enabled },
+          ],
+        });
+      }
       return;
     }
     if (field === "inputPriorityShortcuts" || field === "inputPriorityGestures") {
@@ -189,18 +308,57 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         );
         return order.length === 3 && new Set(order).size === 3 ? order : null;
       };
-      const order = parseOrder(control.value);
-      if (!order) return;
-      const current = resolveInputPriority(currentDoc);
-      const next = {
-        shortcuts: field === "inputPriorityShortcuts" ? order : current.shortcuts,
-        gestures: field === "inputPriorityGestures" ? order : current.gestures,
-      };
-      if (isInputPriority(next)) emit({ type: "set-input-priority", inputPriority: next });
+      const panel = control.closest("form");
+      const shortcutsControl = panel?.querySelector<HTMLSelectElement>(
+        'select[data-settings-field="inputPriorityShortcuts"]',
+      );
+      const gesturesControl = panel?.querySelector<HTMLSelectElement>(
+        'select[data-settings-field="inputPriorityGestures"]',
+      );
+      const shortcutsRaw = shortcutsControl ? shortcutsControl.value : control.value;
+      const gesturesRaw = gesturesControl ? gesturesControl.value : control.value;
+      if (!isRoot && shortcutsRaw === "" && gesturesRaw === "") {
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [{ trait: "inputPriority", inherit: true }],
+        });
+        return;
+      }
+      const current = resolveInputPriority(currentDoc, pipeId);
+      const shortcuts = shortcutsRaw === "" ? current.shortcuts : parseOrder(shortcutsRaw);
+      const gestures = gesturesRaw === "" ? current.gestures : parseOrder(gesturesRaw);
+      if (!shortcuts || !gestures) return;
+      const next = { shortcuts, gestures };
+      if (isInputPriority(next)) {
+        emit({
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [{ trait: "inputPriority", value: next }],
+        });
+      }
       return;
     }
     if (field === "doubleClickInterval" || field === "longPressDuration") {
-      const value = Number(control.value);
+      const raw = control.value.trim();
+      if (raw.length === 0) {
+        control.setCustomValidity("");
+        if (isRoot) {
+          emit({
+            type: "set-pipe-traits",
+            pipeId,
+            patches: [{ trait: field, value: null }],
+          });
+        } else {
+          emit({
+            type: "set-pipe-traits",
+            pipeId,
+            patches: [{ trait: field, inherit: true }],
+          });
+        }
+        return;
+      }
+      const value = Number(raw);
       if (!Number.isFinite(value) || value < 10 || value > 10000) {
         control.setCustomValidity(
           deps.t(
@@ -214,11 +372,11 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       control.setCustomValidity("");
       state.detectorState.delete(`${pipeId}:${field}`);
-      if (field === "doubleClickInterval") {
-        emit({ type: "set-double-click-interval", interval: value });
-      } else {
-        emit({ type: "set-long-press-duration", duration: value });
-      }
+      emit({
+        type: "set-pipe-traits",
+        pipeId,
+        patches: [{ trait: field, value }],
+      });
       return;
     }
     if (field === "newPaneType") {
@@ -235,7 +393,11 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       emit({
         type: "set-pipe-traits",
         pipeId,
-        patches: [{ trait: "newPaneType", value: control.value }],
+        patches: [
+          isRoot && control.value === defaultPipeTraits().newPaneType
+            ? { trait: "newPaneType", inherit: true }
+            : { trait: "newPaneType", value: control.value },
+        ],
       });
       return;
     }
@@ -255,7 +417,11 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         emit({
           type: "set-pipe-traits",
           pipeId,
-          patches: [{ trait: "stripPosition", value }],
+          patches: [
+            isRoot && value === defaultPipeTraits().stripPosition
+              ? { trait: "stripPosition", inherit: true }
+              : { trait: "stripPosition", value },
+          ],
         });
       }
       return;
@@ -452,13 +618,168 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     const treeToggle = target.closest<HTMLElement>("[data-settings-tree-toggle]");
     if (treeToggle?.dataset.settingsTreeToggle) {
       event.preventDefault();
-      state.toggleTreeCollapsed(treeToggle.dataset.settingsTreeToggle);
+      if (
+        treeToggle.dataset.settingsTreeKey === "synthetic:settings" ||
+        treeToggle.dataset.settingsTreeToggle === SETTINGS_PIPE_ID
+      ) {
+        state.toggleTreeCollapsed(SETTINGS_PIPE_ID);
+      } else {
+        const key =
+          treeToggle.dataset.settingsTreeKey ?? treeToggle.dataset.settingsTreeToggle;
+        state.toggleTreeExpanded(state.tabsTreeFor(pipeId), key);
+      }
+      deps.render();
+      return;
+    }
+    const treeMore = target.closest<HTMLElement>("[data-settings-tree-more]");
+    if (treeMore) {
+      event.preventDefault();
+      state.tabsTreeFor(pipeId).pageLimit += DEFAULT_TREE_PAGE_SIZE;
+      deps.render();
+      return;
+    }
+    const layersToggle = target.closest<HTMLElement>("[data-settings-layers-toggle]");
+    if (layersToggle?.dataset.settingsLayersToggle) {
+      event.preventDefault();
+      const key =
+        layersToggle.dataset.settingsLayersKey ?? layersToggle.dataset.settingsLayersToggle;
+      state.toggleTreeExpanded(state.layersTreeFor(pipeId), key);
+      deps.render();
+      return;
+    }
+    const layersMore = target.closest<HTMLElement>("[data-settings-layers-more]");
+    if (layersMore) {
+      event.preventDefault();
+      state.layersTreeFor(pipeId).pageLimit += DEFAULT_TREE_PAGE_SIZE;
+      deps.render();
+      return;
+    }
+    const layersAddStack = target.closest<HTMLElement>("[data-settings-layers-add-stack]");
+    if (layersAddStack) {
+      event.preventDefault();
+      const plan = planAddScopedStack(deps.getDoc(), pipeId, deps.t);
+      if (!plan) return;
+      const tree = state.layersTreeFor(pipeId);
+      tree.expandedIds.add(`node:${pipeId}`);
+      tree.expandedIds.add(`node:${plan.stackId}`);
+      deps.onCommand(plan.command);
+      deps.render();
+      return;
+    }
+    const layersAction = target.closest<HTMLElement>("[data-settings-layers-action]");
+    if (layersAction?.dataset.settingsLayersAction) {
+      event.preventDefault();
+      const action = layersAction.dataset.settingsLayersAction;
+      const docNow = deps.getDoc();
+      const targetId = layersAction.dataset.settingsLayersTarget;
+      if (action === "add-item" && targetId) {
+        const plan = planAddStackItem(docNow, targetId, deps.t);
+        if (!plan) return;
+        state.layersTreeFor(pipeId).expandedIds.add(`node:${targetId}`);
+        deps.onCommand(plan.command);
+        deps.render();
+        return;
+      }
+      if (action === "remove-stack" && targetId) {
+        const command: LayoutCommand = { type: "remove-stack", stackId: targetId };
+        if (validateCommand(docNow, command) !== null) return;
+        deps.onCommand(command);
+        deps.render();
+        return;
+      }
+      if (action === "attach-stack" && targetId) {
+        const plan = planAttachOverlayStack(docNow, targetId, deps.t);
+        if (!plan) return;
+        const tree = state.layersTreeFor(pipeId);
+        tree.expandedIds.add(`node:${targetId}`);
+        tree.expandedIds.add(`node:${plan.stackId}`);
+        deps.onCommand(plan.command);
+        deps.render();
+        return;
+      }
+      if (action === "expand-overlay" && targetId) {
+        const tree = state.layersTreeFor(pipeId);
+        tree.expandedIds.add(`node:${targetId}`);
+        const paneId = layersAction.dataset.settingsLayersPane;
+        if (paneId) tree.expandedIds.add(`node:${paneId}`);
+        deps.render();
+        return;
+      }
+      const stackId = layersAction.dataset.settingsLayersStack;
+      const itemId = layersAction.dataset.settingsLayersItem;
+      if (!stackId || !itemId) return;
+      const entry = stackItemOf(docNow, stackId, itemId);
+      if (!entry) return;
+      if (action === "remove-item") {
+        const node = docNow.nodes[entry.item.nodeId];
+        if (node?.kind === "pane" && !resolvePaneCloseable(node)) return;
+        const command: LayoutCommand = {
+          type: "remove-stack-item",
+          stackId,
+          itemId,
+        };
+        if (validateCommand(docNow, command) !== null) return;
+        deps.onCommand(command);
+        deps.render();
+        return;
+      }
+      if (action === "move-up" || action === "move-down") {
+        const command = planMoveStackItem(
+          docNow,
+          stackId,
+          itemId,
+          action === "move-up" ? 1 : -1,
+        );
+        if (!command) return;
+        deps.onCommand(command);
+        deps.render();
+        return;
+      }
+      let command: LayoutCommand | null = null;
+      if (action === "toggle-visible") {
+        command = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { visible: !isStackItemVisible(entry.item) },
+        };
+      } else if (action === "toggle-lock") {
+        const locked = resolveStackItemPointerEvents(entry.item) === "none";
+        command = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { pointerEvents: locked ? "auto" : "none" },
+        };
+      } else if (action === "toggle-follow") {
+        command = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { follow: !resolveStackItemFollow(entry.item) },
+        };
+      } else if (action === "opacity-down" || action === "opacity-up") {
+        const current = resolveStackItemOpacity(entry.item);
+        const next = Math.max(
+          0,
+          Math.min(1, Math.round((current + (action === "opacity-up" ? 0.1 : -0.1)) * 10) / 10),
+        );
+        command = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { opacity: next >= 1 ? null : next },
+        };
+      }
+      if (!command || validateCommand(docNow, command) !== null) return;
+      deps.onCommand(command);
       deps.render();
       return;
     }
     const resetTrait = target.closest<HTMLElement>("[data-settings-reset-trait]");
     if (resetTrait?.dataset.settingsResetTrait) {
-      if (resetTrait.dataset.settingsResetTrait === "autoCloseEmpty") {
+      const trait = resetTrait.dataset.settingsResetTrait;
+      if (trait === "autoCloseEmpty") {
         event.preventDefault();
         deps.onCommand({
           type: "set-pipe-traits",
@@ -615,6 +936,19 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (!(target instanceof HTMLInputElement)) return;
     if (target.dataset.settingsShowHidden !== undefined) {
       state.showHidden = target.checked;
+      const tree = state.tabsTreeFor(pipeId);
+      if (tree.query.trim().length > 0) {
+        deps.searchTree("tabs", pipeId, tree.query);
+      }
+      deps.render();
+      return;
+    }
+    if (target.dataset.settingsLayersShowHidden !== undefined) {
+      state.setLayersShowHidden(pipeId, target.checked);
+      const tree = state.layersTreeFor(pipeId);
+      if (tree.query.trim().length > 0) {
+        deps.searchTree("layers", pipeId, tree.query);
+      }
       deps.render();
       return;
     }
@@ -644,5 +978,27 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     syncSettingsSelectionUi(panel, pipeId);
   }
 
-  return { click: onSettingsClick, change: onSettingsChange };
+  function onSettingsInput(event: Event, pipeId: NodeId): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.dataset.settingsTreeSearch !== undefined) {
+      const query = target.value;
+      state.tabsTreeFor(pipeId).query = query;
+      deps.searchTree("tabs", pipeId, query);
+      deps.render();
+      return;
+    }
+    if (target.dataset.settingsLayersSearch !== undefined) {
+      const query = target.value;
+      state.layersTreeFor(pipeId).query = query;
+      deps.searchTree("layers", pipeId, query);
+      deps.render();
+    }
+  }
+
+  return {
+    click: onSettingsClick,
+    change: onSettingsChange,
+    input: (event, pipeId, _panel) => onSettingsInput(event, pipeId),
+  };
 }
