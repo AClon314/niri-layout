@@ -275,8 +275,8 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(button).toBeVisible();
   await expect(button).toHaveText("Drag: Auto (Pointer)");
   await expect(button).toHaveAttribute("aria-pressed", "false");
-  await expect(button).toHaveAttribute("title", /Cycle drag backend preference/);
-  await expect(button).toHaveAttribute("aria-label", /Drag backend: Auto \(Pointer\)/);
+  await expect(button).toHaveAttribute("title", /Switch drag engine/);
+  await expect(button).toHaveAttribute("aria-label", /Drag engine: Auto \(Pointer\)/);
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
   expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
@@ -291,11 +291,11 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await button.click();
   await expect(button).toHaveText("Drag: Pointer");
   await expect(button).toHaveAttribute("aria-pressed", "false");
-  await expect(button).toHaveAttribute("aria-label", /Drag backend: Pointer/);
+  await expect(button).toHaveAttribute("aria-label", /Drag engine: Pointer/);
   await expect(button).toHaveAttribute("data-drag-backend", "pointer");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
   await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
-  await expect(page.locator("#chip")).toContainText("Drag backend: Pointer");
+  await expect(page.locator("#chip")).toContainText("Drag engine: Pointer");
   expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("pointer");
@@ -327,11 +327,11 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await button.click();
   await expect(button).toHaveText("Drag: Native DnD");
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await expect(button).toHaveAttribute("aria-label", /Drag backend: Native DnD/);
+  await expect(button).toHaveAttribute("aria-label", /Drag engine: Native DnD/);
   await expect(button).toHaveAttribute("data-drag-backend", "native");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
   await expect(page.locator("#status-command")).toContainText("drag-backend · native");
-  await expect(page.locator("#chip")).toContainText("Drag backend: Native DnD");
+  await expect(page.locator("#chip")).toContainText("Drag engine: Native DnD");
   expect(await page.evaluate(() => window.__niriDemo.doc().dragBackend)).toBe("native");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("native");
   expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).dragBackend)).toBe(
@@ -343,9 +343,9 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
 
   // Locale switch updates the dynamic label/title/aria/Chromium links without changing state.
   await page.locator("#locale-select").selectOption("zh_CN");
-  await expect(button).toHaveText("拖拽：原生 DnD");
-  await expect(button).toHaveAttribute("title", /拖拽后端/);
-  await expect(button).toHaveAttribute("aria-label", /拖拽后端：原生 DnD/);
+  await expect(button).toHaveText("拖拽：原生拖拽");
+  await expect(button).toHaveAttribute("title", /切换拖拽方式/);
+  await expect(button).toHaveAttribute("aria-label", /当前拖拽方式：原生拖拽/);
   const zhAria = (await button.getAttribute("aria-label")) ?? "";
   expect(zhAria).toContain(CHROMIUM_MOBILE_DND_BUG_URL);
   expect(zhAria).toContain(CHROMIUM_MOBILE_DND_BUG_FORM_URL);
@@ -484,6 +484,7 @@ test("native mouse drag out to toolbar/status shows popout cue and opens a popou
   context,
 }) => {
   await open(page);
+  await setPopoutMode(page, "pip");
   await switchToNative(page);
   const before = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -647,6 +648,7 @@ test("native drag out falls back to in-layout wrap when the popout surface fails
     }
   });
   await open(page);
+  await setPopoutMode(page, "pip");
   await switchToNative(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -1447,7 +1449,14 @@ test("autoCloseEmpty false keeps an emptied pop-out window open; default true cl
       rootChildren: root && root.kind === "pipe" ? [...root.children] : [],
     };
   });
-  expect(state.layers).toEqual(["workbench", "overlay"]);
+  expect(state.layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(state.hasGraphNode).toBe(false);
   expect(state.hasSymbols).toBe(false);
   expect(state.hasPipeGraph).toBe(false);

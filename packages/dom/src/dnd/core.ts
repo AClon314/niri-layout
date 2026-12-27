@@ -15,8 +15,8 @@ import {
   findNodePosition,
   isAncestor,
   isRootPipe,
-  resolveDragOutPopout,
   resolveInputPriority,
+  resolvePipeUngroupable,
   siblingPipeLabels,
   type LayoutDoc,
   type LayoutGeometry,
@@ -28,6 +28,7 @@ import {
 } from "@niri-layout/core";
 import type { LayoutI18n } from "../i18n.ts";
 import { createAutoScroller, type AutoScroller } from "../scroll.ts";
+import { resolveEffectiveDragOutPopout } from "./environment.ts";
 import {
   chipIndexFromStrip,
   positionSingleBarDropLine,
@@ -100,6 +101,14 @@ export function gesturesYieldToPane(target: Element, docNow: LayoutDoc): boolean
   return false;
 }
 
+function lockedSourceParentId(docNow: LayoutDoc, nodeId: NodeId): NodeId | null {
+  const pos = findNodePosition(docNow, nodeId);
+  if (!pos) return null;
+  const parent = docNow.nodes[pos.parentId];
+  if (!parent || parent.kind !== "pipe") return null;
+  return resolvePipeUngroupable(parent) ? null : parent.id;
+}
+
 export function dragValidParent(
   docNow: LayoutDoc,
   pipeId: NodeId,
@@ -108,6 +117,8 @@ export function dragValidParent(
 ): boolean {
   const pipe = docNow.nodes[pipeId];
   if (!pipe || pipe.kind !== "pipe") return false;
+  const lockedParent = lockedSourceParentId(docNow, nodeId);
+  if (lockedParent !== null && pipeId !== lockedParent) return false;
   if (!isPipe) return true;
   return pipeId !== nodeId && !isAncestor(docNow, nodeId, pipeId);
 }
@@ -477,6 +488,8 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     clientY: number,
     hitTest: DragHitTest,
   ): DropTarget | null {
+    const docNow = host.getDoc();
+    const lockedParent = lockedSourceParentId(docNow, state.nodeId);
     const rect = host.root.getBoundingClientRect();
     if (
       clientX < rect.left ||
@@ -484,9 +497,9 @@ export function createDragCore(options: DragCoreOptions): DragCore {
       clientY < rect.top ||
       clientY > rect.bottom
     ) {
+      if (lockedParent !== null) return null;
       return { kind: "detach" };
     }
-    const docNow = host.getDoc();
     const geometry = host.getGeometry();
     const under = hitTest(clientX, clientY);
     if (!(under instanceof Element) || !host.root.contains(under)) return null;
@@ -543,7 +556,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
             const after = direction === "bottom" || direction === "right";
             const axis = direction === "top" || direction === "bottom" ? "y" : "x";
             const wantsGroup = zone === "inner" || axis !== targetPipe.flowAxis;
-            if (!wantsGroup) {
+            if (!wantsGroup || lockedParent !== null) {
               return {
                 kind: "pane",
                 mode: "move",
@@ -627,9 +640,8 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     stateLastX = pointerX;
     stateLastY = pointerY;
     const detachPopout =
-      target?.kind === "detach" ? resolveDragOutPopout(host.getDoc()) : "none";
-    const detachPopoutKind =
-      detachPopout === "none" ? null : (detachPopout as "pip" | "window" | "tab");
+      target?.kind === "detach" ? resolveEffectiveDragOutPopout(host.getDoc()) : "none";
+    const detachPopoutKind = detachPopout === "none" ? null : detachPopout;
     if (!target) options.announce("");
     else if (target.kind === "detach") {
       options.announce(
@@ -876,8 +888,10 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     target: DropTarget | null,
   ): void {
     if (!target) return;
+    const lockedParent = lockedSourceParentId(host.getDoc(), state.nodeId);
     if (target.kind === "detach") {
-      const popout = resolveDragOutPopout(host.getDoc());
+      if (lockedParent !== null) return;
+      const popout = resolveEffectiveDragOutPopout(host.getDoc());
       if (popout !== "none") {
         let handled: boolean | void = false;
         try {
@@ -914,6 +928,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
       return;
     }
     if (target.kind === "pane" && target.mode === "group") {
+      if (lockedParent !== null) return;
       const docNow = host.getDoc();
       const geometry = host.getGeometry();
       const vertical = target.direction === "top" || target.direction === "bottom";

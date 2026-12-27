@@ -13,6 +13,20 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./shell": {
+      "types": "./dist/shell/index.d.ts",
+      "bun": "./src/shell/index.ts",
+      "development": "./src/shell/index.ts",
+      "import": "./dist/shell/index.js",
+      "default": "./dist/shell/index.js"
+    },
+    "./codemirror": {
+      "types": "./dist/codemirror/index.d.ts",
+      "bun": "./src/codemirror/index.ts",
+      "development": "./src/codemirror/index.ts",
+      "import": "./dist/codemirror/index.js",
+      "default": "./dist/codemirror/index.js"
+    },
     "./mount": {
       "types": "./dist/mount.d.ts",
       "bun": "./src/mount.ts",
@@ -88,10 +102,54 @@
     "build": "tsc -p tsconfig.json"
   },
   "peerDependencies": {
-    "@niri-layout/core": "0.1.0"
+    "@niri-layout/core": "0.1.0",
+    "@niri-layout/shell": "0.1.0",
+    "@codemirror/autocomplete": "^6.0.0",
+    "@codemirror/commands": "^6.0.0",
+    "@codemirror/lang-javascript": "^6.0.0",
+    "@codemirror/language": "^6.0.0",
+    "@codemirror/state": "^6.0.0",
+    "@codemirror/view": "^6.0.0",
+    "@lezer/highlight": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@niri-layout/shell": {
+      "optional": true
+    },
+    "@codemirror/autocomplete": {
+      "optional": true
+    },
+    "@codemirror/commands": {
+      "optional": true
+    },
+    "@codemirror/lang-javascript": {
+      "optional": true
+    },
+    "@codemirror/language": {
+      "optional": true
+    },
+    "@codemirror/state": {
+      "optional": true
+    },
+    "@codemirror/view": {
+      "optional": true
+    },
+    "@lezer/highlight": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@niri-layout/i18n": "workspace:*"
+  },
+  "devDependencies": {
+    "@niri-layout/shell": "workspace:*",
+    "@codemirror/autocomplete": "^6.0.0",
+    "@codemirror/commands": "^6.0.0",
+    "@codemirror/lang-javascript": "^6.0.0",
+    "@codemirror/language": "^6.0.0",
+    "@codemirror/state": "^6.0.0",
+    "@codemirror/view": "^6.0.0",
+    "@lezer/highlight": "^1.0.0"
   },
   "repository": {
     "type": "git",

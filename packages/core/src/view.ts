@@ -9,11 +9,13 @@
  */
 import {
   activeLayer,
+  isLayerGroup,
   isLayerInteractive,
   isLayerName,
   isLayerVisible,
   layerNodeIds,
   layoutIndex,
+  resolveLayerFollow,
   resolveLayerOpacity,
   resolveLayerPointerEvents,
   resolveLayerWindow,
@@ -97,6 +99,8 @@ export interface ViewNode {
 export interface ViewLayer {
   id: LayerId;
   rootId: NodeId;
+  rootKind: "pipe" | "stack";
+  isGroup: boolean;
   active: boolean;
   visible: boolean;
   detached: boolean;
@@ -109,6 +113,8 @@ export interface ViewLayer {
   world: LayerWorld;
   /** Resolved window frame/state (`null` for a full-canvas layer). */
   window: LayerWindow | null;
+  /** Whether the layer follows canvas camera panning (`false` = viewport-pinned HUD). */
+  follow: boolean;
   activePaneId: PaneId | null;
   nodeIds: readonly NodeId[];
 }
@@ -187,7 +193,12 @@ export function createLayoutView(
         (id === layer.activePaneId ||
           (index.tin.get(id) ?? Infinity) <= (index.tin.get(layer.activePaneId) ?? -Infinity) &&
             (index.tout.get(layer.activePaneId) ?? -Infinity) <= (index.tout.get(id) ?? Infinity));
-      const children = node.kind === "pipe" ? [...node.children] : [];
+      const children =
+        node.kind === "pipe"
+          ? [...node.children]
+          : node.kind === "stack"
+            ? node.items.map((item) => item.nodeId)
+            : [];
       const entry: ViewNode = {
         id,
         kind: node.kind,
@@ -216,9 +227,13 @@ export function createLayoutView(
               ...(node.label !== undefined ? { label: node.label } : {}),
               ...(node.color !== undefined ? { color: node.color } : {}),
             }
-          : node.paneType !== undefined
-            ? { paneType: node.paneType }
-            : {}),
+          : node.kind === "stack"
+            ? {
+                ...(node.label !== undefined ? { label: node.label } : {}),
+              }
+            : node.paneType !== undefined
+              ? { paneType: node.paneType }
+              : {}),
         ...(box ? { box } : {}),
       };
       nodes.push(entry);
@@ -226,9 +241,12 @@ export function createLayoutView(
       byId.set(id, entry);
     }
     const layerActive = layer.id === effectiveActiveLayerId;
+    const isGroup = isLayerGroup(doc, layer);
     const viewLayer: ViewLayer = {
       id: layer.id,
       rootId: layer.rootId,
+      rootKind: isGroup ? "stack" : "pipe",
+      isGroup,
       active: layerActive,
       visible: isLayerVisible(layer),
       detached: layer.detached === true,
@@ -238,6 +256,7 @@ export function createLayoutView(
       interactive: isLayerInteractive(layer),
       world: resolveLayerWorld(layer),
       window: resolveLayerWindow(layer),
+      follow: resolveLayerFollow(layer),
       activePaneId: layer.activePaneId,
       nodeIds,
     };

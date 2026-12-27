@@ -158,17 +158,17 @@ describe("inherited pipe traits", () => {
     });
     const root = geo.byId.get("root")!;
     expect(root.flowMode).toBe("tabs");
-    expect(root.resizeMode).toBe("extend");
+    expect(root.resizeMode).toBe("push");
     expect(root.gap).toBe(14);
     expect(root.stripPosition).toBe("top");
     const inherit = geo.byId.get("inherit")!;
     expect(inherit.flowMode).toBe("tabs");
-    expect(inherit.resizeMode).toBe("extend");
+    expect(inherit.resizeMode).toBe("push");
     expect(inherit.gap).toBe(14);
     expect(inherit.stripPosition).toBe("top");
     const override = geo.byId.get("override")!;
     expect(override.flowMode).toBe("scroll");
-    expect(override.resizeMode).toBe("extend");
+    expect(override.resizeMode).toBe("push");
     expect(override.gap).toBe(4);
     expect(override.stripPosition).toBe("left");
     const reset = geo.byId.get("reset")!;
@@ -483,7 +483,7 @@ describe("inherited pipe traits", () => {
 
   test("resizeMode is global on the document, not a pipe trait and not inherited", () => {
     const doc = createLayout({
-      resizeMode: "resize",
+      resizeMode: "split",
       layers: [
         {
           id: "L",
@@ -503,8 +503,8 @@ describe("inherited pipe traits", () => {
         },
       ],
     });
-    expect(resolveResizeMode(doc)).toBe("resize");
-    expect(doc.resizeMode).toBe("resize");
+    expect(resolveResizeMode(doc)).toBe("split");
+    expect(doc.resizeMode).toBe("split");
     expect("resizeMode" in resolvePipeTraits(doc, "root")).toBe(false);
     expect("resizeMode" in resolvePipeTraits(doc, "col")).toBe(false);
     const geo = computeGeometry(doc, {
@@ -520,9 +520,9 @@ describe("inherited pipe traits", () => {
       defaultPaneExtent: 100,
       defaultPipeSize: 400,
     });
-    expect(geo.byId.get("root")!.resizeMode).toBe("resize");
-    expect(geo.byId.get("col")!.resizeMode).toBe("resize");
-    expect(resolveResizeMode(createLayout())).toBe("extend");
+    expect(geo.byId.get("root")!.resizeMode).toBe("split");
+    expect(geo.byId.get("col")!.resizeMode).toBe("split");
+    expect(resolveResizeMode(createLayout())).toBe("push");
   });
 
   test("validate/repair/serialize preserve null and explicit inherited fields", () => {
@@ -852,34 +852,43 @@ describe("global timing fields", () => {
 });
 
 describe("global drag-out popout and tagged trait patches", () => {
-  test("dragOutPopout is global, defaults to pip, validates, serializes and repairs", () => {
+  test("dragOutPopout is global, defaults to auto, validates, serializes and repairs", () => {
     const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
     expect(doc.dragOutPopout).toBeUndefined();
-    expect(resolveDragOutPopout(doc)).toBe("pip");
-    const windowMode = applyCommand(doc, { type: "set-drag-out-popout", popout: "window" });
+    expect(resolveDragOutPopout(doc)).toBe("auto");
+    expect(serialize(doc)).not.toContain("dragOutPopout");
+    const pipMode = applyCommand(doc, { type: "set-drag-out-popout", popout: "pip" });
+    expect(pipMode.dragOutPopout).toBe("pip");
+    expect(resolveDragOutPopout(pipMode)).toBe("pip");
+    expect(applyCommand(pipMode, { type: "set-drag-out-popout", popout: "pip" })).toBe(pipMode);
+    const windowMode = applyCommand(pipMode, { type: "set-drag-out-popout", popout: "window" });
     expect(windowMode.dragOutPopout).toBe("window");
     expect(resolveDragOutPopout(windowMode)).toBe("window");
     expect(applyCommand(windowMode, { type: "set-drag-out-popout", popout: "window" })).toBe(windowMode);
     const noPopout = applyCommand(windowMode, { type: "set-drag-out-popout", popout: "none" });
     expect(noPopout.dragOutPopout).toBe("none");
     expect(resolveDragOutPopout(noPopout)).toBe("none");
-    const reset = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "pip" });
+    const reset = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "auto" });
     expect(reset.dragOutPopout).toBeUndefined();
     expect(reset).toEqual(doc);
-    expect(applyCommand(reset, { type: "set-drag-out-popout", popout: "pip" })).toBe(reset);
+    expect(applyCommand(reset, { type: "set-drag-out-popout", popout: "auto" })).toBe(reset);
+    const roundtripPip = repair(JSON.parse(serialize(pipMode)) as unknown);
+    expect(roundtripPip.dragOutPopout).toBe("pip");
     const roundtrip = repair(JSON.parse(serialize(windowMode)) as unknown);
     expect(roundtrip.dragOutPopout).toBe("window");
     const roundtripNone = repair(JSON.parse(serialize(noPopout)) as unknown);
     expect(roundtripNone.dragOutPopout).toBe("none");
+    expect(validate({ ...doc, dragOutPopout: "auto" }).errors).toEqual([]);
+    expect(serialize({ ...doc, dragOutPopout: "auto" })).not.toContain("dragOutPopout");
     expect(validate({ ...doc, dragOutPopout: "bogus" }).errors).toContain(
-      'dragOutPopout: expected "none" | "pip" | "window" | "tab"',
+      'dragOutPopout: expected "none" | "auto" | "pip" | "window" | "tab"',
     );
     // Removed legacy "layer" mode is rejected and repaired away.
     expect(validateCommand(doc, { type: "set-drag-out-popout", popout: "layer" as never })).toContain(
-      'set-drag-out-popout: popout must be "none" | "pip" | "window" | "tab"',
+      'set-drag-out-popout: popout must be "none" | "auto" | "pip" | "window" | "tab"',
     );
     expect(validate({ ...doc, dragOutPopout: "layer" as never }).errors).toContain(
-      'dragOutPopout: expected "none" | "pip" | "window" | "tab"',
+      'dragOutPopout: expected "none" | "auto" | "pip" | "window" | "tab"',
     );
     expect(repair({ ...doc, dragOutPopout: "layer" as never }).dragOutPopout).toBeUndefined();
     expect(

@@ -2,10 +2,15 @@ import type {
   CanvasBounds,
   CanvasCamera,
   LayerId,
+  LayerWorld,
   LayoutDoc,
   LayoutGeometry,
   LayoutModifier,
   LayoutOptions,
+  MoveDelta,
+  MoveElementsOptions,
+  MovePlan,
+  MoveTarget,
   NodeId,
   PaneId,
 } from "@niri-layout/core";
@@ -130,6 +135,17 @@ export interface LayoutControlsHandle {
   revealLayer(layerId: LayerId, options?: CanvasCameraOptions): void;
   /** Current live-layer world bounds (copy), or null when there are no live layers. */
   getCanvasBounds(): CanvasBounds | null;
+  /** Plan and commit an element move (layers/nodes) as a single atomic batch. */
+  moveElements(
+    targets: readonly MoveTarget[],
+    delta: MoveDelta,
+    options?: MoveElementsOptions,
+  ): MovePlan;
+  /** Runtime-only layer world previews during interactive moves (null clears). */
+  previewLayerWorlds(previews: Readonly<Record<LayerId, LayerWorld>> | null): void;
+  /** Runtime-only linked layer ids moved together on Alt+middle / window drag. */
+  getMoveLinkedLayers(): LayerId[];
+  setMoveLinkedLayers(layerIds: readonly LayerId[]): void;
 }
 
 /** Built-in pipe settings and runtime fill/expand overlays. */

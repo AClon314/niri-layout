@@ -36,6 +36,7 @@ export interface ResolvedMountOptions {
   maxSplitterChildren: number | undefined;
   showSplitters: boolean | undefined;
   onCommand: MountCallbacks["onCommand"];
+  onCommands: MountCallbacks["onCommands"];
   onFocus: MountCallbacks["onFocus"];
   onActivate: MountCallbacks["onActivate"];
   onThemeChange: MountCallbacks["onThemeChange"];
@@ -107,6 +108,7 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
     styleNonce: appearance.styleNonce,
     showSplitters: appearance.showSplitters,
     onCommand: callbacks.onCommand,
+    onCommands: callbacks.onCommands,
     onFocus: callbacks.onFocus,
     onActivate: callbacks.onActivate,
     onThemeChange: callbacks.onThemeChange,

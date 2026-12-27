@@ -11,6 +11,8 @@ import {
   layerOfNode,
   resolveInputPriority,
   resolvePipeTraits,
+  resolvePipeUngroupable,
+  validateCommand,
 } from "@niri-layout/core";
 import type { ActivateOptions } from "./activation.ts";
 import type { FillMode } from "./layout-handle.ts";
@@ -58,8 +60,14 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (!node) return;
     if (node.kind === "pipe" && isRootPipe(docNow, childId)) return;
     if (!findNodePosition(docNow, childId)) return;
-    if (node.kind === "pane") deps.onCommand({ type: "remove-pane", paneId: childId });
-    else deps.onCommand({ type: "remove-pipe", pipeId: childId });
+    const command: LayoutCommand =
+      node.kind === "pane"
+        ? { type: "remove-pane", paneId: childId }
+        : node.kind === "stack"
+          ? { type: "remove-stack", stackId: childId }
+          : { type: "remove-pipe", pipeId: childId };
+    if (validateCommand(docNow, command) !== null) return;
+    deps.onCommand(command);
   }
 
   function afterSettingsMutation(): void {
@@ -130,7 +138,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       return;
     }
-    if (field === "resizeMode" && (control.value === "extend" || control.value === "resize")) {
+    if (field === "resizeMode" && (control.value === "push" || control.value === "split")) {
       emit({ type: "set-resize-mode", mode: control.value });
       return;
     }
@@ -144,6 +152,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (
       field === "dragOutPopout" &&
       (control.value === "none" ||
+        control.value === "auto" ||
         control.value === "pip" ||
         control.value === "window" ||
         control.value === "tab")
@@ -407,7 +416,17 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
 
   function syncSettingsSelectionUi(panel: HTMLElement, pipeId: NodeId): void {
     const doc = deps.getDoc();
-    const all = descendantIdsOf(doc, pipeId);
+    const all = descendantIdsOf(doc, pipeId, state.showHidden).filter((id) => {
+      const node = doc.nodes[id];
+      if (!node) return false;
+      const cmd: LayoutCommand =
+        node.kind === "pane"
+          ? { type: "remove-pane", paneId: id }
+          : node.kind === "stack"
+            ? { type: "remove-stack", stackId: id }
+            : { type: "remove-pipe", pipeId: id };
+      return validateCommand(doc, cmd) === null;
+    });
     const allSet = new Set(all);
     state.pruneSelection(allSet);
     for (const check of panel.querySelectorAll<HTMLInputElement>("[data-settings-check]")) {
@@ -519,7 +538,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       return;
     }
     if (action === "dissolve") {
-      if (isRootPipe(currentDoc, pipeId)) return;
+      if (isRootPipe(currentDoc, pipeId) || !resolvePipeUngroupable(pipe)) return;
       state.activePipeId = null;
       state.selection.clear();
       deps.onCommand({ type: "dissolve-pipe", pipeId });
@@ -568,7 +587,9 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         : null;
     let targets: NodeId[] = [];
     if (action === "close-selected") {
-      targets = descendantIdsOf(currentDoc, pipeId).filter((id) => state.selection.has(id));
+      targets = descendantIdsOf(currentDoc, pipeId, state.showHidden).filter((id) =>
+        state.selection.has(id),
+      );
     } else if (action === "close-others") {
       targets = activeChild ? pipe.children.filter((id) => id !== activeChild) : [];
     } else if (action === "close-all") {
@@ -592,11 +613,25 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       return;
     }
     if (!(target instanceof HTMLInputElement)) return;
+    if (target.dataset.settingsShowHidden !== undefined) {
+      state.showHidden = target.checked;
+      deps.render();
+      return;
+    }
     if (target.dataset.settingsSelectAll !== undefined) {
       state.selection.clear();
       if (target.checked) {
-        for (const childId of descendantIdsOf(deps.getDoc(), pipeId)) {
-          state.selection.add(childId);
+        const docNow = deps.getDoc();
+        for (const childId of descendantIdsOf(docNow, pipeId, state.showHidden)) {
+          const node = docNow.nodes[childId];
+          if (!node) continue;
+          const cmd: LayoutCommand =
+            node.kind === "pane"
+              ? { type: "remove-pane", paneId: childId }
+              : node.kind === "stack"
+                ? { type: "remove-stack", stackId: childId }
+                : { type: "remove-pipe", pipeId: childId };
+          if (validateCommand(docNow, cmd) === null) state.selection.add(childId);
         }
       }
       syncSettingsSelectionUi(panel, pipeId);

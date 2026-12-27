@@ -13,83 +13,83 @@
       "ariaLabel": "图层 {id}"
     },
     "pane": {
-      "roleDescription": "面板",
+      "roleDescription": "窗格",
       "fitSize": "自适应 {height}",
       "dimensions": "{width}×{height}"
     },
     "strip": {
       "settingsTab": {
         "title": "设置：{label}",
-        "ariaLabel": "打开分组 {label} 的设置"
+        "ariaLabel": "打开「{label}」设置"
       },
       "addPane": {
-        "label": "向此分组添加窗格",
-        "title": "向此分组添加窗格"
+        "label": "新建窗格",
+        "title": "在这里新建一个窗格"
       },
       "group": {
-        "treeAriaLabel": "管道标签分组",
-        "ariaLabel": "{label}，分组，{count} 个窗格",
-        "ariaLabelActive": "{label}，分组，{count} 个窗格，包含当前窗格",
-        "expandTitle": "展开分组 {label}（{count} 个窗格）",
-        "collapseTitle": "收起分组 {label}（{count} 个窗格）"
+        "treeAriaLabel": "分组标签",
+        "ariaLabel": "{label}，共 {count} 个窗格",
+        "ariaLabelActive": "{label}，共 {count} 个窗格（当前所在）",
+        "expandTitle": "展开「{label}」（{count} 个窗格）",
+        "collapseTitle": "收起「{label}」（{count} 个窗格）"
       },
-      "ariaLabel": "{label} 标签"
+      "ariaLabel": "{label} 标签栏"
     },
     "splitter": {
       "tooltip": {
-        "extend": "边：extend（拖动增大前一个）· 单击：无动作 · 长按松手：切换 extend/resize · 双击：100% → fit ↔ 100%",
-        "resize": "边：resize（拖动同时调整两侧）· 单击：无动作 · 长按松手：切换 resize/extend · 双击：100% → fit ↔ 100%",
-        "trailing": "边缘：仅 extend（拖拽调整末尾子节点沿流轴的宽度/高度）· 单击：无动作 · 双击：100% → fit ↔ 100%",
-        "crossSize": "底边/右边：拖拽调整交叉轴尺寸（高度/宽度）· 单击：无动作"
+        "push": "拖动调整前一个窗格大小 · 长按松开切换联动调整 · 双击在铺满与自适应间切换",
+        "split": "拖动同时调整相邻两个窗格 · 长按松开切换单独调整 · 双击在铺满与自适应间切换",
+        "trailing": "拖动调整最后一个窗格大小 · 双击在铺满与自适应间切换",
+        "crossSize": "拖动调整高度或宽度"
       }
     },
     "settings": {
-      "ariaLabel": "管道设置面板",
+      "ariaLabel": "布局设置",
       "tabCount": {
-        "one": "{count} 个标签页",
-        "other": "{count} 个标签页"
+        "one": "{count} 个标签",
+        "other": "{count} 个标签"
       },
       "actions": {
         "rename": "重命名",
         "addPane": "+ 窗格",
         "fullNiri": {
-          "label": "Full niri",
-          "exitLabel": "退出 Full niri",
-          "title": "铺满布局根区域（full niri）"
+          "label": "铺满画布",
+          "exitLabel": "退出铺满",
+          "title": "让当前分组铺满整个布局区域"
         },
         "webFill": {
-          "label": "Web 铺满",
-          "exitLabel": "退出 Web 铺满",
-          "title": "铺满浏览器视口（web 全屏）"
+          "label": "网页全屏",
+          "exitLabel": "退出网页全屏",
+          "title": "让当前分组铺满浏览器窗口"
         },
         "screen": {
-          "label": "屏幕全屏",
-          "exitLabel": "退出屏幕全屏",
-          "title": "在布局根上调用原生 Fullscreen API，并让此管道铺满"
+          "label": "全屏",
+          "exitLabel": "退出全屏",
+          "title": "进入浏览器全屏并铺满当前分组"
         },
         "expand": {
           "label": "展开",
           "collapseLabel": "收起",
-          "title": "在保留滚动的情况下逐层放大到 100%"
+          "title": "逐层放大到 100%，同时保留滚动"
         },
         "center": {
           "label": "居中",
-          "title": "把所有祖先滚动容器中的当前激活 pane/管道一次性居中"
+          "title": "将当前窗格滚动到视野正中"
         },
         "centerFollow": {
-          "label": "持续居中",
-          "exitLabel": "退出持续居中",
-          "title": "焦点/布局变化时持续把当前激活 pane 保持在中心"
+          "label": "自动居中",
+          "exitLabel": "关闭自动居中",
+          "title": "切换窗格时始终保持当前窗格居中"
         },
         "dissolve": {
-          "label": "取消分组",
-          "title": "解散此分组：把标签页移入父管道"
+          "label": "解散分组",
+          "title": "解散当前分组，把里面的窗格移到上一级"
         },
         "stripCycle": {
-          "label": "条带：{position}",
-          "title": "循环切换标签条带边缘：bottom → top → left → right"
+          "label": "标签栏：{position}",
+          "title": "切换标签栏位置：下 → 上 → 左 → 右"
         },
-        "stripSelectAria": "条带位置"
+        "stripSelectAria": "标签栏位置"
       },
       "stripPositions": {
         "bottom": "底部",
@@ -97,25 +97,31 @@
         "left": "左侧",
         "right": "右侧"
       },
-      "empty": "此管道还没有标签页。使用 + 窗格或分组的 + 标签页。",
+      "empty": "这里还没有窗格，点「+ 窗格」或标签栏上的「+」新建。",
       "rows": {
-        "selectAria": "选择 {title}",
+        "selectAria": "勾选 {title}",
         "badgePane": "窗格",
         "badgeGroup": "分组",
+        "badgeStack": "堆叠",
+        "badgeHidden": "隐藏",
+        "badgeProtected": "受保护",
+        "settingsSelf": "设置",
         "open": "打开",
         "openAria": "打开 {title}",
         "close": "关闭",
         "closeAria": "关闭 {title}",
         "closeTitle": "关闭 {title}",
         "closeGlyph": "×",
-        "expandGroupAria": "展开分组 {title}",
-        "collapseGroupAria": "折叠分组 {title}",
-        "openPipeSettingsAria": "打开分组 {title} 的设置",
-        "openPipeSettingsTitle": "打开分组设置：{title}"
+        "expandGroupAria": "展开「{title}」",
+        "collapseGroupAria": "收起「{title}」",
+        "openPipeSettingsAria": "打开「{title}」设置",
+        "openPipeSettingsTitle": "「{title}」设置"
       },
       "footer": {
-        "selectAllAria": "选择所有标签页",
-        "all": "全部",
+        "selectAllAria": "全选",
+        "all": "全选",
+        "showHidden": "显示隐藏项（_）",
+        "showHiddenAria": "显示 _ 前缀的隐藏节点与设置面板",
         "closeSelected": "关闭所选",
         "closeOthers": "关闭其他",
         "closeAll": "全部关闭"
@@ -124,133 +130,143 @@
         "list": "标签页",
         "fields": "偏好"
       },
-      "resetAll": "恢复出厂设置",
+      "resetAll": "恢复默认",
       "resetAllAria": "恢复默认布局",
-      "tabsAriaLabel": "设置分区",
+      "tabsAriaLabel": "设置分页",
       "widthHandle": {
-        "title": "拖动调整居中设置管道的宽度 · 双击恢复 720px",
-        "ariaLabel": "调整设置管道宽度"
+        "title": "拖动调整设置面板宽度 · 双击恢复默认",
+        "ariaLabel": "调整设置面板宽度"
       },
       "fields": {
-        "label": "管道名称",
+        "label": "分组名称",
         "labelPlaceholder": "niri",
         "color": "分组颜色",
-        "colorPlaceholder": "留空 = 主题强调色",
-        "flow": "流动模式",
-        "resizeMode": "调整模式",
+        "colorPlaceholder": "留空则跟随主题色",
+        "flow": "排列方式",
+        "resizeMode": "拖动边缘 调大小",
         "gap": "间距",
-        "gapPlaceholder": "默认 (var(--layout-gap) = {gap})",
-        "stripPosition": "条带边缘",
-        "maxLength": "最大长度",
-        "maxLengthPlaceholder": "例如 100%、100cqmin、400px · 留空 = 无限制",
-        "defaultLength": "默认长度",
-        "defaultLengthPlaceholder": "例如 50%、100%、320px、fit、fill · 留空 = 默认",
-        "defaultLengthInvalid": "请输入合法 CSS 长度、fit 或 fill，或留空使用默认值",
-        "minLength": "最小长度",
-        "minLengthPlaceholder": "例如 120px、160px、20% · 留空 = 不限制最小",
-        "minLengthInvalid": "请输入合法 CSS 长度，或留空表示不限制最小",
-        "inheritPlaceholder": "继承:{value}",
-        "unlimited": "无限制",
-        "gapInvalid": "请输入非负数或合法 CSS 长度（8px、2cqmin、var(--layout-gap)…），或留空使用默认值",
-        "maxLengthInvalid": "请输入合法 CSS 长度（100%、100cqmin、400px…），或留空表示无限制",
-        "note": "子组默认继承父组设置，也可单独指定。最小和最大长度同样限制手动调整的窗格。",
+        "gapPlaceholder": "默认 ({gap})",
+        "stripPosition": "标签栏位置",
+        "maxLength": "最大尺寸",
+        "maxLengthPlaceholder": "如 100%、400px · 留空不限",
+        "defaultLength": "默认尺寸",
+        "defaultLengthPlaceholder": "如 50%、320px、fit、fill · 留空用默认",
+        "defaultLengthInvalid": "请输入合法的 CSS 长度、fit 或 fill，或留空",
+        "minLength": "最小尺寸",
+        "minLengthPlaceholder": "如 120px、20% · 留空不限",
+        "minLengthInvalid": "请输入合法的 CSS 长度，或留空",
+        "inheritPlaceholder": "沿用上级：{value}",
+        "unlimited": "不限",
+        "gapInvalid": "请输入非负数字或 CSS 长度（如 8px、2cqmin），或留空",
+        "maxLengthInvalid": "请输入合法的 CSS 长度（如 100%、400px），或留空",
+        "note": "子分组默认沿用上级设置，也可单独修改。最小和最大尺寸同样限制手动拖拉。",
         "sections": {
-          "identity": "仅根管道（无传递链）",
-          "identityNote": "管道名称与颜色仅标识当前分组；子管道保留自己的 label/color，不继承。",
-          "inherited": "可继承 traits（新子管道继承）",
-          "inheritedNonRoot": "可继承 traits（留空 = 继承父级）",
-          "global": "全局（不继承）",
-          "globalNote": "全局布局属性作用于整个文档，不沿管道树继承：调整模式控制所有 splitter；标题双击决定双击 pane/管道标题时触发的全屏类型（Full niri、Web 铺满或原生屏幕全屏）；全局唯一 tabs 栏会隐藏嵌套分组的条带，只保留根 tabs 栏，嵌套标签通过设置 tabs 树管理。"
+          "identity": "当前分组",
+          "identityNote": "名称和颜色只作用于这一组，不会影响子分组。",
+          "inherited": "子分组默认规则",
+          "inheritedNonRoot": "本组规则（留空沿用上级）",
+          "global": "全局设置",
+          "globalNote": "以下设置对整个工作区生效，不按分组区分。"
         },
-        "titleDoubleClick": "标题双击",
+        "titleDoubleClick": "双击标题栏",
         "titleDoubleClickOptions": {
-          "niri": "Full niri",
-          "web": "Web 铺满",
-          "screen": "屏幕全屏（原生 Fullscreen）"
+          "niri": "铺满画布",
+          "web": "网页全屏",
+          "screen": "浏览器全屏"
         },
-        "dragOutPopout": "独立弹窗（拖出浏览器）",
+        "dragOutPopout": "拖出弹窗方式",
         "dragOutPopoutOptions": {
-          "none": "已禁用（宿主）",
+          "none": "已禁用（由宿主控制）",
+          "auto": "自动",
           "pip": "画中画",
-          "window": "独立窗口",
+          "window": "新窗口",
           "tab": "新标签页"
         },
-        "dragBackend": "拖拽方式",
+        "dragBackend": "拖拽引擎",
         "dragBackendOptions": {
           "auto": "自动",
-          "pointer": "指针",
-          "native": "原生 DnD"
+          "pointer": "指针事件",
+          "native": "原生拖拽"
         },
-        "autoCloseEmpty": "空独立窗口自动关闭",
-        "autoCloseEmptyInherit": "继承",
-        "autoCloseEmptyInheritTitle": "继承父管道",
-        "newPaneType": "新标签页类型",
-        "noteNonRoot": "留空的字段继承父管道当前计算值（见 placeholder）。填写显式值覆盖父级；再次清空即恢复继承。修改立即生效且可撤销。",
-        "rootLink": "根设置",
-        "singleTabsBar": "全局唯一 tabs 栏",
+        "autoCloseEmpty": "弹窗清空后自动关闭",
+        "autoCloseEmptyInherit": "沿用上级",
+        "autoCloseEmptyInheritTitle": "沿用上级分组的设置",
+        "newPaneType": "新建窗格类型",
+        "noteNonRoot": "留空即沿用上级分组的值，填入新值可单独覆盖，清空后恢复沿用。",
+        "rootLink": "返回全局设置",
+        "singleTabsBar": "标签栏合并",
         "singleTabsBarOptions": {
-          "perPipe": "每个管道各自显示",
-          "single": "全局唯一 tabs 栏"
+          "perPipe": "各分组独立显示",
+          "single": "合并到顶部/底部总栏"
         },
         "doubleClickInterval": "双击间隔 (ms)",
         "longPressDuration": "长按时长 (ms)",
-        "doubleClickIntervalInvalid": "请输入 10 到 10000 ms 之间的双击间隔",
-        "longPressDurationInvalid": "请输入 10 到 10000 ms 之间的长按时长",
+        "doubleClickIntervalInvalid": "请输入 10 到 10000 之间的毫秒数",
+        "longPressDurationInvalid": "请输入 10 到 10000 之间的毫秒数",
         "detectors": {
           "doubleClickInterval": {
-            "label": "双击节拍检测器",
-            "hint": "反复双击以采样双击间隔",
-            "ariaLabel": "双击节拍检测器",
-            "title": "反复双击；每对点击的平均间隔会同步回数字输入框",
-            "sample": "平均 {avg} ms · {count} 次"
+            "label": "测一下你的双击速度",
+            "hint": "连续双击几次，自动填入平均间隔",
+            "ariaLabel": "双击速度测试",
+            "title": "多双击几次，系统会把你的平均双击间隔填进输入框",
+            "sample": "平均 {avg} ms（已测 {count} 次）"
           },
           "longPressDuration": {
-            "label": "长按节拍检测器",
-            "hint": "按住后松手，记录长按时长",
-            "ariaLabel": "长按时长检测器",
-            "title": "按住后松手；检测器只在松手后改变形态，并把平均时长同步回数字输入框",
-            "sample": "平均 {avg} ms · {count} 次"
+            "label": "测一下你的长按习惯",
+            "hint": "按住一会儿再松开，自动填入时长",
+            "ariaLabel": "长按时长测试",
+            "title": "按住后松手，系统会把平均长按时长填进输入框",
+            "sample": "平均 {avg} ms（已测 {count} 次）"
           }
         },
-        "rootLinkAria": "跳转到 root niri 管道设置面板",
-        "inputPriority": "输入优先级",
+        "rootLinkAria": "前往根分组设置",
+        "inputPriority": "快捷键与手势优先级",
         "inputPriorityShortcuts": "快捷键",
         "inputPriorityGestures": "手势",
         "inputPriorityScopes": {
-          "layout": "niri-layout",
-          "host": "宿主系统",
+          "layout": "布局本身",
+          "host": "浏览器 / 系统",
           "pane": "窗格内应用"
         },
-        "inputPriorityNote": "优先级从高到低。默认 niri-layout → 窗格内应用 → 宿主系统：布局快捷键与手势优先，例如 Alt+ArrowLeft 由布局接管。外部系统最优先时，浏览器保留后退/前进与 F5 刷新。窗格内应用最优先即独占输入模式（iframe/游戏直接接收原始输入）；运行时独占切换位于 Keys 的“独占输入”动作（默认 Ctrl+Shift+Enter，可重绑）。"
+        "inputPriorityNote": "从左到右优先级依次降低。默认由布局优先响应；把浏览器放最前会保留后退、刷新等默认行为；把窗格内应用放最前时，输入将直接交给里面的网页或游戏（也可用快捷键 Ctrl+Shift+Enter 临时切换独占输入）。",
+        "resizeModeOptions": {
+          "push": "单侧推挤",
+          "split": "双侧联动"
+        },
+        "flowOptions": {
+          "scroll": "滚动",
+          "tabs": "标签页"
+        },
+        "autoWith": "自动（{value}）"
       },
-      "rootLinkAria": "跳转到 root niri 管道设置面板",
-      "treeAriaLabel": "管道标签与分组"
+      "rootLinkAria": "前往根分组设置",
+      "treeAriaLabel": "标签与分组列表"
     },
     "drop": {
-      "hoist": "提升到 {pipe}",
-      "newPipe": "新建{orientation}管道 · {pipe}",
-      "reorder": "在 {pipe} 中排到 {position}",
-      "join": "加入 {pipe} {position}",
+      "hoist": "移到「{pipe}」",
+      "newPipe": "在「{pipe}」新建{orientation}分组",
+      "reorder": "在「{pipe}」中移到{position}",
+      "join": "放进「{pipe}」{position}",
       "orientations": {
-        "vertical": "竖向",
+        "vertical": "纵向",
         "horizontal": "横向"
       },
       "positions": {
-        "before": "之前",
-        "after": "之后"
+        "before": "前面",
+        "after": "后面"
       },
-      "detachPipe": "移出管道",
-      "detachPane": "新分组",
-      "intoPipe": "放入 {pipe}",
-      "popoutHint": "松开可独立弹窗",
-      "popout": "独立弹窗",
+      "detachPipe": "移出分组",
+      "detachPane": "拆为新分组",
+      "intoPipe": "放入「{pipe}」",
+      "popoutHint": "松手弹出独立窗口",
+      "popout": "弹出窗口",
       "popoutKinds": {
         "pip": "画中画",
-        "window": "独立窗口",
+        "window": "新窗口",
         "tab": "新标签页"
       },
       "native": {
-        "invalid": "已忽略放置：拖拽数据不是有效的布局分支。"
+        "invalid": "无法放置：拖入的数据不是有效的布局内容。"
       }
     },
     "pipeHueColors": {
@@ -266,17 +282,17 @@
   "shell": {
     "tag": "js",
     "runtime": {
-      "ariaLabel": "Shell 运行时",
+      "ariaLabel": "运行环境",
       "browser": "浏览器 · {browser}",
-      "browserDocument": "浏览器 · 当前文档",
+      "browserDocument": "浏览器 · 当前页面",
       "browsers": {
         "firefox": "Firefox",
         "edge": "Edge",
         "chrome": "Chrome",
         "safari": "Safari"
       },
-      "nodejs": "nodejs · 宿主桥接",
-      "bun": "bun · 宿主桥接"
+      "nodejs": "Node.js（桥接）",
+      "bun": "Bun（桥接）"
     },
     "toolbar": {
       "run": "▶ 运行",
@@ -285,58 +301,58 @@
     },
     "status": {
       "running": "运行中…",
-      "browserRuntime": "浏览器运行时",
-      "bridgeRuntime": "桥接运行时",
-      "bridgeUnavailable": "桥接不可用",
+      "browserRuntime": "浏览器环境",
+      "bridgeRuntime": "桥接环境",
+      "bridgeUnavailable": "未连接桥接",
       "finished": "{runtime} · {elapsed} ms",
-      "inspecting": "正在读取属性…"
+      "inspecting": "正在展开属性…"
     },
     "output": {
-      "ariaLabel": "Shell 输出",
+      "ariaLabel": "运行输出",
       "placeholder": "# 输出会显示在这里",
       "empty": "（无输出）"
     },
     "editor": {
-      "ariaLabel": "JavaScript 源码",
-      "placeholder": "return 1 + 1; // Ctrl/Cmd+Enter 运行"
+      "ariaLabel": "JavaScript 代码",
+      "placeholder": "return 1 + 1; // 按 Ctrl/Cmd+Enter 运行"
     },
     "foot": {
-      "warning": "未沙箱的演示求值 — 请勿运行不受信任的代码"
+      "warning": "演示环境未做沙箱隔离，请勿运行不信任的代码"
     },
     "errors": {
-      "noHost": "此 Shell 挂载未附加任何宿主操作。",
-      "addPaneFailed": "添加窗格失败（{kind}）",
-      "addPipeFailed": "添加管道失败（{kind}）",
-      "noDoc": "Shell 宿主未提供文档快照，无法使用此 API。",
-      "noDispatch": "Shell 宿主不支持派发布局命令。",
-      "rootPipe": "不能对根管道执行 {action}。"
+      "noHost": "当前 Shell 未连接到宿主环境。",
+      "addPaneFailed": "无法新建窗格（{kind}）",
+      "addPipeFailed": "无法新建分组（{kind}）",
+      "noDoc": "宿主未提供当前布局文档，无法调用此接口。",
+      "noDispatch": "宿主不支持执行布局命令。",
+      "rootPipe": "根分组不支持执行 {action}。"
     },
     "bridge": {
-      "missing": "当前文档没有 {runtime} 桥接。",
-      "injectHint": "请从宿主（Node/Bun worker、原生 shell 或开发服务器）注入 window.__niriShellBridge 并实现 run 处理器来执行此运行时。"
+      "missing": "当前页面未配置 {runtime} 桥接。",
+      "injectHint": "请在宿主中挂载 window.__niriShellBridge 并实现 run 方法后再使用该运行环境。"
     }
   },
   "completions": {
     "niri": {
       "kinds": {
         "detail": "readonly string[]",
-        "info": "此宿主可用的窗格类型。"
+        "info": "当前可用的全部窗格类型。"
       },
       "addPane": {
         "detail": "(kind?, options?) ⇒ paneId",
-        "info": "在当前窗格旁插入一个窗格。选项：id、title、size、pipeId。"
+        "info": "在当前窗格旁插入新窗格（可指定 id、title、size、pipeId）。"
       },
       "addPipe": {
         "detail": "(kind?, options?) ⇒ paneId",
-        "info": "创建带窗格的新列/管道。选项：id、title、size。"
+        "info": "新建一个带窗格的分组列（可指定 id、title、size）。"
       },
       "runAction": {
         "detail": "(actionId) ⇒ boolean",
-        "info": "按 id 运行已注册的宿主操作。"
+        "info": "按 ID 触发宿主已注册的操作。"
       },
       "close_all": {
         "detail": "() ⇒ void",
-        "info": "关闭活动图层根下的所有窗格。"
+        "info": "关闭当前图层里的全部窗格。"
       },
       "closeAll": {
         "detail": "() ⇒ void",
@@ -344,81 +360,81 @@
       },
       "pane": {
         "detail": "命名空间",
-        "info": "窗格搜索/激活/添加/关闭原语（niri.pane.search / activate / ...）。"
+        "info": "窗格操作：查找、聚焦、新建、关闭（niri.pane.search / activate / ...）。"
       },
       "pipe": {
         "detail": "命名空间",
-        "info": "管道（分组）搜索/激活/配置/添加/关闭/解体原语。"
+        "info": "分组操作：查找、聚焦、改配置、新建、关闭、解散。"
       },
       "layer": {
         "detail": "命名空间",
-        "info": "图层 list/get/activate 原语。"
+        "info": "图层操作：列表、获取、切换。"
       },
       "action": {
         "detail": "命名空间",
-        "info": "宿主动作 list()/run(id) 原语。"
+        "info": "宿主操作：list() 查看列表，run(id) 执行。"
       },
       "help": {
         "detail": "() ⇒ string",
-        "info": "打印 Shell API 原语参考及可用 kinds/actions。"
+        "info": "打印 niri API 速查与可用类型列表。"
       }
     },
     "console": {
       "log": {
         "detail": "(...data) ⇒ void",
-        "info": "由 Shell 捕获并追加到输出。"
+        "info": "打印到输出区。"
       },
       "info": {
         "detail": "(...data) ⇒ void",
-        "info": "由 Shell 捕获并追加到输出。"
+        "info": "打印信息到输出区。"
       },
       "warn": {
         "detail": "(...data) ⇒ void",
-        "info": "由 Shell 捕获并追加到输出。"
+        "info": "打印警告到输出区。"
       },
       "error": {
         "detail": "(...data) ⇒ void",
-        "info": "由 Shell 捕获并追加到输出。"
+        "info": "打印错误到输出区。"
       },
       "debug": {
         "detail": "(...data) ⇒ void",
-        "info": "由 Shell 捕获并追加到输出。"
+        "info": "打印调试信息到输出区。"
       },
       "table": {
         "detail": "(...data) ⇒ void",
-        "info": "由 Shell 捕获并追加到输出。"
+        "info": "以表格形式打印到输出区。"
       }
     },
     "globals": {
       "niri": {
-        "detail": "宿主 API",
-        "info": "注入的布局宿主 API（niri.pane.add / pipe.add / action.run / pipe.closeChildren）。"
+        "detail": "布局 API",
+        "info": "控制当前布局的接口（niri.pane.add / pipe.add / action.run / pipe.closeChildren）。"
       },
       "console": {
-        "detail": "捕获的 console",
-        "info": "控制台输出由 Shell 收集。"
+        "detail": "控制台",
+        "info": "输出内容会自动显示在下方结果区。"
       },
       "print": {
         "detail": "(...data) ⇒ void",
-        "info": "console.log 的别名。"
+        "info": "console.log 的简写。"
       }
     },
     "options": {
       "id": {
         "detail": "string",
-        "info": "可选的自定义节点 id。"
+        "info": "自定义节点 ID（可选）。"
       },
       "title": {
         "detail": "string",
-        "info": "显示在标题栏和条带中的窗格标题。"
+        "info": "显示在标题栏和标签栏上的名称。"
       },
       "size": {
         "detail": "\"fit\" | \"fill\" | number",
-        "info": "沿父管道流轴的长度。"
+        "info": "窗格沿排列方向的长度。"
       },
       "pipeId": {
         "detail": "string",
-        "info": "目标管道 id（仅 addPane）。"
+        "info": "目标分组 ID（仅 addPane 可用）。"
       }
     },
     "detail": {
@@ -433,71 +449,71 @@
   },
   "demo": {
     "app": {
-      "title": "niri-layout — 代码图表工作台",
-      "popoutTitle": "niri-layout — 独立弹窗",
-      "popoutRootAria": "独立弹窗内容",
-      "toolbarAria": "布局操作",
-      "layoutAria": "可滚动窗格布局",
-      "statusAria": "布局状态",
+      "title": "niri-layout — 工作台演示",
+      "popoutTitle": "niri-layout — 独立窗口",
+      "popoutRootAria": "独立窗口内容",
+      "toolbarAria": "工具栏",
+      "layoutAria": "布局工作区",
+      "statusAria": "状态栏",
       "helpButton": {
         "label": "?",
-        "title": "键盘帮助（F1）",
-        "ariaLabel": "键盘帮助（F1）"
+        "title": "快捷键与操作说明（F1）",
+        "ariaLabel": "打开帮助（F1）"
       },
       "chip": {
-        "dismissAria": "关闭消息"
+        "dismissAria": "关闭提示"
       },
       "emptyHint": {
-        "title": "没有窗格",
-        "body": "点击任意位置新建标签页，或按 {shortcut}。",
-        "bodyNoShortcut": "点击任意位置新建标签页。"
+        "title": "空工作区",
+        "body": "点击空白处新建窗格，或按 {shortcut}。",
+        "bodyNoShortcut": "点击空白处新建窗格。"
       },
       "githubLink": {
-        "title": "GitHub 仓库",
+        "title": "在 GitHub 上查看源码",
         "ariaLabel": "GitHub 仓库"
       }
     },
     "themes": {
-      "day": "白昼水墨",
-      "night": "夜间 OLED",
-      "warm": "暖色护眼",
+      "day": "日间",
+      "night": "深色",
+      "warm": "护眼暖色",
       "auto": "自动",
-      "autoNight": "自动 · 夜间",
-      "autoDay": "自动 · 白昼",
+      "autoNight": "自动（深色）",
+      "autoDay": "自动（日间）",
       "button": "主题：{label}",
-      "buttonTitle": "切换主题：自动（跟随 prefers-color-scheme 日夜）→ 白昼水墨 → 夜间 OLED → 暖色护眼"
+      "buttonTitle": "切换主题：自动（跟随系统）→ 日间 → 深色 → 护眼暖色"
     },
     "density": {
       "compact": "紧凑",
-      "default": "默认",
+      "default": "标准",
       "touch": "触控",
       "auto": "自动",
-      "autoTouch": "自动 · 触控",
-      "autoDefault": "自动 · 默认",
+      "autoTouch": "自动（触控）",
+      "autoDefault": "自动（标准）",
       "button": "密度：{label}",
-      "buttonTitle": "切换密度（字体 + 间距 + 控件尺寸）：自动 → 紧凑 → 默认 → 触控"
+      "buttonTitle": "切换界面密度：自动 → 紧凑 → 标准 → 触控"
     },
     "dragPreview": {
-      "title": "标题",
-      "element": "整个 DOM",
+      "title": "仅标题",
+      "element": "完整窗格",
       "button": "拖拽预览：{label}",
-      "buttonTitle": "切换拖拽预览：紧凑标题标签 ↔ 整个窗格/管道 DOM 克隆（G）"
+      "buttonTitle": "切换拖拽时的跟随预览：精简标题卡片 ↔ 完整窗格画面（G）"
     },
     "dragBackend": {
       "auto": "自动",
       "autoWith": "自动（{mode}）",
       "button": "拖拽：{mode}",
-      "buttonTitle": "循环切换拖拽后端偏好：自动 → 指针事件 → 原生 HTML5 拖放（全局文档属性，写入布局 JSON 且可撤销）。自动按环境解析：Chromium 移动端 → 指针事件（Chromium issue 363930156），其他环境 → 原生 DnD。",
-      "buttonAria": "拖拽后端：{mode}。点击循环切换。",
-      "chromiumMobileIssue": "Chromium 移动端：原生 DnD 受 Chromium issue 363930156 影响，因此此环境默认使用指针事件（{issueUrl}）。提交新 bug：{reportUrl}",
-      "pointer": "指针",
-      "native": "原生 DnD",
-      "notification": "拖拽后端：{mode}"
+      "buttonTitle": "切换拖拽方式：自动 → 指针事件 → 原生拖拽。自动模式会在移动端 Chromium 下使用指针事件（规避 Chromium #363930156），其他环境用原生拖拽。",
+      "buttonAria": "当前拖拽方式：{mode}，点击切换",
+      "chromiumMobileIssue": "移动端 Chromium 的原生拖拽存在已知问题（{issueUrl}），因此自动模式默认改用指针事件。反馈新问题：{reportUrl}",
+      "pointer": "指针事件",
+      "native": "原生拖拽",
+      "notification": "已切换拖拽方式：{mode}"
     },
     "groups": {
       "newGroup": "新分组",
       "presets": {
-        "editors": "Editors",
+        "editors": "编辑区",
         "docs": "文档",
         "review": "评审",
         "scratch": "草稿",
@@ -509,12 +525,12 @@
       "closeAria": "关闭 {title}"
     },
     "dialogs": {
-      "pipeName": "管道名称"
+      "pipeName": "输入分组名称"
     },
     "toolbar": {
       "size": {
         "caption": "尺寸",
-        "title": "为当前窗格设置节点尺寸（set-node-size）",
+        "title": "设置当前窗格的宽度或高度",
         "ariaLabel": "当前窗格尺寸",
         "auto": "自动"
       },
@@ -524,33 +540,33 @@
         "history": "历史",
         "panes": "窗格",
         "view": "视图",
-        "popOut": "独立弹窗",
+        "popOut": "弹窗",
         "help": "帮助"
       },
       "actions": {
         "add-pane": {
           "label": "窗格 +",
-          "hint": "在当前窗格旁插入一个窗格",
+          "hint": "在当前窗格旁新建一个窗格",
           "category": "布局"
         },
         "add-pipe": {
-          "label": "管道 +",
-          "hint": "插入带窗格的新滚动管道",
+          "label": "分组 +",
+          "hint": "新建一个带窗格的分组",
           "category": "布局"
         },
         "close-pane": {
           "label": "窗格 −",
-          "hint": "移除当前窗格",
+          "hint": "关闭当前窗格",
           "category": "布局"
         },
         "close-pipe": {
-          "label": "管道 −",
-          "hint": "移除包含当前窗格的管道",
+          "label": "分组 −",
+          "hint": "关闭当前所在的整个分组",
           "category": "布局"
         },
         "undo": {
           "label": "↶",
-          "hint": "撤销上一步结构编辑（Alt+Z）",
+          "hint": "撤销上一步操作（Alt+Z）",
           "category": "历史"
         },
         "redo": {
@@ -559,322 +575,372 @@
           "category": "历史"
         },
         "history-pane": {
-          "label": "跳转到历史",
-          "hint": "在根设置中打开操作历史",
+          "label": "操作历史",
+          "hint": "查看并回退历史记录",
           "category": "窗格"
         },
         "shell-pane": {
-          "label": "新建标签页",
-          "hint": "插入新建标签页（JS Shell 窗格）",
+          "label": "新建终端",
+          "hint": "新建一个 JS Shell 窗格",
           "category": "窗格"
         },
         "reset": {
           "label": "重置",
-          "hint": "重置为种子工作台",
+          "hint": "恢复默认布局",
           "category": "布局"
         },
         "pipe-flow": {
-          "label": "流模式：scroll",
-          "hint": "在当前管道的 scroll 与 tabs 之间切换（set-pipe-flow）",
+          "label": "排列：滚动",
+          "hint": "在滚动平铺和单标签页之间切换",
           "category": "布局",
           "flow": {
-            "scroll": "流向：滚动",
-            "tabs": "流向：标签页"
+            "scroll": "排列：滚动",
+            "tabs": "排列：标签页"
           }
         },
         "group-meta": {
           "label": "分组：—",
-          "hint": "随机切换当前管道的标签与颜色（set-pipe-meta + OKLCH 随机色相）",
+          "hint": "换一个分组名称和配色",
           "category": "布局"
         },
         "copy": {
           "label": "复制 JSON",
-          "hint": "复制布局 JSON（含 UI 偏好与窗口图层）到剪贴板",
+          "hint": "把当前布局和设置复制为 JSON",
           "category": "布局"
         },
         "import": {
-          "label": "加载 JSON",
-          "hint": "粘贴并加载布局 JSON 文档",
+          "label": "导入 JSON",
+          "hint": "从 JSON 恢复布局",
           "category": "布局"
         },
         "overlay": {
           "label": "叠层",
-          "hint": "显示/隐藏叠层图层（Alt+L）",
+          "hint": "显示或隐藏叠层图层（Alt+L）",
           "category": "视图"
         },
         "layers": {
           "label": "图层",
-          "hint": "显示图层 z 栈（Alt+Shift+L）",
+          "hint": "打开或关闭图层面板（Alt+Shift+L）",
           "category": "视图"
         },
         "popout": {
           "label": "独立弹窗",
-          "hint": "按当前独立弹窗方式打开活动根分支（{mode}）",
-          "category": "独立弹窗",
+          "hint": "将当前窗格弹出为独立窗口（{mode}）",
+          "category": "弹窗",
           "modes": {
+            "auto": {
+              "label": "弹窗（{target}）",
+              "hint": "自动弹出当前窗格（当前：{target}；电脑优先画中画，移动端优先新标签页）"
+            },
             "pip": {
               "label": "画中画弹窗",
-              "hint": "以当前方式（画中画）打开活动根分支的独立弹窗"
+              "hint": "在画中画浮窗中打开当前窗格"
             },
             "window": {
-              "label": "独立窗口",
-              "hint": "以当前方式（独立窗口）打开活动根分支为独立窗口（BroadcastChannel 桥接）"
+              "label": "新窗口",
+              "hint": "在新的浏览器窗口中打开当前窗格"
             },
             "tab": {
               "label": "新标签页",
-              "hint": "以当前方式（新标签页）打开活动根分支为浏览器新标签页（BroadcastChannel 桥接）"
+              "hint": "在新的浏览器标签页中打开当前窗格"
             },
             "none": {
               "label": "独立弹窗（已禁用）",
-              "hint": "当前“独立弹窗（拖出浏览器）”方式为禁用；在根设置偏好中切换"
+              "hint": "当前已禁用拖出弹窗，可在设置偏好中重新开启"
             }
           }
         },
         "theme": {
           "label": "主题：自动",
-          "hint": "切换主题：自动 → 白昼水墨 → 夜间 OLED → 暖色护眼",
+          "hint": "切换主题：自动 → 日间 → 深色 → 护眼暖色",
           "category": "视图"
         },
         "density": {
           "label": "密度：自动",
-          "hint": "切换密度：自动 → 紧凑 → 默认 → 触控",
+          "hint": "切换密度：自动 → 紧凑 → 标准 → 触控",
           "category": "视图"
         },
         "drag-preview": {
-          "label": "拖拽：标题",
-          "hint": "循环切换拖拽预览：标题 chip ↔ 整个 pane/pipe DOM 克隆",
+          "label": "预览：仅标题",
+          "hint": "切换拖拽预览：仅标题卡片 ↔ 完整窗格",
           "category": "视图"
         },
         "drag-backend": {
           "label": "拖拽：自动",
-          "hint": "循环切换拖拽后端偏好：自动 → 指针事件 → 原生 HTML5 拖放（全局文档属性，写入布局 JSON 且可撤销）。自动按环境解析：Chromium 移动端 → 指针，其他环境 → 原生 DnD。",
+          "hint": "切换拖拽方式：自动 → 指针事件 → 原生拖拽",
           "category": "视图"
         },
         "shortcuts": {
-          "label": "按键",
-          "hint": "打开快捷键设置（Alt+/）",
+          "label": "快捷键",
+          "hint": "查看和修改快捷键（Alt+/）",
           "category": "帮助"
         },
         "help": {
           "label": "帮助",
-          "hint": "显示键盘、指针与模型帮助（F1）",
+          "hint": "查看快捷键与手势说明（F1）",
           "category": "帮助"
         },
         "strip-cycle": {
-          "label": "条带",
-          "hint": "循环切换当前管道的标签栏：下 → 上 → 左 → 右",
+          "label": "标签栏",
+          "hint": "切换标签栏停靠位置：下 → 上 → 左 → 右",
           "category": "布局"
         },
         "layer-prev": {
-          "label": "图层 −",
-          "hint": "聚焦下一层（对应 niri 工作区向上）",
+          "label": "上一层",
+          "hint": "切换到下面一层",
           "category": "视图"
         },
         "layer-next": {
-          "label": "图层 +",
-          "hint": "聚焦上一层（对应 niri 工作区向下）",
+          "label": "下一层",
+          "hint": "切换到上面一层",
           "category": "视图"
         },
         "shell-editor": {
-          "label": "编辑器: CodeMirror",
-          "hint": "切换新 JS shell 的编辑器：可用时 CodeMirror 6 ↔ 回退原生纯文本 textarea",
+          "label": "编辑器：CodeMirror",
+          "hint": "切换新建 Shell 的编辑器：CodeMirror ↔ 普通文本框",
           "category": "视图"
         },
         "input-exclusive": {
           "label": "独占输入",
-          "hint": "为当前活动窗格切换运行时独占输入",
+          "hint": "暂停布局快捷键，把按键和手势全部交给当前窗格",
           "category": "窗格"
         },
         "print-preview": {
           "label": "打印预览",
-          "hint": "切换只读文档投影，用于预览与打印（仅运行时）",
+          "hint": "切换为适合打印的只读排版视图",
           "exitLabel": "退出预览",
-          "exitHint": "返回交互式布局",
+          "exitHint": "返回正常交互模式",
           "ariaLabel": "切换打印预览",
           "category": "视图"
         },
         "toggle-floating": {
           "label": "浮动 / 停靠",
-          "hint": "将活动窗格/管道浮动为窗口图层，或将活动窗口图层停靠回布局（Alt+V）",
+          "hint": "把当前窗格变成页内浮窗，或把浮窗放回布局（Alt+V）",
           "category": "布局"
         }
       },
       "scenario": {
         "caption": "场景",
-        "title": "演示场景",
+        "title": "切换演示场景",
         "ariaLabel": "演示场景"
       },
       "language": {
         "caption": "语言",
-        "title": "界面语言",
+        "title": "切换界面语言",
         "ariaLabel": "界面语言"
       },
       "addPanes": {
-        "title": "在当前管道一次添加多个同类型 pane（单步撤销）",
-        "kindAria": "要添加的 pane 类型",
-        "countAria": "要添加的数量",
-        "buttonAria": "把 pane 添加到当前管道",
-        "buttonTitle": "按选定数量添加 pane"
+        "title": "批量添加多个同类窗格",
+        "kindAria": "选择窗格类型",
+        "countAria": "添加数量",
+        "buttonAria": "添加到当前分组",
+        "buttonTitle": "批量添加"
       }
     },
     "hostSettingsActions": {
       "layers": {
         "label": "图层",
-        "title": "显示/隐藏图层面板（Alt+Shift+L）"
+        "title": "显示或隐藏图层面板（Alt+Shift+L）"
       }
     },
     "layers": {
       "title": "图层",
       "ariaLabel": "图层面板",
-      "listAria": "图层（从上到下）",
+      "listAria": "图层列表（自上而下）",
       "close": "关闭图层面板",
       "rename": "重命名图层",
-      "propertiesAria": "所选图层属性",
-      "selectedNone": "未选择图层",
+      "propertiesAria": "图层属性",
+      "selectedNone": "未选中图层",
       "opacity": "不透明度",
       "opacityAria": "{name} 的不透明度",
-      "opacityRangeAria": "图层不透明度",
-      "opacityReset": "重置不透明度为 100%",
-      "detachedOpacityHint": "分离图层会保存该值，但独立弹窗不应用透明度。",
-      "count": "{count} 个图层",
-      "countAria": "文档中共 {count} 个图层",
+      "opacityRangeAria": "调整不透明度",
+      "opacityReset": "恢复 100%",
+      "detachedOpacityHint": "数值会保留，但独立弹窗不会显示透明效果。",
+      "count": "共 {count} 层",
+      "countAria": "共 {count} 个图层",
       "new": "新建",
       "duplicate": "复制",
       "delete": "删除",
-      "fit": "适应",
-      "fitTitle": "将全部可见图层居中显示",
+      "group": "编组",
+      "ungroup": "解组",
+      "groupTitle": "将已联动或当前选中的图层合并为图层组",
+      "ungroupTitle": "解散当前选中的图层组",
+      "fit": "居中",
+      "fitTitle": "调整视野以居中显示所有可见图层",
       "footerAria": "图层操作",
-      "hints": "↑↓ 选择 · Enter 激活 · F2 重命名 · Del 删除 · Alt+↑↓ 重排",
+      "hints": "↑↓ 选择 · Enter 激活 · F2 重命名 · Del 删除 · Alt+↑↓ 调顺序",
       "hintClose": "Alt+Shift+L / Esc 关闭",
-      "empty": "没有图层",
-      "renameInputAria": "{name} 的图层名称",
+      "empty": "暂无图层",
+      "renameInputAria": "修改「{name}」的名称",
       "actions": {
-        "visibility": "切换图层 {name} 的显示状态",
+        "visibility": "显示或隐藏「{name}」",
         "show": "显示图层",
         "hide": "隐藏图层",
-        "lock": "锁定图层 {name}（鼠标穿透）",
-        "unlock": "解锁图层 {name}",
-        "select": "选择图层 {name}",
-        "drag": "拖动以重排图层 {name}"
+        "lock": "锁定「{name}」（鼠标穿透）",
+        "unlock": "解锁「{name}」",
+        "pin": "将「{name}」固定到视口（不随画布平移）",
+        "unpin": "取消固定「{name}」（恢复随画布平移）",
+        "pinDisabled": "已弹出的图层无法在此固定",
+        "linkMove": "将「{name}」加入 Alt+中键联动移动",
+        "unlinkMove": "将「{name}」移出 Alt+中键联动移动",
+        "linkMoveDisabled": "此图层当前无法在画布中移动",
+        "select": "选中「{name}」",
+        "drag": "拖动调整「{name}」顺序",
+        "expandGroup": "展开图层组「{name}」",
+        "collapseGroup": "折叠图层组「{name}」",
+        "childVisibility": "显示或隐藏子图层「{name}」",
+        "childLock": "锁定子图层「{name}」（鼠标穿透）",
+        "childUnlock": "解锁子图层「{name}」",
+        "childPin": "固定子图层「{name}」（不随滚动/平移）",
+        "childUnpin": "取消固定子图层「{name}」（恢复随滚动/平移）",
+        "childRename": "双击重命名「{name}」"
       },
       "state": {
-        "active": "活动",
+        "active": "当前",
         "hidden": "隐藏",
         "through": "穿透",
-        "detached": "分离 · {kind}",
-        "popoutFallback": "独立弹窗",
-        "window": "窗口",
+        "pinned": "固定",
+        "detached": "已弹出 · {kind}",
+        "popoutFallback": "独立窗口",
+        "window": "浮窗",
         "minimized": "最小化",
-        "maximized": "最大化"
+        "maximized": "最大化",
+        "group": "组",
+        "groupCount": "{count} 项",
+        "system": "隐藏"
+      },
+      "meta": {
+        "showHidden": "显示隐藏项（_）",
+        "showHiddenTitle": "显示 _ 前缀的隐藏系统图层与堆叠子项",
+        "syncHidden": "同步 _ 状态",
+        "syncHiddenTitle": "勾选后将 _ 前缀隐藏对象的状态同步纳入撤销栈与 JSON 导出",
+        "layersName": "图层",
+        "settingsName": "设置",
+        "toolbarName": "工具栏",
+        "statusName": "状态栏"
+      },
+      "linkedBar": {
+        "count": "已联动 {count} 层 · Alt+中键移动",
+        "clear": "清空",
+        "clearAria": "清空联动移动图层"
       },
       "errors": {
-        "cannotHideLast": "不能隐藏最后一个可交互图层",
-        "cannotLockLast": "不能锁定最后一个可交互图层",
-        "cannotDeleteLast": "不能删除最后一个可交互图层",
-        "deleteDetachedBlocked": "请先关闭该图层的独立弹窗再删除",
-        "lockDetached": "分离图层不接收主布局输入"
+        "cannotHideLast": "至少要保留一个可操作的图层",
+        "cannotLockLast": "至少要保留一个可操作的图层",
+        "cannotDeleteLast": "至少要保留一个可操作的图层",
+        "deleteDetachedBlocked": "请先关闭对应的独立弹窗，再删除这个图层",
+        "lockDetached": "已弹出的图层无法在主画面中锁定"
       },
       "live": {
-        "selected": "已选择图层 {name}",
-        "selectedInactive": "已选择图层 {name}（不可交互）",
-        "activated": "已激活图层 {name}",
-        "shown": "图层 {name} 已显示",
-        "hidden": "图层 {name} 已隐藏",
-        "locked": "图层 {name} 已锁定（鼠标穿透）",
-        "unlocked": "图层 {name} 已解锁",
-        "opacity": "图层 {name} 不透明度 {percent}%",
-        "renamed": "图层已重命名为 {name}",
-        "renameCleared": "已清除图层名称",
-        "moved": "图层 {name} 已移动",
-        "created": "已新建图层 {name}",
-        "duplicated": "已复制图层 {name}",
-        "deleted": "已删除图层 {name}"
+        "selected": "已选中「{name}」",
+        "selectedInactive": "已选中「{name}」（当前不可交互）",
+        "activated": "已切换到「{name}」",
+        "shown": "已显示「{name}」",
+        "hidden": "已隐藏「{name}」",
+        "locked": "已锁定「{name}」（鼠标穿透）",
+        "unlocked": "已解锁「{name}」",
+        "pinned": "已将「{name}」固定到视口",
+        "unpinned": "「{name}」已恢复随画布平移",
+        "linkedMove": "已将「{name}」加入联动移动",
+        "unlinkedMove": "已将「{name}」移出联动移动",
+        "clearedLinkedMove": "已清空联动移动图层",
+        "opacity": "「{name}」不透明度已设为 {percent}%",
+        "renamed": "已重命名为「{name}」",
+        "renameCleared": "已清除图层名",
+        "moved": "已移动「{name}」",
+        "created": "已新建图层「{name}」",
+        "duplicated": "已复制图层「{name}」",
+        "deleted": "已删除图层「{name}」",
+        "grouped": "已合并为图层组「{name}」",
+        "ungrouped": "已解散图层组「{name}」",
+        "groupExpanded": "已展开图层组「{name}」",
+        "groupCollapsed": "已折叠图层组「{name}」"
       },
-      "dragHint": "拖动移动图层面板",
-      "resizeHint": "拖动调整图层面板大小"
+      "dragHint": "按住拖动面板",
+      "resizeHint": "拖动调整面板大小"
     },
     "status": {
       "labels": {
         "panes": "窗格",
-        "pipes": "管道",
+        "pipes": "分组",
         "layers": "图层",
-        "cmd": "命令"
+        "cmd": "操作"
       },
       "noPane": "无窗格",
       "noLayer": "无图层",
       "empty": "空",
       "surfaceNone": "无",
-      "geometry": "{viewport} · 管道 {pipes} · 滚动 {scroll}/{maxScroll} · 表面 {surface}",
+      "geometry": "{viewport} · 分组 {pipes} · 滚动 {scroll}/{maxScroll} · 弹窗 {surface}",
       "fps": "{fps} fps · p50 {p50}ms · p95 {p95}ms",
       "boot": {
-        "seed": "启动 · 种子工作台",
-        "restore": "恢复 · localStorage",
-        "reattached": "恢复 · 重新挂接 {count} 个图层"
+        "seed": "已加载默认布局",
+        "restore": "已恢复上次会话",
+        "reattached": "已恢复会话（收回 {count} 个弹窗图层）"
       }
     },
     "notifications": {
-      "closePipeRoot": "当前窗格直接位于图层根中。",
-      "selectPaneInPipe": "请先选择管道内的窗格。",
-      "selectPane": "请先选择一个窗格。",
-      "reset": "工作台已恢复。",
-      "jsonCopied": "布局 JSON 已复制到剪贴板。",
-      "clipboardBlocked": "剪贴板被阻止 — JSON 已放入导入框。",
-      "nothingToImport": "没有可导入的内容。",
-      "invalidLayout": "未加载。请检查 JSON 格式及 layers、nodes 字段。当前工作区未更改。",
-      "imported": "布局已导入。",
-      "importedWithIssues": "已导入，修复了 {count} 个问题：{first}",
-      "noOverlay": "此文档没有叠层图层。",
-      "layerDetached": "图层 {layer} 已在 {kind} 中分离。",
-      "popoutDidNotOpen": "独立弹窗（{kind}）未打开（被阻止或不可用）。",
-      "popoutFailed": "独立弹窗（{kind}）失败：{message}",
-      "restoredWithIssues": "已恢复，修复了 {count} 个问题：{first}",
-      "scenarioRestored": "场景已恢复：{scenario}。",
-      "scenarioLoaded": "已加载场景：{scenario}。",
-      "noOtherLayer": "该方向没有其它图层。",
-      "shellEditor": "新 shell 编辑器：{mode}",
-      "printPreviewOn": "打印预览已开启 — 只读文档视图。可从吸顶工具栏退出。",
-      "printPreviewOff": "打印预览已关闭 — 已恢复交互式布局。",
-      "windowActionFailed": "窗口操作失败。",
-      "windowDockFailed": "无法将此窗口停靠回布局。"
+      "closePipeRoot": "这个窗格就在最外层，没法再往外删分组了。",
+      "selectPaneInPipe": "请先点选一个分组里的窗格。",
+      "selectPane": "请先选中一个窗格。",
+      "reset": "已恢复默认布局。",
+      "jsonCopied": "已复制布局 JSON。",
+      "clipboardBlocked": "浏览器拦截了剪贴板，JSON 已直接填入导入框。",
+      "nothingToImport": "文本框是空的，没有可导入的内容。",
+      "invalidLayout": "无法解析这份 JSON，请检查格式以及 layers、nodes 字段。当前布局未受影响。",
+      "imported": "导入成功。",
+      "importedWithIssues": "已导入，自动修正了 {count} 处问题：{first}",
+      "noOverlay": "当前布局没有叠层图层。",
+      "layerDetached": "图层「{layer}」已在{kind}中打开。",
+      "popoutDidNotOpen": "{kind}没有打开，可能被浏览器拦截或当前环境不支持。",
+      "popoutFailed": "打开{kind}失败：{message}",
+      "restoredWithIssues": "已恢复上次布局，自动修正了 {count} 处问题：{first}",
+      "scenarioRestored": "已恢复场景：{scenario}。",
+      "scenarioLoaded": "已切换到场景：{scenario}。",
+      "noOtherLayer": "那边已经没有更多图层了。",
+      "shellEditor": "新建 Shell 将使用：{mode}",
+      "printPreviewOn": "已进入打印预览，点顶部按钮可退出。",
+      "printPreviewOff": "已退出打印预览。",
+      "windowActionFailed": "窗口操作未能完成。",
+      "windowDockFailed": "无法把这个窗口放回布局。"
     },
     "historyPane": {
       "tag": "历史",
       "undo": "↶ 撤销",
       "redo": "↷ 重做",
-      "count": "{past} 撤销 · {future} 重做",
+      "count": "可撤销 {past} · 可重做 {future}",
       "last": "最近：{label}",
-      "noEdits": "还没有布局编辑",
-      "empty": "进行一次布局编辑（添加/移动/调整大小）以填充操作列表。",
-      "rowTitle": "撤销回到此操作之前"
+      "noEdits": "还没有操作记录",
+      "empty": "添加、拖动或调整窗格后，操作记录会出现在这里。",
+      "rowTitle": "点此回退到这一步之前"
     },
     "shortcuts": {
-      "title": "键盘快捷键",
-      "closeAria": "关闭快捷键",
+      "title": "快捷键",
+      "closeAria": "关闭快捷键设置",
       "search": {
-        "placeholder": "按名称、分类或按键筛选命令…",
-        "ariaLabel": "筛选快捷键"
+        "placeholder": "搜索操作名称或按键…",
+        "ariaLabel": "搜索快捷键"
       },
-      "reset": "全部重置",
+      "reset": "恢复默认",
       "modifier": {
         "category": "手势",
         "label": "Mod+ 修饰键",
-        "hint": "Mod+ 指针手势使用的独立修饰键（默认 Alt）。保存在当前浏览器，并随快捷键一同导出；不进入 LayoutDoc。",
-        "ariaLabel": "Mod+ 指针手势修饰键",
+        "hint": "按住此键配合鼠标滚轮或拖动操作窗格（默认 Alt）。仅保存在当前浏览器，导出 JSON 时会一并带上。",
+        "ariaLabel": "Mod+ 手势修饰键",
         "options": {
           "alt": "Alt / Option",
           "control": "Control / Ctrl",
           "meta": "Meta / Cmd"
         }
       },
-      "note": "搜索操作，点击对应的快捷键，再按下新组合。更改会保存在当前浏览器中并包含在 JSON 导出内。要使用布局快捷键，请先点击编辑器或输入框以外的区域。",
-      "empty": "没有匹配此筛选的快捷键。",
+      "note": "点一下快捷键按钮，再按下新组合即可修改；更改自动保存在本机并随 JSON 导出。输入框获焦时，请先点一下空白处再使用布局快捷键。",
+      "empty": "没找到匹配的快捷键。",
       "key": {
-        "title": "点击后按下按键组合（Esc 取消）",
+        "title": "点击后按下新快捷键（按 Esc 取消）",
         "recording": "请按键…（Esc 取消）",
-        "unassigned": "未分配"
+        "unassigned": "未设置"
       },
-      "conflict": "冲突：{names}",
-      "clearTitle": "清除此绑定",
+      "conflict": "与「{names}」冲突",
+      "clearTitle": "清除快捷键",
       "titles": {
         "undo": "撤销",
         "redo": "重做"
@@ -884,181 +950,181 @@
       },
       "editor": {
         "cm-run": {
-          "title": "运行 CodeMirror 代码",
-          "hint": "在 CodeMirror 编辑器中运行 JS shell 代码"
+          "title": "运行代码",
+          "hint": "运行当前 JS Shell 中的代码"
         },
         "cm-delete-line": {
           "title": "删除当前行",
-          "hint": "删除光标所在整行（含换行）"
+          "hint": "删除光标所在的整行代码"
         },
         "cm-complete": {
-          "title": "显示补全",
-          "hint": "在光标处打开 CodeMirror 自动补全列表"
+          "title": "代码补全",
+          "hint": "在光标处唤出自动补全菜单"
         }
       }
     },
     "importSheet": {
       "title": "导入布局 JSON",
-      "closeAria": "关闭导入",
-      "note": "加载会替换工作区并清空撤销历史。建议先导出备份。导出包含布局文档（含 UI 偏好与窗口图层）、全部快捷键和 Mod+ 修饰键；加载会连同工作区一起替换这些设置。",
-      "apply": "加载",
+      "closeAria": "关闭导入面板",
+      "note": "导入会覆盖当前工作区并清空撤销记录，建议先导出一份备份。导出的 JSON 包含布局、界面偏好、窗口图层、快捷键和 Mod+ 修饰键。",
+      "apply": "导入",
       "fill": "导出并复制",
-      "copied": "已导出并复制 JSON。",
-      "copyBlocked": "剪贴板受限；JSON 已填入文本框。"
+      "copied": "已复制导出的 JSON。",
+      "copyBlocked": "无法写入剪贴板，JSON 已填入下方文本框。"
     },
     "help": {
-      "title": "布置工作区",
+      "title": "操作指南",
       "closeAria": "关闭帮助",
       "sections": {
         "keyboard": {
           "title": "键盘",
-          "focus": "Alt+方向键聚焦该方向最近的窗格。",
-          "move": "Alt+Shift+方向键移动活动窗格。",
-          "movePipe": "Alt+Ctrl+←/→ 移动整个分组。",
-          "resize": "Alt+- 缩小窗格，Alt+= 放大窗格。",
-          "escape": "Esc 取消拖动或调整大小，也可关闭面板。",
-          "toggles": "按 Alt+/ 查看和修改全部快捷键。",
-          "addClose": "Alt+T 添加窗格，Alt+Q 关闭活动窗格。",
-          "panes": "Ctrl+Shift+Enter 切换活动窗格的独占输入。",
-          "undo": "Alt+Z 撤销上一步，Alt+Shift+Z 重做。",
-          "editor": "在 JS Shell 中按 Ctrl+Enter（Mac 上按 ⌘+Enter）运行示例。"
+          "focus": "Alt + 方向键：切换焦点到相邻窗格。",
+          "move": "Alt + Shift + 方向键：移动当前窗格。",
+          "movePipe": "Alt + Ctrl + ←/→：移动整个分组。",
+          "resize": "Alt + - / =：缩小或放大当前窗格。",
+          "escape": "Esc：取消拖动、缩放或关闭面板。",
+          "toggles": "Alt + /：打开快捷键列表。",
+          "addClose": "Alt + T 新建窗格，Alt + Q 关闭当前窗格。",
+          "panes": "Ctrl + Shift + Enter：开关当前窗格的独占输入。",
+          "undo": "Alt + Z 撤销，Alt + Shift + Z 重做。",
+          "editor": "在 JS Shell 里按 Ctrl + Enter（Mac 为 ⌘ + Enter）运行代码。"
         },
         "pointer": {
-          "title": "拖动、分组与调整大小",
-          "dragPane": "拖动窗格标题，放到插入线上可调整顺序，放到菱形上可将两个窗格编为一组。",
-          "clickChip": "点击分组条带上的标签可聚焦对应窗格，中键点击可关闭。",
-          "settingsTab": "点击分组名打开设置，在“偏好”中修改组名或颜色。",
-          "wheel": "在分组名上滚动滚轮可切换标签页，拖动组名可移动整个分组。",
-          "empty": "布局为空时，点击空白处创建第一个窗格。",
-          "add": "点击条带上的“+”向该组添加窗格。",
-          "edges": "拖动边缘调整大小，拖动角点同时调整宽高。",
-          "clickEdge": "双击分隔线，在最大尺寸与适应内容之间切换。",
-          "longPress": "长按分隔线再松手，可在单独调整一个窗格和联动调整两个窗格之间切换。",
-          "doubleClick": "双击窗格标题铺满布局，按 Esc 返回。",
-          "touch": "在触摸屏上用三指滑动可横向滚动布局。"
+          "title": "鼠标与触控",
+          "dragPane": "拖动窗格标题可调整顺序；拖到目标中央菱形上可合并为一组。",
+          "clickChip": "点击标签栏上的标签切换窗格，中键点击快速关闭。",
+          "settingsTab": "点分组名打开设置，可改名、换色或调整规则。",
+          "wheel": "在分组名上滚轮可快速切标签，按住拖动可移动整组。",
+          "empty": "画布为空时，随便点一下就能新建第一个窗格。",
+          "add": "点标签栏上的「+」在当前分组里新建窗格。",
+          "edges": "拖动边框改大小，拖动四角同时改宽高。",
+          "clickEdge": "双击分隔线，在铺满和自适应内容之间切换。",
+          "longPress": "按住分隔线不放再松开，可切换“单独调大小”和“联动调相邻两个”。",
+          "doubleClick": "双击窗格标题铺满视图，按 Esc 恢复。",
+          "touch": "触控屏支持三指左右滑动浏览布局。"
         },
         "model": {
-          "title": "分组与标签页",
-          "body": "按 Alt+W 切换分组的显示方式：滚动浏览所有窗格，或只显示当前标签页。按 Alt+Shift+T 循环切换条带位置：底部 → 顶部 → 左侧 → 右侧。"
+          "title": "分组与标签",
+          "body": "按 Alt + W 在“横向/纵向滚动平铺”和“单标签页”之间切换；按 Alt + Shift + T 轮换标签栏停靠边（下 → 上 → 左 → 右）。"
         },
         "theme": {
           "title": "外观",
-          "body": "打开根设置中的“偏好”可更换主题或调整密度。选择“触控”可放大控件。"
+          "body": "在根设置的「偏好」里可以切换配色主题和界面密度，触控设备推荐选「触控」。"
         },
         "popouts": {
           "title": "窗口图层与独立弹窗",
-          "body": "按 Alt+V 将活动窗格放入页内窗口图层（位于同一无限画布，随相机移动）；再按一次，或点窗格标题栏的停靠按钮即可归还布局。窗口图层复用布局的 tabs 栏（可拖动移动窗口、边缘缩放），可最小化/最大化并在 HUD 恢复，随布局一起保存。按 Alt+Shift+V 按当前方式把活动窗格或其顶层分组打开为独立弹窗（默认画中画 PiP，可在根设置偏好中改为独立窗口或新标签页）；拖出布局也使用当前方式。Alt+Shift+L 打开图层面板 HUD（拖动标题移动、角落缩放）。"
+          "body": "按 Alt + V 可把当前窗格浮出为页内窗口图层（和画布一起平移，拖底部/侧边标签栏移动，拖边缘缩放，支持最小化、最大化，也会随布局保存）；再按一次或点标题栏停靠按钮即可放回。按 Alt + Shift + V（或直接拖出布局）会弹出独立窗口，默认「自动」模式在电脑端优先用画中画、移动端优先开新标签页，也可在偏好里手动指定。按 Alt + Shift + L 打开图层面板。"
         },
         "demo": {
-          "title": "保存与恢复",
-          "body": "浏览器会自动保存工作区（含窗口图层）。可导出 JSON 备份布局、UI 偏好、窗口图层、快捷键与 Mod+ 修饰键，并在根设置的导入 JSON 中恢复。"
+          "title": "保存与备份",
+          "body": "所有改动会自动保存在浏览器里。需要迁移或备份时，点「复制 JSON」或在设置里的「导入 JSON」导出与恢复。"
         }
       }
     },
     "scenarios": {
       "code-graph": {
-        "label": "代码图表",
-        "description": "带调用图、源码、诊断和笔记的代码图表工作台。"
+        "label": "代码图谱",
+        "description": "包含调用图、源码、诊断信息和笔记的代码分析工作台。"
       },
       "blender": {
         "label": "Blender",
-        "description": "类 Blender 3D 工作区模拟：视口、大纲、属性与时间线。"
+        "description": "仿 Blender 3D 工作区：视口、大纲、属性与时间线。"
       }
     },
     "panes": {
       "kinds": {
         "graph": {
-          "label": "图表",
-          "description": "调用图、导入关系与类型层级"
+          "label": "关系图",
+          "description": "调用关系、依赖与类型层级"
         },
         "code": {
-          "label": "代码",
-          "description": "带语法高亮的模拟源文件"
+          "label": "源码",
+          "description": "带语法高亮的示例代码"
         },
         "list": {
           "label": "列表",
-          "description": "符号、导出、大纲与笔记"
+          "description": "符号、大纲与笔记"
         },
         "diag": {
           "label": "诊断",
-          "description": "错误、警告与 lint 结果"
+          "description": "错误、警告与代码检查结果"
         },
         "log": {
           "label": "日志",
-          "description": "会话时间线与事件跟踪"
+          "description": "运行记录与事件流"
         },
         "palette": {
           "label": "命令面板",
-          "description": "叠层命令面板"
+          "description": "快捷命令叠层"
         },
         "history": {
           "label": "历史",
-          "description": "实时撤销/重做操作列表"
+          "description": "实时撤销与重做记录"
         },
         "shell": {
           "label": "JS Shell",
-          "description": "带 niri 宿主 API 的 JavaScript 求值 Shell"
+          "description": "可直接调用布局 API 的 JavaScript 控制台"
         },
         "blank": {
           "label": "空白",
-          "description": "无干扰的空白窗格"
+          "description": "干净的空白窗格"
         },
         "iframe": {
-          "label": "内嵌页",
-          "description": "嵌入的网页窗格"
+          "label": "网页",
+          "description": "嵌入外部网页"
         },
         "viewport": {
           "label": "视口",
-          "description": "带网格、方块、相机与导航指示的 3D 模拟视口"
+          "description": "带网格、立方体和坐标轴的 3D 视口"
         },
         "outliner": {
           "label": "大纲",
-          "description": "场景集合树"
+          "description": "场景对象树"
         },
         "properties": {
           "label": "属性",
-          "description": "变换 / 对象属性"
+          "description": "对象变换与参数"
         },
         "timeline": {
           "label": "时间线",
-          "description": "播放刻度与关键帧"
+          "description": "帧刻度与关键帧"
         },
         "toolbar": {
-          "label": "工具栏",
-          "description": "类 Blender 工具条"
+          "label": "工具条",
+          "description": "Blender 风格侧边工具条"
         }
       }
     },
     "iframe": {
-      "title": "嵌入页面",
-      "addressAria": "页面地址",
+      "title": "嵌入网页",
+      "addressAria": "网址",
       "loading": "加载中…",
-      "reload": "重新加载",
+      "reload": "刷新",
       "openExternal": "在新标签页打开",
-      "blocked": "此页面拒绝被嵌入。",
-      "sandboxNote": "沙箱 iframe"
+      "blocked": "目标网站禁止被嵌入显示。",
+      "sandboxNote": "沙箱网页"
     },
     "term": {
       "hud": {
         "app": "niri-layout · 终端",
         "panes": "窗格 {panes}",
-        "pipes": "管道 {pipes}",
+        "pipes": "分组 {pipes}",
         "layers": "图层 {layers}",
         "active": "当前 {active}",
         "layer": "图层 {index}/{total} · {id}"
       },
-      "help": " hjkl/方向键 聚焦 · HJKL 移动窗格 · [ ] 移动管道 · +/- 调整大小 · f 流模式 · r 重命名 · 1-9 图层 · u/U 撤销重做 · q 退出",
-      "ready": "就绪 — h j k l 聚焦 · HJKL 移动 · [ ] 管道 · +/- 调整大小 · f 流模式 · r 重命名 · 1-9 图层",
+      "help": " hjkl/方向键 切换焦点 · HJKL 移窗格 · [ ] 移分组 · +/- 调大小 · f 切模式 · r 改名 · 1-9 切图层 · u/U 撤销重做 · q 退出",
+      "ready": "就绪 — hjkl 切焦点 · HJKL 移窗格 · [ ] 移分组 · +/- 调大小 · f 切模式 · r 改名 · 1-9 切图层",
       "notes": {
-        "seed": "种子 · v0.1.0 管道带条带 [LABEL] 标签 标签 +",
-        "layers": "z 栈：叠层在工作台之上（变暗）",
-        "history": "撤销 ×{count} → 种子文档"
+        "seed": "默认布局 · v0.1.0",
+        "layers": "图层栈：叠层位于工作台上方",
+        "history": "已撤销 {count} 步，回到初始布局"
       }
     },
     "locales": {
       "en_US": "English",
       "zh_CN": "简体中文",
-      "auto": "自动（浏览器）"
+      "auto": "自动（跟随浏览器）"
     },
     "settingsTabs": {
       "keys": {
@@ -1073,9 +1139,9 @@
     },
     "shellEditor": {
       "codeMirror": "CodeMirror",
-      "plain": "纯文本 textarea",
-      "button": "编辑器: {label}",
-      "buttonTitle": "切换新 JS shell 窗格的编辑器：可用时 CodeMirror 6 ↔ 回退原生纯文本 textarea"
+      "plain": "普通文本框",
+      "button": "编辑器：{label}",
+      "buttonTitle": "切换新建 Shell 的编辑器：CodeMirror ↔ 普通文本框"
     },
     "preferences": {
       "theme": "主题",
@@ -1083,12 +1149,12 @@
       "dragPreview": "拖拽预览",
       "shellEditor": "Shell 编辑器",
       "language": "语言",
-      "dragLabel": "标题 chip",
-      "dragElement": "整个 DOM",
-      "flush": "铺满布局边缘",
-      "flushHint": "移除 niri 实例四周的布局 padding 与滚动内边距。",
-      "fullPage": "全页模式",
-      "fullPageHint": "让布局根铺满整页而不是裁剪。"
+      "dragLabel": "仅标题",
+      "dragElement": "完整窗格",
+      "flush": "贴边显示",
+      "flushHint": "去掉布局四周的外边距和留白。",
+      "fullPage": "整页滚动",
+      "fullPageHint": "让布局按内容铺开整个页面，而不是裁切在视口内。"
     },
     "window": {
       "actions": {
@@ -1097,16 +1163,16 @@
         "restore": "还原",
         "dock": "停靠回布局",
         "close": "关闭窗口",
-        "minimizeAria": "最小化窗口 {title}",
-        "maximizeAria": "最大化窗口 {title}",
-        "restoreAria": "还原窗口 {title}",
-        "dockAria": "将窗口 {title} 停靠回布局",
-        "closeAria": "关闭窗口 {title}"
+        "minimizeAria": "最小化「{title}」",
+        "maximizeAria": "最大化「{title}」",
+        "restoreAria": "还原「{title}」",
+        "dockAria": "把「{title}」放回布局",
+        "closeAria": "关闭「{title}」"
       },
       "dock": {
-        "region": "最小化窗口",
+        "region": "已最小化的窗口",
         "restore": "还原 {title}",
-        "restoreAria": "还原最小化窗口 {title}"
+        "restoreAria": "还原已最小化的窗口「{title}」"
       }
     }
   }

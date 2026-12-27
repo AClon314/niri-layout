@@ -58,18 +58,22 @@ test("opens via Alt+Shift+L, top-first rows, focus/close restore, document/print
   await expect(panel).toHaveAttribute("role", "region");
   await expect(panel).toHaveAttribute("aria-label", /layer/i);
   await expect(page.locator("#layer-list")).toHaveAttribute("role", "list");
-  await expect(page.locator("#layer-list .layer-row")).toHaveCount(2);
+  await expect(panel).toHaveAttribute("data-strip-position", "bottom");
+  await expect(panel.locator(":scope > .layer-panel-main")).toHaveCount(1);
+  await expect(panel.locator(":scope > .layer-panel-main #layer-list")).toHaveCount(1);
+  await expect(panel.locator(":scope > .layer-panel-head")).toHaveCount(1);
+  await expect(page.locator("#layer-list .layer-row")).toHaveCount(4);
   expect(
     await page.locator("#layer-list .layer-row").evaluateAll((rows) =>
       rows.map((el) => (el as HTMLElement).dataset.layerId),
     ),
-  ).toEqual(["overlay", "workbench"]);
+  ).toEqual(["status", "toolbar", "overlay", "workbench"]);
   // Top row has the highest z badge; rows stay role=listitem.
   expect(
     await page.locator("#layer-list .layer-row .layer-badge-z").evaluateAll((els) =>
       els.map((el) => el.textContent),
     ),
-  ).toEqual(["z2", "z1"]);
+  ).toEqual(["z4", "z3", "z2", "z1"]);
   await expect(page.locator("#layer-list .layer-row").first()).toHaveAttribute("role", "listitem");
 
   // Focus enters the selected row (active layer by default) and is not stolen.
@@ -495,8 +499,16 @@ test("new, duplicate and delete layers are single undo steps with fresh ids, fie
   const beforeNew = await historyCount(page);
   await page.locator('#layers [data-layer-action="new"]').click();
   const created = await doc(page);
-  expect(created.layers).toHaveLength(3);
-  const newLayer = created.layers.at(-1)!;
+  expect(created.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "layer-1",
+    "_layers",
+    "_settings",
+  ]);
+  const newLayer = created.layers.find((layer) => layer.id === "layer-1")!;
   expect(newLayer.id).toBe("layer-1");
   expect(created.activeLayerId).toBe("layer-1");
   expect(newLayer.activePaneId).toBeNull();
@@ -526,15 +538,22 @@ test("new, duplicate and delete layers are single undo steps with fresh ids, fie
   await row(page, "layer-1").locator(".layer-select").click();
   await page.locator('#layers [data-layer-action="delete"]').click();
   const afterDelete = await doc(page);
-  expect(afterDelete.layers.map((layer) => layer.id)).toEqual(["workbench", "overlay"]);
+  expect(afterDelete.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(afterDelete.activeLayerId).toBe("workbench");
   await expect(row(page, "workbench")).toHaveClass(/is-selected/);
   expect(await liveText(page)).toContain("layer-1");
   const afterDeleteEntries = await historyCount(page);
   await page.locator('#actions button[data-action="undo"]').click();
-  await expect.poll(async () => (await doc(page)).layers.length).toBe(3);
+  await expect.poll(async () => (await doc(page)).layers.length).toBe(7);
   await page.locator('#actions button[data-action="redo"]').click();
-  await expect.poll(async () => (await doc(page)).layers.length).toBe(2);
+  await expect.poll(async () => (await doc(page)).layers.length).toBe(6);
   expect(await historyCount(page)).toBe(afterDeleteEntries);
 
   // Duplicate workbench with custom fields: new ids, preserved traits/world/fields,
@@ -565,7 +584,15 @@ test("new, duplicate and delete layers are single undo steps with fresh ids, fie
   const beforeDup = await historyCount(page);
   await page.locator('#layers [data-layer-action="duplicate"]').click();
   const dup = await doc(page);
-  expect(dup.layers.map((layer) => layer.id)).toEqual(["workbench", "workbench-copy", "overlay"]);
+  expect(dup.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "workbench-copy",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(dup.activeLayerId).toBe("workbench-copy");
   expect(await historyCount(page)).toBe(beforeDup + 1);
   const copyLayer = dup.layers.find((layer) => layer.id === "workbench-copy")!;
@@ -613,6 +640,10 @@ test("new, duplicate and delete layers are single undo steps with fresh ids, fie
   await expect.poll(async () => (await doc(page)).layers.map((layer) => layer.id)).toEqual([
     "workbench",
     "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
   ]);
 
   // Delete guard for last interactive layer: hide overlay so workbench is the
@@ -620,7 +651,13 @@ test("new, duplicate and delete layers are single undo steps with fresh ids, fie
   await openPanel(page);
   await row(page, "overlay").locator(".layer-select").click();
   await page.locator('#layers [data-layer-action="delete"]').click();
-  await expect.poll(async () => (await doc(page)).layers.map((layer) => layer.id)).toEqual(["workbench"]);
+  await expect.poll(async () => (await doc(page)).layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   await row(page, "workbench").locator(".layer-select").click();
   await expect(page.locator('#layers [data-layer-action="delete"]')).toBeDisabled();
   await expect(row(page, "workbench").locator('[data-layer-action="lock"]')).toBeDisabled();
@@ -659,9 +696,15 @@ test("keyboard navigation, roving tabindex, shortcuts, live region and no layout
   expect(await liveText(page)).toContain("overlay");
   await page.keyboard.press("ArrowDown");
   await expect(wbSelect).toBeFocused();
+  const statusSelect = row(page, "status").locator(".layer-select");
+  const toolbarSelect = row(page, "toolbar").locator(".layer-select");
   await page.keyboard.press("End");
   await expect(wbSelect).toBeFocused();
   await page.keyboard.press("Home");
+  await expect(statusSelect).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(toolbarSelect).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(ovSelect).toBeFocused();
 
   // Enter activates the selected interactive layer (overlay) without leaving panel focus.
@@ -687,15 +730,15 @@ test("keyboard navigation, roving tabindex, shortcuts, live region and no layout
   await row(page, "workbench").locator(".layer-select").click();
   const startEntries = await historyCount(page);
   await page.keyboard.press("Control+d");
-  await expect.poll(async () => (await doc(page)).layers.length).toBe(3);
+  await expect.poll(async () => (await doc(page)).layers.length).toBe(7);
   expect(await historyCount(page)).toBe(startEntries + 1);
   expect((await doc(page)).activeLayerId).toBe("workbench-copy");
   await page.keyboard.press("Control+Shift+N");
-  await expect.poll(async () => (await doc(page)).layers.length).toBe(4);
+  await expect.poll(async () => (await doc(page)).layers.length).toBe(8);
   expect(await historyCount(page)).toBe(startEntries + 2);
   expect((await doc(page)).activeLayerId).toBe("layer-1");
   await page.keyboard.press("Delete");
-  await expect.poll(async () => (await doc(page)).layers.length).toBe(3);
+  await expect.poll(async () => (await doc(page)).layers.length).toBe(7);
   expect(await historyCount(page)).toBe(startEntries + 3);
 
   // Panel keyboard focus must not leak layout/demo shortcuts (Alt+T etc).
@@ -781,11 +824,18 @@ test("pointer-drag reorder and keyboard Alt+Arrow reorder update z/doc order, ke
   const visualBefore = await page
     .locator("#layer-list .layer-row")
     .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.layerId));
-  expect(visualBefore).toEqual(["layer-2", "layer-1", "overlay", "workbench"]);
+  expect(visualBefore).toEqual([
+    "layer-2",
+    "layer-1",
+    "status",
+    "toolbar",
+    "overlay",
+    "workbench",
+  ]);
 
   // Alt+ArrowDown moves the selected layer one visual step down (doc index up).
   const beforeMove = await historyCount(page);
-  const nodesBefore = JSON.stringify((await doc(page)).nodes);
+  const nodesBefore = (await doc(page)).nodes;
   await page.keyboard.press("Alt+ArrowDown");
   await expect
     .poll(async () =>
@@ -793,16 +843,20 @@ test("pointer-drag reorder and keyboard Alt+Arrow reorder update z/doc order, ke
         .locator("#layer-list .layer-row")
         .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.layerId)),
     )
-    .toEqual(["layer-1", "layer-2", "overlay", "workbench"]);
+    .toEqual(["layer-1", "layer-2", "status", "toolbar", "overlay", "workbench"]);
   let movedDoc = await doc(page);
   expect(movedDoc.activeLayerId).toBe("layer-2");
   expect(movedDoc.layers.map((layer) => layer.id)).toEqual([
     "workbench",
     "overlay",
+    "toolbar",
+    "status",
     "layer-2",
     "layer-1",
+    "_layers",
+    "_settings",
   ]);
-  expect(JSON.stringify(movedDoc.nodes)).toBe(nodesBefore);
+  expect(movedDoc.nodes).toEqual(nodesBefore);
   expect(await historyCount(page)).toBe(beforeMove + 1);
   expect(
     await page.evaluate(() => {
@@ -813,8 +867,17 @@ test("pointer-drag reorder and keyboard Alt+Arrow reorder update z/doc order, ke
       };
     }),
   ).toEqual({
-    ids: ["workbench", "overlay", "layer-2", "layer-1"],
-    z: [1, 2, 3, 4],
+    ids: [
+      "workbench",
+      "overlay",
+      "toolbar",
+      "status",
+      "layer-2",
+      "layer-1",
+      "_layers",
+      "_settings",
+    ],
+    z: [1, 2, 3, 4, 5, 6, 7, 8],
   });
   await expect(row(page, "layer-2")).toHaveClass(/is-selected/);
   await expect(row(page, "layer-2").locator(".layer-select")).toBeFocused();
@@ -826,7 +889,7 @@ test("pointer-drag reorder and keyboard Alt+Arrow reorder update z/doc order, ke
         .locator("#layer-list .layer-row")
         .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.layerId)),
     )
-    .toEqual(["layer-2", "layer-1", "overlay", "workbench"]);
+    .toEqual(["layer-2", "layer-1", "status", "toolbar", "overlay", "workbench"]);
   expect(await historyCount(page)).toBe(beforeMove);
 
   // Boundary Alt+ArrowUp is a no-op without history.
@@ -857,14 +920,18 @@ test("pointer-drag reorder and keyboard Alt+Arrow reorder update z/doc order, ke
         .locator("#layer-list .layer-row")
         .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.layerId)),
     )
-    .toEqual(["layer-1", "overlay", "workbench", "layer-2"]);
+    .toEqual(["layer-1", "status", "toolbar", "overlay", "workbench", "layer-2"]);
   movedDoc = await doc(page);
   expect(movedDoc.activeLayerId).toBe("layer-2");
   expect(movedDoc.layers.map((layer) => layer.id)).toEqual([
     "layer-2",
     "workbench",
     "overlay",
+    "toolbar",
+    "status",
     "layer-1",
+    "_layers",
+    "_settings",
   ]);
   expect(
     await page.evaluate(() =>
@@ -872,15 +939,33 @@ test("pointer-drag reorder and keyboard Alt+Arrow reorder update z/doc order, ke
         (el) => el.dataset.layerId,
       ),
     ),
-  ).toEqual(["layer-2", "workbench", "overlay", "layer-1"]);
-  expect(JSON.stringify(movedDoc.nodes)).toBe(nodesBefore);
+  ).toEqual([
+    "layer-2",
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "layer-1",
+    "_layers",
+    "_settings",
+  ]);
+  expect(movedDoc.nodes).toEqual(nodesBefore);
   expect(await historyCount(page)).toBe(beforeMove + 1);
   await expect(row(page, "layer-2")).toHaveClass(/is-selected/);
   await expect(row(page, "layer-2").locator(".layer-select")).toBeFocused();
   await page.locator('#actions button[data-action="undo"]').click();
   await expect
     .poll(async () => (await doc(page)).layers.map((layer) => layer.id))
-    .toEqual(["workbench", "overlay", "layer-1", "layer-2"]);
+    .toEqual([
+      "workbench",
+      "overlay",
+      "toolbar",
+      "status",
+      "layer-1",
+      "layer-2",
+      "_layers",
+      "_settings",
+    ]);
 
   // Escape cancels an in-flight drag without changing order/history.
   const beforeCancel = await historyCount(page);
@@ -1339,4 +1424,372 @@ test("density/touch, narrow viewport and theme adapt; panel list is the only scr
   const wide = (await panel.boundingBox())!;
   expect(wide.x + wide.width).toBeGreaterThan(1000);
   expect(wide.width).toBeLessThanOrEqual(342);
+});
+
+test("PS-style Layer Group / Ungroup: links two layers, edits stack children, toggles collapse, ungroups and undo/redo round-trips", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await open(page);
+  await openPanel(page);
+
+  // Show overlay so both layers are visible and linkable.
+  await row(page, "overlay").locator('[data-layer-action="visibility"]').click();
+  await expect(row(page, "overlay")).not.toHaveClass(/is-hidden/);
+
+  // Link both workbench and overlay for grouping.
+  await row(page, "workbench").locator('[data-layer-action="toggle-draggable"]').click();
+  await row(page, "overlay").locator('[data-layer-action="toggle-draggable"]').click();
+
+  const groupBtn = page.locator('#layers [data-panel-action="group"]');
+  const ungroupBtn = page.locator('#layers [data-panel-action="ungroup"]');
+  await expect(groupBtn).toBeEnabled();
+  await expect(ungroupBtn).toBeDisabled();
+
+  // Click Group: creates one Layer Group in a single undo step and clears move links.
+  const beforeGroupEntries = await historyCount(page);
+  await groupBtn.click();
+  await expect
+    .poll(async () => (await doc(page)).layers.map((layer) => layer.id))
+    .toEqual(["group-1", "toolbar", "status", "_layers", "_settings"]);
+  expect(await historyCount(page)).toBe(beforeGroupEntries + 1);
+
+  const groupedDoc = await doc(page);
+  const groupLayer = groupedDoc.layers[0]!;
+  expect(groupLayer.id).toBe("group-1");
+  expect(groupedDoc.nodes[groupLayer.rootId]?.kind).toBe("stack");
+  expect(await page.evaluate(() => window.__niriDemo.handle.controls.getMoveLinkedLayers())).toEqual([]);
+
+  // Group row shows folder/group state & expanded indented child rows (visual top → bottom).
+  const groupRow = row(page, "group-1");
+  await expect(groupRow).toHaveClass(/is-group/);
+  await expect(groupRow).toHaveAttribute("data-group-expanded", "true");
+  await expect(groupRow.locator(".layer-badge-group")).toHaveCount(1);
+  await expect(ungroupBtn).toBeEnabled();
+
+  const childRows = page.locator('#layer-list .layer-row.is-stack-child[data-stack-id="stack-1"]');
+  await expect(childRows).toHaveCount(2);
+  expect(
+    await childRows.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.stackItemId)),
+  ).toEqual(["overlay", "workbench"]);
+
+  // Toggle child visibility & follow pin -> dispatches set-stack-item commands.
+  const overlayChild = page.locator(
+    '#layer-list .layer-row.is-stack-child[data-stack-id="stack-1"][data-stack-item-id="overlay"]',
+  );
+  const beforeChildEdit = await historyCount(page);
+  await overlayChild.locator('[data-stack-item-action="toggle-visible"]').click();
+  await expect(overlayChild).toHaveClass(/is-hidden/);
+  await expect(
+    page.locator('.nl-stack-item[data-stack-item-id="overlay"]'),
+  ).toHaveAttribute("data-layer-hidden", "true");
+  expect(await historyCount(page)).toBe(beforeChildEdit + 1);
+
+  await overlayChild.locator('[data-stack-item-action="toggle-follow"]').click();
+  await expect(overlayChild).toHaveClass(/is-pinned/);
+  await expect(
+    page.locator('.nl-stack-item[data-stack-item-id="overlay"]'),
+  ).toHaveAttribute("data-stack-follow", "false");
+  expect(await historyCount(page)).toBe(beforeChildEdit + 2);
+
+  // Inline double-click rename on child item commits set-stack-item.
+  await overlayChild.locator(".layer-child-name").dblclick();
+  const childRenameInput = overlayChild.locator(".layer-rename-input");
+  await expect(childRenameInput).toBeFocused();
+  await childRenameInput.fill("HUD Overlay");
+  await childRenameInput.press("Enter");
+  await expect(overlayChild.locator(".layer-child-name")).toHaveText("HUD Overlay");
+
+  // Collapse and expand group toggles child rows cleanly.
+  await groupRow.locator('[data-layer-action="toggle-group-expand"]').click();
+  await expect(groupRow).toHaveAttribute("data-group-expanded", "false");
+  await expect(childRows).toHaveCount(0);
+  await groupRow.locator('[data-layer-action="toggle-group-expand"]').click();
+  await expect(groupRow).toHaveAttribute("data-group-expanded", "true");
+  await expect(childRows).toHaveCount(2);
+
+  // Select group and click Ungroup -> restores both top-level layers in one undo step.
+  await groupRow.locator(".layer-select").click();
+  const beforeUngroup = await historyCount(page);
+  await ungroupBtn.click();
+  await expect
+    .poll(async () => (await doc(page)).layers.map((layer) => layer.id))
+    .toEqual(["workbench", "overlay", "toolbar", "status", "_layers", "_settings"]);
+  expect(await historyCount(page)).toBe(beforeUngroup + 1);
+  expect((await doc(page)).layers.find((layer) => layer.id === "overlay")?.name).toBe("HUD Overlay");
+  await expect(childRows).toHaveCount(0);
+
+  // Undo restores the group; Redo restores both ungrouped top-level layers.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect
+    .poll(async () => (await doc(page)).layers.map((layer) => layer.id))
+    .toEqual(["group-1", "toolbar", "status", "_layers", "_settings"]);
+  await expect(childRows).toHaveCount(2);
+
+  await page.locator('#actions button[data-action="redo"]').click();
+  await expect
+    .poll(async () => (await doc(page)).layers.map((layer) => layer.id))
+    .toEqual(["workbench", "overlay", "toolbar", "status", "_layers", "_settings"]);
+  await expect(childRows).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("showHidden toggles _ meta layers, keeps selection/count consistent and maps new/reorder before trailing hidden layers", async ({
+  page,
+}) => {
+  await open(page);
+  await openPanel(page);
+  const showHidden = page.locator("#layers [data-layers-show-hidden]");
+  const syncHidden = page.locator("#layers [data-layers-sync-hidden]");
+  await expect(showHidden).not.toBeChecked();
+  await expect(syncHidden).not.toBeChecked();
+  await expect(page.locator("#layer-list .layer-row")).toHaveCount(4);
+  await expect(page.locator(".layer-count")).toHaveText(/4/);
+  await expect(row(page, "_layers")).toHaveCount(0);
+  await expect(row(page, "_settings")).toHaveCount(0);
+
+  // Revealing hidden rows marks them with data-layer-hidden-id / .is-hidden-id.
+  await showHidden.check();
+  await expect(page.locator("#layer-list .layer-row")).toHaveCount(6);
+  await expect(page.locator(".layer-count")).toHaveText(/6/);
+  expect(
+    await page
+      .locator("#layer-list .layer-row")
+      .evaluateAll((rows) => rows.map((el) => (el as HTMLElement).dataset.layerId)),
+  ).toEqual(["_settings", "_layers", "status", "toolbar", "overlay", "workbench"]);
+  await expect(row(page, "_layers")).toHaveAttribute("data-layer-hidden-id", "true");
+  await expect(row(page, "_layers")).toHaveClass(/is-hidden-id/);
+  await expect(row(page, "_settings")).toHaveAttribute("data-layer-hidden-id", "true");
+  await expect(row(page, "workbench")).not.toHaveAttribute("data-layer-hidden-id", "true");
+
+  // Hidden row selection falls back cleanly when hidden rows are filtered out.
+  await row(page, "_layers").locator(".layer-select").click();
+  await expect(row(page, "_layers")).toHaveClass(/is-selected/);
+  await showHidden.uncheck();
+  await expect(row(page, "_layers")).toHaveCount(0);
+  await expect(page.locator("#layer-list .layer-row")).toHaveCount(4);
+  await expect(row(page, "workbench")).toHaveClass(/is-selected/);
+  await expect(page.locator(".layer-count")).toHaveText(/4/);
+
+  // New layers insert above non-hidden layers, before trailing _layers/_settings.
+  await page.locator('#layers [data-layer-action="new"]').click();
+  const created = await doc(page);
+  expect(created.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "layer-1",
+    "_layers",
+    "_settings",
+  ]);
+  await expect(page.locator("#layer-list .layer-row").first()).toHaveAttribute("data-layer-id", "layer-1");
+
+  // Alt+ArrowDown moves across visible rows without skipping hidden doc indices.
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect
+    .poll(async () =>
+      page
+        .locator("#layer-list .layer-row")
+        .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.layerId)),
+    )
+    .toEqual(["status", "layer-1", "toolbar", "overlay", "workbench"]);
+  const moved = await doc(page);
+  expect(moved.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "layer-1",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
+
+  // Hidden rows at the top stay untouched when hidden mode is shown again.
+  await showHidden.check();
+  expect(
+    await page
+      .locator("#layer-list .layer-row")
+      .evaluateAll((rows) => rows.map((el) => (el as HTMLElement).dataset.layerId)),
+  ).toEqual(["_settings", "_layers", "status", "layer-1", "toolbar", "overlay", "workbench"]);
+  await showHidden.uncheck();
+});
+
+test("syncHidden toggles hidden history/export, and panel/settings open-close sync _layers/_settings visibility", async ({
+  page,
+}) => {
+  await open(page);
+  const layerVisible = (id: string) =>
+    page.evaluate((layerId) => {
+      const layer = window.__niriDemo.doc().layers.find((item) => item.id === layerId);
+      return layer ? layer.visible !== false : null;
+    }, id);
+  const exportLayers = () =>
+    page.evaluate(() => {
+      const parsed = JSON.parse(window.__niriDemo.layoutJson()) as {
+        layers: Array<{ id: string }>;
+      };
+      return parsed.layers.map((layer) => layer.id);
+    });
+
+  expect(await layerVisible("_layers")).toBe(false);
+  expect(await layerVisible("_settings")).toBe(false);
+  expect(await exportLayers()).toEqual(["workbench", "overlay", "toolbar", "status"]);
+
+  // syncHidden=false: opening/closing the panel syncs _layers.visible without history.
+  const entries0 = await historyCount(page);
+  await openPanel(page);
+  await expect.poll(() => layerVisible("_layers")).toBe(true);
+  expect(await historyCount(page)).toBe(entries0);
+  await page.locator('#layers [data-panel-action="close"]').click();
+  await expect(page.locator("#layers")).toBeHidden();
+  await expect.poll(() => layerVisible("_layers")).toBe(false);
+  expect(await historyCount(page)).toBe(entries0);
+
+  // Opening/closing root settings syncs _settings.visible also without history.
+  const rootLabel = page.locator(
+    '.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await rootLabel.click();
+  const settings = page.locator('.nl-layer.is-active .nl-pipe.is-root > .nl-pipe-settings');
+  await expect(settings).toBeVisible();
+  await expect.poll(() => layerVisible("_settings")).toBe(true);
+  expect(await historyCount(page)).toBe(entries0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nl-pipe-settings")).toHaveCount(0);
+  await expect.poll(() => layerVisible("_settings")).toBe(false);
+  expect(await historyCount(page)).toBe(entries0);
+
+  // syncHidden checkbox enables hidden history tracking and hidden export retention.
+  await openPanel(page);
+  const syncHidden = page.locator("#layers [data-layers-sync-hidden]");
+  await syncHidden.check();
+  expect(await page.evaluate(() => window.__niriDemo.history.syncHidden)).toBe(true);
+  expect(await exportLayers()).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
+
+  await page.locator("#layers [data-layers-show-hidden]").check();
+  const entriesBeforeHide = await historyCount(page);
+  // Hiding _layers is now undoable and closes the panel via doc→UI sync.
+  await row(page, "_layers").locator('[data-layer-action="visibility"]').click();
+  await expect.poll(() => layerVisible("_layers")).toBe(false);
+  await expect(page.locator("#layers")).toBeHidden();
+  expect(await historyCount(page)).toBe(entriesBeforeHide + 1);
+
+  // Undo reopens the panel because _layers.visible becomes true again.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect.poll(() => layerVisible("_layers")).toBe(true);
+  await expect(page.locator("#layers")).toBeVisible();
+  expect(await historyCount(page)).toBe(entriesBeforeHide);
+
+  // Redo closes it again.
+  await page.locator('#actions button[data-action="redo"]').click();
+  await expect.poll(() => layerVisible("_layers")).toBe(false);
+  await expect(page.locator("#layers")).toBeHidden();
+
+  // Reopen while syncHidden is still on (records _layers.visible=true), then
+  // turn syncHidden off: export strips hidden layers again.
+  await openPanel(page);
+  await expect.poll(() => layerVisible("_layers")).toBe(true);
+  await syncHidden.uncheck();
+  expect(await page.evaluate(() => window.__niriDemo.history.syncHidden)).toBe(false);
+  expect(await exportLayers()).toEqual(["workbench", "overlay", "toolbar", "status"]);
+  await page.locator('#layers [data-panel-action="close"]').click();
+  await expect(page.locator("#layers")).toBeHidden();
+  await expect.poll(() => layerVisible("_layers")).toBe(false);
+});
+
+test("toolbar/status/_layers host chrome syncs visibility, opacity and world; canvas duplicates are suppressed", async ({
+  page,
+}) => {
+  await open(page);
+  await openPanel(page);
+
+  // Layered chrome DOM is present in .nl-canvas but CSS-suppressed; real host
+  // toolbar/status/panel remain the only visible chrome.
+  expect(
+    await page.evaluate(() => {
+      const ids = ["toolbar", "status", "_layers", "_settings"];
+      return ids.map((id) => {
+        const el = document.querySelector<HTMLElement>(
+          `.nl-canvas > .nl-layer[data-layer-id="${id}"]`,
+        );
+        return el ? getComputedStyle(el).display : "missing";
+      });
+    }),
+  ).toEqual(["none", "none", "none", "none"]);
+  await expect(page.locator("#app > .toolbar")).toBeVisible();
+  await expect(page.locator("#app > .status")).toBeVisible();
+
+  // Hiding the toolbar layer hides the host header.
+  await row(page, "toolbar").locator('[data-layer-action="visibility"]').click();
+  await expect.poll(() =>
+    page.evaluate(
+      () => window.__niriDemo.doc().layers.find((layer) => layer.id === "toolbar")?.visible,
+    ),
+  ).toBe(false);
+  await expect(page.locator("#app > .toolbar")).toBeHidden();
+  await row(page, "toolbar").locator('[data-layer-action="visibility"]').click();
+  await expect(page.locator("#app > .toolbar")).toBeVisible();
+
+  // Opacity on status layer mirrors to the host footer.
+  await row(page, "status").locator(".layer-select").click();
+  const number = page.locator("#layer-opacity-number");
+  await number.fill("55");
+  await number.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.querySelector<HTMLElement>("#app > .status")?.style.opacity ?? "",
+      ),
+    )
+    .toBe("0.55");
+
+  // World offset on status layer applies as a translate transform on host footer.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "set-layer-world",
+      layerId: "status",
+      world: { x: 12, y: -8 },
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.querySelector<HTMLElement>("#app > .status")?.style.transform ?? "",
+      ),
+    )
+    .toBe("translate3d(12px, -8px, 0px)");
+
+  // _layers opacity mirrors to the host #layers HUD when hidden rows are shown.
+  await page.locator("#layers [data-layers-show-hidden]").check();
+  await row(page, "_layers").locator(".layer-select").click();
+  await number.fill("40");
+  await number.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.querySelector<HTMLElement>("#layers")?.style.opacity ?? "",
+      ),
+    )
+    .toBe("0.4");
+  await page.locator('#layers [data-panel-action="opacity-reset"]').click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.querySelector<HTMLElement>("#layers")?.style.opacity ?? "",
+      ),
+    )
+    .toBe("");
 });

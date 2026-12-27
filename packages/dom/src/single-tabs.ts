@@ -112,6 +112,9 @@ function singleBarSignature(
       if (child.kind === "pane") {
         return `p:${child.id}:${child.title ?? ""}:${child.paneType ?? ""}:${activePane === child.id ? "1" : "0"}`;
       }
+      if (child.kind === "stack") {
+        return `s:${child.id}:${child.label ?? ""}:${child.items.length}`;
+      }
       const collapsed = ctx.collapsed.has(childId);
       const activePath = singleBarGroupPath(ctx, child, activePane);
       return `g:${child.id}:${child.label ?? ""}:${child.color ?? ""}:${collapsed ? "c" : "e"}:${activePath ? "a" : "-"}:${singleBarPaneCount(ctx, childId, countMemo)}:{${singleBarSignature(ctx, child, activePane, countMemo)}}`;

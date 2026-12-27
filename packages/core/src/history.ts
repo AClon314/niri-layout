@@ -9,13 +9,18 @@
 import {
   applyCommand,
   isFocusCommand,
+  isHiddenCommand,
   isHistoryNeutralCommand,
   resolveBounds,
   validateCommand,
   type CommandBounds,
   type LayoutCommand,
 } from "./commands.ts";
-import { preserveUiPreferences, type LayoutDoc } from "./doc.ts";
+import {
+  preserveHiddenEntities,
+  preserveUiPreferences,
+  type LayoutDoc,
+} from "./doc.ts";
 
 export interface HistoryOptions {
   /** Maximum number of undo steps kept. Default `200`. */
@@ -29,6 +34,12 @@ export interface HistoryOptions {
    * own undo step, and it does not clear the redo stack.
    */
   recordFocus?: boolean;
+  /**
+   * Include `_`-prefixed hidden entity commands in undo/redo history.
+   * Default `false`: hidden commands are applied without pushing undo or
+   * clearing redo, and undo/redo/discardLast preserve current hidden entities.
+   */
+  syncHidden?: boolean;
 }
 
 export interface HistoryEntry {
@@ -47,14 +58,20 @@ export interface LayoutHistory {
   readonly doc: LayoutDoc;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  /** Whether `_`-prefixed hidden entity commands participate in undo/redo. */
+  readonly syncHidden: boolean;
   /** Applied commands, oldest first (excluding undone ones). */
   readonly entries: readonly HistoryEntry[];
   /** Undone commands waiting to be redone (next redo at the end). */
   readonly futureEntries: readonly HistoryEntry[];
+  /** Toggle whether `_`-prefixed hidden entity commands participate in undo/redo. */
+  setSyncHidden(enabled: boolean): void;
   /** Apply a command. Returns `true` when the document changed. */
   apply(command: LayoutCommand, label?: string): boolean;
   /** Apply many commands as one undo step. Returns `true` when anything changed. */
   applyBatch(commands: readonly LayoutCommand[], label?: string): boolean;
+  /** Drop the latest undo entry, restoring its before-state without pushing redo. */
+  discardLast(): boolean;
   undo(): boolean;
   redo(): boolean;
   /** Replace the document and clear history (e.g. after loading from storage). */
@@ -65,17 +82,27 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
   const limit = Math.max(1, options.limit ?? 200);
   const bounds = resolveBounds(options.bounds ?? {});
   const recordFocus = options.recordFocus ?? true;
+  let syncHidden = options.syncHidden ?? false;
   let doc = initial;
   let past: HistoryEntry[] = [];
   let future: HistoryEntry[] = [];
+
+  const restoreDoc = (target: LayoutDoc, current: LayoutDoc): LayoutDoc => {
+    let next = preserveUiPreferences(target, current);
+    if (!syncHidden) next = preserveHiddenEntities(next, current);
+    return next;
+  };
+
+  const isSkipped = (current: LayoutDoc, command: LayoutCommand): boolean =>
+    isHistoryNeutralCommand(command) ||
+    (!recordFocus && isFocusCommand(command)) ||
+    (!syncHidden && isHiddenCommand(current, command));
 
   const commit = (command: LayoutCommand, label?: string): boolean => {
     if (validateCommand(doc, command) !== null) return false;
     const next = applyCommand(doc, command, bounds);
     if (next === doc) return false;
-    const skipHistory =
-      isHistoryNeutralCommand(command) || (!recordFocus && isFocusCommand(command));
-    if (!skipHistory) {
+    if (!isSkipped(doc, command)) {
       past.push(label === undefined ? { command, docBefore: doc } : { command, docBefore: doc, label });
       if (past.length > limit) past.shift();
       future = [];
@@ -94,11 +121,17 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
     get canRedo() {
       return future.length > 0;
     },
+    get syncHidden() {
+      return syncHidden;
+    },
     get entries() {
       return past;
     },
     get futureEntries() {
       return future;
+    },
+    setSyncHidden(enabled: boolean) {
+      syncHidden = Boolean(enabled);
     },
     apply: commit,
     applyBatch(commands, label) {
@@ -110,18 +143,15 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
         if (validateCommand(current, command) !== null) continue;
         const next = applyCommand(current, command, bounds);
         if (next === current) continue;
-        if (
-          !isHistoryNeutralCommand(command) &&
-          (recordFocus || !isFocusCommand(command))
-        ) {
+        if (!isSkipped(current, command)) {
           applied.push({ command, docBefore: current });
         }
         current = next;
       }
       if (current === start) return false;
       if (applied.length === 0) {
-        // Only neutral/focus commands: apply them without creating an undo
-        // step (and without clearing redo).
+        // Only neutral/focus/hidden commands: apply them without creating an
+        // undo step (and without clearing redo).
         doc = current;
         return true;
       }
@@ -137,23 +167,29 @@ export function createHistory(initial: LayoutDoc, options: HistoryOptions = {}):
       doc = current;
       return true;
     },
+    discardLast() {
+      const entry = past.pop();
+      if (!entry) return false;
+      doc = restoreDoc(entry.docBefore, doc);
+      return true;
+    },
     undo() {
       const entry = past.pop();
       if (!entry) return false;
       future.push(entry);
-      doc = preserveUiPreferences(entry.docBefore, doc);
+      doc = restoreDoc(entry.docBefore, doc);
       return true;
     },
     redo() {
       const entry = future.pop();
       if (!entry) return false;
-      // Re-apply against the current doc (including current UI preferences).
+      // Re-apply against the current doc (including current UI preferences / hidden entities).
       let current = doc;
       for (const command of entry.commands ?? [entry.command]) {
         const next = applyCommand(current, command, bounds);
         if (next !== current) current = next;
       }
-      current = preserveUiPreferences(current, doc);
+      current = restoreDoc(current, doc);
       if (current === doc) return false;
       past.push({ ...entry, docBefore: doc });
       doc = current;

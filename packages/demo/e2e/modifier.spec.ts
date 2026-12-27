@@ -96,7 +96,7 @@ test("Keys exposes the Mod+ modifier preference, persists it, applies it live, a
   await expect(select).toHaveValue("Alt");
   await expect(select.locator("option")).toHaveText(["Alt / Option", "Control / Ctrl", "Meta / Cmd"]);
   await expect(modifierRow.locator(".shortcut-category")).toHaveText("Gesture");
-  await expect(modifierRow.locator(".shortcut-title")).toHaveText("Mod+ modifier");
+  await expect(modifierRow.locator(".shortcut-title")).toHaveText("Mod+ key");
   await expect(modifierRow.locator(".shortcut-hint")).toContainText(/default Alt/i);
   await expect(modifierRow.locator(".shortcut-clear")).toHaveCount(0);
   await expect(modifierRow.locator(".shortcut-conflict")).toHaveCount(0);

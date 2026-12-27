@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { clearLayout } from "./helpers.ts";
+import { DESKTOP_CHROME_USER_AGENT, DESKTOP_FIREFOX_USER_AGENT } from "./testEnv.ts";
 
 async function open(page: Page): Promise<void> {
   await page.goto("/");
@@ -150,7 +151,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   const locale = page.locator("#locale-select");
   // No stored preference: Auto is selected and browser detection resolves English.
   await expect(locale).toHaveValue("auto");
-  await expect(locale.locator("option")).toHaveText(["Auto (browser)", "English", "简体中文"]);
+  await expect(locale.locator("option")).toHaveText(["Auto (English)", "English", "简体中文"]);
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   await expect(page.locator('#actions button[data-action="theme"]')).toContainText("Theme:");
 
@@ -170,23 +171,85 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(settings).toBeVisible();
   await expect(settings.locator('[data-settings-action="rename"]')).toHaveText("重命名");
   await expect(settings.locator('[data-settings-action="close-all"]')).toHaveText("全部关闭");
-  await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签页/);
+  await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签/);
   await expect(settings.locator('[data-settings-embed-tab="tabs"]')).toHaveText("标签页");
   await expect(settings.locator('[data-settings-embed-tab="fields"]')).toHaveText("偏好");
   await expect(settings.locator('[data-settings-embed-tab="history"]')).toHaveText("历史");
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveText("快捷键");
   await expect(settings.locator('[data-settings-embed-tab="import"]')).toHaveText("导入 JSON");
+  await settings.locator('[data-settings-embed-tab="history"]').click();
+  const historyPane = settings.locator('.nl-settings-pane[data-settings-panel="history"]');
+  await expect(historyPane.locator(".demo-history .tag")).toHaveText("历史");
+  await expect(historyPane.locator(".demo-history .demo-foot .mono")).toHaveText("");
+  const historyTypography = await historyPane.evaluate((pane) => {
+    const head = pane.querySelector<HTMLElement>(".demo-history .demo-head")!;
+    const foot = pane.querySelector<HTMLElement>(".demo-history .demo-foot")!;
+    const btn = pane.querySelector<HTMLElement>(".history-btn")!;
+    const style = (node: HTMLElement) => {
+      const cs = getComputedStyle(node);
+      return {
+        fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight,
+        letterSpacing: cs.letterSpacing,
+        textTransform: cs.textTransform,
+        fontFamily: cs.fontFamily,
+        minHeight: cs.minHeight,
+      };
+    };
+    return { head: style(head), foot: style(foot), btn: style(btn) };
+  });
+  expect(historyTypography.head.fontSize).toBe("11px");
+  expect(historyTypography.head.textTransform).toBe("none");
+  expect(historyTypography.head.letterSpacing).toBe("normal");
+  expect(historyTypography.head.fontFamily).toContain("system-ui");
+  expect(historyTypography.foot.fontSize).toBe("11px");
+  expect(historyTypography.foot.textTransform).toBe("none");
+  expect(historyTypography.foot.letterSpacing).toBe("normal");
+  expect(historyTypography.btn.fontSize).toBe("11px");
+  expect(historyTypography.btn.minHeight).toBe("28px");
   const popoutButton = page.locator('#actions button[data-action="popout"]');
-  await expect(popoutButton).toHaveText("画中画弹窗");
-  await expect(popoutButton).toHaveAttribute("title", /独立弹窗/);
+  await expect(popoutButton).toHaveText("弹窗（新标签页）");
+  await expect(popoutButton).toHaveAttribute("title", /电脑优先画中画/);
   await settings.locator('[data-settings-embed-tab="fields"]').click();
-  await expect(settings.locator('[data-settings-section="global"]')).toContainText(
-    "独立弹窗（拖出浏览器）",
-  );
-  await expect(settings.locator('input[data-settings-field="dragOutPopout"]')).toHaveCount(3);
+  await expect(settings.locator('[data-settings-section="global"]')).toContainText("拖出弹窗方式");
+  await expect(settings.locator('input[data-settings-field="dragOutPopout"]')).toHaveCount(4);
+  const radioLabels = async (field: string) =>
+    settings
+      .locator(`input[type="radio"][data-settings-field="${field}"]`)
+      .evaluateAll((inputs) =>
+        inputs.map((input) => [
+          (input as HTMLInputElement).value,
+          input.closest(".nl-pipe-settings-radio")?.querySelector(".nl-pipe-settings-radio-text")?.textContent,
+        ]),
+      );
+  expect(await radioLabels("resizeMode")).toEqual([
+    ["push", "单侧推挤"],
+    ["split", "双侧联动"],
+  ]);
+  expect(await radioLabels("flow")).toEqual([
+    ["scroll", "滚动"],
+    ["tabs", "标签页"],
+  ]);
+  expect(await radioLabels("stripPosition")).toEqual([
+    ["bottom", "底部"],
+    ["top", "顶部"],
+    ["left", "左侧"],
+    ["right", "右侧"],
+  ]);
+  expect(await radioLabels("dragOutPopout")).toEqual([
+    ["auto", "自动（新标签页）"],
+    ["pip", "画中画"],
+    ["window", "新窗口"],
+    ["tab", "新标签页"],
+  ]);
+  expect(await radioLabels("dragBackend")).toEqual([
+    ["auto", "自动（指针事件）"],
+    ["pointer", "指针事件"],
+    ["native", "原生拖拽"],
+  ]);
   await settings.locator('input[data-settings-field="dragOutPopout"][value="window"]').check();
-  await expect(popoutButton).toHaveText("独立窗口");
-  await expect(popoutButton).toHaveAttribute("title", /独立窗口/);
+  await expect(popoutButton).toHaveText("新窗口");
+  await expect(popoutButton).toHaveAttribute("title", /浏览器窗口/);
   await settings.locator('input[data-settings-field="dragOutPopout"][value="pip"]').check();
   await page.locator("#locale-select").selectOption("en_US");
   await expect(popoutButton).toHaveText("PiP window");
@@ -195,10 +258,10 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   await expect(page.locator("body")).not.toContainText("演示偏好");
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-add'),
-  ).toHaveAttribute("title", "向此分组添加窗格");
+  ).toHaveAttribute("title", "在这里新建一个窗格");
   await expect(
     page.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter').first(),
-  ).toHaveAttribute("title", /边：/);
+  ).toHaveAttribute("title", /拖动/);
   // Separate clicks (not a double-click): wait past the default double-click interval.
   await page.waitForTimeout(260);
   await rootLabel.click();
@@ -208,9 +271,9 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   const shell = page.locator('.nl-pane[data-pane-id^="shell-"]').last();
   await expect(shell).toBeVisible();
   await expect(shell.locator(".nl-shell-run")).toHaveText("▶ 运行");
-  // Check localized strings from injected catalog via direct shell-web render:
+  // Check localized strings from injected catalog via direct shell render:
   // the demo passes i18n, so toolbar/footer/status are localized.
-  await expect(shell.locator(".nl-shell-foot span").first()).toContainText("未沙箱");
+  await expect(shell.locator(".nl-shell-foot span").first()).toContainText("沙箱");
 
   // Help sheet is regenerated from the zh catalog.
   await page.keyboard.press("F1");
@@ -247,7 +310,7 @@ test("i18n auto locale detects Chinese browser preference and can return to Auto
   await open(page);
   const locale = page.locator("#locale-select");
   await expect(locale).toHaveValue("auto");
-  await expect(locale.locator('option[value="auto"]')).toHaveText("自动（浏览器）");
+  await expect(locale.locator('option[value="auto"]')).toHaveText("自动（简体中文）");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
   await expect(page.locator('#actions button[data-action="theme"]')).toContainText("主题：");
   await expect(page.locator("#status-panes + i")).toHaveText("窗格");
@@ -346,11 +409,14 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
 
 test("popout action follows resolved dragOutPopout mode and syncs label/title/Keys hint", async ({
   page,
+  browser,
 }) => {
   await open(page);
   const button = page.locator('#actions button[data-action="popout"]');
-  await expect(button).toHaveText("PiP window");
-  await expect(button).toHaveAttribute("title", /Picture-in-Picture/);
+  // Default project UA is Android Chrome (mobile) → auto resolves to New tab.
+  await expect(button).toHaveText("Pop out (New tab)");
+  await expect(button).toHaveAttribute("title", /Picture-in-Picture.*new tab/i);
+  expect(await page.evaluate(() => window.__niriDemo.popoutEffective())).toBe("tab");
   const openFields = async () => {
     const rootLabel = page.locator(
       ".nl-layer.is-active .nl-pipe.is-root > .nl-pipe-strip .nl-pipe-strip-label",
@@ -366,22 +432,22 @@ test("popout action follows resolved dragOutPopout mode and syncs label/title/Ke
   let settings = await openFields();
   const keyRow = settings.locator('.shortcut-row[data-shortcut-id="popout"]');
   await expect(keyRow.locator(".shortcut-key-btn")).toContainText("Alt+Shift+V");
-  await expect(keyRow.locator(".shortcut-title")).toHaveText("PiP window");
-  await expect(keyRow.locator(".shortcut-hint")).toContainText("Picture-in-Picture");
+  await expect(keyRow.locator(".shortcut-title")).toHaveText("Pop out (New tab)");
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("New tab");
   const modeRadios = settings.locator('input[type="radio"][data-settings-field="dragOutPopout"]');
-  await expect(modeRadios).toHaveCount(3);
+  await expect(modeRadios).toHaveCount(4);
   expect(
     await modeRadios.evaluateAll((inputs) =>
       inputs.map((input) => (input as HTMLInputElement).value),
     ),
-  ).toEqual(["pip", "window", "tab"]);
+  ).toEqual(["auto", "pip", "window", "tab"]);
 
   // Switching mode through DOM settings updates toolbar label/title and Keys hint live.
   await settings.locator('input[data-settings-field="dragOutPopout"][value="window"]').check();
-  await expect(button).toHaveText("Separate window");
-  await expect(button).toHaveAttribute("title", /separate window/i);
-  await expect(keyRow.locator(".shortcut-title")).toHaveText("Separate window");
-  await expect(keyRow.locator(".shortcut-hint")).toContainText("separate window");
+  await expect(button).toHaveText("New window");
+  await expect(button).toHaveAttribute("title", /browser window/i);
+  await expect(keyRow.locator(".shortcut-title")).toHaveText("New window");
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("browser window");
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
@@ -420,7 +486,7 @@ test("popout action follows resolved dragOutPopout mode and syncs label/title/Ke
 
   settings = await openFields();
   const radios = settings.locator('input[type="radio"][data-settings-field="dragOutPopout"]');
-  await expect(radios).toHaveCount(4);
+  await expect(radios).toHaveCount(5);
   await expect(
     settings.locator('input[data-settings-field="dragOutPopout"][value="none"]'),
   ).toBeChecked();
@@ -436,9 +502,48 @@ test("popout action follows resolved dragOutPopout mode and syncs label/title/Ke
   // Locale switch keeps the dynamic toolbar and Keys wording in sync.
   await page.locator("#locale-select").selectOption("zh_CN");
   await expect(button).toHaveText("画中画弹窗");
-  await expect(button).toHaveAttribute("title", /独立弹窗/);
-  await expect(keyRow.locator(".shortcut-hint")).toContainText("独立弹窗");
   await expect(button).toHaveAttribute("title", /画中画/);
+  await expect(keyRow.locator(".shortcut-hint")).toContainText("画中画");
+
+  // Desktop Chrome prefers PiP under auto; desktop without Document PiP falls back to New window.
+  const desktopContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    userAgent: DESKTOP_CHROME_USER_AGENT,
+  });
+  try {
+    const desktopPage = await desktopContext.newPage();
+    await open(desktopPage);
+    const hasPip = await desktopPage.evaluate(() => "documentPictureInPicture" in window);
+    expect(await desktopPage.evaluate(() => window.__niriDemo.popoutEffective())).toBe(
+      hasPip ? "pip" : "window",
+    );
+    await expect(desktopPage.locator('#actions button[data-action="popout"]')).toHaveText(
+      hasPip ? "Pop out (Picture-in-Picture)" : "Pop out (New window)",
+    );
+  } finally {
+    await desktopContext.close();
+  }
+
+  const desktopNoPipContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    userAgent: DESKTOP_FIREFOX_USER_AGENT,
+  });
+  try {
+    const noPipPage = await desktopNoPipContext.newPage();
+    await noPipPage.addInitScript(() => {
+      Object.defineProperty(window, "documentPictureInPicture", {
+        configurable: true,
+        value: undefined,
+      });
+    });
+    await open(noPipPage);
+    expect(await noPipPage.evaluate(() => window.__niriDemo.popoutEffective())).toBe("window");
+    await expect(noPipPage.locator('#actions button[data-action="popout"]')).toHaveText(
+      "Pop out (New window)",
+    );
+  } finally {
+    await desktopNoPipContext.close();
+  }
 });
 
 test("exclusive input shortcut is configurable in Keys; active border uses its CSS token with motion-aware transition", async ({
@@ -748,7 +853,7 @@ test("a controlled update does not focus the layout over a host input", async ({
   await input.focus();
   await page.evaluate(() => {
     const { handle, history } = window.__niriDemo;
-    history.apply({ type: "set-resize-mode", mode: "resize" });
+    history.apply({ type: "set-resize-mode", mode: "split" });
     handle.layout.update(history.doc);
   });
   await expect(input).toBeFocused();
@@ -849,7 +954,13 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
     "version",
   ]);
   expect(Object.prototype.hasOwnProperty.call(parsed, "floating")).toBe(false);
-  expect(parsed.layers.map((layer) => layer.id)).toEqual(["workbench", "overlay", windowLayerId]);
+  expect(parsed.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    windowLayerId,
+  ]);
   const exportedWindowLayer = parsed.layers.find((layer) => layer.id === windowLayerId)!;
   expect(exportedWindowLayer.world).toEqual({ x: 111, y: 88 });
   expect(exportedWindowLayer.window).toEqual({
@@ -907,7 +1018,7 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
   await expect.poll(() => page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Alt");
   await expect.poll(() => page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toBeNull();
   await settings.locator('[data-settings-embed-tab="import"]').click();
-  await expect(page.locator("#import-apply")).toHaveText("Load");
+  await expect(page.locator("#import-apply")).toHaveText("Import");
   await expect(page.locator("#import-fill")).toHaveText("Export & Copy");
   await page.locator("#import-text").fill(JSON.stringify(parsed));
   await page.locator("#import-apply").click();

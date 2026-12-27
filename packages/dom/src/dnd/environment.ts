@@ -6,7 +6,9 @@
  * the Pointer Events backend. Every other environment (including mobile
  * Firefox, desktop browsers and non-browser runtimes) defaults to native DnD.
  */
+import { resolveDragOutPopout, type LayoutDoc } from "@niri-layout/core";
 import type { DragBackendKind } from "./types.ts";
+import type { SurfaceKind } from "../surface.ts";
 
 /** Chromium mobile native HTML5 DnD tracking issue. */
 export const CHROMIUM_MOBILE_DND_BUG_URL = "https://issues.chromium.org/issues/363930156";
@@ -23,6 +25,11 @@ export interface DragBackendEnvironmentSource {
   };
   platform?: string;
   maxTouchPoints?: number;
+}
+
+export interface PopoutEnvironmentSource extends DragBackendEnvironmentSource {
+  /** Whether Document Picture-in-Picture (`documentPictureInPicture.requestWindow`) is available. */
+  hasDocumentPictureInPicture?: boolean;
 }
 
 const FIREFOX_UA = /\b(?:Firefox|FxiOS)\b/i;
@@ -59,6 +66,25 @@ function defaultEnvironmentSource(): DragBackendEnvironmentSource | undefined {
   return source;
 }
 
+function detectDocumentPictureInPicture(): boolean {
+  if (typeof window === "undefined") return false;
+  const pip = (
+    window as Window & {
+      documentPictureInPicture?: { requestWindow?: unknown };
+    }
+  ).documentPictureInPicture;
+  return typeof pip?.requestWindow === "function";
+}
+
+function defaultPopoutEnvironmentSource(): PopoutEnvironmentSource | undefined {
+  const base = defaultEnvironmentSource();
+  if (!base && typeof window === "undefined") return undefined;
+  return {
+    ...(base ?? {}),
+    hasDocumentPictureInPicture: detectDocumentPictureInPicture(),
+  };
+}
+
 function isChromiumFamily(source: DragBackendEnvironmentSource): boolean {
   const ua = source.userAgent ?? "";
   if (FIREFOX_UA.test(ua)) return false;
@@ -68,12 +94,24 @@ function isChromiumFamily(source: DragBackendEnvironmentSource): boolean {
   return brands.some((entry) => entry.brand && CHROMIUM_BRAND.test(entry.brand));
 }
 
-function isMobileEnvironment(source: DragBackendEnvironmentSource): boolean {
+function isMobileSource(source: DragBackendEnvironmentSource): boolean {
   if (source.userAgentData?.mobile === true) return true;
   const ua = source.userAgent ?? "";
   if (MOBILE_UA.test(ua)) return true;
   const macLike = /Macintosh/i.test(ua) || source.platform === "MacIntel";
   return macLike && (source.maxTouchPoints ?? 0) > 1;
+}
+
+/**
+ * True on mobile/tablet browsers (including iPadOS reporting a Macintosh UA
+ * with multi-touch support).
+ */
+export function isMobileEnvironment(
+  source?: DragBackendEnvironmentSource,
+): boolean {
+  const resolved = source === undefined ? defaultEnvironmentSource() : source;
+  if (!resolved) return false;
+  return isMobileSource(resolved);
 }
 
 /**
@@ -85,7 +123,7 @@ export function isChromiumMobileEnvironment(
 ): boolean {
   const resolved = source === undefined ? defaultEnvironmentSource() : source;
   if (!resolved) return false;
-  return isChromiumFamily(resolved) && isMobileEnvironment(resolved);
+  return isChromiumFamily(resolved) && isMobileSource(resolved);
 }
 
 /**
@@ -96,4 +134,33 @@ export function selectDragBackendForEnvironment(
   source?: DragBackendEnvironmentSource,
 ): DragBackendKind {
   return isChromiumMobileEnvironment(source) ? "pointer" : "native";
+}
+
+/**
+ * Environment-dependent pop-out surface for `dragOutPopout: "auto"`:
+ * mobile → `"tab"`; desktop → `"pip"` when Document Picture-in-Picture is
+ * available, otherwise `"window"`.
+ */
+export function selectPopoutForEnvironment(
+  source?: PopoutEnvironmentSource,
+): SurfaceKind {
+  const resolved = source === undefined ? defaultPopoutEnvironmentSource() : source;
+  if (!resolved) return "pip";
+  if (isMobileSource(resolved)) return "tab";
+  if (resolved.hasDocumentPictureInPicture === false) return "window";
+  return "pip";
+}
+
+/**
+ * Resolve the concrete pop-out target for a document in the current runtime.
+ * `"auto"` delegates to {@link selectPopoutForEnvironment}; explicit modes pass through.
+ */
+export function resolveEffectiveDragOutPopout(
+  doc: LayoutDoc,
+  source?: PopoutEnvironmentSource,
+): "none" | SurfaceKind {
+  const mode = resolveDragOutPopout(doc);
+  if (mode === "none") return "none";
+  if (mode === "auto") return selectPopoutForEnvironment(source);
+  return mode;
 }

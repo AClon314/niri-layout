@@ -193,7 +193,7 @@ describe("set-ui-preferences command", () => {
     expect(isHistoryNeutralCommand(setUi({ theme: "night" }))).toBe(true);
     expect(isHistoryNeutralCommand(insertX)).toBe(false);
     expect(isHistoryNeutralCommand(focusB)).toBe(false);
-    expect(isHistoryNeutralCommand({ type: "set-resize-mode", mode: "resize" })).toBe(false);
+    expect(isHistoryNeutralCommand({ type: "set-resize-mode", mode: "split" })).toBe(false);
   });
 
   test("validate rejects non-objects, unknown keys, explicit undefined and bad values", () => {

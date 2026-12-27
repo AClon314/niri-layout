@@ -98,7 +98,14 @@ test("Alt+V floats the active pane into a window layer and docks it back with un
   await page.keyboard.press("Alt+v");
   await expect(windowLayer).toHaveCount(0);
   const docked = await layoutDoc(page);
-  expect(docked.layers.map((item) => item.id)).toEqual(["workbench", "overlay"]);
+  expect(docked.layers.map((item) => item.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(docked.activeLayerId).toBe("workbench");
   expect(
     (docked.nodes["pipe-graph"] as { children: string[] }).children,
@@ -435,7 +442,14 @@ test("reload keeps one owner for a floated pane and docking falls back into the 
   await expect(page.locator('.nl-layer[data-layer-window="true"]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
   const docked = await layoutDoc(page);
-  expect(docked.layers.map((item) => item.id)).toEqual(["workbench", "overlay"]);
+  expect(docked.layers.map((item) => item.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(docked.activeLayerId).toBe("workbench");
   expect(docked.nodes.graph).toBeDefined();
   expect(docked.nodes["pipe-graph"]).toBeDefined();

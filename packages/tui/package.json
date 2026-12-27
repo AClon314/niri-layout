@@ -1,0 +1,72 @@
+{
+  "name": "@niri-layout/tui",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Host-agnostic terminal renderer, interactive controller/overlays and launcher/REPL shell for @niri-layout/core.",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "bun": "./src/index.ts",
+      "development": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./ansi": {
+      "types": "./dist/ansi/index.d.ts",
+      "bun": "./src/ansi/index.ts",
+      "development": "./src/ansi/index.ts",
+      "import": "./dist/ansi/index.js",
+      "default": "./dist/ansi/index.js"
+    },
+    "./shell": {
+      "types": "./dist/shell/index.d.ts",
+      "bun": "./src/shell/index.ts",
+      "development": "./src/shell/index.ts",
+      "import": "./dist/shell/index.js",
+      "default": "./dist/shell/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p ../../tsconfig.json",
+    "build": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@niri-layout/core": "0.1.0",
+    "@niri-layout/shell": "0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@niri-layout/shell": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@niri-layout/i18n": "workspace:*"
+  },
+  "devDependencies": {
+    "@niri-layout/core": "workspace:*",
+    "@niri-layout/shell": "workspace:*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AClon314/niri-layout.git"
+  },
+  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "bugs": {
+    "url": "https://github.com/AClon314/niri-layout/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

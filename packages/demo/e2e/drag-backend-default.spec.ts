@@ -66,7 +66,7 @@ test("desktop Chrome defaults to auto → native and marks draggable sources", a
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(button).toHaveAttribute("data-drag-backend", "native");
-    await expect(button).toHaveAttribute("aria-label", /Drag backend: Auto \(Native DnD\)/);
+    await expect(button).toHaveAttribute("aria-label", /Drag engine: Auto \(Native DnD\)/);
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator(".nl-pane-header").first()).toHaveAttribute("draggable", "true");
     await expect(page.locator(".nl-pipe-strip-tab").first()).toHaveAttribute("draggable", "true");
@@ -81,7 +81,7 @@ test("desktop Chrome defaults to auto → native and marks draggable sources", a
     await expectLegacyKeyUnused(page);
 
     const title = await buttonTitle(page);
-    expect(title).toContain("Cycle drag backend preference");
+    expect(title).toContain("Switch drag engine");
     expect(title).not.toContain(CHROMIUM_MOBILE_DND_BUG_URL);
     expect(title).not.toContain(CHROMIUM_MOBILE_DND_BUG_FORM_URL);
   } finally {
@@ -100,7 +100,7 @@ test("Android Chrome defaults to auto → pointer and shows Chromium issue + bug
     await expect(button).toHaveText("Drag: Auto (Pointer)");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     await expect(button).toHaveAttribute("data-drag-backend", "pointer");
-    await expect(button).toHaveAttribute("aria-label", /Drag backend: Auto \(Pointer\)/);
+    await expect(button).toHaveAttribute("aria-label", /Drag engine: Auto \(Pointer\)/);
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
     await expect(page.locator(".nl-pane-header").first()).not.toHaveAttribute("draggable", "true");
 
@@ -122,10 +122,10 @@ test("Android Chrome defaults to auto → pointer and shows Chromium issue + bug
 
     // Locale refresh re-renders label/title/aria with the same issue/form links.
     await page.locator("#locale-select").selectOption("zh_CN");
-    await expect(button).toHaveText("拖拽：自动（指针）");
-    await expect(button).toHaveAttribute("aria-label", /拖拽后端：自动（指针）/);
+    await expect(button).toHaveText("拖拽：自动（指针事件）");
+    await expect(button).toHaveAttribute("aria-label", /当前拖拽方式：自动（指针事件）/);
     const zhTitle = await buttonTitle(page);
-    expect(zhTitle).toContain("Chromium 移动端");
+    expect(zhTitle).toContain("移动端 Chromium");
     expect(zhTitle).toContain(CHROMIUM_MOBILE_DND_BUG_URL);
     expect(zhTitle).toContain(CHROMIUM_MOBILE_DND_BUG_FORM_URL);
     const zhAria = await buttonAria(page);
@@ -184,11 +184,11 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await button.click();
     await expect(button).toHaveText("Drag: Pointer");
     await expect(button).toHaveAttribute("aria-pressed", "false");
-    await expect(button).toHaveAttribute("aria-label", /Drag backend: Pointer/);
+    await expect(button).toHaveAttribute("aria-label", /Drag engine: Pointer/);
     await expect(button).toHaveAttribute("data-drag-backend", "pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
     await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
-    await expect(page.locator("#chip")).toContainText("Drag backend: Pointer");
+    await expect(page.locator("#chip")).toContainText("Drag engine: Pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("pointer");
@@ -237,7 +237,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await button.click();
     await expect(button).toHaveText("Drag: Native DnD");
     await expect(button).toHaveAttribute("aria-pressed", "true");
-    await expect(button).toHaveAttribute("aria-label", /Drag backend: Native DnD/);
+    await expect(button).toHaveAttribute("aria-label", /Drag engine: Native DnD/);
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#status-command")).toContainText("drag-backend · native");
@@ -295,7 +295,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
     await button.click();
     await expect(button).toHaveText("Drag: Native DnD");
     await expect(button).toHaveAttribute("aria-pressed", "true");
-    await expect(button).toHaveAttribute("aria-label", /Drag backend: Native DnD/);
+    await expect(button).toHaveAttribute("aria-label", /Drag engine: Native DnD/);
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator(".nl-pane-header").first()).toHaveAttribute("draggable", "true");

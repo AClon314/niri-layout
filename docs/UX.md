@@ -13,13 +13,13 @@
 | pipeName / pane 标题显示 | 保留原始大小写，不强制大写 | `.nl-pipe-strip-label` / `.nl-pipe-settings-title` / `.nl-pane-title` | 用户输入或文档中的 `MixedCase` 原样显示；只有结构尾标（如 `fit 363`）仍可大写 |
 | extend resize | 调整节点画朝向 active 侧的**圆角虚线渐变**（同一 `border: 2px dashed` primitive + mask，0–50% 透明→active 侧可见；fade opacity 50%） | `.is-edge-target.is-edge-fade[data-edge-dir="left|right|up|down"]::after` | 方向随 active 相对位置翻转；只调整前一个节点；节点本地 CSS 自动跟随滚动/预览 |
 | resize pair（两 pane / 两 pipe） | 两相邻节点连接成**一个外框圆角虚线 bbox**：共享边无边框、各延伸半 gap、只留外侧圆角；active 侧仍可叠加方向渐变 | `.is-edge-pair[data-edge-side="trailing|leading"]::after` + root `data-edge-axis`；`.is-edge-target.is-edge-peer` / `.is-edge-fade[data-edge-dir]` | 整节点/整 pipe 包裹，不散列内部 pane；纯 CSS 连接，无 JS overlay div/坐标复制 |
-| edge 长按 / 双击 | 普通单击无动作；长按松手直接切全局 `LayoutDoc.resizeMode` `extend↔resize`；双击 flow edge 循环 `100% → fit-content → 100%`（当前数值等于解析 `maxLength` 上限时切 `fit`，否则先写 100%；null 无限制回退父 inner 100%）；角点 hover 显示 diagonal cursor（nwse/nesw），`[data-drag-handle]` 优先拖 pane；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]`、`.nl-root[data-corner-cursor]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
+| edge 长按 / 双击 | 普通单击无动作；长按松手直接切全局 `LayoutDoc.resizeMode` `push↔split`；双击 flow edge 循环 `100% → fit-content → 100%`（当前数值等于解析 `maxLength` 上限时切 `fit`，否则先写 100%；null 无限制回退父 inner 100%）；角点 hover 显示 diagonal cursor（nwse/nesw），`[data-drag-handle]` 优先拖 pane；fade 方向含 active 时朝被拖边缘（右/下/左/上） | `.nl-root.is-edge-active[data-edge-mode]`、`.nl-splitter[data-resize-mode]`、`.nl-root[data-corner-cursor]` | 无需点击预激活；active border 不隐藏；拖拽/调整期间关闭 transform transition |
 | pane 外层 X（outer） | 匹配父轴 direction 时用管道 edge 插入线重排/加入（无 pane overlay/hint）；不匹配方向与菱形 union 新建嵌套 pipe，且与 inner 同向 action 相同 → 高亮对应方向**整块 X 楔形** | `.nl-pane-drop-zone.is-*`（wedge 时显示）, `.nl-drop-indicator[data-axis]` | 只有与父 pipe 轴一致的方向才 reorder/join；同向 action 相同才亮整块楔形（`data-highlight="wedge"`） |
 | pane 内层菱形（inner） | 菱形（75% 宽高、约 28% 面积）分上/右/下/左 4 个 kite 小段；同向 action 不同（父轴方向 inner=new pipe / outer=reorder）时**只高亮当前 kite 小段**；action 相同（垂直父轴方向，两者都 new pipe）时由整块 X 楔形高亮取代 | `.nl-pane-drop-diamond`, `.nl-pane-drop-diamond-part`, `[data-highlight="kite|wedge"]` | 永远创建嵌套子 pipe（同轴也允许），方向取主导轴，Shift hoist 也用 edge 插入线；不再有 green/purple drop token |
 | 拖拽目标 pipe | **无整块 body 半透明染色**；目标由 edge 插入线（加粗 + 端点 cap）、pane X 菱形/楔形以及 gap/空 pipe 的指针旁文本 hint 表达；`.is-drop-target` 保留为语义 hook + `data-drop-target-kind`，indicator/line 带 `data-drop-*` 供自动化；forced-colors 使用 Highlight 边框/填充 | `.nl-drop-indicator[data-axis]` / `.nl-drop-hint` / `.nl-drop-indicator.is-pane-zone` | 移除后不再像选中/分组 tint，也不再在 root gaps 出现整片 glow；空/sparse 目标用 hint 文案补足目标名 |
 | 拖拽 ghost | Pointer/Native 共用同一 `.nl-drag-ghost` 预览（title / tab / pipeName 同尺寸字体，label chip 或 element 整 DOM clone；Native 通过 `dataTransfer.setDragImage()` 捕获同款快照）；拖出布局虚线 `.is-detach` | `.nl-drag-ghost` / `.nl-drag-ghost.is-detach` | 统一拖拽原语：pane header 可落 tabs 栏，chip 可落上方滚动区 X zones；Native 已捕获 OS 图像不随 detach 动态改文案，但 root class/popout hint 仍共享更新 |
 | 展开模式 Expand | 虚线 accent 外框 | `.nl-pipe.is-expanded` | 临时、非 undo 状态有可见反馈 |
-| 条带位置 | `bottom | top | left | right`，独立于 `flowAxis` | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；settings 面板的 Strip `<select>` 选择边缘 |
+| 条带位置 | `bottom | top | left | right`，独立于 `flowAxis`；活动 interactive 层 root pipe 的 `stripPosition` 同步到 `.nl-root[data-root-strip-position]`，pane 标题栏随之在底/顶横向或左/右竖向 rail，demo `#stage`/`#layers` 同步 | `.nl-pipe[data-strip-position]` / `.nl-pipe-strip[data-strip-position]` / `.nl-root[data-root-strip-position]` / `#layers[data-strip-position]` | 纵向条带在左/右；横向条带在底/顶；settings 面板的 Strip `<select>` 选择边缘；document/print 重置为顶部横向标题 |
 | Mod+ 目标 | 节点本地 accent 2px 内描边 + 22% accent 内阴影；root 进入 `data-mod-active` | `.nl-root[data-mod-active="true"] .nl-pane.is-mod-target` / `.nl-pipe.is-mod-target` + `.nl-mod-shield` | 按住 Mod+ 时选中指针下最深 pane/pipe；shield 阻止 iframe/内容误交互；settings 在 Mod+ 时提到 shield 之上 |
 | 画布平移 | grabbing 光标（全 root），无额外 overlay | `.nl-root[data-canvas-panning="true"]` | 仅鼠标 Alt+中键；内容跟手平移，释放/取消即移除 |
 
@@ -161,7 +161,7 @@ flowchart TD
   PREV --> REL["pointerup: resize-pair（resize+next）或 resize-node（extend/尾边）"]
   DRAG -- no --> REL2["release: move <2px"]
   REL2 --> HOLD{"held ≥500ms?"}
-  HOLD -- yes --> MODE["emit set-resize-mode extend↔resize (全局文档属性, 直接生效, no arm)"]
+  HOLD -- yes --> MODE["emit set-resize-mode push↔split (全局文档属性, 直接生效, no arm)"]
   HOLD -- no --> NOOP["plain click: inert"]
   ED --> DBL["dblclick: 100% → fit-content → 100% (maxLength 上限；null→100% 父 inner 长度)"]
   TITLE --> ACT["global titleDoubleClick: niri Full niri / web Web fill / screen Screen (+root native)"]
@@ -209,7 +209,7 @@ stateDiagram-v2
   FillNiri --> FillWeb: settings Web fill
   FillWeb --> FillScreen: settings Screen（data-fill-screen=true）
   FillScreen --> Normal: fullscreenchange / Esc
-  Normal --> ResizeMode: long-press edge extend↔resize (no arm)
+  Normal --> ResizeMode: long-press edge push↔split (no arm)
   Normal --> FitMax: double-click flow edge 100% → fit-content → 100%
 ```
 
@@ -226,7 +226,7 @@ flowchart LR
 
 ## OKLCH / OKLab 色彩 token 体系（0.2 方向）
 
-- **实现现状**：DOM 三主题、shell-web、shell-codemirror、demo shell + blender mock + perf.html 的 CSS 颜色字面量已全部转为 **`oklch()` 作者色**，所有混合改为 **`color-mix(in oklab, ...)`**；扫描 `packages/{dom,shell-web,shell-codemirror,demo}/src` 与 `packages/demo/*.html` 的样式无 hex/rgb/hsl/`in srgb` 残留（demo mock 数据的 SVG fill 与 `layoutDoc.ts` 内嵌 srcdoc 内容数据除外）。`themes.spec.ts` 改为断言 OKLCH 序列化值，并允许 Chrome 将部分颜色序列化为 `lab(...)`。
+- **实现现状**：DOM 三主题、`@niri-layout/dom/shell`、`@niri-layout/dom/codemirror`、demo shell + blender mock + perf.html 的 CSS 颜色字面量已全部转为 **`oklch()` 作者色**，所有混合改为 **`color-mix(in oklab, ...)`**；扫描 `packages/{dom,shell,demo}/src` 与 `packages/demo/*.html` 的样式无 hex/rgb/hsl/`in srgb` 残留（demo mock 数据的 SVG fill 与 `layoutDoc.ts` 内嵌 srcdoc 内容数据除外）。`themes.spec.ts` 改为断言 OKLCH 序列化值，并允许 Chrome 将部分颜色序列化为 `lab(...)`。
 - **为什么用 oklch 作者 + oklab 混合**：OKLab 是感知均匀的笛卡尔空间，适合混合/透明过渡；OKLCH 是其柱坐标形式，固定 L/C 只转 hue 即可得到稳定、可读的随机组色。Tailwind CSS 在 v4 将所有 `color-mix()` 与 gradient 从 `in oklch` 改为 `in oklab`（<https://github.com/tailwindlabs/tailwindcss/pull/15201>），因为低彩度 neutral 在 oklch 下 hue 可能被视作 powerless 后与有色端混合产生 hue 漂移（Chromium issue <https://issues.chromium.org/issues/565837690>；Tailwind neutral hue `none` 讨论 <https://github.com/tailwindlabs/tailwindcss/issues/19830>）。
 - **浏览器 baseline**：oklch/oklab/color-mix/light-dark 为 Baseline 可用；相对颜色语法 `oklch(from var(--x) ...)` 自 2024-09 Baseline；本库按用户要求只考虑现代浏览器，不保留 hex/`@supports` 回退。
 - **组色随机种**：使用 `pipe.id`（稳定身份，label/color/顺序/尺寸变化都不改 id）做 FNV-1a 32-bit，取 `(hash % 3600) / 10` → 0–360° hue；主题定义 `--_nl-group-l`/`--_nl-group-c`，CSS `--nl-group-color: oklch(var(--_nl-group-l) var(--_nl-group-c) var(--nl-group-hue))`。显式 `Pipe.color` 仍以 `--nl-group-color` 内联覆盖；不持久化任何字段到 LayoutDoc。

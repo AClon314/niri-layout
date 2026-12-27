@@ -13,6 +13,7 @@ import type {
   LayoutGeometry,
   LayoutModifier,
   LayerId,
+  LayerWorld,
   NodeId,
   PaneId,
 } from "@niri-layout/core";
@@ -74,6 +75,8 @@ export interface InteractionHost {
   /** Scroll containers from a pane's parent pipe up to the layer. */
   getParentScrollChain(paneId: PaneId): HTMLElement[];
   emit(command: LayoutCommand): void;
+  /** Optional atomic batch emitter for multi-command gestures; falls back to `emit`. */
+  emitBatch?(commands: readonly LayoutCommand[]): void;
   /** Unified activation primitive (Pane or Pipe target; camera/focus/emit policy). */
   activate(nodeId: NodeId, options?: ActivateOptions): PaneId | null;
   setDragging(dragging: boolean): void;
@@ -101,6 +104,10 @@ export interface InteractionHost {
   getCanvasCamera?(): CanvasCamera;
   setCanvasCamera?(camera: CanvasCamera): void;
   cancelCanvasCameraAnimation?(): void;
+  /** Optional runtime layer-world preview bridge used by move-elements gestures. */
+  previewLayerWorlds?(previews: Readonly<Record<LayerId, LayerWorld>> | null): void;
+  /** Optional runtime linked layer ids moved together on Alt+middle / window drag. */
+  getMoveLinkedLayers?(): readonly LayerId[];
 }
 
 export interface InteractionConfig {

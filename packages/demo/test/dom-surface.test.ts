@@ -5,7 +5,7 @@ import { filterDocForLayer } from "@niri-layout/dom";
 describe("DOM surface layer slice", () => {
   test("filterDocForLayer preserves every document-global property", () => {
     const doc = createLayout({
-      resizeMode: "resize",
+      resizeMode: "split",
       titleDoubleClick: "screen",
       ui: { theme: "warm", density: "compact", dragPreview: "element", flush: true },
       layers: [
@@ -22,7 +22,7 @@ describe("DOM surface layer slice", () => {
       ],
     });
     const slice = filterDocForLayer(doc, "L");
-    expect(slice.resizeMode).toBe("resize");
+    expect(slice.resizeMode).toBe("split");
     expect(slice.titleDoubleClick).toBe("screen");
     expect(slice.ui).toEqual({
       theme: "warm",
@@ -36,7 +36,7 @@ describe("DOM surface layer slice", () => {
     expect(Object.keys(slice).sort()).toEqual(Object.keys(doc).sort());
     // Missing layer still carries globals but no layers/nodes.
     const missing = filterDocForLayer(doc, "missing");
-    expect(missing.resizeMode).toBe("resize");
+    expect(missing.resizeMode).toBe("split");
     expect(missing.titleDoubleClick).toBe("screen");
     expect(missing.ui).toEqual(slice.ui);
     expect(missing.layers).toEqual([]);

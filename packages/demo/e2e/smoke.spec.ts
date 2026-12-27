@@ -66,8 +66,9 @@ test("seed renders layers, nested pipes, group strips and the status counts", as
 
   await page.goto("/");
 
-  // Two layers: the workbench at the bottom, the overlay above it.
-  await expect(page.locator(".nl-layer")).toHaveCount(2);
+  // Seed layers + demo chrome layers: workbench/overlay plus non-hidden
+  // toolbar/status and hidden _layers/_settings meta layers.
+  await expect(page.locator(".nl-layer")).toHaveCount(6);
   await expect(page.locator(WORKBENCH)).toHaveCount(1);
   await expect(page.locator(OVERLAY)).toHaveCount(1);
 
@@ -109,12 +110,12 @@ test("seed renders layers, nested pipes, group strips and the status counts", as
   expect(await page.locator(WORKBENCH).evaluate((node) => node.hasAttribute("inert"))).toBe(false);
 
   // Doc-level counts: 13 workbench + 2 overlay panes, 8 + 1 overlay root pipes.
-  await expect(page.locator("#status-panes")).toHaveText("15");
-  await expect(page.locator("#status-pipes")).toHaveText("9");
-  await expect(page.locator("#status-layers")).toHaveText("2");
+  await expect(page.locator("#status-panes")).toHaveText("23");
+  await expect(page.locator("#status-pipes")).toHaveText("13");
+  await expect(page.locator("#status-layers")).toHaveText("6");
   await expect(page.locator("#status-active")).toContainText("workbench");
   await expect(page.locator("#status-active")).toContainText("call graph");
-  await expect(page.locator("#status-command")).toHaveText("boot · seed workbench");
+  await expect(page.locator("#status-command")).toHaveText("default layout");
 
   // Native scroll is available: the root pipe body is wider than its frame.
   const rootScroller = page.locator(`${WORKBENCH} .nl-pipe.is-root > .nl-pipe-body`);
@@ -168,7 +169,7 @@ test("group strip: chip focuses a child without hiding siblings, + inserts into 
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-tab'),
   ).toHaveCount(3);
   await expect(page.locator("#status-command")).toContainText("insert-pane");
-  await expect(page.locator("#status-panes")).toHaveText("16");
+  await expect(page.locator("#status-panes")).toHaveText("24");
 });
 
 test("keyboard: Alt focus, Alt+Shift move into the next pipe and Alt+=/Minus resize", async ({ page }) => {
@@ -323,7 +324,7 @@ test("legacy in-layout layer pop-out is rejected and only one popout action rema
   });
   expect(rejected).toEqual({ applied: false, same: true });
   const popout = page.locator('#actions button[data-action="popout"]');
-  await expect(popout).toHaveText("PiP window");
+  await expect(popout).toHaveText("Pop out (New tab)");
   await expect(page.locator('#actions button[data-action="popout-pip"]')).toHaveCount(0);
   await expect(page.locator('#actions button[data-action="popout-window"]')).toHaveCount(0);
   await expect(page.locator('#actions button[data-action="popout-tab"]')).toHaveCount(0);

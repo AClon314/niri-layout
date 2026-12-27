@@ -65,18 +65,18 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   expect(toolbarLayout.addSelectWidth).toBeLessThanOrEqual(90);
   expect(toolbarLayout.dividers).toBe(0);
   const dragButton = page.locator('#actions button[data-action="drag-preview"]');
-  await expect(dragButton).toHaveText("Drag: title");
+  await expect(dragButton).toHaveText("Preview: Title only");
   await dragButton.click();
-  await expect(dragButton).toHaveText("Drag: whole DOM");
+  await expect(dragButton).toHaveText("Preview: Full pane");
   expect(
     await page.evaluate(() => window.__niriDemo.doc().ui?.dragPreview ?? null),
   ).toBe("element");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/dragPreview"))).toBeNull();
   // Drag-preview shortcut is unassigned in the simplified keymap.
   await page.keyboard.press("Alt+g");
-  await expect(dragButton).toHaveText("Drag: whole DOM");
+  await expect(dragButton).toHaveText("Preview: Full pane");
   await dragButton.click();
-  await expect(dragButton).toHaveText("Drag: title");
+  await expect(dragButton).toHaveText("Preview: Title only");
   expect(
     await page.evaluate(() => window.__niriDemo.doc().ui?.dragPreview ?? null),
   ).toBeNull();
@@ -129,7 +129,7 @@ test("drag preview updates existing and newly mounted window layers within the s
   expect(await dragGhostIsElement(firstBox)).toBe(false);
 
   await page.evaluate(() => window.__niriDemo.runAction("drag-preview"));
-  await expect(page.locator('#actions button[data-action="drag-preview"]')).toHaveText("Drag: whole DOM");
+  await expect(page.locator('#actions button[data-action="drag-preview"]')).toHaveText("Preview: Full pane");
   expect(await dragGhostIsElement(firstBox)).toBe(true);
 
   // A second window layer mounted after the toggle reads the current preview
@@ -209,10 +209,10 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   await expect(settings.locator('[data-settings-embed-tab="keys"]')).toHaveClass(/is-active/);
   const rows = sheet.locator(".shortcut-row");
   expect(await rows.count()).toBeGreaterThan(10);
-  await page.locator("#shortcuts-search").fill("New tab");
+  await page.locator("#shortcuts-search").fill("New shell");
   await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"]')).toHaveCount(1);
-  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"] .shortcut-title')).toHaveText("New tab");
-  await page.locator("#shortcuts-search").fill("Jump to history");
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"] .shortcut-title')).toHaveText("New shell");
+  await page.locator("#shortcuts-search").fill("History");
   await expect(sheet.locator('.shortcut-row[data-shortcut-id="history-pane"]')).toHaveCount(1);
   await page.locator("#shortcuts-search").fill("Pane +");
   await expect(sheet.locator('.shortcut-row[data-shortcut-id="add-pane"]')).toHaveCount(1);
@@ -250,11 +250,30 @@ test("history lives in the root settings pipe and supports undo/redo/jump", asyn
   const historyPane = settings.locator('.nl-settings-pane[data-settings-panel="history"]');
   await expect(historyPane).toBeVisible();
   await expect(historyPane.locator(".demo-history")).toBeVisible();
+  await expect(historyPane.locator(".demo-history .tag")).toHaveText("history");
+  await expect(historyPane.locator(".demo-history .demo-foot .mono")).toHaveText("");
   await expect(historyPane.locator(".history-row")).toHaveCount(0);
   await page.keyboard.press("Alt+t");
   await expect(historyPane.locator(".history-row")).toHaveCount(1);
   const labels = await historyPane.locator(".history-row .history-label").allTextContents();
   expect(labels.join("\n")).toContain("insert-");
+  const rowStyle = await historyPane.locator(".history-row").first().evaluate((node) => {
+    const cs = getComputedStyle(node);
+    const label = node.querySelector<HTMLElement>(".history-label")!;
+    const labelCs = getComputedStyle(label);
+    return {
+      fontSize: cs.fontSize,
+      lineHeight: cs.lineHeight,
+      paddingTop: cs.paddingTop,
+      labelFontSize: labelCs.fontSize,
+      labelLineHeight: labelCs.lineHeight,
+    };
+  });
+  expect(rowStyle.fontSize).toBe("12px");
+  expect(rowStyle.labelFontSize).toBe("12px");
+  expect(parseFloat(rowStyle.lineHeight)).toBeGreaterThan(15);
+  expect(parseFloat(rowStyle.paddingTop)).toBeGreaterThan(3);
+  expect(parseFloat(rowStyle.labelLineHeight)).toBeGreaterThan(15);
   // Undo/redo buttons update the list live (future rows are dimmed).
   const pastRows = historyPane.locator(".history-row:not(.is-future)");
   await historyPane.locator(".history-btn").first().click();
@@ -483,7 +502,7 @@ test("shell editor toggle falls back to the native plain textarea for new JS she
   const toggle = page.locator('#actions button[data-action="shell-editor"]');
   await expect(toggle).toContainText("CodeMirror");
   await toggle.click();
-  await expect(toggle).toContainText("plain textarea");
+  await expect(toggle).toContainText("Plain text");
   expect(await page.evaluate(() => window.__niriDemo.doc().ui?.shellEditor)).toBe("plain");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shellEditor"))).toBeNull();
   await page.keyboard.press("Alt+R");
@@ -873,7 +892,7 @@ test("dragging pane2 below pane1 in the horizontal root creates a vertical pipe"
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
   await expect(indicator).toHaveAttribute("data-direction", "bottom");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical group");
   await expect(indicator.locator(".nl-pane-drop-zone")).toHaveCount(4);
   await expect(indicator.locator(".nl-pane-drop-diamond")).toHaveCount(1);
   // Hint lives in the pointer's lower-left quadrant, not under the cursor.
@@ -938,7 +957,7 @@ test("X inner diamond creates a nested vertical pipe on drop at center", async (
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
   await expect(indicator).toHaveAttribute("data-direction", "bottom");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical group");
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -1041,7 +1060,7 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
   await expect(indicator).toHaveAttribute("data-direction", "left");
   await expect(indicator).toHaveAttribute("data-kind", "group");
   await expect(indicator).toHaveAttribute("data-highlight", "kite");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal group");
   await page.waitForTimeout(140);
   const innerLeft = await readZone();
   expect(innerLeft.zones.top!.display).toBe("none");
@@ -1060,7 +1079,7 @@ test("X highlights the full wedge when inner/outer actions match, inner kite whe
   await expect(indicator).toHaveAttribute("data-direction", "top");
   await expect(indicator).toHaveAttribute("data-kind", "group");
   await expect(indicator).toHaveAttribute("data-highlight", "wedge");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New vertical group");
   await page.waitForTimeout(140);
   const outerTop = await readZone();
   expect(outerTop.zones.top!.display).toBe("block");
@@ -1184,7 +1203,7 @@ test("X left wedge creates a horizontal pipe inside a vertical parent", async ({
   // Left/right is perpendicular to this vertical parent, so inner and outer
   // both resolve to a new horizontal pipe => highlight the whole left X wedge.
   await expect(indicator).toHaveAttribute("data-highlight", "wedge");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal group");
   await page.waitForTimeout(140);
   const wedge = await page.evaluate(() => {
     const root = document.querySelector(".nl-drop-indicator.is-pane-zone") as HTMLElement;
@@ -1275,7 +1294,7 @@ test("X inner wedge allows same-axis nesting (multiple strips) and outer ring re
   await page.mouse.move(target.x + target.width * 0.24, target.y + target.height * 0.5, { steps: 12 });
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal group");
   await page.mouse.up();
   const nested = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -1295,7 +1314,9 @@ test("X inner wedge allows same-axis nesting (multiple strips) and outer ring re
     childChildren: [second, first],
   });
   // Root x strip + nested x pipe strip = two stacked tab bars.
-  await expect(page.locator(".nl-pipe-strip")).toHaveCount(2);
+  await expect(
+    page.locator('.nl-layer[data-layer-id="workbench"] .nl-pipe-strip'),
+  ).toHaveCount(2);
 });
 
 test("same-direction inner diamond preserves original pane widths", async ({ page }) => {
@@ -1327,7 +1348,7 @@ test("same-direction inner diamond preserves original pane widths", async ({ pag
   const indicator = page.locator(".nl-drop-indicator.is-pane-zone");
   await expect(indicator).toHaveAttribute("data-zone", "inner");
   await expect(indicator).toHaveAttribute("data-direction", "right");
-  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal pipe");
+  await expect(page.locator(".nl-drop-hint")).toContainText("New horizontal group");
   await page.mouse.up();
   await page.waitForTimeout(220);
 
@@ -1671,5 +1692,5 @@ test("NO PANES hint reflects the live add-tab shortcut binding and clearing", as
   await sheet.locator('.shortcut-row[data-shortcut-id="add-pane"] .shortcut-clear').click();
   await page.keyboard.press("Escape");
   await expect(hint).toBeVisible();
-  await expect(body).toHaveText("Click anywhere to create a new tab.");
+  await expect(body).toHaveText("Click anywhere to add a pane.");
 });

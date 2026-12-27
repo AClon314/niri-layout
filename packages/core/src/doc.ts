@@ -15,10 +15,16 @@
 
 import corePackage from "../package.json";
 import {
+  cloneLayerRecord,
+  clonePaneRecord,
+  clonePipeRecord,
+  cloneStackRecord,
   pickDocGlobalFields,
   sanitizeLayerAttributes,
   sanitizePaneRecord,
   sanitizePipeRecord,
+  sanitizeStackItemRecord,
+  sanitizeStackRecord,
 } from "./schema.ts";
 
 export {
@@ -86,8 +92,8 @@ export type DefaultLength = MaxLength | "fit" | "fill";
 export const DEFAULT_DEFAULT_LENGTH = "50%";
 
 /** Splitter resize behavior; global to the document (no inheritance chain). */
-export type ResizeMode = "extend" | "resize";
-export const DEFAULT_RESIZE_MODE: ResizeMode = "extend";
+export type ResizeMode = "push" | "split";
+export const DEFAULT_RESIZE_MODE: ResizeMode = "push";
 
 /** What double-clicking a pane/pipe title does; global to the document. */
 export type TitleDoubleClickAction = "niri" | "web" | "screen";
@@ -95,13 +101,24 @@ export const DEFAULT_TITLE_DOUBLE_CLICK: TitleDoubleClickAction = "niri";
 
 /**
  * Global drag-out behavior: when a pane/pipe/tab is dragged outside the
- * layout root, `"pip"` (default, omitted) asks the host to pop the dragged
- * branch out as a Document Picture-in-Picture window; `"window" | "tab"`
- * select other surfaces; `"none"` disables drag-out pop-out and keeps the
+ * layout root, `"auto"` (default, omitted) picks the best surface for the
+ * environment (desktop prefers Document Picture-in-Picture and falls back to
+ * a separate window; mobile prefers a new tab); `"pip" | "window" | "tab"`
+ * force a specific surface; `"none"` disables drag-out pop-out and keeps the
  * in-layout detach/wrap behavior. Global, not inherited.
  */
-export type DragOutPopoutAction = "none" | "pip" | "window" | "tab";
-export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "pip";
+export type DragOutPopoutAction = "none" | "auto" | "pip" | "window" | "tab";
+export const DEFAULT_DRAG_OUT_POPOUT: DragOutPopoutAction = "auto";
+
+export function isDragOutPopoutAction(value: unknown): value is DragOutPopoutAction {
+  return (
+    value === "none" ||
+    value === "auto" ||
+    value === "pip" ||
+    value === "window" ||
+    value === "tab"
+  );
+}
 
 /**
  * Global drag backend preference: `"auto"` (default, omitted) selects the
@@ -377,6 +394,12 @@ export const DEFAULT_NEW_PANE_TYPE = "shell";
 /** Default inherited pipe behavior for auto-closing empty pop-out carriers. */
 export const DEFAULT_AUTO_CLOSE_EMPTY = true;
 
+/** Default pipe ungroupability (omitted when `true`, explicit `false` locks the group). */
+export const DEFAULT_PIPE_UNGROUPABLE = true;
+
+/** Default pane closeability (omitted when `true`, explicit `false` blocks removal). */
+export const DEFAULT_PANE_CLOSEABLE = true;
+
 /**
  * How a node claims space along its parent's `flowAxis`:
  * - `number` 固定像素
@@ -414,6 +437,10 @@ export interface Pane {
   size?: Size;
   /** Extent perpendicular to the parent pipe's flow axis (`undefined` = default `"100cqmin"`/`"fill"`). */
   crossSize?: CrossSize;
+  /** Optional internal overlay layer stack (`StackNode`) hosted inside this pane. */
+  stackId?: NodeId;
+  /** Whether the pane may be closed/removed. Omitted = `true`; `false` prevents closing. */
+  closeable?: boolean;
 }
 
 /**
@@ -498,9 +525,64 @@ export interface Pipe {
    * reset to the schema default (`true`), explicit boolean overrides.
    */
   autoCloseEmpty?: boolean | null;
+  /**
+   * Non-inherited pipe protection flag. Omitted = `true`; `false` prevents the
+   * pipe from being dissolved/ungrouped/removed and prevents moving children
+   * out to another pipe (in-pipe reordering remains allowed).
+   */
+  ungroupable?: boolean;
 }
 
-export type LayoutNode = Pipe | Pane;
+/** Resolve whether a pipe can be dissolved/ungrouped and have children moved out (default `true`). */
+export function resolvePipeUngroupable(
+  pipe: Pick<Pipe, "ungroupable"> | null | undefined,
+): boolean {
+  return pipe?.ungroupable !== false;
+}
+
+/** Resolve whether a pane can be closed/removed (default `true`). */
+export function resolvePaneCloseable(
+  pane: Pick<Pane, "closeable"> | null | undefined,
+): boolean {
+  return pane?.closeable !== false;
+}
+
+/** True when a layer/stack-item/node id uses the `_` hidden-entity prefix convention. */
+export function isHiddenId(id: string | null | undefined): boolean {
+  return typeof id === "string" && id.startsWith("_");
+}
+
+/** One z-ordered entry inside a {@link StackNode} (bottom → top). */
+export interface StackItem {
+  id: LayerId;
+  nodeId: NodeId;
+  name?: string;
+  visible?: boolean;
+  opacity?: number;
+  pointerEvents?: LayerPointerEvents;
+  follow?: boolean;
+  world?: LayerWorld;
+  window?: LayerWindow;
+}
+
+/**
+ * Decoupled layer-stack layout node: an ordered z-stack of {@link StackItem}s
+ * (bottom → top), each owning a single node (`Pipe`, `Pane`, or nested
+ * `StackNode`). Can serve as a PS-style Layer Group root (`Layer.rootId`), a
+ * child inside any `Pipe`, or a pane's internal overlay stack (`Pane.stackId`).
+ */
+export interface StackNode {
+  kind: "stack";
+  id: NodeId;
+  label?: string;
+  size?: Size;
+  crossSize?: CrossSize;
+  minSize?: number;
+  items: StackItem[];
+  activeItemId?: LayerId | null;
+}
+
+export type LayoutNode = Pane | Pipe | StackNode;
 
 /** World-space position of a layer on the infinite canvas (default 0,0). */
 export interface LayerWorld {
@@ -530,12 +612,13 @@ export interface LayerWindow {
 
 export const DEFAULT_LAYER_OPACITY = 1;
 export const DEFAULT_LAYER_POINTER_EVENTS: LayerPointerEvents = "auto";
+export const DEFAULT_LAYER_FOLLOW = true;
 
 /** One niri workspace instance in the z stack (array order = bottom → top). */
 export interface Layer {
   id: LayerId;
-  /** Root pipe of this layer; always a Pipe. */
-  rootId: PipeId;
+  /** Root node of this layer: a Pipe (normal layer) or StackNode (PS-style Layer Group). */
+  rootId: NodeId;
   /** Focus inside this layer (may differ from other layers). */
   activePaneId: PaneId | null;
   /**
@@ -566,6 +649,11 @@ export interface Layer {
    * plus optional minimized/maximized state. Omitted = full viewport layer.
    */
   window?: LayerWindow;
+  /**
+   * Whether the layer follows canvas camera panning (omitted = `true`).
+   * `false` pins the layer to the viewport (camera-pinned HUD).
+   */
+  follow?: boolean;
 }
 
 /** True for a finite opacity in [0, 1]. */
@@ -575,6 +663,10 @@ export function isLayerOpacity(value: unknown): value is number {
 
 export function isLayerPointerEvents(value: unknown): value is LayerPointerEvents {
   return value === "auto" || value === "none";
+}
+
+export function isLayerFollow(value: unknown): value is boolean {
+  return typeof value === "boolean";
 }
 
 /** True for a trimmed non-empty layer name string. */
@@ -677,6 +769,16 @@ export function resolveLayerPointerEvents(
   return layer?.pointerEvents === "none" ? "none" : DEFAULT_LAYER_POINTER_EVENTS;
 }
 
+/**
+ * Resolve whether a layer follows canvas camera panning (omitted = `true`).
+ * Uses a truthy check so future string follow modes remain forward-compatible.
+ */
+export function resolveLayerFollow(
+  layer: Pick<Layer, "follow"> | null | undefined,
+): boolean {
+  return layer?.follow === undefined ? DEFAULT_LAYER_FOLLOW : Boolean(layer.follow);
+}
+
 /** Resolve layer world origin; always returns a fresh object with finite x/y. */
 export function resolveLayerWorld(layer: Pick<Layer, "world">): LayerWorld {
   const world = layer?.world;
@@ -699,6 +801,97 @@ export function isLayerVisible(layer: Layer): boolean {
  */
 export function isLayerLive(layer: Layer): boolean {
   return isLayerVisible(layer) && layer.detached !== true && !isLayerWindowMinimized(layer);
+}
+
+/** True unless a stack item is explicitly hidden (`visible === false`). */
+export function isStackItemVisible(item: Pick<StackItem, "visible">): boolean {
+  return item.visible !== false;
+}
+
+/** Resolve stack item opacity with default 1 for omitted/invalid values. */
+export function resolveStackItemOpacity(item: Pick<StackItem, "opacity">): number {
+  const value = item?.opacity;
+  return isLayerOpacity(value) ? value : DEFAULT_LAYER_OPACITY;
+}
+
+/** Resolve stack item pointer mode with default `"auto"`. */
+export function resolveStackItemPointerEvents(
+  item: Pick<StackItem, "pointerEvents">,
+): LayerPointerEvents {
+  return item?.pointerEvents === "none" ? "none" : DEFAULT_LAYER_POINTER_EVENTS;
+}
+
+/** Resolve whether a stack item follows camera panning (omitted = `true`). */
+export function resolveStackItemFollow(
+  item: Pick<StackItem, "follow"> | null | undefined,
+): boolean {
+  return item?.follow === undefined ? DEFAULT_LAYER_FOLLOW : Boolean(item.follow);
+}
+
+/** Resolve stack item world origin; always returns a fresh finite `{ x, y }`. */
+export function resolveStackItemWorld(item: Pick<StackItem, "world">): LayerWorld {
+  return resolveLayerWorld(item);
+}
+
+/** Resolve stack item window; returns a fresh copy or `null` for omitted/invalid. */
+export function resolveStackItemWindow(item: Pick<StackItem, "window">): LayerWindow | null {
+  return resolveLayerWindow(item);
+}
+
+/** A stack item that is visible, not minimized, and not pointer-through. */
+export function isStackItemInteractive(
+  item: Pick<StackItem, "visible" | "pointerEvents" | "window">,
+): boolean {
+  return (
+    isStackItemVisible(item) &&
+    !isLayerWindowMinimized(item) &&
+    resolveStackItemPointerEvents(item) !== "none"
+  );
+}
+
+/** Type guard for {@link StackNode}. */
+export function isStack(node: LayoutNode | null | undefined): node is StackNode {
+  return node?.kind === "stack";
+}
+
+/** True when a layer's root node is a {@link StackNode} (PS-style Layer Group). */
+export function isLayerGroup(doc: LayoutDoc, layer: Layer): boolean {
+  return doc.nodes[layer.rootId]?.kind === "stack";
+}
+
+/**
+ * Order a stack's item nodeIds for focus/first-pane traversal:
+ * 1. `activeItemId` if interactive, then if visible;
+ * 2. topmost interactive items (top → bottom);
+ * 3. topmost visible items (top → bottom);
+ * 4. remaining items (top → bottom).
+ */
+export function orderedStackItemNodeIdsForFocus(stack: StackNode): NodeId[] {
+  const out: NodeId[] = [];
+  const seen = new Set<NodeId>();
+  const push = (item: StackItem | undefined): void => {
+    if (!item || seen.has(item.nodeId)) return;
+    seen.add(item.nodeId);
+    out.push(item.nodeId);
+  };
+  const active =
+    typeof stack.activeItemId === "string"
+      ? stack.items.find((item) => item.id === stack.activeItemId)
+      : undefined;
+  if (active && isStackItemInteractive(active)) push(active);
+  if (active && isStackItemVisible(active)) push(active);
+  for (let index = stack.items.length - 1; index >= 0; index -= 1) {
+    const item = stack.items[index];
+    if (item && isStackItemInteractive(item)) push(item);
+  }
+  for (let index = stack.items.length - 1; index >= 0; index -= 1) {
+    const item = stack.items[index];
+    if (item && isStackItemVisible(item)) push(item);
+  }
+  for (let index = stack.items.length - 1; index >= 0; index -= 1) {
+    push(stack.items[index]);
+  }
+  return out;
 }
 
 /** A live layer whose pointerEvents is not `"none"` (can receive input). */
@@ -783,8 +976,8 @@ export interface LayoutDoc {
   version: typeof LAYOUT_VERSION;
   /**
    * Global splitter resize behavior for the whole layout:
-   * `"extend"` (default, omitted): only the previous sibling changes;
-   * `"resize"`: both adjacent siblings change keeping their sum constant.
+   * `"push"` (default, omitted): only the previous sibling changes;
+   * `"split"`: both adjacent siblings change keeping their sum constant.
    * Global document property — not per pipe, not inherited.
    */
   resizeMode?: ResizeMode;
@@ -800,7 +993,7 @@ export interface LayoutDoc {
   doubleClickInterval?: number;
   /** Global long-press duration in ms for mouse/touch/pen (default 500 / omitted). */
   longPressDuration?: number;
-  /** Global drag-out surface choice (default `"pip"` / omitted = PiP). */
+  /** Global drag-out surface choice (default `"auto"` / omitted). */
   dragOutPopout?: DragOutPopoutAction;
   /** Global drag backend preference (default `"auto"` / omitted). */
   dragBackend?: DocDragBackend;
@@ -827,6 +1020,31 @@ export interface PaneInput {
   minHeight?: number;
   size?: Size;
   crossSize?: CrossSize;
+  stackId?: NodeId;
+  closeable?: boolean;
+}
+
+export interface StackItemInput {
+  id?: LayerId;
+  node: NodeInput;
+  name?: string;
+  visible?: boolean;
+  opacity?: number;
+  pointerEvents?: LayerPointerEvents;
+  follow?: boolean;
+  world?: LayerWorld;
+  window?: LayerWindow;
+}
+
+export interface StackInput {
+  kind: "stack";
+  id?: NodeId;
+  label?: string;
+  size?: Size;
+  crossSize?: CrossSize;
+  minSize?: number;
+  items?: StackItemInput[];
+  activeItemId?: LayerId | null;
 }
 
 export interface PipeInput {
@@ -846,14 +1064,15 @@ export interface PipeInput {
   minLength?: MinLength | null;
   newPaneType?: string | null;
   autoCloseEmpty?: boolean | null;
+  ungroupable?: boolean;
   children?: NodeInput[];
 }
 
-export type NodeInput = PaneInput | PipeInput;
+export type NodeInput = PaneInput | PipeInput | StackInput;
 
 export interface LayerInput {
   id?: LayerId;
-  root: PipeInput;
+  root: PipeInput | StackInput;
   activePaneId?: PaneId | null;
   /** Omitted = true; false hides the layer in the main stack. */
   visible?: boolean | undefined;
@@ -868,10 +1087,12 @@ export interface LayerInput {
   world?: LayerWorld | undefined;
   /** Omitted = full viewport layer; otherwise window frame size/state. */
   window?: LayerWindow | undefined;
+  /** Omitted/true = follows canvas camera; false pins to viewport (HUD). */
+  follow?: boolean | undefined;
 }
 
 export interface CreateLayoutInput {
-  /** Global splitter resize mode (default `"extend"`). */
+  /** Global splitter resize mode (default `"push"`). */
   resizeMode?: ResizeMode;
   /** Global title double-click action (default `"niri"`). */
   titleDoubleClick?: TitleDoubleClickAction;
@@ -930,6 +1151,7 @@ export function createPipe(input: {
   minLength?: MinLength | null;
   newPaneType?: string | null;
   autoCloseEmpty?: boolean | null;
+  ungroupable?: boolean;
   children?: NodeId[];
 }): Pipe {
   const pipe = sanitizePipeRecord(
@@ -944,6 +1166,28 @@ export function createPipe(input: {
   // including "" (validation/repair normalize empty names separately).
   if (typeof input.label === "string") pipe.label = input.label;
   return pipe;
+}
+
+export function createStack(
+  id: NodeId,
+  items: StackItem[],
+  options: {
+    label?: string;
+    size?: Size;
+    crossSize?: CrossSize;
+    minSize?: number;
+    activeItemId?: LayerId | null;
+  } = {},
+): StackNode {
+  return sanitizeStackRecord(
+    {
+      kind: "stack",
+      id,
+      items,
+      ...options,
+    } as unknown as Record<string, unknown>,
+    id || nextId("stack"),
+  );
 }
 
 /**
@@ -1021,6 +1265,33 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
       const pane = createPane({ ...paneInput, id });
       nodes[pane.id] = pane;
       return pane.id;
+    }
+    if (input.kind === "stack") {
+      const stackInput = input as StackInput;
+      const id = stackInput.id ?? nextId("stack");
+      const builtItems: StackItem[] = [];
+      for (const itemInput of stackInput.items ?? []) {
+        const childId = buildNode(itemInput.node);
+        if (!childId) continue;
+        if (placed.has(childId) && nodes[childId]?.kind === "pane") continue;
+        placed.add(childId);
+        const item = sanitizeStackItemRecord({
+          ...(itemInput as unknown as Record<string, unknown>),
+          id: itemInput.id || nextId("item"),
+          nodeId: childId,
+        });
+        if (item) builtItems.push(item);
+      }
+      const stack = sanitizeStackRecord(
+        {
+          ...(stackInput as unknown as Record<string, unknown>),
+          id,
+          items: builtItems,
+        },
+        id,
+      );
+      nodes[stack.id] = stack;
+      return stack.id;
     }
     const node = input as PipeInput;
     const pipe = sanitizePipeRecord(
@@ -1107,6 +1378,11 @@ export function getPipe(doc: LayoutDoc, id: NodeId | null | undefined): Pipe | n
   return node?.kind === "pipe" ? node : null;
 }
 
+export function getStack(doc: LayoutDoc, id: NodeId | null | undefined): StackNode | null {
+  const node = getNode(doc, id);
+  return node?.kind === "stack" ? node : null;
+}
+
 export function getLayer(doc: LayoutDoc, id: LayerId | null | undefined): Layer | null {
   if (!id) return null;
   return doc.layers.find((layer) => layer.id === id) ?? null;
@@ -1123,7 +1399,10 @@ export function activePaneId(doc: LayoutDoc): PaneId | null {
 
 /** Whether a node id is a layer's root pipe. */
 export function isRootPipe(doc: LayoutDoc, nodeId: NodeId): boolean {
-  return doc.layers.some((layer) => layer.rootId === nodeId);
+  return (
+    doc.nodes[nodeId]?.kind === "pipe" &&
+    doc.layers.some((layer) => layer.rootId === nodeId)
+  );
 }
 
 /** Layer owning a root pipe, or `null`. */
@@ -1189,12 +1468,12 @@ export function defaultPipeTraits(): PipeTraits {
  */
 export function resolveParentPipeTraits(doc: LayoutDoc, pipeId: NodeId): PipeTraits | null {
   const parent = parentOf(doc, pipeId);
-  return parent ? resolvePipeTraits(doc, parent) : null;
+  return parent && doc.nodes[parent]?.kind === "pipe" ? resolvePipeTraits(doc, parent) : null;
 }
 
-/** Global splitter resize mode of a document (default `"extend"`). */
+/** Global splitter resize mode of a document (default `"push"`). */
 export function resolveResizeMode(doc: LayoutDoc): ResizeMode {
-  return doc.resizeMode === "resize" ? "resize" : DEFAULT_RESIZE_MODE;
+  return doc.resizeMode === "split" ? "split" : DEFAULT_RESIZE_MODE;
 }
 
 /** Global title double-click action of a document (default `"niri"`). */
@@ -1217,12 +1496,10 @@ export function resolveDoubleClickInterval(doc: LayoutDoc): number {
     : DEFAULT_DOUBLE_CLICK_INTERVAL;
 }
 
-/** Global drag-out surface choice (default `"pip"`). `"none"` disables pop-out. */
+/** Global drag-out surface choice (default `"auto"`). `"none"` disables pop-out. */
 export function resolveDragOutPopout(doc: LayoutDoc): DragOutPopoutAction {
   const value = doc.dragOutPopout;
-  return value === "none" || value === "pip" || value === "window" || value === "tab"
-    ? value
-    : DEFAULT_DRAG_OUT_POPOUT;
+  return isDragOutPopoutAction(value) ? value : DEFAULT_DRAG_OUT_POPOUT;
 }
 
 /** Global drag backend preference (default `"auto"`). */
@@ -1259,12 +1536,26 @@ function treeIndexFor(doc: LayoutDoc): LayoutIndex {
   const parents = new Map<NodeId, NodeId>();
   const positions = new Map<NodeId, { parentId: NodeId; index: number }>();
   for (const node of Object.values(doc.nodes)) {
-    if (node.kind !== "pipe") continue;
-    for (let index = 0; index < node.children.length; index += 1) {
-      const childId = node.children[index]!;
-      if (!parents.has(childId)) {
-        parents.set(childId, node.id);
-        positions.set(childId, { parentId: node.id, index });
+    if (node.kind === "pipe") {
+      for (let index = 0; index < node.children.length; index += 1) {
+        const childId = node.children[index]!;
+        if (!parents.has(childId)) {
+          parents.set(childId, node.id);
+          positions.set(childId, { parentId: node.id, index });
+        }
+      }
+    } else if (node.kind === "stack") {
+      for (let index = 0; index < node.items.length; index += 1) {
+        const childId = node.items[index]!.nodeId;
+        if (!parents.has(childId)) {
+          parents.set(childId, node.id);
+          positions.set(childId, { parentId: node.id, index });
+        }
+      }
+    } else if (node.kind === "pane" && node.stackId) {
+      if (!parents.has(node.stackId)) {
+        parents.set(node.stackId, node.id);
+        positions.set(node.stackId, { parentId: node.id, index: 0 });
       }
     }
   }
@@ -1291,10 +1582,26 @@ function treeIndexFor(doc: LayoutDoc): LayoutIndex {
       if (node.kind === "pane") {
         panes.push(node.id);
         found = node.id;
-      } else {
+        if (node.stackId) {
+          visit(node.stackId);
+        }
+      } else if (node.kind === "pipe") {
         for (const child of node.children) {
           const childFirst = visit(child);
           if (found === null && childFirst !== null) found = childFirst;
+        }
+      } else if (node.kind === "stack") {
+        const itemFirst = new Map<NodeId, PaneId | null>();
+        for (const item of node.items) {
+          const childFirst = visit(item.nodeId);
+          itemFirst.set(item.nodeId, childFirst);
+        }
+        for (const candidateNodeId of orderedStackItemNodeIdsForFocus(node)) {
+          const candidatePane = itemFirst.get(candidateNodeId);
+          if (candidatePane) {
+            found = candidatePane;
+            break;
+          }
         }
       }
       firstPane.set(id, found);
@@ -1444,10 +1751,16 @@ export function findNodePositionInNodes(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   nodeId: NodeId,
 ): NodePosition | null {
-  for (const pipe of Object.values(nodes)) {
-    if (pipe.kind !== "pipe") continue;
-    const index = pipe.children.indexOf(nodeId);
-    if (index !== -1) return { parentId: pipe.id, index };
+  for (const node of Object.values(nodes)) {
+    if (node.kind === "pipe") {
+      const index = node.children.indexOf(nodeId);
+      if (index !== -1) return { parentId: node.id, index };
+    } else if (node.kind === "stack") {
+      const index = node.items.findIndex((item) => item.nodeId === nodeId);
+      if (index !== -1) return { parentId: node.id, index };
+    } else if (node.kind === "pane" && node.stackId === nodeId) {
+      return { parentId: node.id, index: 0 };
+    }
   }
   return null;
 }
@@ -1457,10 +1770,7 @@ export function parentOfNodes(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   nodeId: NodeId,
 ): NodeId | null {
-  for (const pipe of Object.values(nodes)) {
-    if (pipe.kind === "pipe" && pipe.children.includes(nodeId)) return pipe.id;
-  }
-  return null;
+  return findNodePositionInNodes(nodes, nodeId)?.parentId ?? null;
 }
 
 /** Cycle-safe DFS of a subtree over a plain nodes map, root included. */
@@ -1476,7 +1786,13 @@ export function collectSubtreeIds(
     const node = nodes[id];
     if (!node) return;
     out.push(id);
-    if (node.kind === "pipe") for (const child of node.children) visit(child);
+    if (node.kind === "pipe") {
+      for (const child of node.children) visit(child);
+    } else if (node.kind === "stack") {
+      for (const item of node.items) visit(item.nodeId);
+    } else if (node.kind === "pane" && node.stackId) {
+      visit(node.stackId);
+    }
   };
   visit(rootId);
   return out;
@@ -1496,9 +1812,14 @@ export function collectSubtreePaneIds(
     if (!node) return;
     if (node.kind === "pane") {
       out.push(node.id);
+      if (node.stackId) visit(node.stackId);
       return;
     }
-    for (const child of node.children) visit(child);
+    if (node.kind === "pipe") {
+      for (const child of node.children) visit(child);
+      return;
+    }
+    for (const item of node.items) visit(item.nodeId);
   };
   visit(rootId);
   return out;
@@ -1516,8 +1837,15 @@ export function firstPaneInNodes(
     const node = nodes[id];
     if (!node) return null;
     if (node.kind === "pane") return node.id;
-    for (const child of node.children) {
-      const found = visit(child);
+    if (node.kind === "pipe") {
+      for (const child of node.children) {
+        const found = visit(child);
+        if (found !== null) return found;
+      }
+      return null;
+    }
+    for (const candidateNodeId of orderedStackItemNodeIdsForFocus(node)) {
+      const found = visit(candidateNodeId);
       if (found !== null) return found;
     }
     return null;
@@ -1617,4 +1945,309 @@ export function focusTargetInSubtree(
   const active = layer.activePaneId;
   if (active && isAncestor(doc, childId, active)) return active;
   return firstPaneInSubtree(doc, childId);
+}
+
+// --- hidden (`_`-prefixed) entity helpers ---------------------------------
+
+function cloneNodeRecord(node: LayoutNode): LayoutNode {
+  return node.kind === "pipe"
+    ? clonePipeRecord(node)
+    : node.kind === "stack"
+      ? cloneStackRecord(node)
+      : clonePaneRecord(node);
+}
+
+function hasHiddenEntities(doc: LayoutDoc): boolean {
+  for (const layer of doc.layers) {
+    if (isHiddenId(layer.id)) return true;
+  }
+  for (const [id, node] of Object.entries(doc.nodes)) {
+    if (isHiddenId(id)) return true;
+    if (node.kind === "pane" && isHiddenId(node.stackId)) return true;
+    if (node.kind === "stack") {
+      for (const item of node.items) {
+        if (isHiddenId(item.id) || isHiddenId(item.nodeId)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function fallbackActiveStackItemId(items: readonly StackItem[]): LayerId | undefined {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (isStackItemInteractive(items[index]!)) return items[index]!.id;
+  }
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (isStackItemVisible(items[index]!)) return items[index]!.id;
+  }
+  return items.at(-1)?.id;
+}
+
+function insertAtRelativePosition<T>(
+  dest: T[],
+  sourceList: readonly T[],
+  sourceIndex: number,
+  item: T,
+  getKey: (entry: T) => string,
+): void {
+  for (let i = sourceIndex - 1; i >= 0; i -= 1) {
+    const prevKey = getKey(sourceList[i]!);
+    const destIdx = dest.findIndex((entry) => getKey(entry) === prevKey);
+    if (destIdx !== -1) {
+      dest.splice(destIdx + 1, 0, item);
+      return;
+    }
+  }
+  for (let i = sourceIndex + 1; i < sourceList.length; i += 1) {
+    const nextKey = getKey(sourceList[i]!);
+    const destIdx = dest.findIndex((entry) => getKey(entry) === nextKey);
+    if (destIdx !== -1) {
+      dest.splice(destIdx, 0, item);
+      return;
+    }
+  }
+  dest.push(item);
+}
+
+function copySubtreeIfFree(
+  destNodes: Record<NodeId, LayoutNode>,
+  sourceNodes: Readonly<Record<NodeId, LayoutNode>>,
+  rootId: NodeId,
+): boolean {
+  if (!sourceNodes[rootId]) return false;
+  const ids = collectSubtreeIds(sourceNodes, rootId);
+  for (const id of ids) {
+    if (destNodes[id] !== undefined) return false;
+  }
+  for (const id of ids) {
+    const node = sourceNodes[id];
+    if (node) destNodes[id] = cloneNodeRecord(node);
+  }
+  return true;
+}
+
+/**
+ * Pure helper returning a valid `LayoutDoc` with all `_`-prefixed top-level
+ * layers, `_`-prefixed stack items, `_`-prefixed `Pane.stackId` overlays, and
+ * `_`-prefixed child nodes (plus their exclusive subtrees) removed.
+ *
+ * - Returns the exact same `doc` reference when no `_`-prefixed entities exist.
+ * - Safety guard: if stripping `_`-prefixed layers would leave 0 layers,
+ *   returns `doc` unchanged (never produces an invalid 0-layer doc).
+ */
+export function stripHiddenFromDoc(doc: LayoutDoc): LayoutDoc {
+  if (!hasHiddenEntities(doc)) return doc;
+
+  const remainingLayers = doc.layers
+    .filter((layer) => !isHiddenId(layer.id))
+    .map(cloneLayerRecord);
+  if (remainingLayers.length === 0) return doc;
+
+  const rootIds = new Set<NodeId>(remainingLayers.map((layer) => layer.rootId));
+  const nodes: Record<NodeId, LayoutNode> = {};
+  for (const [id, node] of Object.entries(doc.nodes)) {
+    nodes[id] = cloneNodeRecord(node);
+  }
+
+  const emptiedNonRootPipes: NodeId[] = [];
+  for (const node of Object.values(nodes)) {
+    if (node.kind === "pipe") {
+      const origLen = node.children.length;
+      const nextChildren = node.children.filter(
+        (childId) => !isHiddenId(childId) && Boolean(nodes[childId]),
+      );
+      if (nextChildren.length !== origLen) {
+        node.children = nextChildren;
+        if (origLen > 0 && nextChildren.length === 0 && !rootIds.has(node.id)) {
+          emptiedNonRootPipes.push(node.id);
+        }
+      }
+    } else if (node.kind === "stack") {
+      const nextItems = node.items.filter(
+        (item) =>
+          !isHiddenId(item.id) &&
+          !isHiddenId(item.nodeId) &&
+          Boolean(nodes[item.nodeId]),
+      );
+      if (nextItems.length !== node.items.length) {
+        node.items = nextItems;
+        if (
+          typeof node.activeItemId === "string" &&
+          !nextItems.some((item) => item.id === node.activeItemId)
+        ) {
+          const fallback = fallbackActiveStackItemId(nextItems);
+          if (fallback !== undefined) node.activeItemId = fallback;
+          else delete node.activeItemId;
+        }
+      }
+    } else if (node.kind === "pane") {
+      if (node.stackId !== undefined && isHiddenId(node.stackId)) {
+        delete node.stackId;
+      }
+    }
+  }
+
+  const queue = [...emptiedNonRootPipes];
+  let guard = 0;
+  while (queue.length > 0 && guard < 10_000) {
+    guard += 1;
+    const pipeId = queue.shift()!;
+    const pipe = nodes[pipeId];
+    if (!pipe || pipe.kind !== "pipe" || pipe.children.length > 0 || rootIds.has(pipeId)) {
+      continue;
+    }
+    const parentId = parentOfNodes(nodes, pipeId);
+    if (!parentId) continue;
+    const parent = nodes[parentId];
+    if (!parent || parent.kind !== "pipe") continue;
+    const origLen = parent.children.length;
+    const nextChildren = parent.children.filter((id) => id !== pipeId);
+    if (nextChildren.length !== origLen) {
+      parent.children = nextChildren;
+      delete nodes[pipeId];
+      if (origLen > 0 && nextChildren.length === 0 && !rootIds.has(parent.id)) {
+        queue.push(parent.id);
+      }
+    }
+  }
+
+  const reachable = new Set<NodeId>();
+  for (const layer of remainingLayers) {
+    for (const id of collectSubtreeIds(nodes, layer.rootId)) reachable.add(id);
+  }
+  for (const id of Object.keys(nodes)) {
+    if (!reachable.has(id)) delete nodes[id];
+  }
+
+  for (const layer of remainingLayers) {
+    const panes = collectSubtreePaneIds(nodes, layer.rootId);
+    if (layer.activePaneId && !panes.includes(layer.activePaneId)) {
+      layer.activePaneId = null;
+    }
+    if (!layer.activePaneId) {
+      layer.activePaneId = firstPaneInNodes(nodes, layer.rootId);
+    }
+  }
+  ensureInteractiveLiveLayer(remainingLayers);
+  const activeLayerId = interactiveActiveLayerId(remainingLayers, doc.activeLayerId);
+
+  return {
+    ...doc,
+    layers: remainingLayers,
+    nodes,
+    activeLayerId,
+  };
+}
+
+/**
+ * Overlay `source`'s `_`-prefixed top-level layers (at their relative z-position,
+ * with their owned nodes) and `_`-prefixed stack items / child nodes / overlay
+ * stacks inside surviving containers onto `target` (used by undo/redo when
+ * `syncHidden === false`). Returns `target` unchanged when neither document
+ * contains `_`-prefixed entities.
+ */
+export function preserveHiddenEntities(target: LayoutDoc, source: LayoutDoc): LayoutDoc {
+  if (!hasHiddenEntities(target) && !hasHiddenEntities(source)) return target;
+
+  const targetOnlyHiddenLayers = target.layers.every((layer) => isHiddenId(layer.id));
+  const sourceHiddenLayers = source.layers.filter((layer) => isHiddenId(layer.id));
+  if (targetOnlyHiddenLayers && sourceHiddenLayers.length === 0) {
+    return target;
+  }
+
+  const base = targetOnlyHiddenLayers ? null : stripHiddenFromDoc(target);
+  const nodes: Record<NodeId, LayoutNode> = {};
+  if (base) {
+    for (const [id, node] of Object.entries(base.nodes)) {
+      nodes[id] = cloneNodeRecord(node);
+    }
+  }
+  const layers: Layer[] = base ? base.layers.map(cloneLayerRecord) : [];
+
+  for (let sIdx = 0; sIdx < source.layers.length; sIdx += 1) {
+    const layer = source.layers[sIdx]!;
+    if (!isHiddenId(layer.id)) continue;
+    if (layers.some((existing) => existing.id === layer.id)) continue;
+    if (!copySubtreeIfFree(nodes, source.nodes, layer.rootId)) continue;
+    insertAtRelativePosition(
+      layers,
+      source.layers,
+      sIdx,
+      cloneLayerRecord(layer),
+      (entry) => entry.id,
+    );
+  }
+
+  if (layers.length === 0) return target;
+
+  const survivingNodeIds = base ? Object.keys(base.nodes) : [];
+  for (const nodeId of survivingNodeIds) {
+    const destNode = nodes[nodeId];
+    const sourceNode = source.nodes[nodeId];
+    if (!destNode || !sourceNode || destNode.kind !== sourceNode.kind) continue;
+
+    if (destNode.kind === "pipe" && sourceNode.kind === "pipe") {
+      for (let sIdx = 0; sIdx < sourceNode.children.length; sIdx += 1) {
+        const childId = sourceNode.children[sIdx]!;
+        if (!isHiddenId(childId)) continue;
+        if (destNode.children.includes(childId)) continue;
+        if (!copySubtreeIfFree(nodes, source.nodes, childId)) continue;
+        insertAtRelativePosition(
+          destNode.children,
+          sourceNode.children,
+          sIdx,
+          childId,
+          (id) => id,
+        );
+      }
+    } else if (destNode.kind === "stack" && sourceNode.kind === "stack") {
+      for (let sIdx = 0; sIdx < sourceNode.items.length; sIdx += 1) {
+        const item = sourceNode.items[sIdx]!;
+        if (!isHiddenId(item.id) && !isHiddenId(item.nodeId)) continue;
+        if (destNode.items.some((existing) => existing.id === item.id)) continue;
+        if (!copySubtreeIfFree(nodes, source.nodes, item.nodeId)) continue;
+        const clonedItem = sanitizeStackItemRecord(item as unknown as Record<string, unknown>);
+        if (!clonedItem) continue;
+        insertAtRelativePosition(
+          destNode.items,
+          sourceNode.items,
+          sIdx,
+          clonedItem,
+          (entry) => entry.id,
+        );
+      }
+    } else if (destNode.kind === "pane" && sourceNode.kind === "pane") {
+      if (
+        destNode.stackId === undefined &&
+        sourceNode.stackId !== undefined &&
+        isHiddenId(sourceNode.stackId)
+      ) {
+        if (copySubtreeIfFree(nodes, source.nodes, sourceNode.stackId)) {
+          destNode.stackId = sourceNode.stackId;
+        }
+      }
+    }
+  }
+
+  for (const layer of layers) {
+    const panes = collectSubtreePaneIds(nodes, layer.rootId);
+    if (layer.activePaneId && !panes.includes(layer.activePaneId)) {
+      layer.activePaneId = null;
+    }
+    if (!layer.activePaneId) {
+      layer.activePaneId = firstPaneInNodes(nodes, layer.rootId);
+    }
+  }
+  ensureInteractiveLiveLayer(layers);
+  const preferredActive = layers.some((layer) => layer.id === target.activeLayerId)
+    ? target.activeLayerId
+    : source.activeLayerId;
+  const activeLayerId = interactiveActiveLayerId(layers, preferredActive);
+
+  return {
+    ...(base ?? target),
+    layers,
+    nodes,
+    activeLayerId,
+  };
 }

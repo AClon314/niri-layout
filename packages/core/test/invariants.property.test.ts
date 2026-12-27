@@ -313,7 +313,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
     case 25:
       return {
         type: "set-resize-mode",
-        mode: item.flag ? "resize" : "extend",
+        mode: item.flag ? "split" : "push",
       };
     case 26:
       return { type: "dissolve-pipe", pipeId };

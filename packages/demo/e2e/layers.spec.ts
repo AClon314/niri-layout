@@ -184,9 +184,23 @@ test("Layer Phase 1: hide/show invariants and DOM/z order reorder keep focus ind
   await page.waitForTimeout(160);
   const moved = await snapshot(page);
   expect(moved.activeLayerId).toBe("overlay");
-  expect(moved.layers.map((layer) => layer.id)).toEqual(["overlay", "workbench"]);
-  expect(moved.domLayers.map((layer) => layer.id)).toEqual(["overlay", "workbench"]);
-  expect(moved.domLayers.map((layer) => layer.z)).toEqual([1, 2]);
+  expect(moved.layers.map((layer) => layer.id)).toEqual([
+    "overlay",
+    "workbench",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
+  expect(moved.domLayers.map((layer) => layer.id)).toEqual([
+    "overlay",
+    "workbench",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
+  expect(moved.domLayers.map((layer) => layer.z)).toEqual([1, 2, 3, 4, 5, 6]);
   expect(moved.domLayers.find((layer) => layer.id === "overlay")).toMatchObject({
     active: true,
     hidden: null,

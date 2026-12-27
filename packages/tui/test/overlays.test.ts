@@ -1,0 +1,668 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createLayout,
+  resolveLayerWorld,
+  resolveLayerWindow,
+  validateCommand,
+  type LayoutDoc,
+} from "@niri-layout/core";
+import {
+  mountTuiLayout,
+  type TuiHitTarget,
+  type TuiLayoutHandle,
+  type TuiMountOptions,
+} from "@niri-layout/tui";
+
+function makeClock(): () => number {
+  let time = 1000;
+  return () => {
+    time += 1000;
+    return time;
+  };
+}
+
+function mount(partial: Partial<TuiMountOptions> & { doc: LayoutDoc }): TuiLayoutHandle {
+  return mountTuiLayout({
+    cols: 100,
+    rows: 30,
+    ...partial,
+    now: partial.now ?? makeClock(),
+  });
+}
+
+function scanClick(handle: TuiLayoutHandle, predicate: (hit: TuiHitTarget) => boolean): boolean {
+  handle.render();
+  const result = handle.getLastRender()!;
+  const targets = result.hitMap.all().filter(predicate);
+  for (const target of targets) {
+    const startX = Math.max(0, target.rect.x);
+    const startY = Math.max(0, target.rect.y);
+    const endX = Math.min(result.grid.cols - 1, target.rect.x + target.rect.width - 1);
+    const endY = Math.min(result.grid.rows - 1, target.rect.y + target.rect.height - 1);
+    for (let row = startY; row <= endY; row += 1) {
+      for (let col = startX; col <= endX; col += 1) {
+        const hit = result.hitMap.hitTest(col, row);
+        if (hit && predicate(hit)) {
+          return handle.dispatchEvent({
+            type: "pointer",
+            kind: "click",
+            col,
+            row,
+            button: "left",
+          });
+        }
+      }
+    }
+  }
+  throw new Error("action target not found");
+}
+
+function renderText(handle: TuiLayoutHandle): string {
+  handle.render();
+  return handle.getLastRender()!.grid.toPlainText();
+}
+
+function settingsDoc(): LayoutDoc {
+  return createLayout({
+    activeLayerId: "main",
+    layers: [
+      {
+        id: "main",
+        activePaneId: "p1",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          label: "niri",
+          children: [
+            { kind: "pane", id: "p1", title: "Alpha" },
+            { kind: "pane", id: "_secret", title: "SecretPane" },
+            {
+              kind: "pipe",
+              id: "group",
+              flowAxis: "y",
+              label: "Group",
+              ungroupable: false,
+              children: [{ kind: "pane", id: "p2", title: "Beta" }],
+            },
+          ],
+        },
+      },
+      {
+        id: "_system",
+        visible: false,
+        root: {
+          kind: "pipe",
+          id: "_system-root",
+          flowAxis: "x",
+          children: [{ kind: "pane", id: "_system-pane", title: "SystemPane" }],
+        },
+      },
+    ],
+  });
+}
+
+function windowLayersDoc(): LayoutDoc {
+  return createLayout({
+    activeLayerId: "main",
+    layers: [
+      {
+        id: "main",
+        name: "Main",
+        activePaneId: "p1",
+        root: {
+          kind: "pipe",
+          id: "root",
+          flowAxis: "x",
+          children: [
+            { kind: "pane", id: "p1", title: "Alpha" },
+            { kind: "pane", id: "p2", title: "Beta" },
+          ],
+        },
+      },
+      {
+        id: "win",
+        name: "FloatWin",
+        world: { x: 40, y: 30 },
+        window: { width: 320, height: 220, state: "minimized" },
+        activePaneId: "wp",
+        root: {
+          kind: "pipe",
+          id: "win-root",
+          flowAxis: "y",
+          label: "FloatWin",
+          children: [{ kind: "pane", id: "wp", title: "WinPane" }],
+        },
+      },
+      {
+        id: "_meta",
+        name: "Meta",
+        visible: false,
+        root: { kind: "pipe", id: "_meta-root", flowAxis: "x", children: [] },
+      },
+    ],
+  });
+}
+
+describe("Settings overlay", () => {
+  test("tabs tab hides _ nodes, toggles show hidden, adds and closes nodes with guards", () => {
+    const handle = mount({ doc: settingsDoc() });
+    expect(handle.overlays.openPipeSettings("root", "tabs")).toBe(true);
+    expect(handle.overlays.getSettingsState().open).toBe(true);
+    let text = renderText(handle);
+    expect(text).toContain("Layout settings");
+    expect(text).toContain("Alpha");
+    expect(text).toContain("Beta");
+    expect(text).not.toContain("SecretPane");
+    expect(text).not.toContain("SystemPane");
+
+    scanClick(handle, (hit) => hit.action === "settings-toggle-hidden");
+    expect(handle.overlays.getSettingsState().showHidden).toBe(true);
+    text = renderText(handle);
+    expect(text).toContain("SecretPane");
+
+    const beforePanes = Object.values(handle.getDoc().nodes).filter((node) => node.kind === "pane").length;
+    scanClick(handle, (hit) => hit.action === "settings-add-pane");
+    expect(Object.values(handle.getDoc().nodes).filter((node) => node.kind === "pane").length).toBe(beforePanes + 1);
+
+    // Close p1 via inline action; closeable true
+    scanClick(handle, (hit) => hit.action === "settings-node-close" && hit.meta?.paneId === "p1");
+    expect(handle.getDoc().nodes.p1).toBeUndefined();
+
+    // Group is ungroupable:false -> dissolve button disabled/absent
+    const disabledDissolve = handle.getLastRender()!.hitMap.all().some(
+      (hit) => hit.action === "settings-node-dissolve" && hit.meta?.pipeId === "group",
+    );
+    expect(disabledDissolve).toBe(false);
+  });
+
+  test("preferences tab cycles global fields, edits/cycles/resets pipe traits and preferences", () => {
+    const prefCalls: string[] = [];
+    const handle = mount({
+      doc: settingsDoc(),
+      host: {
+        preferences: {
+          theme: "auto",
+          resolvedTheme: "day",
+          setTheme: (value) => prefCalls.push(`theme:${value}`),
+          density: "auto",
+          resolvedDensity: "compact",
+          setDensity: (value) => prefCalls.push(`density:${value}`),
+          locale: "auto",
+          resolvedLocale: "en_US",
+          setLocale: (value) => prefCalls.push(`locale:${value}`),
+          onResetDefaults: () => prefCalls.push("reset"),
+        },
+      },
+    });
+    handle.overlays.openPipeSettings("root", "preferences");
+    let text = renderText(handle);
+    expect(text).toContain("Edge drag resize");
+    expect(text).toContain("Auto (day)");
+    expect(text).toContain("Auto (compact)");
+
+    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "resizeMode");
+    expect(handle.getDoc().resizeMode).toBe("split");
+    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "titleDoubleClick");
+    expect(handle.getDoc().titleDoubleClick).toBe("web");
+    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "singleTabsBar");
+    expect(handle.getDoc().singleTabsBar).toBe(true);
+    scanClick(handle, (hit) => hit.action === "settings-cycle-global" && hit.meta?.field === "dragBackend");
+    expect(handle.getDoc().dragBackend).toBe("pointer");
+    scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "theme");
+    expect(prefCalls).toContain("theme:day");
+    expect(handle.controls.getTheme()).toBe("day");
+    scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "density");
+    expect(prefCalls).toContain("density:compact");
+    scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "locale");
+    expect(prefCalls).toContain("locale:en_US");
+    scanClick(handle, (hit) => hit.action === "settings-reset-defaults");
+    expect(prefCalls).toContain("reset");
+
+    // Trait flow cycle (root scroll -> tabs)
+    scanClick(handle, (hit) => hit.action === "settings-trait" && hit.meta?.trait === "flow");
+    expect((handle.getDoc().nodes.root as { flow?: string }).flow).toBe("tabs");
+    // Reset button resets explicit trait to inherit/default
+    scanClick(handle, (hit) => hit.action === "settings-trait-reset" && hit.meta?.trait === "flow");
+    expect((handle.getDoc().nodes.root as { flow?: string }).flow).toBeUndefined();
+
+    // Gap edit via click + text + Enter
+    scanClick(handle, (hit) => hit.action === "settings-trait" && hit.meta?.trait === "gap");
+    expect(handle.overlays.getSettingsState().editingField?.id).toBe("trait:root:gap");
+    handle.dispatchEvent({ type: "text", text: "12" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect((handle.getDoc().nodes.root as { gap?: unknown }).gap).toBe(12);
+    expect(handle.overlays.getSettingsState().editingField).toBeNull();
+
+    // autoCloseEmpty toggle
+    scanClick(handle, (hit) => hit.action === "settings-trait" && hit.meta?.trait === "autoCloseEmpty");
+    expect((handle.getDoc().nodes.root as { autoCloseEmpty?: boolean }).autoCloseEmpty).toBe(false);
+
+    // Keyboard tab switch + navigation + cycle
+    handle.dispatchEvent({ type: "key", key: "Tab" });
+    expect(handle.overlays.getSettingsState().activeTab).toBe("history");
+    handle.dispatchEvent({ type: "key", key: "Tab", shift: true });
+    expect(handle.overlays.getSettingsState().activeTab).toBe("preferences");
+    handle.dispatchEvent({ type: "key", key: "ArrowDown" });
+    expect(handle.overlays.getSettingsState().selectedIndex).toBeGreaterThanOrEqual(0);
+    handle.dispatchEvent({ type: "key", key: "Escape" });
+    expect(handle.overlays.getSettingsState().open).toBe(false);
+  });
+
+  test("history, keys and import tabs are interactive", () => {
+    const historyCalls: string[] = [];
+    let jumpIndex = -1;
+    const history = {
+      entries: () => [
+        { index: 0, label: "add pane", current: true },
+        { index: 1, label: "older", current: false },
+      ],
+      canUndo: () => true,
+      canRedo: () => false,
+      undo: () => historyCalls.push("undo"),
+      redo: () => historyCalls.push("redo"),
+      jumpTo: (index: number) => {
+        jumpIndex = index;
+        historyCalls.push(`jump:${index}`);
+      },
+      syncHidden: false,
+      setSyncHidden: (value: boolean) => historyCalls.push(`sync:${value}`),
+    };
+    const rebinds: Array<{ id: string; keys: readonly string[] }> = [];
+    let modifier = "Alt" as "Alt" | "Control" | "Meta";
+    let resetAll = 0;
+    const shortcuts = {
+      list: () => [
+        { id: "undo", label: "Undo", keys: ["Alt+Z"], group: "History" },
+        { id: "help", label: "Help", keys: ["F1"], group: "Help" },
+      ],
+      rebind: (id: string, keys: readonly string[]) => rebinds.push({ id, keys }),
+      resetAll: () => {
+        resetAll += 1;
+      },
+      get modifierKey() {
+        return modifier;
+      },
+      setModifierKey: (mod: "Alt" | "Control" | "Meta") => {
+        modifier = mod;
+      },
+    };
+    const imports: string[] = [];
+    const serialization = {
+      exportJson: () => '{"version":"0.1.0","layers":[]}',
+      importJson: (raw: string) => {
+        imports.push(raw);
+        return { ok: raw.includes("version") };
+      },
+    };
+    const handle = mount({
+      doc: settingsDoc(),
+      host: { history, shortcuts, serialization },
+    });
+
+    handle.overlays.openPipeSettings("root", "history");
+    expect(renderText(handle)).toContain("add pane");
+    scanClick(handle, (hit) => hit.action === "settings-history-undo");
+    expect(historyCalls).toContain("undo");
+    expect(historyCalls.includes("redo")).toBe(false);
+    scanClick(handle, (hit) => hit.action === "settings-history-jump" && hit.meta?.index === 1);
+    expect(jumpIndex).toBe(1);
+    scanClick(handle, (hit) => hit.action === "settings-history-sync");
+    expect(historyCalls).toContain("sync:true");
+
+    handle.overlays.openPipeSettings("root", "keys");
+    let text = renderText(handle);
+    expect(text).toContain("Undo");
+    expect(text).toContain("Alt+Z");
+    scanClick(handle, (hit) => hit.action === "settings-modifier");
+    expect(modifier).toBe("Control");
+    expect(handle.controls.getModifierKey()).toBe("Control");
+    scanClick(handle, (hit) => hit.action === "settings-shortcut-rebind" && hit.meta?.id === "undo");
+    expect(handle.overlays.getSettingsState().capturingShortcutId).toBe("undo");
+    handle.dispatchEvent({ type: "key", key: "k", alt: true });
+    expect(rebinds).toEqual([{ id: "undo", keys: ["Alt+K"] }]);
+    expect(handle.overlays.getSettingsState().capturingShortcutId).toBeNull();
+    // filter editing
+    scanClick(handle, (hit) => hit.action === "settings-key-filter");
+    handle.dispatchEvent({ type: "text", text: "help" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect(handle.overlays.getSettingsState().keyFilter).toBe("help");
+    text = renderText(handle);
+    expect(text).toContain("Help");
+    expect(text).not.toContain("Undo");
+    scanClick(handle, (hit) => hit.action === "settings-shortcuts-reset");
+    expect(resetAll).toBe(1);
+
+    handle.overlays.openPipeSettings("root", "import");
+    expect(renderText(handle)).toContain('"version"');
+    scanClick(handle, (hit) => hit.action === "settings-import-edit");
+    handle.dispatchEvent({ type: "text", text: '{"version":"0.1.0"}' });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect(handle.overlays.getSettingsState().importBuffer).toBe('{"version":"0.1.0"}');
+    scanClick(handle, (hit) => hit.action === "settings-import-apply");
+    expect(imports).toEqual(['{"version":"0.1.0"}']);
+    expect(handle.overlays.getSettingsState().importError).toBeNull();
+  });
+});
+
+describe("Layers panel overlay", () => {
+  function layeredDoc(): LayoutDoc {
+    return createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          name: "Main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [{ kind: "pane", id: "p1", title: "Alpha" }],
+          },
+        },
+        {
+          id: "second",
+          name: "Second",
+          activePaneId: "p2",
+          root: {
+            kind: "pipe",
+            id: "root2",
+            flowAxis: "x",
+            children: [{ kind: "pane", id: "p2", title: "Beta" }],
+          },
+        },
+        {
+          id: "_hidden",
+          name: "HiddenSys",
+          visible: false,
+          root: { kind: "pipe", id: "_hidden-root", flowAxis: "x", children: [] },
+        },
+      ],
+    });
+  }
+
+  test("lists top-to-bottom, hides _ unless toggled, toggles eye/lock/follow/link/opacity/rename", () => {
+    const syncCalls: boolean[] = [];
+    const handle = mount({
+      doc: layeredDoc(),
+      host: {
+        history: {
+          entries: () => [],
+          canUndo: () => false,
+          canRedo: () => false,
+          undo: () => {},
+          redo: () => {},
+          jumpTo: () => {},
+          syncHidden: false,
+          setSyncHidden: (value) => syncCalls.push(value),
+        },
+      },
+    });
+    handle.overlays.openLayers();
+    let text = renderText(handle);
+    expect(text).toContain("Second");
+    expect(text).toContain("Main");
+    const selectRows = handle.getLastRender()!.hitMap
+      .all()
+      .filter((hit) => hit.action === "layers-select" && hit.meta?.rowId)
+      .map((hit) => hit.meta!.rowId);
+    expect(selectRows.indexOf("second")).toBeLessThan(selectRows.indexOf("main"));
+    expect(text).not.toContain("HiddenSys");
+    expect(text).toContain("Show hidden (_)");
+
+    scanClick(handle, (hit) => hit.action === "layers-toggle-show-hidden");
+    expect(handle.controls.getShowHidden()).toBe(true);
+    expect(handle.overlays.getLayersState().showHidden).toBe(true);
+    expect(renderText(handle)).toContain("HiddenSys");
+    scanClick(handle, (hit) => hit.action === "layers-toggle-sync-hidden");
+    expect(syncCalls).toEqual([true]);
+
+    // select Main
+    scanClick(handle, (hit) => hit.action === "layers-select" && hit.meta?.rowId === "main");
+    expect(handle.overlays.getLayersState().selectedLayerId).toBe("main");
+
+    scanClick(handle, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.visible).toBe(false);
+    scanClick(handle, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.visible).toBeUndefined();
+
+    scanClick(handle, (hit) => hit.action === "layers-lock" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.pointerEvents).toBe("none");
+    scanClick(handle, (hit) => hit.action === "layers-lock" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.pointerEvents).toBeUndefined();
+
+    scanClick(handle, (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.follow).toBe(false);
+    scanClick(handle, (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.follow).toBeUndefined();
+
+    scanClick(handle, (hit) => hit.action === "layers-draggable" && hit.meta?.rowId === "main");
+    expect(handle.controls.getMoveLinkedLayers()).toEqual(["main"]);
+    scanClick(handle, (hit) => hit.action === "layers-draggable" && hit.meta?.rowId === "main");
+    expect(handle.controls.getMoveLinkedLayers()).toEqual([]);
+
+    scanClick(handle, (hit) => hit.action === "layers-opacity-minus" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.opacity).toBe(0.9);
+    scanClick(handle, (hit) => hit.action === "layers-opacity-plus" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.opacity).toBeUndefined();
+    scanClick(handle, (hit) => hit.action === "layers-opacity-minus" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layers-opacity-reset" && hit.meta?.rowId === "main");
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.opacity).toBeUndefined();
+
+    // inline rename via F2 + text + Enter
+    handle.dispatchEvent({ type: "key", key: "F2" });
+    expect(handle.overlays.getLayersState().renamingLayerId).toBe("main");
+    handle.dispatchEvent({ type: "text", text: "Renamed" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.name).toBe("Renamed");
+    handle.dispatchEvent({ type: "key", key: "F2" });
+    for (let i = 0; i < 20; i += 1) handle.dispatchEvent({ type: "key", key: "Backspace" });
+    handle.dispatchEvent({ type: "text", text: "Work" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.name).toBe("Work");
+
+    // Esc closes
+    handle.dispatchEvent({ type: "key", key: "Escape" });
+    expect(handle.overlays.isLayersOpen()).toBe(false);
+  });
+
+  test("footer actions new/duplicate/delete/reorder/group/ungroup and last-layer guard", () => {
+    const handle = mount({ doc: layeredDoc() });
+    handle.overlays.openLayers();
+    const initialLayers = handle.getDoc().layers.length;
+    scanClick(handle, (hit) => hit.action === "layers-new");
+    expect(handle.getDoc().layers.length).toBe(initialLayers + 1);
+    const createdId = handle.overlays.getLayersState().selectedLayerId!;
+    expect(createdId).toBeTruthy();
+
+    // rename created then duplicate
+    handle.dispatchEvent({ type: "key", key: "F2" });
+    handle.dispatchEvent({ type: "text", text: " - copy me" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    scanClick(handle, (hit) => hit.action === "layers-duplicate");
+    expect(handle.getDoc().layers.length).toBe(initialLayers + 2);
+    expect(handle.getDoc().layers.some((layer) => layer.name?.includes("copy"))).toBe(true);
+
+    // reorder selected up/down
+    const selectedBefore = handle.overlays.getLayersState().selectedLayerId!;
+    const indexBefore = handle.getDoc().layers.findIndex((layer) => layer.id === selectedBefore);
+    scanClick(handle, (hit) => hit.action === "layers-move-down");
+    const indexAfter = handle.getDoc().layers.findIndex((layer) => layer.id === selectedBefore);
+    expect(indexAfter).toBe(indexBefore - 1);
+
+    // delete selected duplicated layer
+    const countBeforeDelete = handle.getDoc().layers.length;
+    scanClick(handle, (hit) => hit.action === "layers-delete");
+    expect(handle.getDoc().layers.length).toBe(countBeforeDelete - 1);
+
+    // group linked layers then ungroup
+    const selectable = handle.getDoc().layers.filter((layer) => layer.id !== "_hidden").map((layer) => layer.id);
+    handle.controls.setMoveLinkedLayers(selectable.slice(0, 2));
+    scanClick(handle, (hit) => hit.action === "layers-group");
+    const groupLayer = handle.getDoc().layers.find((layer) => handle.getDoc().nodes[layer.rootId]?.kind === "stack");
+    expect(groupLayer).toBeDefined();
+    expect(handle.controls.getMoveLinkedLayers()).toEqual([]);
+    handle.overlays.getLayersState().selectedLayerId = groupLayer!.id;
+    handle.overlays.getLayersState().selectedNodeId = groupLayer!.rootId;
+    scanClick(handle, (hit) => hit.action === "layers-ungroup");
+    const stillGrouped = handle.getDoc().layers.some((layer) => handle.getDoc().nodes[layer.rootId]?.kind === "stack");
+    expect(stillGrouped).toBe(false);
+
+    // Delete down to one interactive layer; last delete blocked
+    for (let guard = 0; guard < 10; guard += 1) {
+      const state = handle.overlays.getLayersState();
+      const rowId = state.selectedLayerId;
+      if (!rowId) break;
+      const canDelete = validateCommand(handle.getDoc(), { type: "remove-layer", layerId: rowId }) === null;
+      if (!canDelete) break;
+      scanClick(handle, (hit) => hit.action === "layers-delete");
+    }
+    const interactive = handle.getDoc().layers.filter(
+      (layer) => layer.visible !== false && layer.detached !== true && handle.getDoc().nodes[layer.rootId]?.kind === "pipe",
+    );
+    expect(interactive.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("nested stack group expands/collapses and minimized window row restores and reveals", () => {
+    const grouped = mount({
+      doc: createLayout({
+        activeLayerId: "main",
+        layers: [
+          {
+            id: "main",
+            name: "Main",
+            activePaneId: "p1",
+            root: { kind: "pipe", id: "root", flowAxis: "x", children: [{ kind: "pane", id: "p1", title: "Alpha" }] },
+          },
+          {
+            id: "second",
+            name: "Second",
+            activePaneId: "p2",
+            root: { kind: "pipe", id: "root2", flowAxis: "x", children: [{ kind: "pane", id: "p2", title: "Beta" }] },
+          },
+        ],
+      }),
+    });
+    grouped.controls.setMoveLinkedLayers(["main", "second"]);
+    grouped.overlays.openLayers();
+    scanClick(grouped, (hit) => hit.action === "layers-group");
+    const groupLayer = grouped.getDoc().layers.find((layer) => grouped.getDoc().nodes[layer.rootId]?.kind === "stack")!;
+    expect(groupLayer).toBeDefined();
+    const stackId = groupLayer.rootId;
+    grouped.overlays.openLayers();
+    expect(grouped.overlays.getLayersState().expandedStacks.has(stackId)).toBe(true);
+    let text = renderText(grouped);
+    expect(text).toContain("GROUP");
+    expect(text).toContain("Main");
+    expect(text).toContain("Second");
+    scanClick(grouped, (hit) => hit.action === "layers-toggle-group" && hit.meta?.stackId === stackId);
+    expect(grouped.overlays.getLayersState().expandedStacks.has(stackId)).toBe(false);
+    text = renderText(grouped);
+    expect(text).not.toContain("Main");
+    expect(text).not.toContain("Second");
+    scanClick(grouped, (hit) => hit.action === "layers-toggle-group" && hit.meta?.stackId === stackId);
+    expect(renderText(grouped)).toContain("Main");
+
+    const winHandle = mount({ doc: windowLayersDoc() });
+    winHandle.overlays.openLayers();
+    text = renderText(winHandle);
+    expect(text).toContain("FloatWin");
+    expect(text).toContain("WIN");
+    expect(text).toContain("MIN");
+    expect(text).not.toContain("Meta");
+
+    winHandle.overlays.openPipeSettings("root", "tabs");
+    expect(winHandle.overlays.getSettingsState().open).toBe(true);
+    winHandle.overlays.openLayers();
+
+    scanClick(winHandle, (hit) => hit.action === "layers-select" && hit.meta?.rowId === "win");
+    expect(winHandle.overlays.getLayersState().selectedLayerId).toBe("win");
+    winHandle.dispatchEvent({ type: "key", key: "Enter" });
+    const restored = winHandle.getDoc().layers.find((layer) => layer.id === "win")!;
+    expect(resolveLayerWindow(restored)?.state).toBeUndefined();
+    expect(winHandle.getDoc().activeLayerId).toBe("win");
+    expect(resolveLayerWorld(restored).x).toBe(40);
+    expect(winHandle.overlays.isLayersOpen()).toBe(true);
+  });
+});
+
+describe("Built-in chrome overlays: help, empty hint, toast, dock", () => {
+  test("help opens/closes via F1, scrolls with keys/wheel and renders sections", () => {
+    const handle = mount({
+      doc: settingsDoc(),
+      host: {
+        shortcuts: {
+          list: () => [{ id: "undo", label: "Undo", keys: ["Alt+Z"] }],
+          rebind: () => {},
+          resetAll: () => {},
+        },
+      },
+    });
+    expect(handle.overlays.isHelpOpen()).toBe(false);
+    handle.dispatchEvent({ type: "key", key: "F1" });
+    expect(handle.overlays.isHelpOpen()).toBe(true);
+    const text = renderText(handle);
+    expect(text).toContain("Quick guide");
+    expect(text).toContain("Keyboard");
+    expect(text).toContain("Alt+Z");
+    handle.dispatchEvent({ type: "key", key: "PageDown" });
+    handle.dispatchEvent({ type: "pointer", kind: "wheel", col: 10, row: 10, deltaY: 1 });
+    // Close via rendered [×] hit.
+    scanClick(handle, (hit) => hit.action === "help-close");
+    expect(handle.overlays.isHelpOpen()).toBe(false);
+    handle.dispatchEvent({ type: "key", key: "F1" });
+    handle.dispatchEvent({ type: "key", key: "Escape" });
+    expect(handle.overlays.isHelpOpen()).toBe(false);
+  });
+
+  test("empty hint appears on an empty active layer and clicking it adds a pane", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          root: { kind: "pipe", id: "root", flowAxis: "x", children: [] },
+        },
+      ],
+    });
+    const handle = mount({ doc });
+    const text = renderText(handle);
+    expect(text).toContain("No panes yet");
+    scanClick(handle, (hit) => hit.action === "empty-hint-add");
+    const panes = Object.values(handle.getDoc().nodes).filter((node) => node.kind === "pane");
+    expect(panes.length).toBe(1);
+    expect(renderText(handle)).not.toContain("No panes yet");
+  });
+
+  test("toast renders bottom-right and expires with injected clock", () => {
+    let time = 1000;
+    const handle = mount({
+      doc: settingsDoc(),
+      now: () => {
+        time += 1000;
+        return time;
+      },
+    });
+    handle.controls.showToast("Saved layout", 2500);
+    const text = renderText(handle);
+    expect(text).toContain("Saved layout");
+    time += 10000;
+    expect(renderText(handle)).not.toContain("Saved layout");
+  });
+
+  test("window dock restore button restores minimized window and focuses it", () => {
+    const handle = mount({ doc: windowLayersDoc() });
+    const text = renderText(handle);
+    expect(text).toContain("FloatWin");
+    expect(text).toContain("❐");
+    const dock = handle.getLastRender()!.hitMap.all().find((hit) => hit.kind === "dock-restore");
+    expect(dock).toBeDefined();
+    const col = dock!.rect.x + 1;
+    const row = dock!.rect.y;
+    handle.dispatchEvent({ type: "pointer", kind: "click", col, row, button: "left" });
+    const layer = handle.getDoc().layers.find((entry) => entry.id === "win")!;
+    expect(resolveLayerWindow(layer)?.state).toBeUndefined();
+    expect(handle.getDoc().activeLayerId).toBe("win");
+  });
+});

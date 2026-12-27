@@ -41,7 +41,22 @@ export type {
   LayoutOverlaysHandle,
   PresentationMode,
 } from "./layout-handle.ts";
-export type { CanvasBounds, CanvasCamera, LayoutModifier } from "@niri-layout/core";
+export type {
+  CanvasBounds,
+  CanvasCamera,
+  LayerWorld,
+  LayoutModifier,
+  MoveActionKind,
+  MoveDelta,
+  MoveElementsOptions,
+  MovePlan,
+  MoveTarget,
+} from "@niri-layout/core";
+export {
+  createMoveController,
+  type MoveController,
+  type MoveControllerHost,
+} from "./move.ts";
 export {
   createPaneTypeRegistry,
   type PaneTypeDefinition,
@@ -89,9 +104,19 @@ export {
   CHROMIUM_MOBILE_DND_BUG_FORM_URL,
   CHROMIUM_MOBILE_DND_BUG_URL,
   isChromiumMobileEnvironment,
+  isMobileEnvironment,
+  resolveEffectiveDragOutPopout,
   selectDragBackendForEnvironment,
+  selectPopoutForEnvironment,
   type DragBackendEnvironmentSource,
+  type PopoutEnvironmentSource,
 } from "./dnd/environment.ts";
+export {
+  SETTINGS_PANE_PREFIX,
+  SETTINGS_PIPE_ID,
+  buildSettingsPipeModel,
+  type SettingsPipeModel,
+} from "./settings-ui.ts";
 export {
   NATIVE_DRAG_KIND_MIME,
   NATIVE_DRAG_MIME,

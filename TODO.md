@@ -4,13 +4,14 @@
 
 ## 发布与集成（开放）
 
-- [ ] **M8 发布窗口**：五个发布包（core/dom/i18n/shell-web/shell-codemirror）`bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令。
-- [ ] **打包产物验收**：在独立消费者工程（非 workspace TS 源码别名）验证 `dist` 导入、i18n locales 随包发布、Vite 生产构建与 `shell-codemirror` 动态 import chunk。
+- [ ] **M8 发布窗口**：六个发布包（core/dom/i18n/shell/tui/fresh；DOM shell/CodeMirror 与 TUI ansi/shell 作为子路径）`bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令与 `packages/demo/dist-fresh` 不随发布。
+- [ ] **打包产物验收**：在独立消费者工程（非 workspace TS 源码别名）验证 `dist` 导入、i18n locales 随包发布、Vite 生产构建与 `@niri-layout/dom/codemirror` 动态 import chunk。
 - [ ] **Svelte 消费仓后续**：真实 Svelte 5 集成已验证（见 [`docs/svelte-integration.md`](./docs/svelte-integration.md)），现有 API 足够，无需新增公开 API；如出现第二个消费仓再评估可选的官方适配包，并在真实内容 >500 pane 下补性能实测。
+- [ ] **Fresh 插件后续**：评估多窗口/多缓冲并行会话与独立 handlerPrefix、Fresh 主题 token 自动跟随、插件打包体积优化（当前 IIFE 约 1.14 MB，未启用 minify）与 npm/独立插件分发流程；当前冒烟覆盖真实 `fresh 0.5.13` 命令/渲染/点击输入边界。
 
 ## v0.2 后续候选（未开始 / 按需）
 
-- [ ] **Token / 主题**：`shell-web` 直接消费 core 语义 token（进一步删除 demo local fallback）；demo token 种子化与中性色 hue `none` 清理。
+- [ ] **Token / 主题**：`@niri-layout/dom/shell` 直接消费 core 语义 token（进一步删除 demo local fallback）；demo token 种子化与中性色 hue `none` 清理。
 - [ ] **无限画布/窗口图层后续**：camera zoom 与屏幕/世界坐标换算（当前 pan-only 无 zoom）；窗口图层边界约束/吸附与多窗口平铺布局；图层多选、混合模式与画布内直接拖动 canvas layer 定位（当前 canvas layer 只由新层自动排布/命令定位，窗口层只支持标题条 pointer 拖动与 `e/s/se` 缩放）。
 - [ ] **可访问性深化**：settings 树披露按钮 `aria-controls`；单栏 roving 方向键/type-ahead；主窗口与 PiP 多实例 ARIA 自动化快照；更多键盘 drop 替代路径。
 - [ ] **窗口图层/弹窗后续**：窗口层键盘移动/缩放与更丰富窗口菜单/布局；多显示器命名 workArea UI（宿主能力）；按需接入宿主 `onRequestPopout`；任务栏/分组 tabs/窗口级吸附评估。刷新/导入不保留停靠 origin，窗口/停靠落活动 live 层根；跨轴停靠时 CSS 长度 token 原值当前无法写回（仅数值 crossSize 可还原）。
@@ -25,6 +26,6 @@
 
 - 不做跨源 pop-out、OS 合成器/多显示器系统级窗口管理、多鼠标 multiseat 网页多焦点、图布局算法；内置窗口图层只用 `LayoutDoc.layers` + `Layer.window`，不再提供独立窗口文档/包，也不依赖第三方窗口管理器。窗口/停靠 runtime origin 不跨刷新/导入持久化（停靠落活动 live 层根）。
 - Native popout→主布局 move 的 undo 会恢复 detached carrier 分支，但不自动重建已关闭的 popup 窗口/surface record（隐藏孤儿 carrier 直到 reload/redo）；Pointer 跨窗无共享 drop target，无法检测跨窗 drop 落点（跨窗 drop 定位/复制依赖 Native DnD），但独立弹窗内 pointer 拖出可经 `onDockRequest` 归位主布局（原槽位或 active pane 前方）。
-- 不在 core/dom 中引入 DOM 框架或第三方拖拽/动画/状态库；CodeMirror 仅保留在可选 `shell-codemirror` 包。
+- 不在 core/dom 中引入 DOM 框架或第三方拖拽/动画/状态库；CodeMirror 仅保留在可选 `@niri-layout/dom/codemirror` 子路径。
 - 不提供旧 schema 迁移/兼容别名；`repair()` 仅按当前 schema 容错重建。
 - 不做全量虚拟化：2000 pane 目标 60fps，优先 profile 后再决定。

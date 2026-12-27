@@ -13,13 +13,8 @@ import {
   type PaneTypeDefinition,
   type PaneTypeRegistry,
 } from "@niri-layout/dom";
-import {
-  mountShellPane,
-  type ShellEditorLoader,
-  type ShellHost,
-  type ShellI18n,
-  type ShellStateStore,
-} from "@niri-layout/shell-web";
+import { mountShellPane, type ShellEditorLoader } from "@niri-layout/dom/shell";
+import type { ShellHost, ShellI18n, ShellStateStore } from "@niri-layout/shell";
 import {
   ALL_PANE_KINDS,
   BUILTIN_PANE_KINDS,

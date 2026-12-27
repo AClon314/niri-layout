@@ -21,8 +21,11 @@ import {
   loadLayersPanelFrame,
   layerDisplayName,
   layerThumbnailBlocks,
+  listedDocIndexToVisualIndex,
+  listedVisualIndexToDocIndex,
   moveLayerCommandForVisualTarget,
   moveLayerVisualStep,
+  newLayerInsertionIndex,
   normalizeLayerNameInput,
   opacityCommand,
   opacityCommandValue,
@@ -30,7 +33,9 @@ import {
   parseOpacityPercent,
   parseLayersPanelFrame,
   planDuplicateLayer,
+  planGroupLayers,
   planNewLayer,
+  planUngroupLayer,
   renameCommand,
   resizeLayersPanelFrame,
   resolveSelectedLayerId,
@@ -635,6 +640,44 @@ describe("layers panel window layers and HUD frame helpers", () => {
     expect(maximized.window?.state).toBe("maximized");
   });
 
+  test("row states expose follow (pinned) and draggable (move-linked) states and duplicate preserves follow:false", () => {
+    const base = windowDoc();
+    const pinnedDoc = applyCommand(
+      applyCommand(base, { type: "set-layer-follow", layerId: "win-normal", follow: false }),
+      { type: "set-layer-detached", layerId: "win-max", detached: true },
+    );
+    const states = deriveLayerRowStates(pinnedDoc, "main", [
+      "main",
+      "win-normal",
+      "win-min",
+      "win-max",
+    ]);
+    const main = states.find((state) => state.id === "main")!;
+    const normal = states.find((state) => state.id === "win-normal")!;
+    const minimized = states.find((state) => state.id === "win-min")!;
+    const detachedMax = states.find((state) => state.id === "win-max")!;
+
+    expect(main.follow).toBe(true);
+    expect(main.draggable).toBe(true);
+    expect(normal.follow).toBe(false);
+    expect(normal.draggable).toBe(true);
+    // Minimized and detached/maximized layers cannot be linked as draggable.
+    expect(minimized.follow).toBe(true);
+    expect(minimized.draggable).toBe(false);
+    expect(detachedMax.draggable).toBe(false);
+
+    // Works with a Set of linked layer ids as well.
+    const setStates = deriveLayerRowStates(pinnedDoc, "main", new Set(["win-normal"]));
+    expect(setStates.find((state) => state.id === "main")!.draggable).toBe(false);
+    expect(setStates.find((state) => state.id === "win-normal")!.draggable).toBe(true);
+
+    // Duplicating a pinned layer preserves follow:false; duplicating a following layer omits it.
+    const dupPinned = planDuplicateLayer(pinnedDoc, "win-normal");
+    expect(dupPinned?.command.layer.follow).toBe(false);
+    const dupMain = planDuplicateLayer(pinnedDoc, "main");
+    expect("follow" in dupMain!.command.layer).toBe(false);
+  });
+
   test("planDuplicateLayer deep-copies window fields and strips detached", () => {
     const doc = windowDoc();
     const plan = planDuplicateLayer(doc, "win-min")!;
@@ -725,6 +768,70 @@ describe("layers panel window layers and HUD frame helpers", () => {
   });
 });
 
+describe("layers panel group/ungroup helpers", () => {
+  test("planGroupLayers generates deterministic group-N / stack-N ids and validates against doc", () => {
+    const doc = sampleDoc();
+    expect(planGroupLayers(doc, [])).toBeNull();
+    expect(planGroupLayers(doc, ["missing"])).toBeNull();
+
+    const detachedDoc = applyCommand(doc, {
+      type: "set-layer-detached",
+      layerId: "overlay",
+      detached: true,
+    });
+    expect(planGroupLayers(detachedDoc, ["base", "overlay"])).toBeNull();
+
+    const cmd = planGroupLayers(doc, ["base", "notes"], "  My Folder  ");
+    expect(cmd).toEqual({
+      type: "group-layers",
+      layerIds: ["base", "notes"],
+      groupLayerId: "group-1",
+      stackId: "stack-1",
+      name: "My Folder",
+    });
+    expect(validateCommand(doc, cmd!)).toBeNull();
+
+    const grouped = applyCommand(doc, cmd!);
+    expect(validate(grouped).ok).toBe(true);
+
+    // Second group skips already-used group-1 / stack-1 ids.
+    const cmd2 = planGroupLayers(grouped, ["overlay"]);
+    expect(cmd2).toEqual({
+      type: "group-layers",
+      layerIds: ["overlay"],
+      groupLayerId: "group-2",
+      stackId: "stack-2",
+    });
+
+    // Row states expose isGroup and childCount accurately.
+    const states = deriveLayerRowStates(grouped, "group-1");
+    const groupRow = states.find((row) => row.id === "group-1")!;
+    expect(groupRow.isGroup).toBe(true);
+    expect(groupRow.childCount).toBe(2);
+    expect(groupRow.displayName).toBe("My Folder");
+    const overlayRow = states.find((row) => row.id === "overlay")!;
+    expect(overlayRow.isGroup).toBe(false);
+    expect(overlayRow.childCount).toBe(0);
+  });
+
+  test("planUngroupLayer validates layer groups and rejects non-group layers", () => {
+    const doc = sampleDoc();
+    expect(planUngroupLayer(doc, "base")).toBeNull();
+    expect(planUngroupLayer(doc, "missing")).toBeNull();
+
+    const groupCmd = planGroupLayers(doc, ["base", "notes"])!;
+    const grouped = applyCommand(doc, groupCmd);
+
+    const ungroupCmd = planUngroupLayer(grouped, "group-1");
+    expect(ungroupCmd).toEqual({ type: "ungroup-layers", layerId: "group-1" });
+    expect(validateCommand(grouped, ungroupCmd!)).toBeNull();
+
+    const restored = applyCommand(grouped, ungroupCmd!);
+    expect(validate(restored).ok).toBe(true);
+    expect(restored.layers.map((layer) => layer.id)).toEqual(["overlay", "base", "notes"]);
+  });
+});
+
 describe("layers panel stylesheet", () => {
   test("new panel rules use OKLCH/OKLab tokens and avoid hex/rgb/hsl/srgb literals", () => {
     const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
@@ -744,5 +851,255 @@ describe("layers panel stylesheet", () => {
     // Reduced motion and camera-motion-off disable transitions.
     expect(section).toContain("prefers-reduced-motion");
     expect(section).toContain('data-camera-motion="off"');
+  });
+});
+
+describe("layers panel hidden _ meta layers (Phase 4B-2)", () => {
+  function metaDoc(): LayoutDoc {
+    return createLayout({
+      activeLayerId: "workbench",
+      layers: [
+        {
+          id: "workbench",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [{ kind: "pane", id: "p1", title: "Pane 1" }],
+          },
+        },
+        {
+          id: "overlay",
+          visible: false,
+          root: { kind: "pipe", id: "overlay-root", flowAxis: "x", children: [] },
+        },
+        {
+          id: "toolbar",
+          follow: false,
+          pointerEvents: "none",
+          root: {
+            kind: "pipe",
+            id: "toolbar-root",
+            flowAxis: "x",
+            ungroupable: false,
+            children: [{ kind: "pane", id: "toolbar-pane", closeable: false }],
+          },
+        },
+        {
+          id: "status",
+          follow: false,
+          pointerEvents: "none",
+          root: {
+            kind: "pipe",
+            id: "status-root",
+            flowAxis: "x",
+            ungroupable: false,
+            children: [{ kind: "pane", id: "status-pane", closeable: false }],
+          },
+        },
+        {
+          id: "_layers",
+          visible: false,
+          follow: false,
+          pointerEvents: "none",
+          root: {
+            kind: "pipe",
+            id: "_layers-root",
+            flowAxis: "y",
+            children: [{ kind: "pane", id: "_layers-pane", closeable: false }],
+          },
+        },
+        {
+          id: "_settings",
+          visible: false,
+          follow: false,
+          pointerEvents: "none",
+          root: {
+            kind: "pipe",
+            id: "_settings",
+            flowAxis: "y",
+            children: [{ kind: "pane", id: "_settings:tabs", closeable: false }],
+          },
+        },
+      ],
+    });
+  }
+
+  test("visualLayers and listed index maps skip _-prefixed hidden layers when showHidden is false", () => {
+    const doc = metaDoc();
+    expect(visualLayers(doc).map((layer) => layer.id)).toEqual([
+      "_settings",
+      "_layers",
+      "status",
+      "toolbar",
+      "overlay",
+      "workbench",
+    ]);
+    expect(visualLayers(doc, false).map((layer) => layer.id)).toEqual([
+      "status",
+      "toolbar",
+      "overlay",
+      "workbench",
+    ]);
+    // Displayed visual index -> actual doc.layers index (0=workbench ... 5=_settings).
+    expect(listedVisualIndexToDocIndex(doc, 0, false)).toBe(3); // status
+    expect(listedVisualIndexToDocIndex(doc, 1, false)).toBe(2); // toolbar
+    expect(listedVisualIndexToDocIndex(doc, 2, false)).toBe(1); // overlay
+    expect(listedVisualIndexToDocIndex(doc, 3, false)).toBe(0); // workbench
+    expect(listedVisualIndexToDocIndex(doc, 99, false)).toBe(0);
+    expect(listedDocIndexToVisualIndex(doc, 3, false)).toBe(0);
+    expect(listedDocIndexToVisualIndex(doc, 0, false)).toBe(3);
+    // Hidden layers map to -1 when filtered out.
+    expect(listedDocIndexToVisualIndex(doc, 4, false)).toBe(-1);
+    expect(listedDocIndexToVisualIndex(doc, 5, false)).toBe(-1);
+    expect(listedDocIndexToVisualIndex(doc, 4, true)).toBe(1);
+    expect(listedDocIndexToVisualIndex(doc, 5, true)).toBe(0);
+  });
+
+  test("new layers insert above non-hidden layers and before trailing hidden _ layers", () => {
+    const doc = metaDoc();
+    expect(newLayerInsertionIndex(doc)).toBe(4);
+    expect(newLayerInsertionIndex(sampleDoc())).toBe(3);
+    const plan = planNewLayer(doc);
+    expect(plan.command.index).toBe(4);
+    const withNew = applyCommand(doc, plan.command);
+    expect(withNew.layers.map((layer) => layer.id)).toEqual([
+      "workbench",
+      "overlay",
+      "toolbar",
+      "status",
+      plan.layerId,
+      "_layers",
+      "_settings",
+    ]);
+    expect(validate(withNew).ok).toBe(true);
+  });
+
+  test("deriveLayerRowStates, selection fallback and row flags respect showHidden", () => {
+    const doc = metaDoc();
+    const hiddenStates = deriveLayerRowStates(doc, "_layers", [], true);
+    expect(hiddenStates.map((state) => [state.id, state.visualIndex, state.docIndex, state.hiddenId])).toEqual([
+      ["_settings", 0, 5, true],
+      ["_layers", 1, 4, true],
+      ["status", 2, 3, false],
+      ["toolbar", 3, 2, false],
+      ["overlay", 4, 1, false],
+      ["workbench", 5, 0, false],
+    ]);
+
+    const listedStates = deriveLayerRowStates(doc, "_layers", [], false);
+    expect(listedStates.map((state) => [state.id, state.visualIndex, state.docIndex, state.hiddenId])).toEqual([
+      ["status", 0, 3, false],
+      ["toolbar", 1, 2, false],
+      ["overlay", 2, 1, false],
+      ["workbench", 3, 0, false],
+    ]);
+
+    // Hidden selection falls back to active, then nearest listed visual index.
+    expect(resolveSelectedLayerId(doc, "_layers", null, true)).toBe("_layers");
+    expect(resolveSelectedLayerId(doc, "_layers", null, false)).toBe("workbench");
+    const broken = { ...doc, activeLayerId: "_layers" } as LayoutDoc;
+    expect(resolveSelectedLayerId(broken, "_layers", 0, false)).toBe("status");
+    expect(resolveSelectedLayerId(broken, "_layers", 2, false)).toBe("overlay");
+  });
+
+  test("move-layer visual target mapping preserves trailing hidden layers without skipping indices", () => {
+    const doc = metaDoc();
+    // Visible visual order [status, toolbar, overlay, workbench].
+    // Move status (top visible) one step down -> swap with toolbar.
+    const down = moveLayerVisualStep(doc, "status", 1, false);
+    expect(down).toEqual({ type: "move-layer", layerId: "status", index: 2 });
+    const movedDown = applyCommand(doc, down!);
+    expect(movedDown.layers.map((layer) => layer.id)).toEqual([
+      "workbench",
+      "overlay",
+      "status",
+      "toolbar",
+      "_layers",
+      "_settings",
+    ]);
+    expect(visualLayers(movedDown, false).map((layer) => layer.id)).toEqual([
+      "toolbar",
+      "status",
+      "overlay",
+      "workbench",
+    ]);
+
+    // Move workbench (bottom visible) to top visible -> placed before trailing hidden layers.
+    const upTop = moveLayerCommandForVisualTarget(doc, "workbench", 0, false);
+    expect(upTop).toEqual({ type: "move-layer", layerId: "workbench", index: 3 });
+    const movedTop = applyCommand(doc, upTop!);
+    expect(movedTop.layers.map((layer) => layer.id)).toEqual([
+      "overlay",
+      "toolbar",
+      "status",
+      "workbench",
+      "_layers",
+      "_settings",
+    ]);
+    expect(validate(movedTop).ok).toBe(true);
+
+    // Moving to visual bottom lands below all visible layers.
+    const toBottom = moveLayerCommandForVisualTarget(doc, "status", 3, false);
+    expect(toBottom).toEqual({ type: "move-layer", layerId: "status", index: 0 });
+    expect(applyCommand(doc, toBottom!).layers.map((layer) => layer.id)).toEqual([
+      "status",
+      "workbench",
+      "overlay",
+      "toolbar",
+      "_layers",
+      "_settings",
+    ]);
+
+    // Hidden rows remain in their relative position when showHidden is true.
+    expect(moveLayerVisualStep(doc, "_settings", 1, true)).toEqual({
+      type: "move-layer",
+      layerId: "_settings",
+      index: 4,
+    });
+    // Boundary and hidden-as-filtered no-ops.
+    expect(moveLayerVisualStep(doc, "status", -1, false)).toBeNull();
+    expect(moveLayerVisualStep(doc, "workbench", 1, false)).toBeNull();
+    expect(moveLayerVisualStep(doc, "_layers", -1, false)).toBeNull();
+  });
+
+  test("childCount ignores hidden stack items when showHidden is false and includes them when true", () => {
+    const grouped = createLayout({
+      layers: [
+        {
+          id: "workbench",
+          root: {
+            kind: "stack",
+            id: "stack",
+            activeItemId: "child-a",
+            items: [
+              {
+                id: "child-a",
+                node: {
+                  kind: "pipe",
+                  id: "pipe-a",
+                  flowAxis: "x",
+                  children: [{ kind: "pane", id: "p-a" }],
+                },
+              },
+              {
+                id: "_child-b",
+                node: {
+                  kind: "pipe",
+                  id: "pipe-b",
+                  flowAxis: "x",
+                  children: [{ kind: "pane", id: "p-b" }],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const listed = deriveLayerRowStates(grouped, "workbench", [], false)[0]!;
+    expect(listed.isGroup).toBe(true);
+    expect(listed.childCount).toBe(1);
+    const all = deriveLayerRowStates(grouped, "workbench", [], true)[0]!;
+    expect(all.childCount).toBe(2);
   });
 });

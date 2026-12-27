@@ -14,6 +14,7 @@ import {
   collectSubtreeIds,
   firstPaneInNodes,
   getPipe,
+  type LayerId,
   type LayoutDoc,
   type LayoutNode,
   type NodeId,
@@ -28,7 +29,10 @@ import {
   PIPE_STRUCTURAL_FIELDS,
   clonePaneRecord,
   clonePipeRecord,
+  cloneStackRecord,
   fieldValidationError,
+  sanitizeStackRecord,
+  validateStackNodeRecord,
 } from "./schema.ts";
 import type { LayoutCommand } from "./commands.ts";
 
@@ -44,7 +48,7 @@ export interface BranchPayload {
   format: typeof BRANCH_FORMAT;
   version: typeof BRANCH_VERSION;
   layoutVersion: typeof LAYOUT_VERSION;
-  rootKind: "pane" | "pipe";
+  rootKind: LayoutNode["kind"];
   rootId: NodeId;
   nodes: Record<NodeId, LayoutNode>;
 }
@@ -65,7 +69,7 @@ export type BranchParseResult = BranchPayloadResult;
 export type BranchValidationResult = BranchPayloadResult;
 
 export type BranchNodesValidationResult =
-  | { ok: true; rootKind: "pane" | "pipe"; nodes: Record<NodeId, LayoutNode> }
+  | { ok: true; rootKind: LayoutNode["kind"]; nodes: Record<NodeId, LayoutNode> }
   | { ok: false; error: string };
 
 export interface BranchRemapResult {
@@ -171,7 +175,12 @@ export function serializeBranch(doc: LayoutDoc, nodeId: NodeId): BranchPayload |
   for (const id of ids) {
     const node = doc.nodes[id];
     if (!node) continue;
-    nodes[id] = node.kind === "pipe" ? clonePipeRecord(node) : clonePaneRecord(node);
+    nodes[id] =
+      node.kind === "pipe"
+        ? clonePipeRecord(node)
+        : node.kind === "stack"
+          ? cloneStackRecord(node)
+          : clonePaneRecord(node);
   }
   return {
     format: BRANCH_FORMAT,
@@ -229,8 +238,21 @@ export function validateBranchNodes(
         }
       }
       const kind = raw.kind;
-      if (kind !== "pane" && kind !== "pipe") {
-        return fail(`${path}.kind: expected pipe | pane`);
+      if (kind !== "pane" && kind !== "pipe" && kind !== "stack") {
+        return fail(`${path}.kind: expected pipe | pane | stack`);
+      }
+      if (typeof raw.id !== "string" || raw.id !== key) {
+        return fail(`${path}.id: expected "${key}"`);
+      }
+      if (kind === "stack") {
+        const stackErrors: string[] = [];
+        validateStackNodeRecord(raw, path, stackErrors, {
+          nodes: rawNodes,
+          strictJson: true,
+        });
+        if (stackErrors.length > 0) return fail(stackErrors[0]!);
+        cleanNodes[key] = sanitizeStackRecord(raw, key);
+        continue;
       }
       const allowedKeys = kind === "pane" ? PANE_KEYS : PIPE_KEYS;
       for (const fieldKey of Object.keys(raw)) {
@@ -240,9 +262,6 @@ export function validateBranchNodes(
         }
         return fail(`${path}.${fieldKey}: unknown field`);
       }
-      if (typeof raw.id !== "string" || raw.id !== key) {
-        return fail(`${path}.id: expected "${key}"`);
-      }
       if (kind === "pane") {
         const clean: Record<string, unknown> = { kind: "pane", id: key };
         for (const field of PANE_FIELDS) {
@@ -251,9 +270,30 @@ export function validateBranchNodes(
           if (value === undefined) {
             return fail(`${path}.${field.key}: expected a JSON value`);
           }
+          if (field.kind === "stackId") {
+            if (typeof value !== "string" || value.length === 0) {
+              return fail(`${path}.stackId: expected a non-empty stack node id`);
+            }
+            if (DANGEROUS_KEYS.has(value)) {
+              return fail(`${path}.stackId: forbidden key ${value}`);
+            }
+            if (!hasOwn(rawNodes, value)) {
+              return fail(`${path}.stackId: unknown stack node ${value}`);
+            }
+            const target = rawNodes[value];
+            if (!isPlainRecord(target) || target.kind !== "stack") {
+              return fail(`${path}.stackId: node ${value} must be a stack`);
+            }
+            clean.stackId = value;
+            continue;
+          }
           const reason = fieldValidationError(field, value);
           if (reason) return fail(`${path}.${field.key}: ${reason}`);
-          clean[field.key] = value;
+          if (field.kind === "closeable") {
+            if (value === false) clean[field.key] = false;
+          } else {
+            clean[field.key] = value;
+          }
         }
         cleanNodes[key] = clean as unknown as Pane;
         continue;
@@ -318,7 +358,11 @@ export function validateBranchNodes(
         }
         const reason = fieldValidationError(field, value);
         if (reason) return fail(`${path}.${field.key}: ${reason}`);
-        clean[field.key] = value;
+        if (field.kind === "ungroupable") {
+          if (value === false) clean[field.key] = false;
+        } else {
+          clean[field.key] = value;
+        }
       }
       cleanNodes[key] = clean as unknown as Pipe;
     }
@@ -327,16 +371,28 @@ export function validateBranchNodes(
     if (!rootNode) return fail(`rootId: unknown node ${rootId}`);
 
     const parents = new Map<NodeId, NodeId>();
+    const claimChild = (parentId: NodeId, childId: NodeId): string | null => {
+      const existing = parents.get(childId);
+      if (existing !== undefined) {
+        return `nodes.${childId}: multiple parents ${existing} and ${parentId} (cycle or duplicate reference)`;
+      }
+      parents.set(childId, parentId);
+      return null;
+    };
     for (const [id, node] of Object.entries(cleanNodes)) {
-      if (node.kind !== "pipe") continue;
-      for (const childId of node.children) {
-        const existing = parents.get(childId);
-        if (existing !== undefined) {
-          return fail(
-            `nodes.${childId}: multiple parents ${existing} and ${id} (cycle or duplicate reference)`,
-          );
+      if (node.kind === "pipe") {
+        for (const childId of node.children) {
+          const err = claimChild(id, childId);
+          if (err) return fail(err);
         }
-        parents.set(childId, id);
+      } else if (node.kind === "stack") {
+        for (const item of node.items) {
+          const err = claimChild(id, item.nodeId);
+          if (err) return fail(err);
+        }
+      } else if (node.kind === "pane" && node.stackId) {
+        const err = claimChild(id, node.stackId);
+        if (err) return fail(err);
       }
     }
     if (parents.has(rootId)) {
@@ -362,6 +418,13 @@ export function validateBranchNodes(
           const childId = node.children[index]!;
           stack.push({ id: childId, depth: depth + 1 });
         }
+      } else if (node.kind === "stack") {
+        for (let index = node.items.length - 1; index >= 0; index -= 1) {
+          const childId = node.items[index]!.nodeId;
+          stack.push({ id: childId, depth: depth + 1 });
+        }
+      } else if (node.kind === "pane" && node.stackId) {
+        stack.push({ id: node.stackId, depth: depth + 1 });
       }
     }
     if (visited.size !== Object.keys(cleanNodes).length) {
@@ -402,8 +465,8 @@ export function validateBranchPayload(
     if (raw.layoutVersion !== LAYOUT_VERSION) {
       return fail(`layoutVersion: expected ${LAYOUT_VERSION}`);
     }
-    if (raw.rootKind !== "pane" && raw.rootKind !== "pipe") {
-      return fail('rootKind: expected "pane" | "pipe"');
+    if (raw.rootKind !== "pane" && raw.rootKind !== "pipe" && raw.rootKind !== "stack") {
+      return fail('rootKind: expected "pane" | "pipe" | "stack"');
     }
     if (typeof raw.rootId !== "string" || raw.rootId.length === 0) {
       return fail("rootId: expected a non-empty string");
@@ -465,12 +528,20 @@ export function remapBranchIds(
   options: BranchRemapOptions = {},
 ): BranchRemapResult {
   const used = new Set<NodeId>(Object.keys(doc.nodes));
+  for (const layer of doc.layers) used.add(layer.id);
   if (options.reservedIds) {
     for (const id of options.reservedIds) used.add(id);
   }
-  const counters = { pane: 0, pipe: 0 };
-  const allocate = (kind: "pane" | "pipe"): NodeId => {
-    const prefix = kind === "pane" ? "import-pane-" : "import-pipe-";
+  const counters = { pane: 0, pipe: 0, stack: 0, item: 0 };
+  const allocate = (kind: "pane" | "pipe" | "stack" | "item"): NodeId => {
+    const prefix =
+      kind === "pane"
+        ? "import-pane-"
+        : kind === "pipe"
+          ? "import-pipe-"
+          : kind === "stack"
+            ? "import-stack-"
+            : "import-item-";
     let next = counters[kind];
     let candidate = "";
     do {
@@ -494,6 +565,10 @@ export function remapBranchIds(
     order.push(id);
     if (node.kind === "pipe") {
       for (const childId of node.children) visit(childId);
+    } else if (node.kind === "stack") {
+      for (const item of node.items) visit(item.nodeId);
+    } else if (node.kind === "pane" && node.stackId) {
+      visit(node.stackId);
     }
   };
   visit(payload.rootId);
@@ -510,9 +585,33 @@ export function remapBranchIds(
         .map((childId) => idMap.get(childId))
         .filter((childId): childId is NodeId => childId !== undefined);
       nodes[newId] = clone;
+    } else if (node.kind === "stack") {
+      const clone = cloneStackRecord(node);
+      clone.id = newId;
+      const itemIdMap = new Map<LayerId, LayerId>();
+      clone.items = clone.items
+        .map((item) => {
+          const mappedNodeId = idMap.get(item.nodeId);
+          if (!mappedNodeId) return null;
+          const mappedItemId = allocate("item");
+          itemIdMap.set(item.id, mappedItemId);
+          return { ...item, id: mappedItemId, nodeId: mappedNodeId };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+      if (typeof clone.activeItemId === "string") {
+        const mappedActive = itemIdMap.get(clone.activeItemId);
+        if (mappedActive) clone.activeItemId = mappedActive;
+        else delete clone.activeItemId;
+      }
+      nodes[newId] = clone;
     } else {
       const clone = clonePaneRecord(node);
       clone.id = newId;
+      if (clone.stackId !== undefined) {
+        const mappedStackId = idMap.get(clone.stackId);
+        if (mappedStackId) clone.stackId = mappedStackId;
+        else delete clone.stackId;
+      }
       nodes[newId] = clone;
     }
   }

@@ -53,7 +53,7 @@ export interface StripChipContext {
   childId: NodeId;
   title: string;
   active: boolean;
-  kind: "pipe" | "pane";
+  kind: LayoutNode["kind"];
   node: LayoutNode;
   /** Library-owned outer chip button. */
   chip: HTMLElement;
@@ -230,6 +230,11 @@ export interface MountHooks {
 /** Host lifecycle/notification callbacks emitted by the renderer. */
 export interface MountCallbacks {
   onCommand?: (command: LayoutCommand) => void;
+  /**
+   * Optional atomic batch callback used when a single gesture commits multiple
+   * commands (e.g. linked move-elements). Falls back to `onCommand` per item.
+   */
+  onCommands?: (commands: readonly LayoutCommand[]) => void;
   onFocus?: (paneId: PaneId | null, layerId: LayerId) => void;
   /** Called for every activation (pointer, strip, wheel, keyboard, settings, API, …). */
   onActivate?: (event: ActivationEvent) => void;

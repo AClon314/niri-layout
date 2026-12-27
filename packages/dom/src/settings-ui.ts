@@ -1,16 +1,24 @@
 import type {
   GapValue,
+  LayoutCommand,
   LayoutDoc,
   LayoutGeometry,
   NodeId,
+  Pane,
   Pipe,
 } from "@niri-layout/core";
 import {
+  createPane,
+  createPipe,
   isAncestor,
+  isHiddenId,
   layerOfNode,
   nodeDisplayTitle,
   resolveMaxLengthPx,
+  resolvePaneCloseable,
   resolvePipeTraits,
+  resolvePipeUngroupable,
+  validateCommand,
 } from "@niri-layout/core";
 import { el, px, stripAxis } from "./dom.ts";
 import type { LayoutI18n } from "./i18n.ts";
@@ -22,6 +30,46 @@ export type SettingsFlow = "scroll" | "tabs";
 
 /** Default fixed reading width of the centered inner settings pipe. */
 export const DEFAULT_SETTINGS_WIDTH = 720;
+
+/** Canonical hidden ID for the self-hosted settings pipe (`ungroupable: false`). */
+export const SETTINGS_PIPE_ID: NodeId = "_settings";
+export const SETTINGS_PANE_PREFIX = "_settings:";
+
+export interface SettingsPipeModel {
+  pipe: Pipe;
+  panes: Pane[];
+}
+
+/**
+ * Build the canonical protected core model for the settings pipe:
+ * - `id: "_settings"`, `flowAxis: "y"`, `ungroupable: false`
+ * - one `closeable: false` pane per settings tab (`_settings:<tabId>`)
+ */
+export function buildSettingsPipeModel(options: {
+  tabs: ReadonlyArray<SettingsTabSnapshot>;
+  label: string;
+  flow: SettingsFlow;
+  stripPosition: "bottom" | "top" | "left" | "right";
+}): SettingsPipeModel {
+  const panes = options.tabs.map((tab) =>
+    createPane({
+      id: `${SETTINGS_PANE_PREFIX}${tab.id}`,
+      title: tab.label,
+      paneType: `settings:${tab.id}`,
+      closeable: false,
+    }),
+  );
+  const pipe = createPipe({
+    id: SETTINGS_PIPE_ID,
+    flowAxis: "y",
+    label: options.label,
+    flow: options.flow,
+    stripPosition: options.stripPosition,
+    ungroupable: false,
+    children: panes.map((pane) => pane.id),
+  });
+  return { pipe, panes };
+}
 
 export interface SettingsTabSnapshot {
   id: string;
@@ -52,6 +100,8 @@ export interface SettingsRenderKey {
   newPaneType: string;
   inputPriority: string;
   singleTabsBar: boolean;
+  showHidden: boolean;
+  ungroupable: boolean;
   tree: Array<{
     id: string;
     kind: string;
@@ -59,6 +109,9 @@ export interface SettingsRenderKey {
     depth: number;
     collapsed: boolean;
     activePath: boolean;
+    hiddenPrefix: boolean;
+    closeable: boolean;
+    ungroupable: boolean;
   }>;
   treeCollapsed: string[];
   fieldsState: string[];
@@ -91,7 +144,9 @@ export function sameSettingsRenderKey(
     a.minLength !== b.minLength ||
     a.newPaneType !== b.newPaneType ||
     a.inputPriority !== b.inputPriority ||
-    a.singleTabsBar !== b.singleTabsBar
+    a.singleTabsBar !== b.singleTabsBar ||
+    a.showHidden !== b.showHidden ||
+    a.ungroupable !== b.ungroupable
   ) {
     return false;
   }
@@ -105,7 +160,10 @@ export function sameSettingsRenderKey(
         row.title !== other.title ||
         row.depth !== other.depth ||
         row.collapsed !== other.collapsed ||
-        row.activePath !== other.activePath
+        row.activePath !== other.activePath ||
+        row.hiddenPrefix !== other.hiddenPrefix ||
+        row.closeable !== other.closeable ||
+        row.ungroupable !== other.ungroupable
       );
     }) ||
     a.treeCollapsed.length !== b.treeCollapsed.length ||
@@ -145,15 +203,44 @@ export function sameSettingsRenderKey(
   );
 }
 
-export function descendantIdsOf(doc: LayoutDoc, pipeId: NodeId): NodeId[] {
+function isNodeRemovable(doc: LayoutDoc, nodeId: NodeId): boolean {
+  const node = doc.nodes[nodeId];
+  if (!node) return false;
+  if (node.kind === "pane" && !resolvePaneCloseable(node)) return false;
+  const cmd: LayoutCommand =
+    node.kind === "pane"
+      ? { type: "remove-pane", paneId: nodeId }
+      : node.kind === "stack"
+        ? { type: "remove-stack", stackId: nodeId }
+        : { type: "remove-pipe", pipeId: nodeId };
+  return validateCommand(doc, cmd) === null;
+}
+
+export function descendantIdsOf(
+  doc: LayoutDoc,
+  pipeId: NodeId,
+  showHidden = false,
+): NodeId[] {
   const out: NodeId[] = [];
   const collect = (id: NodeId): void => {
     const node = doc.nodes[id];
-    if (!node || node.kind !== "pipe") return;
-    for (const childId of node.children) {
-      if (!doc.nodes[childId]) continue;
-      out.push(childId);
-      collect(childId);
+    if (!node) return;
+    if (node.kind === "pipe") {
+      for (const childId of node.children) {
+        if (!doc.nodes[childId]) continue;
+        if (!showHidden && isHiddenId(childId)) continue;
+        out.push(childId);
+        collect(childId);
+      }
+      return;
+    }
+    if (node.kind === "stack") {
+      for (const item of node.items) {
+        if (!doc.nodes[item.nodeId]) continue;
+        if (!showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId))) continue;
+        out.push(item.nodeId);
+        collect(item.nodeId);
+      }
     }
   };
   collect(pipeId);
@@ -162,12 +249,24 @@ export function descendantIdsOf(doc: LayoutDoc, pipeId: NodeId): NodeId[] {
 
 export interface SettingsTreeRow {
   id: NodeId;
-  kind: "pane" | "pipe";
+  kind: "pane" | "pipe" | "stack";
   title: string;
   depth: number;
   collapsed: boolean;
   activePath: boolean;
   childCount: number;
+  hiddenPrefix: boolean;
+  closeable: boolean;
+  ungroupable: boolean;
+  synthetic?: boolean;
+  settingsTabId?: string;
+}
+
+export interface CollectSettingsTreeOptions {
+  showHidden?: boolean;
+  settingsTabs?: ReadonlyArray<SettingsTabSnapshot>;
+  settingsTitle?: string;
+  activeSettingsTab?: string;
 }
 
 export function collectSettingsTree(
@@ -175,32 +274,122 @@ export function collectSettingsTree(
   pipeId: NodeId,
   activePane: NodeId | null,
   isCollapsed: (id: NodeId) => boolean,
+  options: CollectSettingsTreeOptions = {},
 ): { descendantIds: NodeId[]; rows: SettingsTreeRow[] } {
-  const descendantIds = descendantIdsOf(doc, pipeId);
+  const showHidden = options.showHidden === true;
+  const descendantIds = descendantIdsOf(doc, pipeId, showHidden).filter((id) =>
+    isNodeRemovable(doc, id),
+  );
   const rows: SettingsTreeRow[] = [];
   const walkTree = (parentId: NodeId, depth: number): void => {
     const parent = doc.nodes[parentId];
-    if (!parent || parent.kind !== "pipe") return;
-    for (const childId of parent.children) {
-      const child = doc.nodes[childId];
-      if (!child) continue;
-      const collapsed = child.kind === "pipe" && isCollapsed(childId);
-      const activePath =
-        activePane !== null &&
-        (childId === activePane || isAncestor(doc, childId, activePane));
-      rows.push({
-        id: childId,
-        kind: child.kind,
-        title: nodeDisplayTitle(doc, childId),
-        depth,
-        collapsed,
-        activePath,
-        childCount: child.kind === "pipe" ? child.children.length : 0,
-      });
-      if (child.kind === "pipe" && !collapsed) walkTree(childId, depth + 1);
+    if (!parent) return;
+    if (parent.kind === "pipe") {
+      for (const childId of parent.children) {
+        const child = doc.nodes[childId];
+        if (!child) continue;
+        if (!showHidden && isHiddenId(childId)) continue;
+        const expandable = child.kind === "pipe" || child.kind === "stack";
+        const collapsed = expandable && isCollapsed(childId);
+        const activePath =
+          activePane !== null &&
+          (childId === activePane || isAncestor(doc, childId, activePane));
+        const childCount =
+          child.kind === "pipe"
+            ? child.children.filter((id) => showHidden || !isHiddenId(id)).length
+            : child.kind === "stack"
+              ? child.items.filter(
+                  (item) => showHidden || (!isHiddenId(item.id) && !isHiddenId(item.nodeId)),
+                ).length
+              : 0;
+        rows.push({
+          id: childId,
+          kind: child.kind,
+          title: nodeDisplayTitle(doc, childId),
+          depth,
+          collapsed,
+          activePath,
+          childCount,
+          hiddenPrefix: isHiddenId(childId),
+          closeable: isNodeRemovable(doc, childId),
+          ungroupable: child.kind === "pipe" ? resolvePipeUngroupable(child) : true,
+        });
+        if (expandable && !collapsed) walkTree(childId, depth + 1);
+      }
+      return;
+    }
+    if (parent.kind === "stack") {
+      for (const item of parent.items) {
+        const child = doc.nodes[item.nodeId];
+        if (!child) continue;
+        if (!showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId))) continue;
+        const expandable = child.kind === "pipe" || child.kind === "stack";
+        const collapsed = expandable && isCollapsed(item.nodeId);
+        const activePath =
+          activePane !== null &&
+          (item.nodeId === activePane || isAncestor(doc, item.nodeId, activePane));
+        const childCount =
+          child.kind === "pipe"
+            ? child.children.filter((id) => showHidden || !isHiddenId(id)).length
+            : child.kind === "stack"
+              ? child.items.filter(
+                  (entry) => showHidden || (!isHiddenId(entry.id) && !isHiddenId(entry.nodeId)),
+                ).length
+              : 0;
+        rows.push({
+          id: item.nodeId,
+          kind: child.kind,
+          title: item.name ?? nodeDisplayTitle(doc, item.nodeId),
+          depth,
+          collapsed,
+          activePath,
+          childCount,
+          hiddenPrefix: isHiddenId(item.id) || isHiddenId(item.nodeId),
+          closeable: isNodeRemovable(doc, item.nodeId),
+          ungroupable: child.kind === "pipe" ? resolvePipeUngroupable(child) : true,
+        });
+        if (expandable && !collapsed) walkTree(item.nodeId, depth + 1);
+      }
     }
   };
   walkTree(pipeId, 0);
+
+  // When "Show hidden (_)" is enabled, surface the self-hosted `_settings` pipe
+  // (`ungroupable: false`) and its `closeable: false` tab panes in the tree.
+  if (showHidden && options.settingsTabs && options.settingsTabs.length > 0) {
+    const collapsed = isCollapsed(SETTINGS_PIPE_ID);
+    rows.push({
+      id: SETTINGS_PIPE_ID,
+      kind: "pipe",
+      title: options.settingsTitle ?? SETTINGS_PIPE_ID,
+      depth: 0,
+      collapsed,
+      activePath: true,
+      childCount: options.settingsTabs.length,
+      hiddenPrefix: true,
+      closeable: false,
+      ungroupable: false,
+      synthetic: true,
+    });
+    if (!collapsed) {
+      for (const tab of options.settingsTabs) {
+        rows.push({
+          id: `${SETTINGS_PANE_PREFIX}${tab.id}`,
+          kind: "pane",
+          title: tab.label,
+          depth: 1,
+          collapsed: false,
+          activePath: options.activeSettingsTab === tab.id,
+          childCount: 0,
+          hiddenPrefix: true,
+          closeable: false,
+          ungroupable: true,
+          synthetic: true,
+          settingsTabId: tab.id,
+        });
+      }
+    }
+  }
   return { descendantIds, rows };
 }
 
@@ -608,10 +797,12 @@ export function createSettingsShell(options: SettingsShellOptions): SettingsShel
   const embedTrack = el("div", { className: "nl-pipe-track nl-settings-stage" });
   const innerWrap = el("div", { className: "nl-settings-inner-wrap" });
   const inner = el("div", {
-    className: "nl-pipe nl-pipe-settings-pipe",
+    className: "nl-pipe nl-pipe-settings-pipe is-non-ungroupable",
     attrs: {
       role: "group",
       "data-nl-part": "settings-pipe",
+      "data-node-id": SETTINGS_PIPE_ID,
+      "data-ungroupable": "false",
       "data-flow": "y",
       "data-flow-mode": flow,
       "data-strip-position": stripPosition,
@@ -633,7 +824,7 @@ export function createSettingsShell(options: SettingsShellOptions): SettingsShel
     const panelDomId = domId("settings-panel", `${pipeId}::${tab.id}`);
     const pane = el("div", {
       className:
-        "nl-pane nl-settings-pane" +
+        "nl-pane nl-settings-pane is-non-closeable" +
         (selected ? " is-settings-focus" : "") +
         (hidden ? " is-tab-hidden" : ""),
       attrs: {
@@ -642,6 +833,7 @@ export function createSettingsShell(options: SettingsShellOptions): SettingsShel
           ? { role: "tabpanel", "aria-labelledby": tabDomId }
           : { role: "region", "aria-label": tab.label }),
         "data-settings-panel": tab.id,
+        "data-closeable": "false",
         "data-protected": "true",
         "aria-hidden": hidden ? "true" : "false",
       },
@@ -665,8 +857,8 @@ export function createSettingsShell(options: SettingsShellOptions): SettingsShel
         "aria-orientation": "horizontal",
         tabindex: "0",
         "data-settings-splitter": tab.id,
-        title: t("dom.splitter.tooltip.extend"),
-        "aria-label": t("dom.splitter.tooltip.extend"),
+        title: t("dom.splitter.tooltip.push"),
+        "aria-label": t("dom.splitter.tooltip.push"),
       },
     });
     embedTrackInner.append(pane, splitter);
@@ -885,7 +1077,7 @@ export function renderSettingsTabsSection(
   const dissolve = settingsButton("dissolve", t("dom.settings.actions.dissolve.label"), {
     title: t("dom.settings.actions.dissolve.title"),
   });
-  dissolve.disabled = rootPipe;
+  dissolve.disabled = rootPipe || !resolvePipeUngroupable(pipe);
   actions.append(fullNiri, webFill, screen, expand, center, centerFollow, dissolve);
   const hostCleanup = renderHostActions?.(pipe, actions, { pipeId, root: rootPipe });
   slot.appendChild(actions);
@@ -910,16 +1102,21 @@ export function renderSettingsTabsSection(
         "nl-pipe-settings-row nl-pipe-settings-tree-row" +
         (treeRow.activePath ? " is-active-path" : "") +
         (childId === activeChild ? " is-active" : "") +
-        (treeRow.kind === "pipe" ? " is-pipe" : ""),
+        (treeRow.kind === "pipe" ? " is-pipe" : "") +
+        (treeRow.kind === "stack" ? " is-stack" : "") +
+        (treeRow.hiddenPrefix ? " is-hidden-prefix" : "") +
+        (!treeRow.closeable || !treeRow.ungroupable ? " is-protected" : ""),
       attrs: {
         role: "listitem",
         "data-child-id": childId,
         "data-child-kind": treeRow.kind,
         "data-child-depth": String(treeRow.depth),
+        ...(treeRow.hiddenPrefix ? { "data-hidden-prefix": "true" } : {}),
+        ...(treeRow.synthetic ? { "data-settings-synthetic": "true" } : {}),
       },
     });
     row.style.setProperty("--_nl-settings-tree-depth", String(treeRow.depth));
-    if (treeRow.kind === "pipe" && treeRow.childCount > 0) {
+    if ((treeRow.kind === "pipe" || treeRow.kind === "stack") && treeRow.childCount > 0) {
       row.appendChild(
         el("button", {
           className: "nl-pipe-settings-tree-toggle",
@@ -953,13 +1150,16 @@ export function renderSettingsTabsSection(
         "aria-label": t("dom.settings.rows.selectAria", { title }),
       },
     }) as HTMLInputElement;
-    check.checked = state.selection.has(childId);
+    check.checked = !treeRow.synthetic && treeRow.closeable && state.selection.has(childId);
+    check.disabled = Boolean(treeRow.synthetic) || !treeRow.closeable;
     const badge = el("span", {
       className: "nl-pipe-settings-badge",
       text: t(
         treeRow.kind === "pane"
           ? "dom.settings.rows.badgePane"
-          : "dom.settings.rows.badgeGroup",
+          : treeRow.kind === "stack"
+            ? "dom.settings.rows.badgeStack"
+            : "dom.settings.rows.badgeGroup",
       ),
     });
     const name = el("span", {
@@ -968,7 +1168,23 @@ export function renderSettingsTabsSection(
       attrs: { title },
     });
     row.append(check, badge, name);
-    if (treeRow.kind === "pipe") {
+    if (treeRow.hiddenPrefix) {
+      row.appendChild(
+        el("span", {
+          className: "nl-pipe-settings-badge is-hidden-prefix",
+          text: t("dom.settings.rows.badgeHidden"),
+        }),
+      );
+    }
+    if (!treeRow.closeable || !treeRow.ungroupable) {
+      row.appendChild(
+        el("span", {
+          className: "nl-pipe-settings-badge is-protected",
+          text: t("dom.settings.rows.badgeProtected"),
+        }),
+      );
+    }
+    if (treeRow.kind === "pipe" && !treeRow.synthetic) {
       const openPipe = el("button", {
         className: "nl-pipe-settings-open-pipe",
         text: "⚙",
@@ -986,10 +1202,13 @@ export function renderSettingsTabsSection(
       text: t("dom.settings.rows.open"),
       attrs: {
         type: "button",
-        "data-settings-focus": childId,
+        ...(treeRow.settingsTabId
+          ? { "data-settings-embed-tab": treeRow.settingsTabId }
+          : { "data-settings-focus": childId }),
         "aria-label": t("dom.settings.rows.openAria", { title }),
       },
     });
+    if (treeRow.synthetic && !treeRow.settingsTabId) focus.disabled = true;
     const close = el("button", {
       className: "nl-pipe-settings-close",
       text: t("dom.settings.rows.closeGlyph"),
@@ -1000,6 +1219,7 @@ export function renderSettingsTabsSection(
         title: t("dom.settings.rows.closeTitle", { title }),
       },
     });
+    close.disabled = Boolean(treeRow.synthetic) || !treeRow.closeable;
     row.append(focus, close);
     list.appendChild(row);
   }
@@ -1020,6 +1240,21 @@ export function renderSettingsTabsSection(
   selectAll.indeterminate = selectedVisible > 0 && selectedVisible < allDescendantIds.length;
   selectAllWrap.append(selectAll, el("span", { text: t("dom.settings.footer.all") }));
   foot.appendChild(selectAllWrap);
+
+  const showHiddenWrap = el("label", { className: "nl-pipe-settings-show-hidden" });
+  const showHiddenCheck = el("input", {
+    attrs: {
+      type: "checkbox",
+      "data-settings-show-hidden": "true",
+      "aria-label": t("dom.settings.footer.showHiddenAria"),
+    },
+  }) as HTMLInputElement;
+  showHiddenCheck.checked = state.showHidden;
+  showHiddenWrap.append(
+    showHiddenCheck,
+    el("span", { text: t("dom.settings.footer.showHidden") }),
+  );
+  foot.appendChild(showHiddenWrap);
 
   const others = activeChild ? children.filter((id) => id !== activeChild) : [];
   const closeSelected = settingsButton("close-selected", t("dom.settings.footer.closeSelected"));

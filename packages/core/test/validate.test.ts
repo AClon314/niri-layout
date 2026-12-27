@@ -106,7 +106,7 @@ describe("validate", () => {
 
     const paneRoot = rawDoc();
     paneRoot.layers[0].rootId = "a";
-    expect(validate(paneRoot).errors).toContain("layers[0].rootId: must be a pipe");
+    expect(validate(paneRoot).errors).toContain("layers[0].rootId: must be a pipe or stack");
   });
 
   test("reports unknown children, duplicate children and cycles", () => {
@@ -186,11 +186,11 @@ describe("validate", () => {
 
     const badKind = rawDoc();
     badKind.nodes.a.kind = "widget";
-    expect(validate(badKind).errors).toContain("nodes.a.kind: expected pipe | pane");
+    expect(validate(badKind).errors).toContain("nodes.a.kind: expected pipe | pane | stack");
 
     const tabsKind = rawDoc();
     tabsKind.nodes.a.kind = "tabs";
-    expect(validate(tabsKind).errors).toContain("nodes.a.kind: expected pipe | pane");
+    expect(validate(tabsKind).errors).toContain("nodes.a.kind: expected pipe | pane | stack");
   });
 
   test("validates layer visibility and the live active-layer invariant", () => {
@@ -603,7 +603,7 @@ describe("clone", () => {
 describe("global resizeMode persistence", () => {
   test("serializes at document level, rejects per-pipe resizeMode, and repairs bad values", () => {
     const doc = createLayout({
-      resizeMode: "resize",
+      resizeMode: "split",
       layers: [{
         id: "L",
         root: {
@@ -614,22 +614,50 @@ describe("global resizeMode persistence", () => {
         },
       }],
     });
-    expect(doc.resizeMode).toBe("resize");
+    expect(doc.resizeMode).toBe("split");
     expect((doc.nodes.g as { resizeMode?: string }).resizeMode).toBeUndefined();
     const text = serialize(doc);
-    expect(text).toContain('"resizeMode":"resize"');
+    expect(text).toContain('"resizeMode":"split"');
     const repaired = repair(JSON.parse(text));
-    expect(repaired.resizeMode).toBe("resize");
+    expect(repaired.resizeMode).toBe("split");
     expect(serialize(repaired)).toBe(text);
 
     const raw = JSON.parse(text) as { resizeMode?: unknown; nodes: Record<string, Record<string, unknown>> };
     raw.resizeMode = "stretch";
-    raw.nodes.g!.resizeMode = "resize";
+    raw.nodes.g!.resizeMode = "split";
     const errors = validate(raw).errors;
-    expect(errors).toContain('resizeMode: expected "extend" | "resize"');
+    expect(errors).toContain('resizeMode: expected "push" | "split"');
     expect(errors).toContain("nodes.g.resizeMode: resizeMode is a global document property");
     const dropped = repair(raw);
     expect(dropped.resizeMode).toBeUndefined();
     expect((dropped.nodes.g as { resizeMode?: string }).resizeMode).toBeUndefined();
+  });
+
+  test("push is the omitted default and legacy extend/resize aliases are rejected", () => {
+    const base = createLayout({
+      layers: [{
+        id: "L",
+        root: { kind: "pipe", id: "root", flowAxis: "x", children: [{ kind: "pane", id: "p" }] },
+      }],
+    });
+    expect(base.resizeMode).toBeUndefined();
+    expect(serialize(base)).not.toContain("resizeMode");
+    const explicitPush = createLayout({
+      resizeMode: "push",
+      layers: [{
+        id: "L",
+        root: { kind: "pipe", id: "root", flowAxis: "x", children: [{ kind: "pane", id: "p" }] },
+      }],
+    });
+    expect(explicitPush.resizeMode).toBeUndefined();
+    expect(serialize(explicitPush)).not.toContain("resizeMode");
+    for (const legacy of ["extend", "resize"]) {
+      const raw = { ...base, resizeMode: legacy };
+      expect(validate(raw).errors).toContain('resizeMode: expected "push" | "split"');
+      expect(repair(raw).resizeMode).toBeUndefined();
+    }
+    const splitRaw = { ...base, resizeMode: "split" };
+    expect(validate(splitRaw).ok).toBe(true);
+    expect(serialize(repair(splitRaw))).toContain('"resizeMode":"split"');
   });
 });

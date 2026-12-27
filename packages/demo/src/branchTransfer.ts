@@ -12,6 +12,7 @@ import {
   getLayer,
   getNode,
   getPipe,
+  isLayerInteractive,
   isLayerLive,
   layerOfNode,
   resolvePipeTraits,
@@ -123,7 +124,7 @@ export function planBranchDetach(
   options: BranchDetachOptions = {},
 ): BranchDetachPlan | null {
   const node = getNode(doc, nodeId);
-  if (!node) return null;
+  if (!node || node.kind === "stack") return null;
   const position = findNodePosition(doc, nodeId);
   if (!position) return null;
   const layerOfSource = layerOfNode(doc, nodeId);
@@ -265,9 +266,15 @@ export function planBranchRestore(
   // Never pick the carrier being restored as its own fallback destination
   // (e.g. a reloaded window layer is active, then docked without origin).
   const active = activeLayer(doc);
+  const liveCandidates = [...doc.layers]
+    .reverse()
+    .filter((layer) => layer.id !== carrierLayerId && isLayerLive(layer));
+  // Prefer an interactive live layer so pointer-through demo chrome layers
+  // (toolbar/status) never become fallback dock destinations.
   const liveFallback =
     (active && active.id !== carrierLayerId ? active : null) ??
-    [...doc.layers].reverse().find((layer) => layer.id !== carrierLayerId && isLayerLive(layer)) ??
+    liveCandidates.find((layer) => isLayerInteractive(layer)) ??
+    liveCandidates[0] ??
     null;
   let destLayer: Layer | null;
   if (origin) {

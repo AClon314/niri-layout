@@ -52,6 +52,7 @@ import {
   rootBranchInsertIndex,
   serialize,
   siblingPipeLabels,
+  stripHiddenFromDoc,
   validate,
   validateCommand,
   type BranchPayload,
@@ -76,6 +77,8 @@ import {
   mountLayout,
   openSurface,
   resolveEffectiveDragBackend,
+  resolveEffectiveDragOutPopout,
+  selectPopoutForEnvironment,
   type DensityName,
   type DragBackendKind,
   type InteractionConfig,
@@ -103,11 +106,8 @@ import {
   scenarioSeed,
   type ScenarioId,
 } from "./scenarios.ts";
-import {
-  createMemoryShellStateStore,
-  type ShellEditorLoader,
-  type ShellHost,
-} from "@niri-layout/shell-web";
+import { createMemoryShellStateStore, type ShellHost } from "@niri-layout/shell";
+import type { ShellEditorLoader } from "@niri-layout/dom/shell";
 import { createDemoPaneHooks } from "./demoHooks.ts";
 import { DEMO_HISTORY_EVENT, renderHistoryPane } from "./extraPanes.ts";
 import {
@@ -164,6 +164,13 @@ import {
   type LayersPanelController,
 } from "./layersPanel.ts";
 import { withWindowLayerPlacement } from "./windowLayer.ts";
+import {
+  META_LAYERS_LAYER_ID,
+  META_SETTINGS_LAYER_ID,
+  ensureDemoMetaLayers,
+  type MetaLayerLabels,
+} from "./metaLayers.ts";
+import { syncDemoChromeFromDoc } from "./metaChrome.ts";
 
 // Language preference is `"auto"` until the user picks an explicit locale;
 // auto resolves through `navigator.languages` (Chinese variants → zh_CN,
@@ -209,6 +216,23 @@ let shellEditorButton: HTMLButtonElement | null = null;
 let presentationMode: PresentationMode = "layout";
 let savedPageScroll: { x: number; y: number } | null = null;
 
+/** Localized names/tabs for demo self-hosted meta & chrome layers. */
+function metaLayerLabels(): MetaLayerLabels {
+  return {
+    toolbarName: t("demo.layers.meta.toolbarName"),
+    statusName: t("demo.layers.meta.statusName"),
+    layersName: t("demo.layers.meta.layersName"),
+    settingsName: t("demo.layers.meta.settingsName"),
+    settingsTabs: [
+      { id: "tabs", label: t("dom.settings.tabs.list") },
+      { id: "fields", label: t("dom.settings.tabs.fields") },
+      { id: "keys", label: t("demo.settingsTabs.keys.label") },
+      { id: "json", label: t("demo.settingsTabs.import.label") },
+      { id: "history", label: t("demo.settingsTabs.history.label") },
+    ],
+  };
+}
+
 /** Resolved UI preferences come exclusively from the current LayoutDoc. */
 function uiPreferences(): ReturnType<typeof resolveUiPreferences> {
   return resolveUiPreferences(history.doc);
@@ -231,6 +255,11 @@ function themeLabel(theme: ThemeName, mode: UiTheme): string {
   return theme === "night" ? t("demo.themes.autoNight") : t("demo.themes.autoDay");
 }
 
+function themeOptionLabel(preference: UiTheme): string {
+  if (preference === "auto") return themeLabel(resolveDocumentTheme("auto"), "auto");
+  return t(`demo.themes.${preference}`);
+}
+
 function applyDocumentTheme(theme: ThemeName, mode: UiTheme): void {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themeMode = mode;
@@ -246,6 +275,11 @@ function densityLabel(density: DensityName, mode: UiDensity): string {
   if (mode === "touch") return t("demo.density.touch");
   if (mode === "default") return t("demo.density.default");
   return density === "touch" ? t("demo.density.autoTouch") : t("demo.density.autoDefault");
+}
+
+function densityOptionLabel(preference: UiDensity): string {
+  if (preference === "auto") return densityLabel(resolveDocumentDensity("auto"), "auto");
+  return t(`demo.density.${preference}`);
 }
 
 function applyDocumentDensity(density: DensityName, mode: UiDensity): void {
@@ -273,10 +307,28 @@ function applyShellEditorButton(): void {
   if (!shellEditorButton) return;
   const mode = uiPreferences().shellEditor;
   shellEditorButton.textContent = t("demo.shellEditor.button", {
-    label: t(mode === "plain" ? "demo.shellEditor.plain" : "demo.shellEditor.codeMirror"),
+    label: shellEditorOptionLabel(mode),
   });
   shellEditorButton.classList.toggle("is-on", mode === "auto");
   shellEditorButton.title = t("demo.shellEditor.buttonTitle");
+}
+
+function shellEditorOptionLabel(preference: UiShellEditor): string {
+  if (preference === "auto") {
+    return t("dom.settings.fields.autoWith", {
+      value: t("demo.shellEditor.codeMirror"),
+    });
+  }
+  return t("demo.shellEditor.plain");
+}
+
+function localeOptionLabel(preference: LocalePreference): string {
+  if (preference === "auto") {
+    return t("dom.settings.fields.autoWith", {
+      value: t(`demo.locales.${resolveLocalePreference("auto")}`),
+    });
+  }
+  return t(`demo.locales.${preference}`);
 }
 
 function dragBackendKindLabel(kind: DragBackendKind): string {
@@ -388,6 +440,7 @@ function need<T extends HTMLElement = HTMLElement>(selector: string): T {
 }
 
 const layoutEl = need("#layout");
+const stageEl = need("#stage");
 
 /** Apply doc.ui surface preferences: flush edges; fullPage is applied by the DOM mount. */
 function applyLayoutSurfacePrefs(): void {
@@ -489,6 +542,8 @@ const statusFpsEl = need("#status-fps");
 const emptyHintEl = need("#empty-hint");
 const windowDockEl = need("#window-dock");
 
+const toolbarEl = need<HTMLElement>("#app > .toolbar");
+const statusEl = need<HTMLElement>("#app > .status");
 const layersEl = need("#layers");
 const layerListEl = need("#layer-list");
 let layersPanel: LayersPanelController | null = null;
@@ -610,7 +665,7 @@ function refreshI18nChrome(): void {
   }
   if (localeSelect) {
     for (const option of Array.from(localeSelect.options)) {
-      if (isLocalePreference(option.value)) option.textContent = t(`demo.locales.${option.value}`);
+      if (isLocalePreference(option.value)) option.textContent = localeOptionLabel(option.value);
     }
     localeSelect.value = localePreference;
     localeSelect.setAttribute("aria-label", t("demo.toolbar.language.ariaLabel"));
@@ -639,6 +694,7 @@ function refreshI18nChrome(): void {
     addButton.setAttribute("aria-label", t("demo.toolbar.addPanes.buttonAria"));
   }
   syncAppearanceFromDoc();
+  refreshPreferencesControls();
   applyLayoutSurfacePrefs();
   applyPresentationButton();
 }
@@ -719,7 +775,14 @@ function reattachDetachedLayers(doc: LayoutDoc): {
 }
 
 const bootState = boot();
-const bootWorkspace = reattachDetachedLayers(bootState.doc);
+const bootReattached = reattachDetachedLayers(bootState.doc);
+const bootWorkspace = {
+  doc: ensureDemoMetaLayers(bootReattached.doc, {
+    includeDemoChrome: true,
+    labels: metaLayerLabels(),
+  }),
+  reattachedLayers: bootReattached.reattachedLayers,
+};
 const { reattachedLayers } = bootWorkspace;
 const history: DemoHistory = createDemoHistory(bootWorkspace.doc, {
   bounds: DEMO_BOUNDS,
@@ -902,6 +965,24 @@ function restoreFocusIfLost(): void {
 function onLayoutCommand(command: LayoutCommand): void {
   if (!history.apply(command, describe(command))) return;
   lastCommand = describe(command);
+  updateLayoutFromHistory();
+  renderStatus();
+  renderLayers();
+  scheduleSave();
+  emitHistoryEvent();
+  restoreFocusIfLost();
+}
+
+/** Multi-command batches coming from the renderer (e.g. linked move-elements). */
+function onLayoutCommands(commands: readonly LayoutCommand[]): void {
+  if (commands.length === 0) return;
+  if (commands.length === 1) {
+    onLayoutCommand(commands[0]!);
+    return;
+  }
+  const label = `${describe(commands[0]!)} (+${commands.length - 1})`;
+  if (!history.applyBatch(commands, label)) return;
+  lastCommand = label;
   updateLayoutFromHistory();
   renderStatus();
   renderLayers();
@@ -1375,7 +1456,13 @@ function resetDemo(): void {
   const seed = reattachDetachedLayers(
     preserveUiPreferences(scenarioSeed(scenarioId), history.doc),
   );
-  history.apply({ type: "reset-layout", doc: seed.doc }, label);
+  const seedDoc = ensureDemoMetaLayers(seed.doc, {
+    includeDemoChrome: true,
+    layersOpen: layersPanel?.isOpen() ?? false,
+    settingsOpen: handle.overlays.pipeSettings !== null,
+    labels: metaLayerLabels(),
+  });
+  history.apply({ type: "reset-layout", doc: seedDoc }, label);
   floatingLayoutOrigins.clear();
   updateLayoutFromHistory();
   syncAppearanceFromDoc();
@@ -1425,7 +1512,13 @@ function switchScenario(next: ScenarioId): void {
   const seed = reattachDetachedLayers(
     preserveUiPreferences(scenarioSeed(scenarioId), history.doc),
   );
-  history.reset(seed.doc);
+  const seedDoc = ensureDemoMetaLayers(seed.doc, {
+    includeDemoChrome: true,
+    layersOpen: layersPanel?.isOpen() ?? false,
+    settingsOpen: handle.overlays.pipeSettings !== null,
+    labels: metaLayerLabels(),
+  });
+  history.reset(seedDoc);
   floatingLayoutOrigins.clear();
   updateLayoutFromHistory();
   syncAppearanceFromDoc();
@@ -1498,7 +1591,16 @@ function applyImport(rawInput: string): void {
     if (isModifierOption(importedModifierKey)) importedModifier = importedModifierKey;
     else errors.push("modifierKey must be Alt, Control or Meta");
   }
-  const next = reattachDetachedLayers(repair(layout));
+  const repaired = reattachDetachedLayers(repair(layout));
+  const next = {
+    doc: ensureDemoMetaLayers(repaired.doc, {
+      includeDemoChrome: false,
+      layersOpen: layersPanel?.isOpen() ?? false,
+      settingsOpen: false,
+      labels: metaLayerLabels(),
+    }),
+    reattachedLayers: repaired.reattachedLayers,
+  };
 
   closeAllSurfaces();
   // 导入的同名窗口可以指向完全不同的内容，不复用旧的挂载和停靠位置。
@@ -1720,14 +1822,19 @@ function restoredDoc(doc: LayoutDoc, record: SurfaceRecord): LayoutDoc {
   return next;
 }
 
-/** Serialized/exported state never contains runtime pop-out carrier layers. */
+/**
+ * Serialized/exported state never contains runtime pop-out carrier layers.
+ * When `syncHidden` is off, `_`-prefixed hidden system layers/nodes are also
+ * stripped before persistence/export; enabling it keeps them round-trippable.
+ */
 function docForStorage(): LayoutDoc {
   const doc = history.doc;
   for (const record of surfaces.values()) {
     if (!record.popout) continue;
-    return restoredDoc(doc, record);
+    const restored = restoredDoc(doc, record);
+    return history.syncHidden ? restored : stripHiddenFromDoc(restored);
   }
-  return doc;
+  return history.syncHidden ? doc : stripHiddenFromDoc(doc);
 }
 
 function rollbackPendingPopout(layerId: LayerId, record: SurfaceRecord): void {
@@ -2056,7 +2163,7 @@ function handlePopoutDockRequest(info: {
 }
 
 function openCurrentPopout(): boolean {
-  const mode = resolveDragOutPopout(history.doc);
+  const mode = resolveEffectiveDragOutPopout(history.doc);
   if (mode === "none") return false;
   return openPopout(mode);
 }
@@ -2506,6 +2613,14 @@ function addButton(id: string): HTMLButtonElement {
 function actionLabel(action: ToolbarAction): string {
   if (action.id === "popout") {
     const mode = resolveDragOutPopout(history.doc);
+    if (mode === "auto") {
+      const target = resolveEffectiveDragOutPopout(history.doc);
+      if (target !== "none") {
+        return tx("demo.toolbar.actions.popout.modes.auto.label", action.label, {
+          target: popoutKindLabel(target),
+        });
+      }
+    }
     return tx(`demo.toolbar.actions.popout.modes.${mode}.label`, action.label);
   }
   if (action.id === "print-preview" && presentationMode === "document") {
@@ -2517,6 +2632,14 @@ function actionLabel(action: ToolbarAction): string {
 function actionHint(action: ToolbarAction): string {
   if (action.id === "popout") {
     const mode = resolveDragOutPopout(history.doc);
+    if (mode === "auto") {
+      const target = resolveEffectiveDragOutPopout(history.doc);
+      if (target !== "none") {
+        return tx("demo.toolbar.actions.popout.modes.auto.hint", action.hint, {
+          target: popoutKindLabel(target),
+        });
+      }
+    }
     const key = `demo.toolbar.actions.popout.modes.${mode}.hint`;
     if (hasKey(key)) return t(key);
     return tx("demo.toolbar.actions.popout.hint", action.hint, {
@@ -2689,7 +2812,7 @@ function buildToolbar(): void {
   for (const code of LOCALE_PREFERENCES) {
     const option = document.createElement("option");
     option.value = code;
-    option.textContent = t(`demo.locales.${code}`);
+    option.textContent = localeOptionLabel(code);
     localeEl.append(option);
   }
   localeEl.value = localePreference;
@@ -2720,8 +2843,148 @@ function buildToolbar(): void {
 
 // --- layers panel ---------------------------------------------------------
 
+function activeRootStripPosition(doc: LayoutDoc): "bottom" | "top" | "left" | "right" {
+  const layer = activeLayer(doc);
+  if (!layer) return "bottom";
+  const visited = new Set<string>();
+  const visit = (nodeId: string): "bottom" | "top" | "left" | "right" | null => {
+    if (visited.has(nodeId)) return null;
+    visited.add(nodeId);
+    const node = doc.nodes[nodeId];
+    if (!node) return null;
+    if (node.kind === "pipe") return resolvePipeTraits(doc, node.id).stripPosition;
+    if (node.kind !== "stack") return null;
+    const ordered = [...node.items].reverse();
+    if (node.activeItemId) {
+      const idx = ordered.findIndex((item) => item.id === node.activeItemId);
+      if (idx > 0) {
+        const [activeItem] = ordered.splice(idx, 1);
+        if (activeItem) ordered.unshift(activeItem);
+      }
+    }
+    for (const item of ordered) {
+      const found = visit(item.nodeId);
+      if (found) return found;
+    }
+    return null;
+  };
+  return visit(layer.rootId) ?? "bottom";
+}
+
+function syncRootStripPosition(doc: LayoutDoc = history.doc): void {
+  const stripPosition = activeRootStripPosition(doc);
+  stageEl.dataset.rootStripPosition = stripPosition;
+  layersEl.dataset.stripPosition = stripPosition;
+}
+
 function renderLayers(): void {
+  syncRootStripPosition();
+  syncMetaChrome();
   layersPanel?.sync();
+}
+
+// --- self-hosted meta & chrome layers (Phase 4B-2) ------------------------
+
+/** Apply `_`-prefixed system layer visibility when it actually differs. */
+function setMetaLayerVisible(layerId: LayerId, visible: boolean, label: string): boolean {
+  const doc = history.doc;
+  const layer = getLayer(doc, layerId);
+  if (!layer) return false;
+  if (isLayerVisible(layer) === visible) return false;
+  const command: LayoutCommand = { type: "set-layer-visible", layerId, visible };
+  if (validateCommand(doc, command) !== null) return false;
+  if (!history.apply(command, label)) return false;
+  updateLayoutFromHistory();
+  scheduleSave();
+  return true;
+}
+
+/** Mirror toolbar/status/_layers layer metadata onto host chrome DOM. */
+function syncMetaChrome(doc: LayoutDoc = history.doc): void {
+  syncDemoChromeFromDoc(doc, {
+    toolbarEl,
+    statusEl,
+    layersEl,
+    isLayersOpen: () => layersPanel?.isOpen() ?? false,
+    onMetaLayersHidden: () => {
+      queueMicrotask(() => {
+        const panel = layersPanel;
+        if (!panel?.isOpen()) return;
+        const layer = getLayer(history.doc, META_LAYERS_LAYER_ID);
+        if (layer && !isLayerVisible(layer)) panel.close({ restoreFocus: false });
+      });
+    },
+    onMetaLayersShown: () => {
+      queueMicrotask(() => {
+        const panel = layersPanel;
+        if (!panel || panel.isOpen()) return;
+        const layer = getLayer(history.doc, META_LAYERS_LAYER_ID);
+        if (layer && isLayerVisible(layer)) panel.open();
+      });
+    },
+  });
+}
+
+let lastMetaSettingsOpen = false;
+let lastMetaSettingsVisible = false;
+let metaSettingsSyncQueued = false;
+let metaSettingsApplying = false;
+
+function scheduleMetaSettingsReconcile(): void {
+  if (metaSettingsSyncQueued) return;
+  metaSettingsSyncQueued = true;
+  queueMicrotask(() => {
+    metaSettingsSyncQueued = false;
+    reconcileMetaSettings();
+  });
+}
+
+/**
+ * Keep built-in pipe settings open/close in sync with `_settings.visible`.
+ * Hidden commands stay history-neutral while `syncHidden` is off and become
+ * ordinary undoable commands when the host enables `syncHidden`.
+ */
+function reconcileMetaSettings(): void {
+  if (!handle || metaSettingsApplying) return;
+  const layer = getLayer(history.doc, META_SETTINGS_LAYER_ID);
+  const uiOpen = handle.overlays.pipeSettings !== null;
+  if (!layer) {
+    lastMetaSettingsOpen = uiOpen;
+    lastMetaSettingsVisible = false;
+    return;
+  }
+  const docVisible = isLayerVisible(layer);
+  metaSettingsApplying = true;
+  try {
+    if (uiOpen !== lastMetaSettingsOpen) {
+      if (docVisible !== uiOpen) {
+        setMetaLayerVisible(
+          META_SETTINGS_LAYER_ID,
+          uiOpen,
+          `meta-settings ${uiOpen ? "show" : "hide"}`,
+        );
+      }
+      lastMetaSettingsOpen = uiOpen;
+      const updated = getLayer(history.doc, META_SETTINGS_LAYER_ID);
+      lastMetaSettingsVisible = updated ? isLayerVisible(updated) : false;
+    } else if (docVisible !== lastMetaSettingsVisible) {
+      if (docVisible !== uiOpen) {
+        if (docVisible) {
+          const root = rootPipeOf(history.doc);
+          if (root) handle.overlays.openPipeSettings(root.id);
+        } else {
+          handle.overlays.openPipeSettings(null);
+        }
+      }
+      lastMetaSettingsVisible = docVisible;
+      lastMetaSettingsOpen = handle.overlays.pipeSettings !== null;
+    } else {
+      lastMetaSettingsOpen = uiOpen;
+      lastMetaSettingsVisible = docVisible;
+    }
+  } finally {
+    metaSettingsApplying = false;
+  }
 }
 
 function workbenchLayerOf(doc: LayoutDoc): Layer | null {
@@ -2808,6 +3071,7 @@ function pipeExtentSummary(doc: LayoutDoc): string {
 
 function renderStatus(): void {
   const doc = history.doc;
+  syncMetaChrome(doc);
   statusPanesEl.textContent = String(paneCount(doc));
   statusPipesEl.textContent = String(countPipes(doc));
   statusLayersEl.textContent = String(doc.layers.length);
@@ -3105,7 +3369,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     "demo.preferences.theme",
     THEME_ORDER.map((value) => ({
       value,
-      label: () => t(`demo.themes.${value}`),
+      label: () => themeOptionLabel(value),
     })),
     () => uiPreferences().theme,
     (value) => {
@@ -3117,7 +3381,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     "demo.preferences.density",
     DENSITY_ORDER.map((value) => ({
       value,
-      label: () => t(`demo.density.${value}`),
+      label: () => densityOptionLabel(value),
     })),
     () => uiPreferences().density,
     (value) => {
@@ -3189,8 +3453,8 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     "shellEditor",
     "demo.preferences.shellEditor",
     [
-      { value: "auto", label: () => t("demo.shellEditor.codeMirror") },
-      { value: "plain", label: () => t("demo.shellEditor.plain") },
+      { value: "auto", label: () => shellEditorOptionLabel("auto") },
+      { value: "plain", label: () => shellEditorOptionLabel("plain") },
     ],
     () => uiPreferences().shellEditor,
     (value) => setShellEditorMode(value === "plain" ? "plain" : "auto"),
@@ -3200,7 +3464,7 @@ function renderHostPreferences(slot: HTMLElement): () => void {
     "demo.preferences.language",
     LOCALE_PREFERENCES.map((value) => ({
       value,
-      label: () => t(`demo.locales.${value}`),
+      label: () => localeOptionLabel(value),
     })),
     () => localePreference,
     (value) => {
@@ -3333,7 +3597,7 @@ function renderImportPanel(slot: HTMLElement): () => void {
 
 const shellStateStore = createMemoryShellStateStore();
 const loadCodeMirrorEditor: ShellEditorLoader = async (options) => {
-  const { createCodeMirrorEditor } = await import("@niri-layout/shell-codemirror");
+  const { createCodeMirrorEditor } = await import("@niri-layout/dom/codemirror");
   return createCodeMirrorEditor({
     ...options,
     keybindings: () => currentEditorKeybindings(),
@@ -3416,10 +3680,24 @@ layersPanel = createLayersPanel({
       const open = record.surface ? !record.surface.closed : true;
       return { open, kindLabel: popoutKindLabel(record.kind) };
     },
+    getMoveLinkedLayers: () => handle?.controls.getMoveLinkedLayers() ?? [],
+    setMoveLinkedLayers: (ids) => {
+      handle?.controls.setMoveLinkedLayers(ids);
+    },
+    getSyncHidden: () => history.syncHidden,
+    setSyncHidden: (enabled) => {
+      history.setSyncHidden(enabled);
+      scheduleSave();
+    },
     onOpenChange: (open) => {
       layersButton?.classList.toggle("is-on", open);
       layersButton?.setAttribute("aria-pressed", String(open));
       layersButton?.setAttribute("aria-expanded", String(open));
+      setMetaLayerVisible(
+        META_LAYERS_LAYER_ID,
+        open,
+        `meta-layers ${open ? "show" : "hide"}`,
+      );
     },
   },
 });
@@ -3446,14 +3724,17 @@ handle = mountLayout(layoutEl, {
   callbacks: {
     onThemeChange(theme, mode) {
       applyDocumentTheme(theme, mode);
+      refreshPreferencesControls();
     },
     onDensityChange(density, mode) {
       applyDocumentDensity(density, mode);
+      refreshPreferencesControls();
     },
     onPresentationChange(mode) {
       syncPresentationChrome(mode);
     },
     onCommand: onLayoutCommand,
+    onCommands: onLayoutCommands,
     onFocus() {
       renderStatus();
       renderLayers();
@@ -3466,6 +3747,10 @@ handle = mountLayout(layoutEl, {
       renamePipe(pipeId);
     },
     onResetAll: resetDemo,
+    onAfterRender() {
+      syncMetaChrome();
+      scheduleMetaSettingsReconcile();
+    },
   },
   hooks: {
     renderBackground(slot) {
@@ -3549,10 +3834,14 @@ handle = mountLayout(layoutEl, {
 });
 
 applyModifierPreference();
+syncRootStripPosition();
 
 handle.layout.onUpdate(() => {
   emitHistoryEvent();
   refreshPopoutActionButton();
+  syncRootStripPosition();
+  syncMetaChrome();
+  scheduleMetaSettingsReconcile();
   layersPanel?.sync();
 });
 applyDragPreviewButton();
@@ -3969,6 +4258,8 @@ declare global {
       dragBackendPreference(): DocDragBackend;
       dragBackendDefault(): DragBackendKind;
       setDragBackend(kind: DocDragBackend): void;
+      popoutDefault(): SurfaceKind;
+      popoutEffective(): "none" | SurfaceKind;
       presentation(): PresentationMode;
       setPresentation(mode: PresentationMode): void;
     };
@@ -3998,6 +4289,8 @@ window.__niriDemo = {
     if (!isDocDragBackend(kind)) return;
     setDragBackendPreference(kind, { notify: true });
   },
+  popoutDefault: () => selectPopoutForEnvironment(),
+  popoutEffective: () => resolveEffectiveDragOutPopout(history.doc),
   presentation: () => presentationMode,
   setPresentation: (mode: PresentationMode) => {
     if (mode !== "layout" && mode !== "document") return;

@@ -12,6 +12,7 @@ import {
   createPipe,
   emptyLayout,
   ensureInteractiveLiveLayer,
+  firstPaneInNodes,
   interactiveActiveLayerId,
   isLayerWindowMinimized,
   nextId,
@@ -21,7 +22,7 @@ import {
   type LayoutDoc,
   type LayoutNode,
   type NodeId,
-  type Pipe,
+  type StackItem,
 } from "./doc.ts";
 import {
   GLOBAL_FIELDS_FORBIDDEN_ON_NODES,
@@ -32,17 +33,21 @@ import {
   cloneLayerRecord,
   clonePaneRecord,
   clonePipeRecord,
+  cloneStackRecord,
   fieldError,
   pickDocGlobalFields,
   sanitizeLayerAttributes,
   sanitizePaneRecord,
   sanitizePipeRecord,
+  sanitizeStackRecord,
   sanitizeUiPreferences,
   serializeLayerRecord,
   serializePaneRecord,
   serializePipeRecord,
+  serializeStackRecord,
   validateChildrenField,
   validateDocGlobalFields,
+  validateStackNodeRecord,
 } from "./schema.ts";
 
 export interface ValidationResult {
@@ -79,14 +84,17 @@ export function validate(doc: unknown): ValidationResult {
       continue;
     }
     if (value.id !== key) errors.push(`nodes.${key}: id mismatch (${String(value.id)})`);
-    if (value.kind !== "pipe" && value.kind !== "pane") {
-      errors.push(`nodes.${key}.kind: expected pipe | pane`);
+    if (value.kind !== "pipe" && value.kind !== "pane" && value.kind !== "stack") {
+      errors.push(`nodes.${key}.kind: expected pipe | pane | stack`);
       continue;
     }
     if (value.kind === "pane") {
       for (const field of PANE_FIELDS) {
         if (value[field.key] === undefined) continue;
-        const error = fieldError(field, `nodes.${key}.${field.key}`, value[field.key]);
+        const error = fieldError(field, `nodes.${key}.${field.key}`, value[field.key], {
+          key,
+          nodes: nodes as Readonly<Record<NodeId, LayoutNode>>,
+        });
         if (error) errors.push(error);
       }
       for (const forbidden of GLOBAL_FIELDS_FORBIDDEN_ON_NODES) {
@@ -97,6 +105,10 @@ export function validate(doc: unknown): ValidationResult {
       if (value.window !== undefined) {
         errors.push(`nodes.${key}.window: window is a layer property`);
       }
+      continue;
+    }
+    if (value.kind === "stack") {
+      validateStackNodeRecord(value, `nodes.${key}`, errors, { nodes });
       continue;
     }
     for (const field of PIPE_STRUCTURAL_FIELDS) {
@@ -128,6 +140,7 @@ export function validate(doc: unknown): ValidationResult {
   }
 
   const placed = new Map<NodeId, string>();
+  const placedContainers = new Map<NodeId, string>();
   if (Array.isArray(doc.layers)) {
     const layerIds = new Set<string>();
     for (const [index, value] of doc.layers.entries()) {
@@ -145,13 +158,15 @@ export function validate(doc: unknown): ValidationResult {
       }
       const root = typeof layer.rootId === "string" ? nodes[layer.rootId] : undefined;
       if (!isRecord(root)) errors.push(`layers[${index}].rootId: unknown node ${String(layer.rootId)}`);
-      else if (root.kind !== "pipe") errors.push(`layers[${index}].rootId: must be a pipe`);
+      else if (root.kind !== "pipe" && root.kind !== "stack") {
+        errors.push(`layers[${index}].rootId: must be a pipe or stack`);
+      }
       for (const field of LAYER_FIELDS) {
         if (field.kind !== "activePaneId" && value[field.key] === undefined) continue;
         const error = fieldError(field, `layers[${index}].${field.key}`, value[field.key]);
         if (error) errors.push(error);
       }
-      // Walk the layer tree: every pane may be placed once, and no cycles.
+      // Walk the layer tree: every node may be placed once, and no cycles.
       const visiting = new Set<NodeId>();
       const visit = (id: NodeId): void => {
         const node = nodes[id];
@@ -168,10 +183,30 @@ export function validate(doc: unknown): ValidationResult {
           } else {
             placed.set(id, layer.id);
           }
+          if (typeof node.stackId === "string") {
+            visit(node.stackId);
+          }
         } else if (node.kind === "pipe") {
+          const first = placedContainers.get(id);
+          if (first !== undefined) {
+            errors.push(`layers[${index}]: pipe ${id} is placed twice (${first} and ${layer.id})`);
+          } else {
+            placedContainers.set(id, layer.id);
+          }
           const children = Array.isArray(node.children) ? (node.children as unknown[]) : [];
           for (const childId of children) {
             if (typeof childId === "string") visit(childId);
+          }
+        } else if (node.kind === "stack") {
+          const first = placedContainers.get(id);
+          if (first !== undefined) {
+            errors.push(`layers[${index}]: stack ${id} is placed twice (${first} and ${layer.id})`);
+          } else {
+            placedContainers.set(id, layer.id);
+          }
+          const items = Array.isArray(node.items) ? (node.items as unknown[]) : [];
+          for (const item of items) {
+            if (isRecord(item) && typeof item.nodeId === "string") visit(item.nodeId);
           }
         }
         visiting.delete(id);
@@ -257,30 +292,66 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
       nodes[id] = sanitizePaneRecord(value, id);
     } else if (value.kind === "pipe") {
       nodes[id] = sanitizePipeRecord(value, id);
+    } else if (value.kind === "stack") {
+      nodes[id] = sanitizeStackRecord(value, id);
     }
   }
 
   // Pass 2: place layers in order. First placement wins; cycles and reused
-  // subtrees are cut; every layer gets its own root pipe.
+  // subtrees are cut; every layer gets its own root pipe or stack.
   const placed = new Set<NodeId>();
-  const cleanChildren = (pipeId: NodeId, visiting: Set<NodeId>): NodeId[] => {
-    const pipe = nodes[pipeId];
-    if (!pipe || pipe.kind !== "pipe") return [];
-    const out: NodeId[] = [];
-    visiting.add(pipeId);
-    for (const childId of pipe.children) {
-      if (childId === pipeId || visiting.has(childId)) continue;
-      if (placed.has(childId)) continue;
-      const child = nodes[childId];
-      if (!child) continue;
-      placed.add(childId);
-      if (child.kind === "pipe") {
-        child.children = cleanChildren(childId, visiting);
+  const cleanNode = (nodeId: NodeId, visiting: Set<NodeId>): void => {
+    const node = nodes[nodeId];
+    if (!node) return;
+    visiting.add(nodeId);
+    if (node.kind === "pipe") {
+      const out: NodeId[] = [];
+      for (const childId of node.children) {
+        if (childId === nodeId || visiting.has(childId)) continue;
+        if (placed.has(childId)) continue;
+        const child = nodes[childId];
+        if (!child) continue;
+        placed.add(childId);
+        cleanNode(childId, visiting);
+        out.push(childId);
       }
-      out.push(childId);
+      node.children = out;
+    } else if (node.kind === "stack") {
+      const out: StackItem[] = [];
+      const seenItemIds = new Set<string>();
+      for (const item of node.items) {
+        const childId = item.nodeId;
+        if (seenItemIds.has(item.id)) continue;
+        if (childId === nodeId || visiting.has(childId)) continue;
+        if (placed.has(childId)) continue;
+        const child = nodes[childId];
+        if (!child) continue;
+        seenItemIds.add(item.id);
+        placed.add(childId);
+        cleanNode(childId, visiting);
+        out.push(item);
+      }
+      node.items = out;
+      if (typeof node.activeItemId === "string" && !seenItemIds.has(node.activeItemId)) {
+        delete node.activeItemId;
+      }
+    } else if (node.kind === "pane" && node.stackId !== undefined) {
+      const targetId = node.stackId;
+      const target = nodes[targetId];
+      if (
+        !target ||
+        target.kind !== "stack" ||
+        targetId === nodeId ||
+        visiting.has(targetId) ||
+        placed.has(targetId)
+      ) {
+        delete node.stackId;
+      } else {
+        placed.add(targetId);
+        cleanNode(targetId, visiting);
+      }
     }
-    visiting.delete(pipeId);
-    return out;
+    visiting.delete(nodeId);
   };
 
   const rawLayers = Array.isArray(raw.layers) ? raw.layers : [];
@@ -294,14 +365,17 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 
     let rootId = typeof layerValue.rootId === "string" ? layerValue.rootId : "";
     const rootNode = nodes[rootId];
-    if (!rootNode || rootNode.kind !== "pipe" || placed.has(rootId)) {
+    if (
+      !rootNode ||
+      (rootNode.kind !== "pipe" && rootNode.kind !== "stack") ||
+      placed.has(rootId)
+    ) {
       const fresh = createPipe({ flowAxis: "x" });
       nodes[fresh.id] = fresh;
       rootId = fresh.id;
     }
     placed.add(rootId);
-    const rootPipe = nodes[rootId] as Pipe;
-    rootPipe.children = cleanChildren(rootId, new Set());
+    cleanNode(rootId, new Set());
 
     const active = typeof layerValue.activePaneId === "string" ? layerValue.activePaneId : null;
     const layer = sanitizeLayerAttributes(
@@ -340,7 +414,14 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     assigned.add(id);
     const node = nodes[id];
     if (!node) return;
-    if (node.kind === "pane") return;
+    if (node.kind === "pane") {
+      if (node.stackId) namePipe(node.stackId);
+      return;
+    }
+    if (node.kind === "stack") {
+      for (const item of node.items) namePipe(item.nodeId);
+      return;
+    }
     if (!node.label || node.label.length === 0) {
       node.label = rootIds.has(id) ? nextRootPipeLabel(nodes) : nextPipeLabel(nodes);
     }
@@ -352,7 +433,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
   for (const layer of layers) {
     const panes = collectSubtreePaneIds(nodes, layer.rootId);
     if (layer.activePaneId && !panes.includes(layer.activePaneId)) layer.activePaneId = null;
-    if (!layer.activePaneId) layer.activePaneId = panes[0] ?? null;
+    if (!layer.activePaneId) layer.activePaneId = firstPaneInNodes(nodes, layer.rootId);
   }
   ensureInteractiveLiveLayer(layers);
   const rawActiveLayer = typeof raw.activeLayerId === "string" ? raw.activeLayerId : "";
@@ -366,7 +447,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
     ...pickDocGlobalFields(
       {
         resizeMode:
-          raw.resizeMode === "resize" || raw.resizeMode === "extend"
+          raw.resizeMode === "split" || raw.resizeMode === "push"
             ? raw.resizeMode
             : undefined,
         titleDoubleClick:
@@ -377,6 +458,7 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
             : undefined,
         dragOutPopout:
           raw.dragOutPopout === "none" ||
+          raw.dragOutPopout === "auto" ||
           raw.dragOutPopout === "pip" ||
           raw.dragOutPopout === "window" ||
           raw.dragOutPopout === "tab"
@@ -439,7 +521,12 @@ function recreateDoc(raw: Record<string, unknown>): LayoutDoc {
 export function clone(doc: LayoutDoc): LayoutDoc {
   const nodes: Record<NodeId, LayoutNode> = {};
   for (const [id, node] of Object.entries(doc.nodes)) {
-    nodes[id] = node.kind === "pipe" ? clonePipeRecord(node) : clonePaneRecord(node);
+    nodes[id] =
+      node.kind === "pipe"
+        ? clonePipeRecord(node)
+        : node.kind === "stack"
+          ? cloneStackRecord(node)
+          : clonePaneRecord(node);
   }
   return {
     version: LAYOUT_VERSION,
@@ -455,7 +542,12 @@ export function serialize(doc: LayoutDoc): string {
   const nodes: Record<string, unknown> = {};
   for (const id of Object.keys(doc.nodes).sort()) {
     const node = doc.nodes[id]!;
-    nodes[id] = node.kind === "pipe" ? serializePipeRecord(node) : serializePaneRecord(node);
+    nodes[id] =
+      node.kind === "pipe"
+        ? serializePipeRecord(node)
+        : node.kind === "stack"
+          ? serializeStackRecord(node)
+          : serializePaneRecord(node);
   }
   return JSON.stringify({
     version: doc.version,

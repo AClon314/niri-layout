@@ -16,6 +16,10 @@ import {
   defaultPipeTraits,
 } from "@niri-layout/core";
 import { el } from "./dom.ts";
+import {
+  selectDragBackendForEnvironment,
+  selectPopoutForEnvironment,
+} from "./dnd/environment.ts";
 import { capturePointer } from "./gestures.ts";
 import type { PaneTypeOption } from "./pane-types.ts";
 
@@ -338,8 +342,8 @@ export function renderPipeFieldsPane(
         "resizeMode",
         ctx.t("dom.settings.fields.resizeMode"),
         [
-          ["extend", "extend"],
-          ["resize", "resize"],
+          ["push", ctx.t("dom.settings.fields.resizeModeOptions.push")],
+          ["split", ctx.t("dom.settings.fields.resizeModeOptions.split")],
         ],
         resolveResizeMode(ctx.doc()),
       ),
@@ -407,6 +411,7 @@ export function renderPipeFieldsPane(
       }),
     );
     const dragOutPopout = resolveDragOutPopout(ctx.doc());
+    const resolvedPopout = selectPopoutForEnvironment();
     // `"none"` is host-only (not offered as a choice), but reflect it when
     // an existing/imported doc resolves to it so the radio group stays honest.
     const dragOutOptions: Array<[string, string]> = [
@@ -415,6 +420,12 @@ export function renderPipeFieldsPane(
             [string, string]
           >)
         : []),
+      [
+        "auto",
+        ctx.t("dom.settings.fields.autoWith", {
+          value: ctx.t(`dom.settings.fields.dragOutPopoutOptions.${resolvedPopout}`),
+        }),
+      ],
       ["pip", ctx.t("dom.settings.fields.dragOutPopoutOptions.pip")],
       ["window", ctx.t("dom.settings.fields.dragOutPopoutOptions.window")],
       ["tab", ctx.t("dom.settings.fields.dragOutPopoutOptions.tab")],
@@ -427,12 +438,18 @@ export function renderPipeFieldsPane(
         dragOutPopout,
       ),
     );
+    const resolvedBackend = selectDragBackendForEnvironment();
     globalSection.appendChild(
       radioRow(
         "dragBackend",
         ctx.t("dom.settings.fields.dragBackend"),
         [
-          ["auto", ctx.t("dom.settings.fields.dragBackendOptions.auto")],
+          [
+            "auto",
+            ctx.t("dom.settings.fields.autoWith", {
+              value: ctx.t(`dom.settings.fields.dragBackendOptions.${resolvedBackend}`),
+            }),
+          ],
           ["pointer", ctx.t("dom.settings.fields.dragBackendOptions.pointer")],
           ["native", ctx.t("dom.settings.fields.dragBackendOptions.native")],
         ],
@@ -512,13 +529,15 @@ export function renderPipeFieldsPane(
         : "dom.settings.fields.sections.inheritedNonRoot",
     ),
   );
+  const flowLabel = (value: "scroll" | "tabs"): string =>
+    ctx.t(`dom.settings.fields.flowOptions.${value}`);
   const flow = inheritedOptions(
     [
-      ["scroll", "scroll"],
-      ["tabs", "tabs"],
+      ["scroll", flowLabel("scroll")],
+      ["tabs", flowLabel("tabs")],
     ],
     pipe.flow,
-    parentTraits.flow,
+    flowLabel(parentTraits.flow),
     traits.flow,
   );
   inheritedSection.appendChild(
@@ -583,13 +602,15 @@ export function renderPipeFieldsPane(
     autoCloseWrap.appendChild(resetAutoClose);
   }
   inheritedSection.appendChild(autoCloseWrap);
+  const stripLabel = (position: "bottom" | "top" | "left" | "right"): string =>
+    ctx.t(`dom.settings.stripPositions.${position}`);
+  const stripOptions: Array<[string, string]> = (
+    ["bottom", "top", "left", "right"] as const
+  ).map((position) => [position, stripLabel(position)]);
   const strip = inheritedOptions(
-    (["bottom", "top", "left", "right"] as const).map((position) => [
-      position,
-      ctx.t(`dom.settings.stripPositions.${position}`),
-    ]),
+    stripOptions,
     pipe.stripPosition,
-    parentTraits.stripPosition,
+    stripLabel(parentTraits.stripPosition),
     traits.stripPosition,
   );
   inheritedSection.appendChild(

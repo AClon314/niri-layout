@@ -108,7 +108,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     await page.reload();
     await expect(page.locator(".nl-pane").first()).toBeVisible();
     const densityButton = page.locator('#actions button[data-action="density"]');
-    await expect(densityButton).toHaveText("Density: Auto · Default");
+    await expect(densityButton).toHaveText("Density: Auto (Standard)");
     await densityButton.click();
     await expect(densityButton).toHaveText("Density: Compact");
     await expect.poll(() => page.evaluate(() => document.querySelector(".nl-root")!.getAttribute("data-density"))).toBe("compact");
@@ -119,7 +119,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     await page.keyboard.press("Alt+d");
     await expect(page.locator('#actions button[data-action="density"]')).toHaveText("Density: Compact");
     await page.locator('#actions button[data-action="density"]').click();
-    await expect(page.locator('#actions button[data-action="density"]')).toHaveText("Density: Default");
+    await expect(page.locator('#actions button[data-action="density"]')).toHaveText("Density: Standard");
   });
 
   test("pane/pipe spacing uses one gap family and supports per-pipe inherited gap overrides", async ({ page }) => {
@@ -455,7 +455,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     await expect(rootSettings).toBeVisible();
     const centerFollowBtn = rootSettings.locator('[data-settings-action="center-follow"]');
     await expect(centerFollowBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(centerFollowBtn).toHaveText("Exit center follow");
+    await expect(centerFollowBtn).toHaveText("Stop auto-center");
     await page.keyboard.press("Escape");
     await expect(rootSettings).toHaveCount(0);
 

@@ -35,13 +35,19 @@ import {
   isLayerVisible,
   isLayerWindowMaximized,
   isLayerWindowMinimized,
+  isStackItemInteractive,
+  isStackItemVisible,
   resolveDragBackend,
+  resolveLayerFollow,
   resolveLayerOpacity,
   resolveLayerPointerEvents,
   resolveLayerWindow,
   resolveLayerWorld,
+  resolvePaneCloseable,
+  resolvePipeUngroupable,
   resolveResizeMode,
   resolveSingleTabsBar,
+  resolveStackItemWorld,
   resolveTitleDoubleClick,
   resolveUiPreferences,
   DEFAULT_LAYOUT_OPTIONS,
@@ -50,6 +56,8 @@ import {
   type CommandBounds,
   type Layer,
   type LayerId,
+  type LayerWorld,
+  type LayoutCommand,
   type LayoutDoc,
   type LayoutOptions,
   type NodeBox,
@@ -58,7 +66,10 @@ import {
   type PaneId,
   type Pipe,
   type ScrollStep,
+  type StackNode,
+  type StripPosition,
 } from "@niri-layout/core";
+import { createMoveController } from "./move.ts";
 import {
   createInteractions,
   resolveEffectiveDragBackend,
@@ -199,7 +210,18 @@ interface PaneRecord {
   tailText: string;
 }
 
-type NodeRecord = PipeRecord | PaneRecord;
+interface StackRecord {
+  kind: "stack";
+  id: NodeId;
+  el: HTMLElement;
+  items: Map<LayerId, HTMLElement>;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+type NodeRecord = PipeRecord | PaneRecord | StackRecord;
 
 interface LayerRecord {
   id: LayerId;
@@ -318,6 +340,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     startedAt: number;
     easing: (t: number) => number;
   } | null = null;
+  let layerWorldPreviews: Readonly<Record<LayerId, LayerWorld>> | null = null;
+  const moveLinkedLayers = new Set<LayerId>();
 
   let preview: {
     sizes: Record<NodeId, number>;
@@ -407,6 +431,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   const layers = new Map<LayerId, LayerRecord>();
   let backgroundCleanup: (() => void) | null = null;
   const nodes = new Map<NodeId, NodeRecord>();
+  const nestedPinnedScrollers = new Map<
+    HTMLElement,
+    { items: Set<HTMLElement>; onScroll: () => void }
+  >();
   const observed = new Map<HTMLElement, PaneId>();
   const measureQueue = new Set<PaneRecord>();
   const updateListeners = new Set<(doc: LayoutDoc) => void>();
@@ -565,35 +593,300 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     return clampCanvasCamera(camera, geometry.canvasBounds, canvasViewport());
   }
 
+  function emitCommandBatch(commands: readonly LayoutCommand[]): void {
+    if (commands.length === 0) return;
+    if (mountOptions.onCommands) {
+      mountOptions.onCommands(commands);
+      return;
+    }
+    for (const command of commands) mountOptions.onCommand?.(command);
+  }
+
+  function getMoveLinkedLayerIds(): LayerId[] {
+    const valid = new Set(currentDoc.layers.map((layer) => layer.id));
+    const ids: LayerId[] = [];
+    for (const id of moveLinkedLayers) {
+      if (valid.has(id)) ids.push(id);
+      else moveLinkedLayers.delete(id);
+    }
+    return ids;
+  }
+
+  function setMoveLinkedLayerIds(layerIds: readonly LayerId[]): void {
+    moveLinkedLayers.clear();
+    const valid = new Set(currentDoc.layers.map((layer) => layer.id));
+    for (const id of layerIds) {
+      if (valid.has(id)) moveLinkedLayers.add(id);
+    }
+  }
+
+  function clearStackItemTransforms(): void {
+    for (const record of nodes.values()) {
+      if (record.kind !== "stack") continue;
+      for (const itemEl of record.items.values()) {
+        itemEl.style.transform = "";
+      }
+    }
+  }
+
+  function findScrollableAncestor(stackEl: HTMLElement): HTMLElement | null {
+    let cursor = stackEl.parentElement;
+    while (cursor && cursor !== container) {
+      if (
+        cursor.classList.contains("nl-pipe-body") ||
+        cursor.classList.contains("nl-pane-body")
+      ) {
+        return cursor;
+      }
+      cursor = cursor.parentElement;
+    }
+    return null;
+  }
+
+  function collectCameraSpaceStackIds(doc: LayoutDoc): Set<NodeId> {
+    const ids = new Set<NodeId>();
+    const visit = (nodeId: NodeId): void => {
+      if (ids.has(nodeId)) return;
+      const node = doc.nodes[nodeId];
+      if (!node || node.kind !== "stack") return;
+      ids.add(nodeId);
+      for (const item of node.items) visit(item.nodeId);
+    };
+    for (const layer of doc.layers) {
+      if (!layer.detached) visit(layer.rootId);
+    }
+    return ids;
+  }
+
+  function resolveRootStripPosition(doc: LayoutDoc, rootId: NodeId | undefined): StripPosition {
+    if (!rootId) return "bottom";
+    const visited = new Set<NodeId>();
+    const visit = (nodeId: NodeId): StripPosition | null => {
+      if (visited.has(nodeId)) return null;
+      visited.add(nodeId);
+      const node = doc.nodes[nodeId];
+      if (!node) return null;
+      if (node.kind === "pipe") return resolvePipeTraits(doc, node.id).stripPosition;
+      if (node.kind !== "stack") return null;
+      const ordered: StackNode["items"][number][] = [];
+      if (node.activeItemId) {
+        const activeItem = node.items.find((item) => item.id === node.activeItemId);
+        if (activeItem) ordered.push(activeItem);
+      }
+      for (let i = node.items.length - 1; i >= 0; i -= 1) {
+        const item = node.items[i]!;
+        if (item.id !== node.activeItemId && isStackItemInteractive(item)) ordered.push(item);
+      }
+      for (let i = node.items.length - 1; i >= 0; i -= 1) {
+        const item = node.items[i]!;
+        if (item.id !== node.activeItemId && !isStackItemInteractive(item) && isStackItemVisible(item)) {
+          ordered.push(item);
+        }
+      }
+      for (let i = node.items.length - 1; i >= 0; i -= 1) {
+        const item = node.items[i]!;
+        if (!ordered.includes(item)) ordered.push(item);
+      }
+      for (const item of ordered) {
+        const found = visit(item.nodeId);
+        if (found) return found;
+      }
+      return null;
+    };
+    return visit(rootId) ?? "bottom";
+  }
+
+  function syncNestedStackScrollers(): void {
+    const nextByScroller = new Map<HTMLElement, Set<HTMLElement>>();
+    const cameraSpaceStackIds = collectCameraSpaceStackIds(currentDoc);
+
+    for (const record of nodes.values()) {
+      if (record.kind !== "stack") continue;
+      if (cameraSpaceStackIds.has(record.id)) continue;
+      const scroller = findScrollableAncestor(record.el);
+      for (const itemEl of record.items.values()) {
+        if (
+          presentation !== "document" &&
+          scroller !== null &&
+          itemEl.dataset.stackFollow === "false"
+        ) {
+          let set = nextByScroller.get(scroller);
+          if (!set) {
+            set = new Set();
+            nextByScroller.set(scroller, set);
+          }
+          set.add(itemEl);
+        } else {
+          itemEl.style.transform = "";
+        }
+      }
+    }
+
+    for (const [scroller, entry] of nestedPinnedScrollers) {
+      if (nextByScroller.has(scroller)) continue;
+      scroller.removeEventListener("scroll", entry.onScroll);
+      nestedPinnedScrollers.delete(scroller);
+    }
+
+    for (const [scroller, items] of nextByScroller) {
+      let entry = nestedPinnedScrollers.get(scroller);
+      if (!entry) {
+        const onScroll = (): void => {
+          const current = nestedPinnedScrollers.get(scroller);
+          if (!current || destroyed || presentation === "document") return;
+          const sx = scroller.scrollLeft;
+          const sy = scroller.scrollTop;
+          for (const itemEl of current.items) {
+            setTranslate(itemEl, sx, sy);
+          }
+        };
+        entry = { items, onScroll };
+        nestedPinnedScrollers.set(scroller, entry);
+        scroller.addEventListener("scroll", onScroll, { passive: true });
+      } else {
+        entry.items = items;
+      }
+      const sx = scroller.scrollLeft;
+      const sy = scroller.scrollTop;
+      for (const itemEl of items) {
+        setTranslate(itemEl, sx, sy);
+      }
+    }
+  }
+
+  function syncCameraStackPinned(
+    stackNode: StackNode,
+    originX: number,
+    originY: number,
+    ancestorPinned: boolean,
+    visited: Set<NodeId>,
+  ): void {
+    if (visited.has(stackNode.id)) return;
+    visited.add(stackNode.id);
+    const stackRecord = nodes.get(stackNode.id);
+    if (!stackRecord || stackRecord.kind !== "stack") return;
+    for (const item of stackNode.items) {
+      const itemEl = stackRecord.items.get(item.id);
+      const itemPinned = !ancestorPinned && itemEl?.dataset.stackFollow === "false";
+      if (itemEl) {
+        if (itemPinned) {
+          setTranslate(itemEl, canvasCamera.x - originX, canvasCamera.y - originY);
+        } else {
+          itemEl.style.transform = "";
+        }
+      }
+      const childNode = currentDoc.nodes[item.nodeId];
+      if (childNode && childNode.kind === "stack") {
+        const itemWorld = resolveStackItemWorld(item);
+        const nextOriginX = originX + itemWorld.x;
+        const nextOriginY = originY + itemWorld.y;
+        syncCameraStackPinned(
+          childNode,
+          nextOriginX,
+          nextOriginY,
+          ancestorPinned || itemPinned,
+          visited,
+        );
+      }
+    }
+  }
+
   /**
-   * Maximized window layers live at world (0,0) in geometry but must fill the
-   * visual viewport: the stage is translated by `-canvasCamera`, so pin the
-   * layer element at the camera origin with viewport dimensions.
+   * Synchronize layer screen positions for maximized windows, camera-pinned
+   * (`follow: false`) layers, top-level (and nested) stack pinned items and
+   * active move-elements world previews.
    */
-  function syncMaximizedWindowLayers(): void {
+  function syncPinnedLayers(): void {
+    if (presentation === "document") {
+      clearStackItemTransforms();
+      return;
+    }
     const viewport = canvasViewport();
     for (const layer of currentDoc.layers) {
-      if (!isLayerWindowMaximized(layer)) continue;
+      if (layer.detached) continue;
       const record = layers.get(layer.id);
       if (!record) continue;
-      record.el.style.left = px(canvasCamera.x);
-      record.el.style.top = px(canvasCamera.y);
-      record.el.style.width = px(viewport.width);
-      record.el.style.height = px(viewport.height);
-      record.track.style.width = px(viewport.width);
-      record.track.style.height = px(viewport.height);
+      const rootNode = currentDoc.nodes[layer.rootId];
+      const rootStackNode = rootNode?.kind === "stack" ? rootNode : undefined;
+      if (isLayerWindowMaximized(layer)) {
+        record.el.style.left = px(canvasCamera.x);
+        record.el.style.top = px(canvasCamera.y);
+        record.el.style.width = px(viewport.width);
+        record.el.style.height = px(viewport.height);
+        record.track.style.width = px(viewport.width);
+        record.track.style.height = px(viewport.height);
+        if (rootStackNode) {
+          syncCameraStackPinned(rootStackNode, canvasCamera.x, canvasCamera.y, true, new Set());
+        }
+        continue;
+      }
+      const hasPreview =
+        layerWorldPreviews !== null &&
+        Object.prototype.hasOwnProperty.call(layerWorldPreviews, layer.id);
+      const layerFollow = resolveLayerFollow(layer);
+      const groupWorld = hasPreview
+        ? layerWorldPreviews![layer.id]!
+        : resolveLayerWorld(layer);
+      if (!layerFollow) {
+        record.el.style.left = px(canvasCamera.x + groupWorld.x);
+        record.el.style.top = px(canvasCamera.y + groupWorld.y);
+        if (rootStackNode) {
+          syncCameraStackPinned(
+            rootStackNode,
+            canvasCamera.x + groupWorld.x,
+            canvasCamera.y + groupWorld.y,
+            true,
+            new Set(),
+          );
+        }
+      } else if (hasPreview) {
+        record.el.style.left = px(groupWorld.x);
+        record.el.style.top = px(groupWorld.y);
+        if (rootStackNode) {
+          syncCameraStackPinned(rootStackNode, groupWorld.x, groupWorld.y, false, new Set());
+        }
+      } else {
+        const frame = geometry.layerById.get(layer.id)?.frame;
+        if (frame) {
+          record.el.style.left = px(frame.x);
+          record.el.style.top = px(frame.y);
+        }
+        if (rootStackNode) {
+          const originX = frame?.x ?? groupWorld.x;
+          const originY = frame?.y ?? groupWorld.y;
+          syncCameraStackPinned(rootStackNode, originX, originY, false, new Set());
+        }
+      }
     }
+  }
+
+  function previewLayerWorlds(
+    previews: Readonly<Record<LayerId, LayerWorld>> | null,
+  ): void {
+    layerWorldPreviews = previews;
+    syncPinnedLayers();
   }
 
   function writeCanvasTransform(): void {
     if (!canvasSlot) return;
     if (presentation === "document") {
       canvasSlot.style.transform = "none";
+      clearStackItemTransforms();
       return;
     }
     setTranslate(canvasSlot, -canvasCamera.x, -canvasCamera.y);
-    syncMaximizedWindowLayers();
+    syncPinnedLayers();
   }
+
+  const moveController = createMoveController({
+    getDoc: () => currentDoc,
+    getCamera: () => ({ x: canvasCamera.x, y: canvasCamera.y }),
+    setCamera: (camera) => setCanvasCameraImmediate(camera),
+    getCanvasBounds: () => geometry.canvasBounds,
+    getViewport: () => canvasViewport(),
+    emitBatch: emitCommandBatch,
+    previewLayerWorlds,
+  });
 
   function cancelCanvasCameraAnimation(): void {
     if (canvasCameraAnimFrame !== 0) {
@@ -932,6 +1225,9 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       isLayerInteractive(activeLayerRecord)
         ? activeLayerRecord
         : null;
+    const rootStripLayer = active ?? activeLayerRecord;
+    const rootStripPosition = resolveRootStripPosition(currentDoc, rootStripLayer?.rootId);
+    container.dataset.rootStripPosition = rootStripPosition;
     const liveLayers = new Set<LayerId>();
     const orderedLayerEls: HTMLElement[] = [];
 
@@ -945,6 +1241,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       renderNode(layerGeometry.root, { x: 0, y: 0, kind: "layer" }, record.track, layer);
       orderedLayerEls.push(record.el);
     }
+    syncPinnedLayers();
 
     for (const [id, record] of nodes) {
       if (rendered.has(id)) continue;
@@ -952,6 +1249,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       nodes.delete(id);
     }
     rendered.clear();
+    syncNestedStackScrollers();
     for (const [id, record] of layers) {
       if (liveLayers.has(id)) continue;
       record.el.remove();
@@ -1128,6 +1426,9 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     record.el.style.opacity = String(opacity);
     record.el.dataset.layerOpacity = String(opacity);
     record.el.dataset.layerPointerEvents = resolveLayerPointerEvents(layer);
+    const follow = resolveLayerFollow(layer);
+    record.el.dataset.layerFollow = follow ? "true" : "false";
+    record.el.classList.toggle("is-layer-pinned", !follow);
     const world = resolveLayerWorld(layer);
     if (world.x !== 0) record.el.dataset.layerWorldX = String(world.x);
     else delete record.el.dataset.layerWorldX;
@@ -1152,6 +1453,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     record.el.classList.toggle("is-layer-minimized", minimized);
     if (minimized) record.el.dataset.layerMinimized = "true";
     else delete record.el.dataset.layerMinimized;
+    const isGroup = root.kind === "stack";
+    record.el.classList.toggle("is-layer-group", isGroup);
+    if (isGroup) record.el.dataset.layerGroup = "true";
+    else delete record.el.dataset.layerGroup;
     record.el.classList.toggle("is-active", activeVisible);
     record.el.classList.toggle("is-layer-hidden", !visible);
     if (visible) delete record.el.dataset.layerHidden;
@@ -1164,23 +1469,192 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const trackHeight = frame?.height ?? geometry.options.viewportHeight;
     record.track.style.width = px(trackWidth);
     record.track.style.height = px(trackHeight);
-    if (isLayerWindowMaximized(layer)) syncMaximizedWindowLayers();
   }
 
   function renderNode(
     box: NodeBox,
-    parent: { x: number; y: number; kind: "layer" | "pipe" },
+    parent: { x: number; y: number; kind: "layer" | "pipe" | "stack" | "pane" },
     parentTrack: HTMLElement,
     layer: Layer,
     boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
   ): void {
     if (box.kind === "pipe") renderPipe(box, parent, parentTrack, layer, boxMap);
-    else renderPane(box, parent, parentTrack);
+    else if (box.kind === "stack") renderStack(box, parent, parentTrack, layer, boxMap);
+    else renderPane(box, parent, parentTrack, layer, boxMap);
+  }
+
+  function createStackRecord(id: NodeId): StackRecord {
+    const stackEl = el("div", {
+      className: "nl-stack",
+      attrs: { "data-node-id": id, "data-nl-part": "stack", role: "group" },
+    });
+    return {
+      kind: "stack",
+      id,
+      el: stackEl,
+      items: new Map(),
+      x: Number.NaN,
+      y: Number.NaN,
+      width: -1,
+      height: -1,
+    };
+  }
+
+  function renderStack(
+    box: NodeBox,
+    parent: { x: number; y: number; kind: "layer" | "pipe" | "stack" | "pane" },
+    parentTrack: HTMLElement,
+    layer: Layer,
+    boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
+  ): void {
+    const node = currentDoc.nodes[box.id];
+    if (!node || node.kind !== "stack") return;
+    rendered.add(box.id);
+    let record = nodes.get(box.id);
+    if (!record || record.kind !== "stack") {
+      record = createStackRecord(box.id);
+      nodes.set(box.id, record);
+    }
+    if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
+    if (parent.kind === "pane") record.el.dataset.stackOverlay = "true";
+    else delete record.el.dataset.stackOverlay;
+
+    const stackItems = box.stackItems ?? [];
+    if (box.hidden) {
+      record.el.classList.add("is-tab-hidden");
+      for (const item of stackItems) {
+        const itemEl = record.items.get(item.id);
+        const childBox = boxMap.get(item.nodeId);
+        if (itemEl && childBox) {
+          renderNode(
+            childBox,
+            { x: item.frame.x, y: item.frame.y, kind: "layer" },
+            itemEl,
+            layer,
+            boxMap,
+          );
+        }
+      }
+      return;
+    }
+    if (record.el.classList.contains("is-tab-hidden")) {
+      record.el.classList.remove("is-tab-hidden");
+    }
+
+    const x = box.x - parent.x;
+    const y = box.y - parent.y;
+    if (record.x !== x || record.y !== y) {
+      setTranslate(record.el, x, y);
+      record.x = x;
+      record.y = y;
+    }
+    if (record.width !== box.width) {
+      record.el.style.width = px(box.width);
+      record.width = box.width;
+    }
+    if (record.height !== box.height) {
+      record.el.style.height = px(box.height);
+      record.height = box.height;
+    }
+
+    const activeItemIds = new Set<LayerId>();
+    const orderedItemEls: HTMLElement[] = [];
+
+    for (const item of stackItems) {
+      activeItemIds.add(item.id);
+      let itemEl = record.items.get(item.id);
+      if (!itemEl) {
+        itemEl = el("div", {
+          className: "nl-stack-item",
+          attrs: {
+            "data-stack-item-id": item.id,
+            "data-nl-part": "stack-item",
+          },
+        });
+        record.items.set(item.id, itemEl);
+        record.el.appendChild(itemEl);
+      } else if (itemEl.parentElement !== record.el) {
+        record.el.appendChild(itemEl);
+      }
+
+      itemEl.dataset.stackItemId = item.id;
+      itemEl.dataset.stackFollow = item.follow ? "true" : "false";
+      itemEl.classList.toggle("is-layer-pinned", !item.follow);
+      itemEl.style.left = px(item.frame.x - box.x);
+      itemEl.style.top = px(item.frame.y - box.y);
+      itemEl.style.width = px(item.frame.width);
+      itemEl.style.height = px(item.frame.height);
+      itemEl.style.zIndex = String(item.zIndex + 1);
+      itemEl.style.opacity = String(item.opacity);
+      itemEl.dataset.layerPointerEvents = item.pointerEvents;
+
+      const hidden = !item.visible;
+      itemEl.classList.toggle("is-layer-hidden", hidden);
+      if (hidden) itemEl.dataset.layerHidden = "true";
+      else delete itemEl.dataset.layerHidden;
+
+      const minimized = item.window?.state === "minimized";
+      if (item.window) {
+        itemEl.classList.add("is-window");
+        itemEl.dataset.layerWindow = "true";
+        itemEl.dataset.windowState = item.window.state ?? "normal";
+      } else {
+        itemEl.classList.remove("is-window");
+        delete itemEl.dataset.layerWindow;
+        delete itemEl.dataset.windowState;
+      }
+      itemEl.classList.toggle("is-layer-minimized", minimized);
+      if (minimized) itemEl.dataset.layerMinimized = "true";
+      else delete itemEl.dataset.layerMinimized;
+
+      const interactive = item.visible && !minimized && item.pointerEvents !== "none";
+      itemEl.inert = !interactive;
+      itemEl.toggleAttribute("inert", !interactive);
+      itemEl.setAttribute("aria-hidden", interactive ? "false" : "true");
+
+      orderedItemEls.push(itemEl);
+
+      const childBox = boxMap.get(item.nodeId);
+      if (childBox) {
+        renderNode(
+          childBox,
+          { x: item.frame.x, y: item.frame.y, kind: "layer" },
+          itemEl,
+          layer,
+          boxMap,
+        );
+      }
+    }
+
+    for (const [itemId, existingEl] of record.items) {
+      if (activeItemIds.has(itemId)) continue;
+      existingEl.remove();
+      record.items.delete(itemId);
+    }
+
+    const actualItemEls = Array.from(record.el.children).filter(
+      (child): child is HTMLElement =>
+        Boolean((child as HTMLElement).classList?.contains("nl-stack-item")),
+    );
+    if (
+      actualItemEls.length === orderedItemEls.length &&
+      actualItemEls.some((el, index) => el !== orderedItemEls[index])
+    ) {
+      for (let index = 0; index < orderedItemEls.length; index += 1) {
+        const itemEl = orderedItemEls[index]!;
+        const from = actualItemEls.indexOf(itemEl);
+        if (from === index) continue;
+        const reference = actualItemEls[index] ?? null;
+        record.el.insertBefore(itemEl, reference);
+        actualItemEls.splice(from, 1);
+        actualItemEls.splice(index, 0, itemEl);
+      }
+    }
   }
 
   function renderPipe(
     box: NodeBox,
-    parent: { x: number; y: number; kind: "layer" | "pipe" },
+    parent: { x: number; y: number; kind: "layer" | "pipe" | "stack" | "pane" },
     parentTrack: HTMLElement,
     layer: Layer,
     boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
@@ -1209,6 +1683,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     const stripPosition = box.stripPosition ?? resolvePipeTraits(currentDoc, box.id).stripPosition;
     const previousStripPosition = record.el.dataset.stripPosition;
     record.el.dataset.stripPosition = stripPosition;
+    const ungroupable = resolvePipeUngroupable(node);
+    record.el.classList.toggle("is-non-ungroupable", !ungroupable);
+    if (!ungroupable) record.el.dataset.ungroupable = "false";
+    else delete record.el.dataset.ungroupable;
     record.el.classList.toggle("is-expanded", expandedPipeId === box.id);
     if (box.hidden) {
       record.el.classList.add("is-tab-hidden");
@@ -1587,7 +2065,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       NodeId,
       {
         trailing: boolean;
-        mode: "extend" | "resize";
+        mode: "push" | "split";
         boundary: number;
         crossStart: number;
         crossSize: number;
@@ -1612,11 +2090,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const y = child.y - inner.y;
       if (!next) {
         // Every pipe's last child (including a singleton or the single visible
-        // tab) gets a trailing edge. It always resizes in extend mode: there
+        // tab) gets a trailing edge. It always resizes in push mode: there
         // is no next sibling to pair with, so it never toggles resizeMode.
         wanted.set(child.id, {
           trailing: true,
-          mode: "extend",
+          mode: "push",
           boundary: axis === "x" ? x + child.width : y + child.height,
           crossStart: axis === "x" ? y : x,
           crossSize: axis === "x" ? child.height : child.width,
@@ -1675,9 +2153,9 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const splitterTitle = t(
         placement.trailing
           ? "dom.splitter.tooltip.trailing"
-          : placement.mode === "resize"
-            ? "dom.splitter.tooltip.resize"
-            : "dom.splitter.tooltip.extend",
+          : placement.mode === "split"
+            ? "dom.splitter.tooltip.split"
+            : "dom.splitter.tooltip.push",
       );
       handle.title = splitterTitle;
       handle.setAttribute("aria-label", splitterTitle);
@@ -1746,7 +2224,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         record.crossSplitters.set(childId, handle);
       }
       handle.dataset.axis = crossAxis;
-      handle.dataset.resizeMode = "extend";
+      handle.dataset.resizeMode = "push";
       delete handle.dataset.trailing;
       handle.setAttribute("role", "separator");
       handle.setAttribute("aria-orientation", crossAxis === "y" ? "horizontal" : "vertical");
@@ -1789,8 +2267,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
 
   function renderPane(
     box: NodeBox,
-    parent: { x: number; y: number; kind: "layer" | "pipe" },
+    parent: { x: number; y: number; kind: "layer" | "pipe" | "stack" | "pane" },
     parentTrack: HTMLElement,
+    layer: Layer,
+    boxMap: ReadonlyMap<NodeId, NodeBox> = geometry.byId,
   ): void {
     const pane = currentDoc.nodes[box.id];
     if (!pane || pane.kind !== "pane") return;
@@ -1807,6 +2287,19 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         watcher.unobserve(record.content);
         observed.delete(record.content);
         measureQueue.delete(record);
+      }
+      if (box.overlayStackId) {
+        const overlayBox = boxMap.get(box.overlayStackId);
+        if (overlayBox && overlayBox.kind === "stack") {
+          const bodyOrigin = box.body ?? { x: box.x, y: box.y, width: box.width, height: box.height };
+          renderNode(
+            overlayBox,
+            { x: bodyOrigin.x, y: bodyOrigin.y, kind: "pane" },
+            record.body,
+            layer,
+            boxMap,
+          );
+        }
       }
       return;
     }
@@ -1862,6 +2355,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     } else if (record.el.dataset.paneType !== undefined) {
       delete record.el.dataset.paneType;
     }
+    const closeable = resolvePaneCloseable(pane);
+    record.el.classList.toggle("is-non-closeable", !closeable);
+    if (!closeable) record.el.dataset.closeable = "false";
+    else delete record.el.dataset.closeable;
     const exclusive = mountOptions.paneExclusive?.(pane) === true;
     if (record.exclusive !== exclusive) {
       record.exclusive = exclusive;
@@ -1870,6 +2367,19 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       else delete record.el.dataset.exclusive;
     }
     observePane(record, box.width);
+    if (box.overlayStackId) {
+      const overlayBox = boxMap.get(box.overlayStackId);
+      if (overlayBox && overlayBox.kind === "stack") {
+        const bodyOrigin = box.body ?? { x: box.x, y: box.y, width: box.width, height: box.height };
+        renderNode(
+          overlayBox,
+          { x: bodyOrigin.x, y: bodyOrigin.y, kind: "pane" },
+          record.body,
+          layer,
+          boxMap,
+        );
+      }
+    }
   }
 
   function paneContextFor(record: PaneRecord, pane: Pane = record.pane): PaneRenderContext {
@@ -2088,11 +2598,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.actionsCleanup?.();
       watcher.unobserve(record.content);
       observed.delete(record.content);
-    } else {
+    } else if (record.kind === "pipe") {
       for (const cleanup of record.stripCleanups) cleanup();
       record.stripCleanups = [];
       for (const cleanup of record.settingsCleanups) cleanup();
       record.settingsCleanups = [];
+    } else {
+      record.items.clear();
     }
     record.el.remove();
   }
@@ -2536,14 +3048,17 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
               let box = geometry.byId.get(paneId);
               while (box?.parentId) {
                 const parent = geometry.byId.get(box.parentId);
-                if (!parent || parent.kind !== "pipe") break;
-                const scroller = scrollerOf(parent.id);
-                if (scroller) chain.push(scroller);
+                if (!parent) break;
+                if (parent.kind === "pipe") {
+                  const scroller = scrollerOf(parent.id);
+                  if (scroller) chain.push(scroller);
+                }
                 box = parent;
               }
               return chain;
             },
             emit: (command) => mountOptions.onCommand?.(command),
+            emitBatch: emitCommandBatch,
             activate,
             setDragging: (value) => container.classList.toggle("is-dragging", value),
             setResizing: (value) => container.classList.toggle("is-resizing", value),
@@ -2583,6 +3098,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
             cancelCanvasCameraAnimation: () => {
               cancelCanvasCameraAnimation();
             },
+            previewLayerWorlds,
+            getMoveLinkedLayers: getMoveLinkedLayerIds,
           },
           {
             ...interactionConfig,
@@ -2910,6 +3427,18 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const bounds = geometry.canvasBounds;
       return bounds ? { ...bounds } : null;
     },
+    moveElements(targets, delta, options) {
+      return moveController.moveElements(targets, delta, options);
+    },
+    previewLayerWorlds(previews) {
+      previewLayerWorlds(previews);
+    },
+    getMoveLinkedLayers() {
+      return getMoveLinkedLayerIds();
+    },
+    setMoveLinkedLayers(layerIds) {
+      setMoveLinkedLayerIds(layerIds);
+    },
   };
   const overlaysHandle: LayoutOverlaysHandle = {
     openPipeSettings(pipeId, tabId) {
@@ -2963,6 +3492,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       container.removeEventListener("touchstart", cancelCameraOnInput);
       cancelCameraAnimation();
       cancelCanvasCameraAnimation();
+      layerWorldPreviews = null;
+      moveLinkedLayers.clear();
       doc.removeEventListener("fullscreenchange", onNativeFullscreenChange);
       clearFillRect();
       clearFillAncestors();
@@ -2972,6 +3503,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       revealScheduled = false;
       pendingStripOverflow.clear();
       stripOverflowScheduled = false;
+      for (const [scroller, entry] of nestedPinnedScrollers) {
+        scroller.removeEventListener("scroll", entry.onScroll);
+      }
+      nestedPinnedScrollers.clear();
       for (const record of nodes.values()) disposeRecord(record);
       nodes.clear();
       observed.clear();
@@ -3008,6 +3543,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       delete container.dataset.densityMode;
       delete container.dataset.cameraMotion;
       delete container.dataset.nlPresentation;
+      delete container.dataset.rootStripPosition;
     },
   };
   return handle;

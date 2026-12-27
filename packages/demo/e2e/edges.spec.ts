@@ -36,7 +36,7 @@ async function edgeDoc(page: Page, pipeId: string): Promise<EdgeDoc> {
       sizes[childId] = doc.nodes[childId]?.size;
     }
     // Resize mode is a single global document property, not per pipe.
-    return { mode: doc.resizeMode ?? "extend", sizes };
+    return { mode: doc.resizeMode ?? "push", sizes };
   }, pipeId);
 }
 
@@ -122,11 +122,11 @@ function pseudoState(page: Page, selector: string) {
 test("extend drag grows the previous pane and leaves the next pane unchanged", async ({ page }) => {
   await open(page);
   expect(await edgeDoc(page, "pipe-source")).toEqual({
-    mode: "extend",
+    mode: "push",
     sizes: { source: undefined, diagnostics: undefined, imports: undefined },
   });
   const splitter = page.locator(SOURCE_EDGE).first();
-  await expect(splitter).toHaveAttribute("data-resize-mode", "extend");
+  await expect(splitter).toHaveAttribute("data-resize-mode", "push");
   await expect(splitter).toHaveAttribute("role", "separator");
 
   const beforeSource = await paneHeight(page, "source");
@@ -145,11 +145,11 @@ test("extend drag grows the previous pane and leaves the next pane unchanged", a
   const doc = await edgeDoc(page, "pipe-source");
   expect(doc.sizes.source).toBeCloseTo(afterSource, 0);
   expect(doc.sizes.diagnostics).toBeUndefined();
-  expect(doc.mode).toBe("extend");
+  expect(doc.mode).toBe("push");
   await expect(page.locator("#status-command")).toContainText("resize-node source");
 });
 
-test("long-press toggles extend ↔ resize directly; drag changes both siblings keeping their sum; one undo step", async ({
+test("long-press toggles push ↔ split directly; drag changes both siblings keeping their sum; one undo step", async ({
   page,
 }) => {
   await open(page);
@@ -159,16 +159,16 @@ test("long-press toggles extend ↔ resize directly; drag changes both siblings 
   const { x, y } = await edgeCenter(page, SOURCE_EDGE);
   await page.mouse.click(x, y);
   await page.waitForTimeout(140);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("push");
   await expect(splitter).not.toHaveClass(/is-edge-armed/);
   expect(await page.locator("#status-command").textContent()).not.toContain("set-resize-mode");
 
   // Long-press without any prior click switches the global layout to resize.
   await longPressEdge(page, SOURCE_EDGE);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
-  await expect(splitter).toHaveAttribute("data-resize-mode", "resize");
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("split");
+  await expect(splitter).toHaveAttribute("data-resize-mode", "split");
   await expect(splitter).toHaveAttribute("title", /resize/);
-  await expect(page.locator("#status-command")).toContainText("set-resize-mode resize");
+  await expect(page.locator("#status-command")).toContainText("set-resize-mode split");
 
   const beforeSource = await paneHeight(page, "source");
   const beforeDiagnostics = await paneHeight(page, "diagnostics");
@@ -195,22 +195,22 @@ test("long-press toggles extend ↔ resize directly; drag changes both siblings 
   expect(await paneHeight(page, "source")).toBeCloseTo(beforeSource, 0);
   expect(await paneHeight(page, "diagnostics")).toBeCloseTo(beforeDiagnostics, 0);
   const undone = await edgeDoc(page, "pipe-source");
-  expect(undone.mode).toBe("resize");
+  expect(undone.mode).toBe("split");
   expect(undone.sizes.source).toBeUndefined();
   expect(undone.sizes.diagnostics).toBeUndefined();
 
-  // Long-press again switches back to extend.
+  // Long-press again switches back to push.
   await page.evaluate(() => window.__niriDemo.handle.controls.scrollToPane("source", "center"));
   await page.waitForTimeout(160);
   await longPressEdge(page, SOURCE_EDGE);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
-  await expect(splitter).toHaveAttribute("data-resize-mode", "extend");
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("push");
+  await expect(splitter).toHaveAttribute("data-resize-mode", "push");
 });
 
 test("resize works with fill-sized panes and keeps the pair sum constant", async ({ page }) => {
   await open(page);
   await longPressEdge(page, GRAPH_EDGE);
-  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
+  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("split");
 
   const g0 = await paneHeight(page, "graph");
   const s0 = await paneHeight(page, "symbols");
@@ -317,7 +317,7 @@ test("edges are hidden visually by default, but stay interactive and can be show
       return el ? getComputedStyle(el, "::after").backgroundColor : null;
     }, selector);
 
-  await expect(splitter).toHaveAttribute("data-resize-mode", "extend");
+  await expect(splitter).toHaveAttribute("data-resize-mode", "push");
   expect(parseFloat((await pseudoOpacity(SOURCE_EDGE)) ?? "1")).toBe(0);
   const box = (await splitter.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -392,7 +392,7 @@ test("active pane border returns after edge hover; extend highlight is a rounded
     };
   });
   expect(hover.active).toBe(true);
-  expect(hover.mode).toBe("extend");
+  expect(hover.mode).toBe("push");
   expect(hover.sourceClasses).toEqual(expect.arrayContaining(["is-edge-target", "is-edge-fade"]));
   expect(hover.sourceRole).toBe("adjust");
   expect(hover.sourceDir).toBe("down");
@@ -483,7 +483,7 @@ test("resize pair joins into one connected dashed bbox with no overlay divs", as
   await page.mouse.click(diagHeader.x + 30, diagHeader.y + diagHeader.height / 2);
   await page.waitForTimeout(120);
   await longPressEdge(page, SOURCE_EDGE);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("split");
   await hoverEdge(page, SOURCE_EDGE);
 
   const states = await page.evaluate(() => {
@@ -567,7 +567,7 @@ test("resize pair between two pipes highlights the whole pipes, not descendant p
   await open(page);
   const ROOT_EDGE = '.nl-pipe.is-root > .nl-pipe-body .nl-splitter[data-node-id="pipe-graph"]';
   await longPressEdge(page, ROOT_EDGE);
-  await expect(page.locator(ROOT_EDGE).first()).toHaveAttribute("data-resize-mode", "resize");
+  await expect(page.locator(ROOT_EDGE).first()).toHaveAttribute("data-resize-mode", "split");
   await hoverEdge(page, ROOT_EDGE);
 
   const states = await page.evaluate(() => {
@@ -622,7 +622,7 @@ test("resize pair between two pipes highlights the whole pipes, not descendant p
 
   await page.mouse.move(8, 8);
   await page.waitForTimeout(100);
-  expect((await edgeDoc(page, "root")).mode).toBe("resize");
+  expect((await edgeDoc(page, "root")).mode).toBe("split");
 });
 
 test("trailing edges resize the last child along flowAxis and never toggle resizeMode", async ({
@@ -681,16 +681,16 @@ test("trailing edges resize the last child along flowAxis and never toggle resiz
   const p2 = await edgeCenter(page, '.nl-pipe[data-node-id="pipe-rail"] .nl-splitter');
   await page.mouse.click(p2.x, p2.y);
   await page.waitForTimeout(140);
-  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
+  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("push");
   await page.mouse.move(p2.x, p2.y);
   await page.mouse.down();
   await page.waitForTimeout(620);
   await page.mouse.up();
   await page.waitForTimeout(200);
-  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("extend");
+  expect((await edgeDoc(page, "pipe-rail")).mode).toBe("push");
 });
 
-test("multi-child pipe trailing edge stays extend-only while interior edge toggles mode", async ({
+test("multi-child pipe trailing edge stays push-only while interior edge toggles mode", async ({
   page,
 }) => {
   await open(page);
@@ -702,25 +702,25 @@ test("multi-child pipe trailing edge stays extend-only while interior edge toggl
   await expect(trailing).toHaveCount(1);
   await expect(trailing).toHaveAttribute("data-node-id", "symbols");
   await expect(trailing).toHaveAttribute("data-axis", "y");
-  await expect(trailing).toHaveAttribute("data-resize-mode", "extend");
+  await expect(trailing).toHaveAttribute("data-resize-mode", "push");
 
   const interior = page.locator(
     '.nl-pipe[data-node-id="pipe-graph"] .nl-splitter[data-node-id="graph"]',
   );
   await longPressEdge(page, '.nl-pipe[data-node-id="pipe-graph"] .nl-splitter[data-node-id="graph"]');
-  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
-  await expect(trailing).toHaveAttribute("data-resize-mode", "extend");
+  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("split");
+  await expect(trailing).toHaveAttribute("data-resize-mode", "push");
 
-  // Long-press the trailing edge: still extend-only, no mode toggle.
+  // Long-press the trailing edge: still push-only, no mode toggle.
   const tb = (await trailing.boundingBox())!;
   await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(620);
   await page.mouse.up();
   await page.waitForTimeout(180);
-  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("resize");
+  expect((await edgeDoc(page, "pipe-graph")).mode).toBe("split");
   await expect(trailing).not.toHaveClass(/is-edge-armed/);
-  await expect(interior).toHaveAttribute("data-resize-mode", "resize");
+  await expect(interior).toHaveAttribute("data-resize-mode", "split");
 
   const before = await page.locator('.nl-pane[data-pane-id="symbols"]').boundingBox();
   const start = (await trailing.boundingBox())!;
@@ -753,7 +753,7 @@ test("holding then dragging resizes instead of toggling mode", async ({ page }) 
   await page.mouse.up();
   await page.waitForTimeout(240);
   const doc = await edgeDoc(page, "pipe-source");
-  expect(doc.mode).toBe("extend");
+  expect(doc.mode).toBe("push");
   expect(await paneHeight(page, "source")).toBeGreaterThan(before + 20);
   expect(doc.sizes.source).toBeGreaterThan(before + 20);
   await expect(page.locator("#status-command")).toContainText("resize-node source");
@@ -885,7 +885,7 @@ test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fi
   await page.waitForTimeout(40);
   await touch("touchEnd", 0, 0);
   await page.waitForTimeout(180);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("extend");
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("push");
   await expect(page.locator(SOURCE_EDGE).first()).not.toHaveClass(/is-edge-armed/);
 
   // Long-press directly toggles extend → resize.
@@ -893,7 +893,7 @@ test("touch: tap is inert; long-press toggles resize mode; double-tap toggles fi
   await page.waitForTimeout(640);
   await touch("touchEnd", 0, 0);
   await page.waitForTimeout(220);
-  expect((await edgeDoc(page, "pipe-source")).mode).toBe("resize");
+  expect((await edgeDoc(page, "pipe-source")).mode).toBe("split");
 
   // Double-tap cycles to 100% first, then to fit-content.
   await touch("touchStart", point.x, point.y);

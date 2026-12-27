@@ -163,6 +163,7 @@ export function resizeCommandFor(
   if (typeof node.size === "number") base = node.size;
   else if (measured !== null) base = measured;
   else if (node.kind === "pipe") base = currentPipeExtent(doc, target);
+  else if (node.kind === "stack") base = 420;
   else return null; // a fit/fill pane without geometry: refuse instead of collapsing
   return { type: "resize-node", nodeId: target, size: Math.round(base + delta) };
 }

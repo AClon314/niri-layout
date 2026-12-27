@@ -10,7 +10,9 @@
     "build": "vite build",
     "preview": "vite preview --port 4173",
     "e2e": "bunx playwright test",
-    "perf": "bun run perf.ts"
+    "perf": "bun run perf.ts",
+    "tui": "bun run src/tui/cli.ts",
+    "fresh:build": "bun build src/fresh/plugin.ts --outfile dist-fresh/niri-layout.js --format=iife --target=browser"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6",
@@ -22,8 +24,9 @@
     "@lezer/highlight": "^1",
     "@niri-layout/core": "workspace:*",
     "@niri-layout/dom": "workspace:*",
-    "@niri-layout/shell-codemirror": "workspace:*",
-    "@niri-layout/shell-web": "workspace:*",
+    "@niri-layout/shell": "workspace:*",
+    "@niri-layout/tui": "workspace:*",
+    "@niri-layout/fresh": "workspace:*",
     "@niri-layout/i18n": "workspace:*"
   },
   "devDependencies": {

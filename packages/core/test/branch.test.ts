@@ -32,7 +32,7 @@ import {
 function sourceDoc(): LayoutDoc {
   return createLayout({
     ui: { theme: "warm", flush: true },
-    resizeMode: "resize",
+    resizeMode: "split",
     titleDoubleClick: "web",
     singleTabsBar: true,
     layers: [
@@ -334,7 +334,7 @@ describe("branch payload validation", () => {
     expectInvalid(ui, /ui/);
 
     const global = rawBranch();
-    global.resizeMode = "resize";
+    global.resizeMode = "split";
     expectInvalid(global, /resizeMode/);
 
     const emptyNodes = rawBranch();
@@ -352,7 +352,7 @@ describe("branch payload validation", () => {
     expectInvalid(unknownPane, /bogus.*unknown field/);
 
     const globalPane = rawBranch();
-    globalPane.nodes.a.resizeMode = "resize";
+    globalPane.nodes.a.resizeMode = "split";
     expectInvalid(globalPane, /global document property/);
 
     const uiPane = rawBranch();

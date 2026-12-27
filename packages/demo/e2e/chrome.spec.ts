@@ -33,7 +33,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   const innerPipe = embed.locator(".nl-pipe-settings-pipe");
   await expect(innerPipe).toHaveAttribute("data-flow", "y");
   await expect(innerPipe).toHaveAttribute("data-protected", "true");
-  await expect(innerPipe).not.toHaveAttribute("data-node-id");
+  await expect(innerPipe).toHaveAttribute("data-node-id", "_settings");
   // The inner vertical pipe defaults to a fixed 720px reading width and stays
   // horizontally centered; narrow viewports cap it to the root width.
   const centered = await page.evaluate(() => {
@@ -402,7 +402,7 @@ test("settings vertical pipe panes support resize + reorder inside only, without
     };
   });
   expect(afterOutside.panes).toEqual(["keys", "tabs", "fields", "history", "import"]);
-  expect(afterOutside.pipes).toBe(9);
+  expect(afterOutside.pipes).toBe(13);
   expect(afterOutside.doc).toBe(beforeDoc);
 
   // Dragging a settings pane's title bar outside the settings pipe cancels the
@@ -623,25 +623,25 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     await expect(settings.locator(`fieldset[data-settings-section="${section}"]`)).toHaveCount(1);
   }
   await expect(settings.locator('[data-settings-section="identity"] legend')).toHaveText(
-    "Root pipe only (not inherited)",
+    "This group",
   );
   await expect(settings.locator('[data-settings-section="global"] legend')).toHaveText(
-    "Global (not inherited)",
+    "Global",
   );
   await expect(settings.locator('[data-settings-section="inherited"] legend')).toHaveText(
-    "Inherited traits (new child pipes inherit)",
+    "Defaults for child groups",
   );
   await expect(
     settings.locator('[data-settings-section="identity"] [data-settings-field]'),
   ).toHaveCount(2);
   // Global = resizeMode(2)+titleDoubleClick(3)+inputPriority(2 selects)+
-  // dragOutPopout(3)+dragBackend(3)+singleTabsBar(2)+timings(2) = 17
-  // (dragOutPopout offers pip/window/tab, not host-only none);
+  // dragOutPopout(4)+dragBackend(3)+singleTabsBar(2)+timings(2) = 18
+  // (dragOutPopout offers auto/pip/window/tab, not host-only none);
   // inherited = flow(2)+gap(1)+autoCloseEmpty(1)+strip(4)+max/default/min(3)+
   // newPaneType(14).
   await expect(
     settings.locator('[data-settings-section="global"] [data-settings-field]'),
-  ).toHaveCount(17);
+  ).toHaveCount(18);
   await expect(
     settings.locator('[data-settings-section="inherited"] [data-settings-field]'),
   ).toHaveCount(25);
@@ -658,33 +658,69 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   await expect(
     settings.locator('[data-settings-section="global"] input[type="radio"][data-settings-field="resizeMode"]'),
   ).toHaveCount(2);
+  const fieldRadioLabels = async (field: string) =>
+    settings
+      .locator(`input[type="radio"][data-settings-field="${field}"]`)
+      .evaluateAll((inputs) =>
+        inputs.map((input) => [
+          (input as HTMLInputElement).value,
+          input.closest(".nl-pipe-settings-radio")?.querySelector(".nl-pipe-settings-radio-text")?.textContent,
+        ]),
+      );
+  expect(await fieldRadioLabels("resizeMode")).toEqual([
+    ["push", "Push"],
+    ["split", "Split"],
+  ]);
+  expect(await fieldRadioLabels("flow")).toEqual([
+    ["scroll", "Scroll"],
+    ["tabs", "Tabs"],
+  ]);
+  expect(await fieldRadioLabels("stripPosition")).toEqual([
+    ["bottom", "Bottom"],
+    ["top", "Top"],
+    ["left", "Left"],
+    ["right", "Right"],
+  ]);
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveCount(1);
   const rootGapInput = settings.locator('input[data-settings-field="gap"]');
   await expect(rootGapInput).toHaveAttribute("type", "text");
   await expect(rootGapInput).toHaveAttribute(
     "placeholder",
-    "Default (var(--layout-gap) = 8px)",
+    "Default (8px)",
   );
   await expect(settings.locator('input[type="checkbox"][data-settings-field="autoCloseEmpty"]')).toHaveCount(1);
   await expect(settings.locator('input[type="checkbox"][data-settings-field="autoCloseEmpty"]')).toBeChecked();
   await expect(settings.locator('[data-settings-reset-trait="autoCloseEmpty"]')).toHaveCount(0);
   await expect(settings.locator('input[type="radio"][data-settings-field="stripPosition"]')).toHaveCount(4);
   const dragOutRadios = settings.locator('input[type="radio"][data-settings-field="dragOutPopout"]');
-  await expect(dragOutRadios).toHaveCount(3);
+  await expect(dragOutRadios).toHaveCount(4);
   expect(
     await dragOutRadios.evaluateAll((inputs) =>
       inputs.map((input) => (input as HTMLInputElement).value),
     ),
-  ).toEqual(["pip", "window", "tab"]);
+  ).toEqual(["auto", "pip", "window", "tab"]);
   expect(
     await dragOutRadios.evaluateAll((inputs) =>
       (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value,
     ),
-  ).toBe("pip");
-  await expect(settings.locator('[data-settings-field="dragOutPopout"]')).toHaveCount(3);
+  ).toBe("auto");
+  await expect(settings.locator('[data-settings-field="dragOutPopout"]')).toHaveCount(4);
+  expect(
+    await dragOutRadios.evaluateAll((inputs) =>
+      inputs.map((input) => [
+        (input as HTMLInputElement).value,
+        input.closest(".nl-pipe-settings-radio")?.querySelector(".nl-pipe-settings-radio-text")?.textContent,
+      ]),
+    ),
+  ).toEqual([
+    ["auto", "Auto (Picture-in-Picture)"],
+    ["pip", "Picture-in-Picture"],
+    ["window", "New window"],
+    ["tab", "New tab"],
+  ]);
   await expect(settings.locator('text="Detach in layout"')).toHaveCount(0);
   await expect(settings.locator('[data-settings-section="global"]')).toContainText(
-    "Pop out (drag outside browser/layout)",
+    "Pop-out mode",
   );
   const dragBackendRadios = settings.locator(
     'input[type="radio"][data-settings-field="dragBackend"]',
@@ -698,7 +734,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       ]),
     ),
   ).toEqual([
-    ["auto", "Auto"],
+    ["auto", "Auto (Native DnD)"],
     ["pointer", "Pointer"],
     ["native", "Native DnD"],
   ]);
@@ -707,7 +743,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       (inputs.find((input) => (input as HTMLInputElement).checked) as HTMLInputElement | undefined)?.value,
     ),
   ).toBe("auto");
-  await expect(settings.locator('[data-settings-section="global"]')).toContainText("Drag backend");
+  await expect(settings.locator('[data-settings-section="global"]')).toContainText("Drag engine");
   await settings
     .locator('input[type="radio"][data-settings-field="dragBackend"][value="pointer"]')
     .check();
@@ -756,7 +792,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   ).toEqual([
     ["niri", "Full niri"],
     ["web", "Web fill"],
-    ["screen", "Screen (native fullscreen)"],
+    ["screen", "Fullscreen"],
   ]);
   const newPaneRadios = settings.locator('input[type="radio"][data-settings-field="newPaneType"]');
   await expect(newPaneRadios).toHaveCount(14);
@@ -837,7 +873,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     .toBeCloseTo(480, 0);
 
   await settings.locator('input[type="radio"][data-settings-field="flow"][value="tabs"]').check();
-  await settings.locator('input[type="radio"][data-settings-field="resizeMode"][value="resize"]').check();
+  await settings.locator('input[type="radio"][data-settings-field="resizeMode"][value="split"]').check();
   await settings.locator('input[type="radio"][data-settings-field="titleDoubleClick"][value="web"]').check();
 
   // Gap accepts CSS length strings and stores them verbatim; geometry resolves
@@ -899,7 +935,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
       stored: (window.__niriDemo.doc().nodes.root as { gap?: unknown }).gap,
     };
   });
-  expect(rootGapInvalid.message).toContain("valid CSS length");
+  expect(rootGapInvalid.message).toContain("CSS length");
   expect(rootGapInvalid.stored).toBe("2cqmin");
   await settings.locator('input[data-settings-field="gap"]').fill("");
   await settings.locator('input[data-settings-field="gap"]').press("Enter");
@@ -956,14 +992,14 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   expect(fields).toMatchObject({
     flow: "tabs",
     rootResizeMode: undefined,
-    resizeMode: "resize",
+    resizeMode: "split",
     titleDoubleClick: "web",
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
     newPaneType: "blank",
   });
-  expect(fields.ser).toContain('"resizeMode":"resize"');
+  expect(fields.ser).toContain('"resizeMode":"split"');
   expect(fields.ser).toContain('"titleDoubleClick":"web"');
   expect(fields.ser).toContain('"maxLength":"480px"');
   expect(fields.ser).toContain('"newPaneType":"blank"');
@@ -1001,7 +1037,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   expect(inherited).not.toBeNull();
   expect(inherited).toMatchObject({
     flow: "tabs",
-    resizeMode: "resize",
+    resizeMode: "split",
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
@@ -1166,18 +1202,18 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await expect(settings.locator('fieldset[data-settings-section="identity"]')).toHaveCount(1);
   await expect(settings.locator('fieldset[data-settings-section="global"]')).toHaveCount(0);
   await expect(settings.locator('fieldset[data-settings-section="inherited"] legend')).toHaveText(
-    "Inherited traits (blank = inherit from parent)",
+    "Group rules (blank inherits parent)",
   );
   await expect(settings.locator('[data-settings-section="inherited"] [data-settings-field]')).toHaveCount(28);
   const flowSelect = settings.locator('input[type="radio"][data-settings-field="flow"]');
   await expect(flowSelect).toHaveCount(3);
   await expect(flowSelect.first()).toBeChecked();
-  await expect(flowSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: scroll");
+  await expect(flowSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherited: Scroll");
   const gapInput = settings.locator('input[data-settings-field="gap"]');
   await expect(gapInput).toHaveAttribute("type", "text");
   await expect(gapInput).toHaveAttribute(
     "placeholder",
-    "Inherit: 8px",
+    "Inherited: 8px",
   );
   const autoClose = settings.locator('input[type="checkbox"][data-settings-field="autoCloseEmpty"]');
   await expect(autoClose).toHaveCount(1);
@@ -1186,23 +1222,23 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   const stripSelect = settings.locator('input[type="radio"][data-settings-field="stripPosition"]');
   await expect(stripSelect).toHaveCount(5);
   await expect(stripSelect.first()).toBeChecked();
-  await expect(stripSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: bottom");
+  await expect(stripSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherited: Bottom");
   await expect(settings.locator('input[data-settings-field="maxLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherit: 100%",
+    "Inherited: 100%",
   );
   await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherit: 50%",
+    "Inherited: 50%",
   );
   await expect(settings.locator('input[data-settings-field="minLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherit: Unlimited",
+    "Inherited: Unlimited",
   );
   const paneTypeSelect = settings.locator('input[type="radio"][data-settings-field="newPaneType"]');
   await expect(paneTypeSelect).toHaveCount(15);
   await expect(paneTypeSelect.first()).toBeChecked();
-  await expect(paneTypeSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherit: shell");
+  await expect(paneTypeSelect.first().locator("xpath=..").locator(".nl-pipe-settings-radio-text")).toHaveText("Inherited: shell");
   // Non-root newPaneType has two rows only: inherit + builtin on the same row,
   // host types on the second row.
   const paneTypeRows = settings.locator('[data-pane-type-row]');
@@ -1257,7 +1293,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   const autoCloseReset = settings.locator('[data-settings-reset-trait="autoCloseEmpty"]');
   await expect(autoCloseReset).toHaveCount(1);
   await expect(autoCloseReset).toHaveText("Inherit");
-  await expect(autoCloseReset).toHaveAttribute("title", "Inherit from parent pipe");
+  await expect(autoCloseReset).toHaveAttribute("title", "Inherit from parent group");
   await autoCloseReset.click();
   await expect
     .poll(() =>
@@ -1324,7 +1360,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
       stored: (window.__niriDemo.doc().nodes["pipe-graph"] as { gap?: unknown }).gap,
     };
   });
-  expect(graphGapInvalid.message).toContain("valid CSS length");
+  expect(graphGapInvalid.message).toContain("CSS length");
   expect(graphGapInvalid.stored).toBe("2cqmin");
   await settings.locator('input[data-settings-field="gap"]').fill("");
   await settings.locator('input[data-settings-field="gap"]').press("Enter");
@@ -1337,7 +1373,7 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
     .toBe(false);
   await expect(settings.locator('input[data-settings-field="gap"]')).toHaveAttribute(
     "placeholder",
-    "Inherit: 8px",
+    "Inherited: 8px",
   );
   graphGap = await graphGapGeometry();
   expect(graphGap.gap).toBeCloseTo(graphGap.optionsGap, 5);
@@ -1410,11 +1446,11 @@ test("non-root settings exposes only tabs + fields, blank fields inherit parent 
   await page.waitForTimeout(120);
   await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherit: 30%",
+    "Inherited: 30%",
   );
   await expect(settings.locator('input[data-settings-field="minLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherit: 120px",
+    "Inherited: 120px",
   );
 
   // Clicking the link jumps to the root settings panel (root keeps all tabs).
@@ -1438,7 +1474,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const globalFields = settings.locator('[data-settings-section="global"] [data-settings-field]');
-  await expect(globalFields).toHaveCount(17);
+  await expect(globalFields).toHaveCount(18);
   const singleSelect = settings.locator('input[type="radio"][data-settings-field="singleTabsBar"]');
   await expect(singleSelect).toHaveCount(2);
   await expect(singleSelect.first()).toBeChecked();
@@ -1816,7 +1852,7 @@ test("single tabs bar drags pipe headers, long-presses pipe settings, and animat
 
   // Long-press (hold without moving) on a group header enters that pipe's
   // runtime settings panel; it does not collapse the group or edit the doc.
-  const docBefore = await page.evaluate(() => JSON.stringify(window.__niriDemo.doc()));
+  const docBefore = await page.evaluate(() => window.__niriDemo.serialize());
   await graphHeader.scrollIntoViewIfNeeded();
   const lpBox = (await graphHeader.boundingBox())!;
   await page.mouse.move(lpBox.x + lpBox.width / 2, lpBox.y + lpBox.height / 2);
@@ -1826,7 +1862,7 @@ test("single tabs bar drags pipe headers, long-presses pipe settings, and animat
   await page.waitForTimeout(160);
   const graphSettings = page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings');
   await expect(graphSettings).toBeVisible();
-  expect(await page.evaluate(() => JSON.stringify(window.__niriDemo.doc()))).toBe(docBefore);
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(docBefore);
   await expect(
     singleBar.locator('[data-single-tab-group-wrap="pipe-graph"]'),
   ).toHaveAttribute("data-collapsed", "false");
@@ -2019,7 +2055,7 @@ test("global timing fields: detectors sync values and govern double-click and lo
   await page.mouse.up();
   await expect
     .poll(() => page.evaluate(() => window.__niriDemo.doc().resizeMode))
-    .toBe("resize");
+    .toBe("split");
 });
 
 
@@ -2638,3 +2674,256 @@ test("new pipes get id-seeded theme-token hue colors and color-word pipeNames wi
   expect(suffixed.label).toMatch(/^(Red|Orange|Yellow|Green|Cyan|Blue|Purple)1$/);
   expect(suffixed.color).toContain("oklch(var(--_nl-group-l");
 });
+
+test("resolved auto option labels update with media changes and settings localize inherited values", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await open(page);
+  const settings = await openRootSettings(page);
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const prefs = settings.locator('[data-settings-preferences="host"]');
+  await expect(prefs.locator('select[data-preference="theme"] option[value="auto"]')).toHaveText(
+    "Auto (Day)",
+  );
+  await expect(prefs.locator('select[data-preference="density"] option[value="auto"]')).toHaveText(
+    "Auto (Standard)",
+  );
+  await expect(
+    prefs.locator('input[data-preference="shellEditor"][value="auto"]'),
+  ).toHaveValue("auto");
+  expect(
+    await prefs
+      .locator('.nl-pipe-settings-radio:has(input[data-preference="shellEditor"][value="auto"]) .nl-pipe-settings-radio-text')
+      .textContent(),
+  ).toBe("Auto (CodeMirror)");
+  await expect(prefs.locator('select[data-preference="language"] option[value="auto"]')).toHaveText(
+    "Auto (English)",
+  );
+  const localeSelectOption = page.locator('#locale-select option[value="auto"]');
+  await expect(localeSelectOption).toHaveText("Auto (English)");
+
+  // Media auto resolution updates the option label live.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(prefs.locator('select[data-preference="theme"] option[value="auto"]')).toHaveText(
+    "Auto (Dark)",
+  );
+  await expect(page.locator('#actions button[data-action="theme"]')).toHaveText(
+    "Theme: Auto (Dark)",
+  );
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(prefs.locator('select[data-preference="theme"] option[value="auto"]')).toHaveText(
+    "Auto (Day)",
+  );
+
+  // Localized inherited flow/strip values on a nested group.
+  await page.locator("#locale-select").selectOption("zh_CN");
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  const child = page.locator('.nl-pipe[data-node-id="pipe-source"]');
+  await child.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
+  const childSettings = page.locator('.nl-pipe.is-settings-open[data-node-id="pipe-source"]');
+  await expect(childSettings).toBeVisible();
+  const flowInherit = childSettings.locator(
+    'input[type="radio"][data-settings-field="flow"][value=""]',
+  );
+  await expect(
+    flowInherit.locator("xpath=ancestor::label").locator(".nl-pipe-settings-radio-text"),
+  ).toHaveText("沿用上级：滚动");
+  const stripInherit = childSettings.locator(
+    'input[type="radio"][data-settings-field="stripPosition"][value=""]',
+  );
+  await expect(
+    stripInherit.locator("xpath=ancestor::label").locator(".nl-pipe-settings-radio-text"),
+  ).toHaveText("沿用上级：底部");
+  // Auto settings labels follow the active locale too.
+  await page.keyboard.press("Escape");
+  const rootSettings = await openRootSettings(page);
+  await rootSettings.locator('[data-settings-embed-tab="fields"]').click();
+  await expect(
+    rootSettings.locator('input[type="radio"][data-settings-field="resizeMode"][value="push"]').locator(
+      "xpath=ancestor::label",
+    ).locator(".nl-pipe-settings-radio-text"),
+  ).toHaveText("单侧推挤");
+  await expect(
+    rootSettings.locator('input[type="radio"][data-settings-field="dragBackend"][value="auto"]').locator(
+      "xpath=ancestor::label",
+    ).locator(".nl-pipe-settings-radio-text"),
+  ).toHaveText("自动（原生拖拽）");
+});
+
+test("root strip position syncs root datasets, pane headers and layers panel header for all edges", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("Alt+Shift+L");
+  const panel = page.locator("#layers");
+  await expect(panel).toBeVisible();
+  for (const pos of ["bottom", "top", "left", "right"] as const) {
+    await page.evaluate((nextPos) => {
+      const demo = window.__niriDemo;
+      demo.history.apply({
+        type: "set-pipe-traits",
+        pipeId: "root",
+        patches: [{ trait: "stripPosition", value: nextPos }],
+      });
+      demo.handle.layout.update(demo.history.doc);
+    }, pos);
+    await expect(page.locator("#layout")).toHaveAttribute("data-root-strip-position", pos);
+    await expect(page.locator("#stage")).toHaveAttribute("data-root-strip-position", pos);
+    await expect(panel).toHaveAttribute("data-strip-position", pos);
+    const metrics = await page.evaluate(() => {
+      const pane = document.querySelector<HTMLElement>(
+        ".nl-layer.is-active .nl-pane:not(.nl-settings-pane)",
+      )!;
+      const header = pane.querySelector<HTMLElement>(":scope > .nl-pane-header")!;
+      const body = pane.querySelector<HTMLElement>(":scope > .nl-pane-body")!;
+      const title = header.querySelector<HTMLElement>(".nl-pane-title")!;
+      const actions = header.querySelector<HTMLElement>(".nl-pane-header-actions");
+      const panelEl = document.querySelector<HTMLElement>("#layers")!;
+      const head = panelEl.querySelector<HTMLElement>(":scope > .layer-panel-head")!;
+      const main = panelEl.querySelector<HTMLElement>(":scope > .layer-panel-main")!;
+      const layerTitle = head.querySelector<HTMLElement>(".layer-title")!;
+      const cs = getComputedStyle;
+      const px = (value: string) => Math.round(parseFloat(value));
+      return {
+        paneDir: cs(pane).flexDirection,
+        headerOrder: cs(header).order,
+        bodyOrder: cs(body).order,
+        headerWidth: px(cs(header).width),
+        headerHeight: px(cs(header).height),
+        borderTop: cs(header).borderTopWidth,
+        borderBottom: cs(header).borderBottomWidth,
+        borderLeft: cs(header).borderLeftWidth,
+        borderRight: cs(header).borderRightWidth,
+        writingMode: cs(title).writingMode,
+        actionsDir: actions ? cs(actions).flexDirection : "none",
+        panelDir: cs(panelEl).flexDirection,
+        headOrder: cs(head).order,
+        mainOrder: cs(main).order,
+        headDir: cs(head).flexDirection,
+        headWidth: px(cs(head).width),
+        headBorderTop: cs(head).borderTopWidth,
+        headBorderBottom: cs(head).borderBottomWidth,
+        headBorderLeft: cs(head).borderLeftWidth,
+        headBorderRight: cs(head).borderRightWidth,
+        panelTitleWriting: cs(layerTitle).writingMode,
+        headHasTitle: head.contains(layerTitle),
+        listInsideMain: main.contains(document.querySelector("#layer-list")),
+        propsInsideMain: main.contains(document.querySelector(".layer-props")),
+        footInsideMain: main.contains(document.querySelector(".layer-foot")),
+        resizeDirect: Array.from(panelEl.children).every(
+          (child) =>
+            !child.classList.contains("layer-panel-resize") ||
+            child.parentElement === panelEl,
+        ),
+      };
+    });
+    expect(metrics.headHasTitle).toBe(true);
+    expect(metrics.listInsideMain).toBe(true);
+    expect(metrics.propsInsideMain).toBe(true);
+    expect(metrics.footInsideMain).toBe(true);
+    expect(metrics.resizeDirect).toBe(true);
+    if (pos === "bottom") {
+      expect(metrics.paneDir).toBe("column");
+      expect(metrics.headerOrder).toBe("2");
+      expect(metrics.bodyOrder).toBe("1");
+      expect(metrics.borderTop).toBe("1px");
+      expect(metrics.borderBottom).toBe("0px");
+      expect(metrics.panelDir).toBe("column");
+      expect(metrics.headOrder).toBe("2");
+      expect(metrics.mainOrder).toBe("1");
+      expect(metrics.headDir).toBe("row");
+      expect(metrics.headBorderTop).toBe("1px");
+      expect(metrics.headBorderBottom).toBe("0px");
+    } else if (pos === "top") {
+      expect(metrics.paneDir).toBe("column");
+      expect(metrics.headerOrder).toBe("1");
+      expect(metrics.bodyOrder).toBe("2");
+      expect(metrics.borderTop).toBe("0px");
+      expect(metrics.borderBottom).toBe("1px");
+      expect(metrics.panelDir).toBe("column");
+      expect(metrics.headOrder).toBe("1");
+      expect(metrics.mainOrder).toBe("2");
+      expect(metrics.headDir).toBe("row");
+      expect(metrics.headBorderTop).toBe("0px");
+      expect(metrics.headBorderBottom).toBe("1px");
+    } else if (pos === "left") {
+      expect(metrics.paneDir).toBe("row");
+      expect(metrics.headerOrder).toBe("1");
+      expect(metrics.bodyOrder).toBe("2");
+      expect(metrics.borderTop).toBe("0px");
+      expect(metrics.borderBottom).toBe("0px");
+      expect(metrics.borderLeft).toBe("0px");
+      expect(metrics.borderRight).toBe("1px");
+      expect(metrics.headerWidth).toBeGreaterThan(28);
+      expect(metrics.headerWidth).toBeLessThan(48);
+      expect(metrics.writingMode).toBe("vertical-rl");
+      expect(metrics.actionsDir).toBe("column");
+      expect(metrics.panelDir).toBe("row");
+      expect(metrics.headOrder).toBe("1");
+      expect(metrics.mainOrder).toBe("2");
+      expect(metrics.headDir).toBe("column");
+      expect(metrics.headWidth).toBeGreaterThan(28);
+      expect(metrics.headWidth).toBeLessThan(48);
+      expect(metrics.headBorderRight).toBe("1px");
+      expect(metrics.headBorderLeft).toBe("0px");
+      expect(metrics.panelTitleWriting).toBe("vertical-rl");
+    } else {
+      expect(metrics.paneDir).toBe("row");
+      expect(metrics.headerOrder).toBe("2");
+      expect(metrics.bodyOrder).toBe("1");
+      expect(metrics.borderTop).toBe("0px");
+      expect(metrics.borderBottom).toBe("0px");
+      expect(metrics.borderLeft).toBe("1px");
+      expect(metrics.borderRight).toBe("0px");
+      expect(metrics.headerWidth).toBeGreaterThan(28);
+      expect(metrics.headerWidth).toBeLessThan(48);
+      expect(metrics.writingMode).toBe("vertical-rl");
+      expect(metrics.actionsDir).toBe("column");
+      expect(metrics.panelDir).toBe("row");
+      expect(metrics.headOrder).toBe("2");
+      expect(metrics.mainOrder).toBe("1");
+      expect(metrics.headDir).toBe("column");
+      expect(metrics.headWidth).toBeGreaterThan(28);
+      expect(metrics.headWidth).toBeLessThan(48);
+      expect(metrics.headBorderLeft).toBe("1px");
+      expect(metrics.headBorderRight).toBe("0px");
+      expect(metrics.panelTitleWriting).toBe("vertical-rl");
+    }
+  }
+
+  // Document/print projection resets vertical pane rails to a horizontal top header.
+  await page.locator('#actions button[data-action="print-preview"]').click();
+  await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
+  const projection = await page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(
+      ".nl-layer.is-active .nl-pane:not(.nl-settings-pane)",
+    )!;
+    const header = pane.querySelector<HTMLElement>(":scope > .nl-pane-header")!;
+    const body = pane.querySelector<HTMLElement>(":scope > .nl-pane-body")!;
+    const title = header.querySelector<HTMLElement>(".nl-pane-title")!;
+    const cs = getComputedStyle;
+    return {
+      paneDir: cs(pane).flexDirection,
+      headerDir: cs(header).flexDirection,
+      headerOrder: cs(header).order,
+      bodyOrder: cs(body).order,
+      writingMode: cs(title).writingMode,
+      borderBottom: cs(header).borderBottomWidth,
+      borderLeft: cs(header).borderLeftWidth,
+      borderRight: cs(header).borderRightWidth,
+    };
+  });
+  expect(projection).toEqual({
+    paneDir: "column",
+    headerDir: "row",
+    headerOrder: "0",
+    bodyOrder: "1",
+    writingMode: "horizontal-tb",
+    borderBottom: "1px",
+    borderLeft: "0px",
+    borderRight: "0px",
+  });
+});
+

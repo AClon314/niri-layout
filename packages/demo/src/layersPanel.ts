@@ -9,18 +9,28 @@
  * `LayoutDoc`/undo/persistence.
  */
 import {
+  activeLayer,
   createPipe,
   describeCommand,
+  getStack,
+  isHiddenId,
   isLayerInteractive,
   isLayerLive,
   isLayerVisible,
   isLayerWindowMaximized,
   isLayerWindowMinimized,
+  isStackItemVisible,
   nextRootPipeLabel,
+  resolveLayerFollow,
   resolveLayerOpacity,
+  resolvePipeTraits,
   resolveLayerPointerEvents,
   resolveLayerWindow,
   resolveLayerWorld,
+  resolveStackItemFollow,
+  resolveStackItemOpacity,
+  resolveStackItemPointerEvents,
+  resolveStackItemWindow,
   validateCommand,
   applyCommand,
   type Layer,
@@ -32,6 +42,8 @@ import {
   type LayoutGeometry,
   type NodeId,
   type LayoutNode,
+  type StackItem,
+  type StackItemPatch,
 } from "@niri-layout/core";
 
 // --- pure helpers ---------------------------------------------------------
@@ -55,7 +67,10 @@ export interface LayerRowState {
   selected: boolean;
   visible: boolean;
   hidden: boolean;
+  hiddenId: boolean;
   locked: boolean;
+  follow: boolean;
+  draggable: boolean;
   detached: boolean;
   interactive: boolean;
   canActivate: boolean;
@@ -70,6 +85,8 @@ export interface LayerRowState {
   window: LayerWindow | null;
   minimized: boolean;
   maximized: boolean;
+  isGroup: boolean;
+  childCount: number;
 }
 
 export interface NewLayerPlan {
@@ -264,9 +281,19 @@ export function saveLayersPanelFrame(
   }
 }
 
-/** All layers in visual top→bottom order (`doc.layers` is bottom→top). */
-export function visualLayers(doc: Pick<LayoutDoc, "layers">): Layer[] {
-  return [...doc.layers].reverse();
+/**
+ * Layers in visual top→bottom order (`doc.layers` is bottom→top). By default
+ * all layers are included; pass `showHidden = false` to omit `_`-prefixed
+ * hidden system layers.
+ */
+export function visualLayers(
+  doc: Pick<LayoutDoc, "layers">,
+  showHidden = true,
+): Layer[] {
+  const layers = showHidden
+    ? doc.layers
+    : doc.layers.filter((layer) => !isHiddenId(layer.id));
+  return [...layers].reverse();
 }
 
 /** Convert a visual (top→bottom) index to the matching `doc.layers` index. */
@@ -281,6 +308,50 @@ export function docIndexToVisualIndex(docIndex: number, count: number): number {
   if (count <= 0) return 0;
   const clamped = Math.max(0, Math.min(count - 1, Math.trunc(docIndex)));
   return count - 1 - clamped;
+}
+
+/**
+ * Map a visual row index (among listed layers) to its actual `doc.layers`
+ * index. When `showHidden` is false, `_`-prefixed layers are skipped instead
+ * of shifting the resulting doc index.
+ */
+export function listedVisualIndexToDocIndex(
+  doc: Pick<LayoutDoc, "layers">,
+  visualIndex: number,
+  showHidden = true,
+): number {
+  const visual = visualLayers(doc, showHidden);
+  if (visual.length === 0) return 0;
+  const clamped = Math.max(0, Math.min(visual.length - 1, Math.trunc(visualIndex)));
+  const layer = visual[clamped]!;
+  const docIndex = doc.layers.indexOf(layer);
+  return docIndex >= 0 ? docIndex : 0;
+}
+
+/**
+ * Map an actual `doc.layers` index to its visual row index among listed
+ * layers, or `-1` when that layer is filtered out (`showHidden === false`).
+ */
+export function listedDocIndexToVisualIndex(
+  doc: Pick<LayoutDoc, "layers">,
+  docIndex: number,
+  showHidden = true,
+): number {
+  const layer = doc.layers[Math.trunc(docIndex)];
+  if (!layer) return -1;
+  const visual = visualLayers(doc, showHidden);
+  const visualIndex = visual.indexOf(layer);
+  return visualIndex;
+}
+
+/**
+ * Insertion index for a new normal layer: directly above all non-hidden
+ * layers, before any trailing `_`-prefixed hidden system layers.
+ */
+export function newLayerInsertionIndex(doc: Pick<LayoutDoc, "layers">): number {
+  let index = doc.layers.length;
+  while (index > 0 && isHiddenId(doc.layers[index - 1]!.id)) index -= 1;
+  return index;
 }
 
 /** Human-readable layer name: trimmed explicit name, otherwise the stable id. */
@@ -351,10 +422,16 @@ export function resolveSelectedLayerId(
   doc: Pick<LayoutDoc, "layers" | "activeLayerId">,
   selectedId: LayerId | null,
   preferredVisualIndex: number | null = null,
+  showHidden = true,
 ): LayerId | null {
-  if (selectedId && doc.layers.some((layer) => layer.id === selectedId)) return selectedId;
-  if (doc.layers.some((layer) => layer.id === doc.activeLayerId)) return doc.activeLayerId;
-  const visual = visualLayers(doc);
+  const listed = (layer: Layer): boolean => showHidden || !isHiddenId(layer.id);
+  if (selectedId && doc.layers.some((layer) => layer.id === selectedId && listed(layer))) {
+    return selectedId;
+  }
+  if (doc.layers.some((layer) => layer.id === doc.activeLayerId && listed(layer))) {
+    return doc.activeLayerId;
+  }
+  const visual = visualLayers(doc, showHidden);
   if (visual.length === 0) return null;
   const index =
     preferredVisualIndex === null || !Number.isFinite(preferredVisualIndex)
@@ -367,18 +444,32 @@ export function resolveSelectedLayerId(
 export function deriveLayerRowStates(
   doc: LayoutDoc,
   selectedLayerId: LayerId | null,
+  linkedLayerIds: ReadonlySet<LayerId> | readonly LayerId[] = [],
+  showHidden = true,
 ): LayerRowState[] {
-  const visual = visualLayers(doc);
+  const visual = visualLayers(doc, showHidden);
+  const linkedSet =
+    linkedLayerIds instanceof Set ? linkedLayerIds : new Set<LayerId>(linkedLayerIds);
   return visual.map((layer, visualIndex) => {
     const id = layer.id;
     const visible = isLayerVisible(layer);
     const locked = resolveLayerPointerEvents(layer) === "none";
+    const follow = resolveLayerFollow(layer);
     const detached = layer.detached === true;
     const interactive = isLayerInteractive(layer);
     const opacity = resolveLayerOpacity(layer);
     const window = resolveLayerWindow(layer);
     const minimized = isLayerWindowMinimized(layer);
     const maximized = isLayerWindowMaximized(layer);
+    const rootStack = getStack(doc, layer.rootId);
+    const isGroup = rootStack !== null;
+    const childCount = rootStack
+      ? rootStack.items.filter(
+          (item) =>
+            showHidden || (!isHiddenId(item.id) && !isHiddenId(item.nodeId)),
+        ).length
+      : 0;
+    const draggable = !detached && !maximized && !minimized && linkedSet.has(id);
     const canRestoreMinimized = minimized && visible && !detached && !locked;
     const hideCommand: LayoutCommand = {
       type: "set-layer-visible",
@@ -395,12 +486,15 @@ export function deriveLayerRowStates(
       layer,
       id,
       visualIndex,
-      docIndex: doc.layers.length - 1 - visualIndex,
+      docIndex: doc.layers.indexOf(layer),
       active: doc.activeLayerId === id,
       selected: selectedLayerId === id,
       visible,
       hidden: !visible,
+      hiddenId: isHiddenId(id),
       locked,
+      follow,
+      draggable,
       detached,
       interactive,
       canActivate: interactive || canRestoreMinimized,
@@ -415,8 +509,54 @@ export function deriveLayerRowStates(
       window,
       minimized,
       maximized,
+      isGroup,
+      childCount,
     };
   });
+}
+
+/**
+ * Plan a `group-layers` command with deterministic unique `group-N` / `stack-N`
+ * ids, or `null` when the target layers cannot be grouped.
+ */
+export function planGroupLayers(
+  doc: LayoutDoc,
+  layerIds: readonly LayerId[],
+  name?: string,
+): Extract<LayoutCommand, { type: "group-layers" }> | null {
+  if (!Array.isArray(layerIds) || layerIds.length === 0) return null;
+  const used = new Set<string>([
+    ...doc.layers.map((layer) => layer.id),
+    ...Object.keys(doc.nodes),
+  ]);
+  for (const node of Object.values(doc.nodes)) {
+    if (node.kind === "stack") {
+      for (const item of node.items) used.add(item.id);
+    }
+  }
+  const groupLayerId = allocateUniqueId("group", used);
+  const stackId = allocateUniqueId("stack", used);
+  const trimmedName = typeof name === "string" ? name.trim() : "";
+  const command: Extract<LayoutCommand, { type: "group-layers" }> = {
+    type: "group-layers",
+    layerIds: [...layerIds],
+    groupLayerId,
+    stackId,
+    ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
+  };
+  return validateCommand(doc, command) === null ? command : null;
+}
+
+/** Plan an `ungroup-layers` command for a layer group, or `null` when invalid. */
+export function planUngroupLayer(
+  doc: LayoutDoc,
+  layerId: LayerId,
+): Extract<LayoutCommand, { type: "ungroup-layers" }> | null {
+  const command: Extract<LayoutCommand, { type: "ungroup-layers" }> = {
+    type: "ungroup-layers",
+    layerId,
+  };
+  return validateCommand(doc, command) === null ? command : null;
 }
 
 /** Build a single insert-layer command for a fresh empty layer. */
@@ -468,7 +608,7 @@ export function planNewLayer(
     type: "insert-layer",
     layer,
     nodes: { [rootId]: root },
-    index: doc.layers.length,
+    index: newLayerInsertionIndex(doc),
   };
   return { layerId, rootId, world, command };
 }
@@ -487,9 +627,10 @@ function remapLayerSubtree(
     ...doc.layers.map((layer) => layer.id),
   ]);
   if (reservedIds) for (const id of reservedIds) used.add(id);
-  const counters = { pane: 0, pipe: 0 };
-  const allocate = (kind: "pane" | "pipe"): NodeId => {
-    const prefix = kind === "pane" ? "copy-pane-" : "copy-pipe-";
+  const counters = { pane: 0, pipe: 0, stack: 0 };
+  const allocate = (kind: "pane" | "pipe" | "stack"): NodeId => {
+    const prefix =
+      kind === "pane" ? "copy-pane-" : kind === "pipe" ? "copy-pipe-" : "copy-stack-";
     let index = counters[kind];
     let candidate = "";
     do {
@@ -507,6 +648,10 @@ function remapLayerSubtree(
     idMap.set(id, allocate(node.kind));
     if (node.kind === "pipe") {
       for (const childId of node.children) visit(childId);
+    } else if (node.kind === "stack") {
+      for (const item of node.items) visit(item.nodeId);
+    } else if (node.kind === "pane" && node.stackId) {
+      visit(node.stackId);
     }
   };
   visit(rootId);
@@ -519,8 +664,20 @@ function remapLayerSubtree(
         .map((childId) => idMap.get(childId))
         .filter((childId): childId is NodeId => childId !== undefined);
       nodes[newId] = { ...node, id: newId, children };
+    } else if (node.kind === "stack") {
+      const items = node.items
+        .map((item) => {
+          const mappedNodeId = idMap.get(item.nodeId);
+          return mappedNodeId ? { ...item, nodeId: mappedNodeId } : null;
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+      nodes[newId] = { ...node, id: newId, items };
     } else {
-      nodes[newId] = { ...node, id: newId };
+      const mappedStackId = node.stackId ? idMap.get(node.stackId) : undefined;
+      nodes[newId] =
+        mappedStackId !== undefined
+          ? { ...node, id: newId, stackId: mappedStackId }
+          : { ...node, id: newId };
     }
   }
   return { rootId, nodes, idMap };
@@ -550,6 +707,7 @@ export function planDuplicateLayer(
   if (source.visible === false) nextLayer.visible = false;
   if (source.opacity !== undefined) nextLayer.opacity = source.opacity;
   if (source.pointerEvents === "none") nextLayer.pointerEvents = "none";
+  if (source.follow === false) nextLayer.follow = false;
   if (source.world) nextLayer.world = { x: source.world.x, y: source.world.y };
   const sourceWindow = resolveLayerWindow(source);
   if (sourceWindow) nextLayer.window = { ...sourceWindow };
@@ -564,24 +722,45 @@ export function planDuplicateLayer(
   return { layerId, rootId, activePaneId, command };
 }
 
-/** Build the move-layer command that puts `layerId` at a visual (top→bottom) index. */
+/**
+ * Build the move-layer command that puts `layerId` at a visual (top→bottom)
+ * index among listed layers. Hidden `_`-prefixed layers are skipped when
+ * `showHidden` is false while preserving their relative doc order.
+ */
 export function moveLayerCommandForVisualTarget(
   doc: LayoutDoc,
   layerId: LayerId,
   visualTargetIndex: number,
+  showHidden = true,
 ): Extract<LayoutCommand, { type: "move-layer" }> | null {
-  const visual = visualLayers(doc);
+  const visual = visualLayers(doc, showHidden);
   const fromVisual = visual.findIndex((layer) => layer.id === layerId);
   if (fromVisual < 0 || visual.length === 0) return null;
   const target = Math.max(
     0,
-    Math.min(visual.length - 1, Math.trunc(Number.isFinite(visualTargetIndex) ? visualTargetIndex : fromVisual)),
+    Math.min(
+      visual.length - 1,
+      Math.trunc(Number.isFinite(visualTargetIndex) ? visualTargetIndex : fromVisual),
+    ),
   );
   if (target === fromVisual) return null;
+  const remaining = visual.filter((layer) => layer.id !== layerId);
+  const stripped = doc.layers.filter((layer) => layer.id !== layerId);
+  if (remaining.length === 0 || stripped.length === 0) return null;
+  let index: number;
+  if (target >= remaining.length) {
+    const anchor = remaining[remaining.length - 1]!;
+    index = stripped.findIndex((layer) => layer.id === anchor.id);
+  } else {
+    const anchor = remaining[target]!;
+    const anchorIndex = stripped.findIndex((layer) => layer.id === anchor.id);
+    index = anchorIndex < 0 ? -1 : anchorIndex + 1;
+  }
+  if (index < 0) return null;
   const command: Extract<LayoutCommand, { type: "move-layer" }> = {
     type: "move-layer",
     layerId,
-    index: visualIndexToDocIndex(target, doc.layers.length),
+    index,
   };
   if (validateCommand(doc, command) !== null) return null;
   if (applyCommand(doc, command) === doc) return null;
@@ -593,11 +772,12 @@ export function moveLayerVisualStep(
   doc: LayoutDoc,
   layerId: LayerId,
   step: -1 | 1,
+  showHidden = true,
 ): Extract<LayoutCommand, { type: "move-layer" }> | null {
-  const visual = visualLayers(doc);
+  const visual = visualLayers(doc, showHidden);
   const from = visual.findIndex((layer) => layer.id === layerId);
   if (from < 0) return null;
-  return moveLayerCommandForVisualTarget(doc, layerId, from + step);
+  return moveLayerCommandForVisualTarget(doc, layerId, from + step, showHidden);
 }
 
 /** Build a remove-layer command when core validation allows it. */
@@ -706,6 +886,10 @@ export interface LayersPanelHost {
   focusActivePane(): void;
   notify(message: string, kind: "info" | "warn"): void;
   surfaceInfo(layerId: LayerId): { open: boolean; kindLabel: string | null } | null;
+  getMoveLinkedLayers?: () => readonly LayerId[];
+  setMoveLinkedLayers?: (ids: readonly LayerId[]) => void;
+  getSyncHidden?: () => boolean;
+  setSyncHidden?: (enabled: boolean) => void;
   onOpenChange?(open: boolean): void;
 }
 
@@ -744,6 +928,18 @@ const TRASH_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 const FIT_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.7"/></svg>';
+const PIN_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14.5 4.5 19.5 9.5 17 12l-2.2-.6-3.4 3.4.9 2.7-1.4 1.4-3.1-3.1-3.8 3.8 3.8-3.8-3.1-3.1 1.4-1.4 2.7.9 3.4-3.4-.6-2.2 2.9-2.1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+const PIN_FILLED_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14.5 4.5 19.5 9.5 17 12l-2.2-.6-3.4 3.4.9 2.7-1.4 1.4-3.1-3.1-3.8 3.8 3.8-3.8-3.1-3.1 1.4-1.4 2.7.9 3.4-3.4-.6-2.2 2.9-2.1Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+const MOVE_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const FOLDER_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+const UNGROUP_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7v10a2 2 0 0 0 2 2h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 15h8M17 11l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHEVRON_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function svgButton(
   className: string,
@@ -763,12 +959,31 @@ interface RowView {
   row: HTMLDivElement;
   eye: HTMLButtonElement;
   lock: HTMLButtonElement;
+  follow: HTMLButtonElement;
+  dragLink: HTMLButtonElement;
   thumb: HTMLDivElement;
   thumbKey: string;
   nameCell: HTMLDivElement;
+  groupToggle: HTMLButtonElement;
+  groupIcon: HTMLSpanElement;
   activeDot: HTMLSpanElement;
   nameSlot: HTMLDivElement;
   select: HTMLButtonElement;
+  meta: HTMLDivElement;
+}
+
+interface ChildRowView {
+  key: string;
+  stackId: NodeId;
+  itemId: LayerId;
+  row: HTMLDivElement;
+  eye: HTMLButtonElement;
+  lock: HTMLButtonElement;
+  follow: HTMLButtonElement;
+  groupToggle: HTMLButtonElement;
+  groupIcon: HTMLSpanElement;
+  nameSlot: HTMLDivElement;
+  nameBtn: HTMLButtonElement;
   meta: HTMLDivElement;
 }
 
@@ -803,8 +1018,9 @@ interface PanelFrameGesture {
 }
 
 interface FocusDescriptor {
-  kind: "row" | "panel" | "opacity" | "close";
+  kind: "row" | "child-row" | "panel" | "panel-action" | "opacity" | "close";
   rowId?: LayerId;
+  childKey?: string;
   action?: string;
 }
 
@@ -879,7 +1095,26 @@ export function createLayersPanel(input: {
   resetBtn.textContent = "100%";
   numberWrap.append(numberInput, unitEl);
   opacityRow.append(opacityLabel, slider, numberWrap, resetBtn);
-  props.append(propsHead, opacityRow);
+  const metaOptions = document.createElement("div");
+  metaOptions.className = "layer-meta-options";
+  const showHiddenLabel = document.createElement("label");
+  showHiddenLabel.className = "layer-meta-toggle";
+  const showHiddenCheck = document.createElement("input");
+  showHiddenCheck.type = "checkbox";
+  showHiddenCheck.id = "layers-show-hidden";
+  showHiddenCheck.dataset.layersShowHidden = "true";
+  const showHiddenText = document.createElement("span");
+  showHiddenLabel.append(showHiddenCheck, showHiddenText);
+  const syncHiddenLabel = document.createElement("label");
+  syncHiddenLabel.className = "layer-meta-toggle";
+  const syncHiddenCheck = document.createElement("input");
+  syncHiddenCheck.type = "checkbox";
+  syncHiddenCheck.id = "layers-sync-hidden";
+  syncHiddenCheck.dataset.layersSyncHidden = "true";
+  const syncHiddenText = document.createElement("span");
+  syncHiddenLabel.append(syncHiddenCheck, syncHiddenText);
+  metaOptions.append(showHiddenLabel, syncHiddenLabel);
+  props.append(propsHead, opacityRow, metaOptions);
 
   const emptyEl = document.createElement("div");
   emptyEl.className = "layer-empty";
@@ -888,13 +1123,25 @@ export function createLayersPanel(input: {
 
   const foot = document.createElement("footer");
   foot.className = "layer-foot";
+  const linkedBar = document.createElement("div");
+  linkedBar.className = "layer-linked-bar";
+  linkedBar.hidden = true;
+  const linkedText = document.createElement("span");
+  linkedText.className = "layer-linked-text";
+  const clearLinkedBtn = document.createElement("button");
+  clearLinkedBtn.type = "button";
+  clearLinkedBtn.className = "layer-mini-btn layer-linked-clear";
+  clearLinkedBtn.dataset.panelAction = "clear-draggable";
+  linkedBar.append(linkedText, clearLinkedBtn);
   const actions = document.createElement("div");
   actions.className = "layer-foot-actions";
   const makeFooterButton = (
     action: string,
     icon: string,
+    panelAction?: string,
   ): { button: HTMLButtonElement; label: HTMLSpanElement } => {
     const button = svgButton("layer-foot-btn", action);
+    if (panelAction) button.dataset.panelAction = panelAction;
     const iconSpan = document.createElement("span");
     iconSpan.className = "layer-foot-icon";
     iconSpan.innerHTML = icon;
@@ -907,6 +1154,8 @@ export function createLayersPanel(input: {
   const newBtn = makeFooterButton("new", PLUS_SVG);
   const duplicateBtn = makeFooterButton("duplicate", COPY_SVG);
   const deleteBtn = makeFooterButton("delete", TRASH_SVG);
+  const groupBtn = makeFooterButton("group", FOLDER_SVG, "group");
+  const ungroupBtn = makeFooterButton("ungroup", UNGROUP_SVG, "ungroup");
   const fitBtn = makeFooterButton("fit", FIT_SVG);
   const hintEl = document.createElement("p");
   hintEl.className = "layer-hint";
@@ -915,7 +1164,7 @@ export function createLayersPanel(input: {
   const hintCloseEl = document.createElement("span");
   hintCloseEl.className = "layer-hint-close";
   hintEl.append(hintKeysEl, hintCloseEl);
-  foot.append(actions, hintEl);
+  foot.append(linkedBar, actions, hintEl);
 
   const liveEl = document.createElement("div");
   liveEl.className = "layer-live";
@@ -934,10 +1183,17 @@ export function createLayersPanel(input: {
   resizeSw.dataset.layerResize = "sw";
   resizeSw.setAttribute("aria-hidden", "true");
 
-  container.replaceChildren(header, props, list, foot, liveEl, resizeSe, resizeSw);
+  const main = document.createElement("div");
+  main.className = "layer-panel-main";
+  main.append(props, list, foot);
+  container.replaceChildren(header, main, liveEl, resizeSe, resizeSw);
 
   const rows = new Map<LayerId, RowView>();
+  const childRows = new Map<string, ChildRowView>();
+  const collapsedGroups = new Set<LayerId>();
   let open = !container.hidden;
+  let showHidden = false;
+  let syncHidden = host.getSyncHidden?.() ?? false;
   let selectedLayerId: LayerId | null = null;
   let userSelected = false;
   let lastSelectedVisualIndex = 0;
@@ -949,6 +1205,8 @@ export function createLayersPanel(input: {
   let numberDirty = false;
   let renamingId: LayerId | null = null;
   let renameInput: HTMLInputElement | null = null;
+  let renamingChild: { stackId: NodeId; itemId: LayerId; key: string } | null = null;
+  let renameChildInput: HTMLInputElement | null = null;
   let drag: DragGesture | null = null;
   let panelGesture: PanelFrameGesture | null = null;
   let panelFrame: LayersPanelFrame | null = loadLayersPanelFrame();
@@ -972,7 +1230,12 @@ export function createLayersPanel(input: {
   }
 
   function visualState(doc: LayoutDoc, selected = selectedLayerId): LayerRowState[] {
-    return deriveLayerRowStates(doc, selected);
+    return deriveLayerRowStates(
+      doc,
+      selected,
+      host.getMoveLinkedLayers?.() ?? [],
+      showHidden,
+    );
   }
 
   function selectedState(doc = docNow()): LayerRowState | null {
@@ -1218,13 +1481,23 @@ export function createLayersPanel(input: {
     newBtn.label.textContent = t("demo.layers.new");
     duplicateBtn.label.textContent = t("demo.layers.duplicate");
     deleteBtn.label.textContent = t("demo.layers.delete");
+    groupBtn.label.textContent = t("demo.layers.group");
+    ungroupBtn.label.textContent = t("demo.layers.ungroup");
     fitBtn.label.textContent = t("demo.layers.fit");
     newBtn.button.title = t("demo.layers.new");
     duplicateBtn.button.title = t("demo.layers.duplicate");
+    groupBtn.button.title = t("demo.layers.groupTitle");
+    ungroupBtn.button.title = t("demo.layers.ungroupTitle");
     fitBtn.button.title = t("demo.layers.fitTitle");
     hintKeysEl.textContent = t("demo.layers.hints");
     hintCloseEl.textContent = t("demo.layers.hintClose");
     emptyEl.textContent = t("demo.layers.empty");
+    showHiddenText.textContent = t("demo.layers.meta.showHidden");
+    showHiddenLabel.title = t("demo.layers.meta.showHiddenTitle");
+    showHiddenCheck.setAttribute("aria-label", t("demo.layers.meta.showHidden"));
+    syncHiddenText.textContent = t("demo.layers.meta.syncHidden");
+    syncHiddenLabel.title = t("demo.layers.meta.syncHiddenTitle");
+    syncHiddenCheck.setAttribute("aria-label", t("demo.layers.meta.syncHidden"));
   }
 
   function createRowView(id: LayerId): RowView {
@@ -1244,6 +1517,14 @@ export function createLayersPanel(input: {
     nameCell.className = "layer-name-cell";
     const nameLine = document.createElement("div");
     nameLine.className = "layer-name-line";
+    const groupToggle = svgButton("layer-icon-btn layer-group-toggle", "toggle-group-expand");
+    groupToggle.innerHTML = CHEVRON_SVG;
+    groupToggle.hidden = true;
+    const groupIcon = document.createElement("span");
+    groupIcon.className = "layer-group-icon";
+    groupIcon.setAttribute("aria-hidden", "true");
+    groupIcon.innerHTML = FOLDER_SVG;
+    groupIcon.hidden = true;
     const activeDot = document.createElement("span");
     activeDot.className = "layer-active-dot";
     activeDot.setAttribute("aria-hidden", "true");
@@ -1255,20 +1536,30 @@ export function createLayersPanel(input: {
     select.dataset.layerAction = "select";
     select.setAttribute("aria-pressed", "false");
     nameSlot.append(select);
-    nameLine.append(activeDot, nameSlot);
+    nameLine.append(groupToggle, groupIcon, activeDot, nameSlot);
     const meta = document.createElement("div");
     meta.className = "layer-meta";
     nameCell.append(nameLine, meta);
 
-    row.append(eye, lock, thumb, nameCell);
+    const rowTools = document.createElement("div");
+    rowTools.className = "layer-row-tools";
+    const follow = svgButton("layer-icon-btn layer-follow", "toggle-follow");
+    const dragLink = svgButton("layer-icon-btn layer-drag-link", "toggle-draggable");
+    rowTools.append(follow, dragLink);
+
+    row.append(eye, lock, thumb, nameCell, rowTools);
     const view: RowView = {
       id,
       row,
       eye,
       lock,
+      follow,
+      dragLink,
       thumb,
       thumbKey: "",
       nameCell,
+      groupToggle,
+      groupIcon,
       activeDot,
       nameSlot,
       select,
@@ -1276,6 +1567,198 @@ export function createLayersPanel(input: {
     };
     rows.set(id, view);
     return view;
+  }
+
+  function createChildRowView(stackId: NodeId, itemId: LayerId): ChildRowView {
+    const key = `${stackId}:${itemId}`;
+    const row = document.createElement("div");
+    row.className = "layer-row is-stack-child";
+    row.setAttribute("role", "listitem");
+    row.dataset.stackId = stackId;
+    row.dataset.stackItemId = itemId;
+
+    const makeChildBtn = (className: string, action: string): HTMLButtonElement => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = className;
+      button.dataset.stackItemAction = action;
+      return button;
+    };
+    const eye = makeChildBtn("layer-icon-btn layer-eye", "toggle-visible");
+    const lock = makeChildBtn("layer-icon-btn layer-lock", "toggle-lock");
+
+    const nameCell = document.createElement("div");
+    nameCell.className = "layer-name-cell";
+    const nameLine = document.createElement("div");
+    nameLine.className = "layer-name-line";
+    const groupToggle = makeChildBtn("layer-icon-btn layer-group-toggle", "toggle-group-expand");
+    groupToggle.innerHTML = CHEVRON_SVG;
+    groupToggle.hidden = true;
+    const groupIcon = document.createElement("span");
+    groupIcon.className = "layer-group-icon";
+    groupIcon.setAttribute("aria-hidden", "true");
+    groupIcon.innerHTML = FOLDER_SVG;
+    groupIcon.hidden = true;
+    const nameSlot = document.createElement("div");
+    nameSlot.className = "layer-name-slot";
+    const nameBtn = document.createElement("button");
+    nameBtn.type = "button";
+    nameBtn.className = "layer-select layer-child-name";
+    nameSlot.append(nameBtn);
+    nameLine.append(groupToggle, groupIcon, nameSlot);
+    const meta = document.createElement("div");
+    meta.className = "layer-meta";
+    nameCell.append(nameLine, meta);
+
+    const tools = document.createElement("div");
+    tools.className = "layer-row-tools";
+    const follow = makeChildBtn("layer-icon-btn layer-follow", "toggle-follow");
+    tools.append(follow);
+
+    row.append(eye, lock, nameCell, tools);
+    const view: ChildRowView = {
+      key,
+      stackId,
+      itemId,
+      row,
+      eye,
+      lock,
+      follow,
+      groupToggle,
+      groupIcon,
+      nameSlot,
+      nameBtn,
+      meta,
+    };
+    childRows.set(key, view);
+    return view;
+  }
+
+  function stackItemDisplayName(item: StackItem): string {
+    const trimmed = typeof item.name === "string" ? item.name.trim() : "";
+    return trimmed.length > 0 ? trimmed : item.id;
+  }
+
+  function updateChildRow(
+    view: ChildRowView,
+    doc: LayoutDoc,
+    parentLayerId: LayerId,
+    item: StackItem,
+    docIndex: number,
+    depth: number,
+  ): void {
+    const t = host.t;
+    const name = stackItemDisplayName(item);
+    const visible = isStackItemVisible(item);
+    const hidden = !visible;
+    const locked = resolveStackItemPointerEvents(item) === "none";
+    const follow = resolveStackItemFollow(item);
+    const pinned = !follow;
+    const opacityPercent = opacityToPercent(resolveStackItemOpacity(item));
+    const win = resolveStackItemWindow(item);
+    const minimized = win?.state === "minimized";
+    const maximized = win?.state === "maximized";
+    const nestedStack = getStack(doc, item.nodeId);
+    const isNestedGroup = nestedStack !== null;
+    const nestedExpanded = isNestedGroup && !collapsedGroups.has(view.key);
+
+    view.row.dataset.parentLayerId = parentLayerId;
+    view.row.dataset.stackDepth = String(depth);
+    view.row.style.setProperty("--layer-depth", String(depth));
+    const hiddenId = isHiddenId(item.id) || isHiddenId(item.nodeId);
+    view.row.classList.toggle("is-hidden-id", hiddenId);
+    if (hiddenId) view.row.dataset.layerHiddenId = "true";
+    else delete view.row.dataset.layerHiddenId;
+    view.row.classList.toggle("is-hidden", hidden);
+    view.row.classList.toggle("is-locked", locked);
+    view.row.classList.toggle("is-pinned", pinned);
+    view.row.classList.toggle("is-group", isNestedGroup);
+    view.row.classList.toggle("is-group-collapsed", isNestedGroup && !nestedExpanded);
+    view.row.classList.toggle("is-renaming", renamingChild?.key === view.key);
+    view.row.dataset.hidden = hidden ? "true" : "false";
+    view.row.dataset.locked = locked ? "true" : "false";
+    view.row.dataset.stackFollow = follow ? "true" : "false";
+    if (isNestedGroup) {
+      view.row.dataset.layerGroup = "true";
+      view.row.dataset.groupExpanded = nestedExpanded ? "true" : "false";
+      view.groupToggle.hidden = false;
+      view.groupIcon.hidden = false;
+      view.groupToggle.setAttribute("aria-expanded", String(nestedExpanded));
+      const toggleLabel = nestedExpanded
+        ? t("demo.layers.actions.collapseGroup", { name })
+        : t("demo.layers.actions.expandGroup", { name });
+      view.groupToggle.setAttribute("aria-label", toggleLabel);
+      view.groupToggle.title = toggleLabel;
+    } else {
+      delete view.row.dataset.layerGroup;
+      delete view.row.dataset.groupExpanded;
+      view.groupToggle.hidden = true;
+      view.groupIcon.hidden = true;
+    }
+
+    view.eye.innerHTML = visible ? EYE_OPEN_SVG : EYE_OFF_SVG;
+    view.eye.setAttribute("aria-pressed", String(visible));
+    view.eye.setAttribute("aria-label", t("demo.layers.actions.childVisibility", { name }));
+    view.eye.title = visible ? t("demo.layers.actions.hide") : t("demo.layers.actions.show");
+
+    view.lock.innerHTML = locked ? LOCK_SVG : UNLOCK_SVG;
+    view.lock.setAttribute("aria-pressed", String(locked));
+    view.lock.setAttribute(
+      "aria-label",
+      locked
+        ? t("demo.layers.actions.childUnlock", { name })
+        : t("demo.layers.actions.childLock", { name }),
+    );
+    view.lock.title = locked
+      ? t("demo.layers.actions.childUnlock", { name })
+      : t("demo.layers.actions.childLock", { name });
+
+    view.follow.innerHTML = pinned ? PIN_FILLED_SVG : PIN_SVG;
+    view.follow.setAttribute("aria-pressed", String(pinned));
+    view.follow.dataset.stackFollow = follow ? "true" : "false";
+    view.follow.classList.toggle("is-pinned", pinned);
+    const followLabel = pinned
+      ? t("demo.layers.actions.childUnpin", { name })
+      : t("demo.layers.actions.childPin", { name });
+    view.follow.setAttribute("aria-label", followLabel);
+    view.follow.title = followLabel;
+
+    if (renamingChild?.key === view.key && renameChildInput) {
+      if (view.nameSlot.firstElementChild !== renameChildInput) {
+        view.nameSlot.replaceChildren(renameChildInput);
+      }
+    } else if (view.nameSlot.firstElementChild !== view.nameBtn) {
+      view.nameSlot.replaceChildren(view.nameBtn);
+    }
+    view.nameBtn.textContent = name;
+    view.nameBtn.title = t("demo.layers.actions.childRename", { name });
+
+    const badges: HTMLElement[] = [];
+    const addBadge = (className: string, text: string): void => {
+      const span = document.createElement("span");
+      span.className = `layer-badge ${className}`;
+      span.textContent = text;
+      badges.push(span);
+    };
+    addBadge("layer-badge-z", `z${docIndex + 1}`);
+    if (isNestedGroup) {
+      addBadge("layer-badge-group", t("demo.layers.state.group"));
+      addBadge(
+        "layer-badge-group-count",
+        t("demo.layers.state.groupCount", { count: nestedStack.items.length }),
+      );
+    }
+    if (win) addBadge("layer-badge-window", t("demo.layers.state.window"));
+    if (minimized) addBadge("layer-badge-minimized", t("demo.layers.state.minimized"));
+    if (maximized) addBadge("layer-badge-maximized", t("demo.layers.state.maximized"));
+    if (hidden) addBadge("layer-badge-hidden", t("demo.layers.state.hidden"));
+    if (locked) addBadge("layer-badge-locked", t("demo.layers.state.through"));
+    if (pinned) addBadge("layer-badge-pinned", t("demo.layers.state.pinned"));
+    addBadge(
+      opacityPercent < 100 ? "layer-badge-opacity is-set" : "layer-badge-opacity",
+      `${opacityPercent}%`,
+    );
+    view.meta.replaceChildren(...badges);
   }
 
   function setThumbnail(view: RowView, doc: LayoutDoc, geometry: LayoutGeometry | null, layerId: LayerId): void {
@@ -1324,12 +1807,17 @@ export function createLayersPanel(input: {
       badges.push(span);
     };
     add("layer-badge-z", `z${state.docIndex + 1}`);
+    if (state.isGroup) {
+      add("layer-badge-group", t("demo.layers.state.group"));
+      add("layer-badge-group-count", t("demo.layers.state.groupCount", { count: state.childCount }));
+    }
     if (state.window) add("layer-badge-window", t("demo.layers.state.window"));
     if (state.minimized) add("layer-badge-minimized", t("demo.layers.state.minimized"));
     if (state.maximized) add("layer-badge-maximized", t("demo.layers.state.maximized"));
     if (state.active) add("layer-badge-active", t("demo.layers.state.active"));
     if (state.hidden) add("layer-badge-hidden", t("demo.layers.state.hidden"));
     if (state.locked) add("layer-badge-locked", t("demo.layers.state.through"));
+    if (!state.follow) add("layer-badge-pinned", t("demo.layers.state.pinned"));
     if (state.detached) {
       const kindText = info?.kindLabel ?? t("demo.layers.state.popoutFallback");
       add("layer-badge-detached", t("demo.layers.state.detached", { kind: kindText }));
@@ -1354,18 +1842,45 @@ export function createLayersPanel(input: {
 
     view.row.classList.toggle("is-selected", state.selected);
     view.row.classList.toggle("is-active", state.active);
+    view.row.classList.toggle("is-hidden-id", state.hiddenId);
+    if (state.hiddenId) view.row.dataset.layerHiddenId = "true";
+    else delete view.row.dataset.layerHiddenId;
     view.row.classList.toggle("is-hidden", state.hidden);
     view.row.classList.toggle("is-locked", state.locked);
+    view.row.classList.toggle("is-pinned", !state.follow);
+    view.row.classList.toggle("is-move-linked", state.draggable);
     view.row.classList.toggle("is-detached", state.detached);
     view.row.classList.toggle("is-window", Boolean(state.window));
     view.row.classList.toggle("is-minimized", state.minimized);
     view.row.classList.toggle("is-maximized", state.maximized);
+    view.row.classList.toggle("is-group", state.isGroup);
+    const groupExpanded = state.isGroup && !collapsedGroups.has(id);
+    view.row.classList.toggle("is-group-collapsed", state.isGroup && !groupExpanded);
     view.row.classList.toggle("is-renaming", renamingId === id);
     view.row.dataset.selected = state.selected ? "true" : "false";
     view.row.dataset.active = state.active ? "true" : "false";
     view.row.dataset.locked = state.locked ? "true" : "false";
+    view.row.dataset.layerFollow = state.follow ? "true" : "false";
+    view.row.dataset.draggable = state.draggable ? "true" : "false";
     view.row.dataset.hidden = state.hidden ? "true" : "false";
     view.row.dataset.detached = state.detached ? "true" : "false";
+    if (state.isGroup) {
+      view.row.dataset.layerGroup = "true";
+      view.row.dataset.groupExpanded = groupExpanded ? "true" : "false";
+      view.groupToggle.hidden = false;
+      view.groupIcon.hidden = false;
+      view.groupToggle.setAttribute("aria-expanded", String(groupExpanded));
+      const toggleLabel = groupExpanded
+        ? t("demo.layers.actions.collapseGroup", { name })
+        : t("demo.layers.actions.expandGroup", { name });
+      view.groupToggle.setAttribute("aria-label", toggleLabel);
+      view.groupToggle.title = toggleLabel;
+    } else {
+      delete view.row.dataset.layerGroup;
+      delete view.row.dataset.groupExpanded;
+      view.groupToggle.hidden = true;
+      view.groupIcon.hidden = true;
+    }
     if (state.window) {
       view.row.dataset.window = "true";
       view.row.dataset.windowState = state.minimized
@@ -1401,6 +1916,33 @@ export function createLayersPanel(input: {
       : state.locked
         ? t("demo.layers.actions.unlock", { name })
         : t("demo.layers.actions.lock", { name });
+
+    const pinned = !state.follow;
+    view.follow.innerHTML = pinned ? PIN_FILLED_SVG : PIN_SVG;
+    view.follow.setAttribute("aria-pressed", String(pinned));
+    view.follow.dataset.layerFollow = state.follow ? "true" : "false";
+    view.follow.classList.toggle("is-pinned", pinned);
+    view.follow.disabled = state.detached;
+    const followLabel = state.detached
+      ? t("demo.layers.actions.pinDisabled")
+      : pinned
+        ? t("demo.layers.actions.unpin", { name })
+        : t("demo.layers.actions.pin", { name });
+    view.follow.setAttribute("aria-label", followLabel);
+    view.follow.title = followLabel;
+
+    const canLink = !state.detached && !state.maximized && !state.minimized;
+    view.dragLink.innerHTML = MOVE_SVG;
+    view.dragLink.setAttribute("aria-pressed", String(state.draggable));
+    view.dragLink.classList.toggle("is-active", state.draggable);
+    view.dragLink.disabled = !canLink;
+    const dragLinkLabel = !canLink
+      ? t("demo.layers.actions.linkMoveDisabled")
+      : state.draggable
+        ? t("demo.layers.actions.unlinkMove", { name })
+        : t("demo.layers.actions.linkMove", { name });
+    view.dragLink.setAttribute("aria-label", dragLinkLabel);
+    view.dragLink.title = dragLinkLabel;
 
     view.thumb.title = t("demo.layers.actions.drag", { name });
     setThumbnail(view, doc, geometry, id);
@@ -1444,6 +1986,7 @@ export function createLayersPanel(input: {
       ...(state.active ? [t("demo.layers.state.active")] : []),
       ...(state.hidden ? [t("demo.layers.state.hidden")] : []),
       ...(state.locked ? [t("demo.layers.state.through")] : []),
+      ...(!state.follow ? [t("demo.layers.state.pinned")] : []),
       ...(state.detached
         ? [
             t("demo.layers.state.detached", {
@@ -1475,16 +2018,39 @@ export function createLayersPanel(input: {
     resetBtn.disabled = state.opacityPercent >= 100;
   }
 
+  function groupTargetLayerIds(doc: LayoutDoc): { layerIds: LayerId[]; fromLinked: boolean } {
+    const linked = (host.getMoveLinkedLayers?.() ?? []).filter((id) => {
+      const layer = doc.layers.find((item) => item.id === id);
+      return Boolean(layer && !layer.detached);
+    });
+    if (linked.length > 0) return { layerIds: linked, fromLinked: true };
+    if (selectedLayerId) {
+      const selected = doc.layers.find((item) => item.id === selectedLayerId);
+      if (selected && !selected.detached) return { layerIds: [selected.id], fromLinked: false };
+    }
+    return { layerIds: [], fromLinked: false };
+  }
+
   function applyFooter(states: LayerRowState[]): void {
     const t = host.t;
+    const doc = docNow();
     const selected = states.find((item) => item.id === selectedLayerId) ?? null;
     const info = selected ? host.surfaceInfo(selected.id) : null;
     const detachedOpen = Boolean(selected?.detached && info?.open);
     const deleteAllowed = Boolean(selected && selected.canRemove && !detachedOpen);
-    duplicateBtn.button.disabled = !selected;
+    const groupTarget = groupTargetLayerIds(doc);
+    const canGroup =
+      groupTarget.layerIds.length > 0 &&
+      planGroupLayers(doc, groupTarget.layerIds) !== null;
+    const canUngroup = Boolean(
+      selected && selected.isGroup && planUngroupLayer(doc, selected.id) !== null,
+    );
+    duplicateBtn.button.disabled = !selected || selected.isGroup;
     deleteBtn.button.disabled = !deleteAllowed;
+    groupBtn.button.disabled = !canGroup;
+    ungroupBtn.button.disabled = !canUngroup;
     newBtn.button.disabled = false;
-    const anyLive = docNow().layers.some(isLayerLive);
+    const anyLive = doc.layers.some(isLayerLive);
     fitBtn.button.disabled = !anyLive;
     duplicateBtn.button.title = selected
       ? t("demo.layers.duplicate")
@@ -1496,8 +2062,18 @@ export function createLayersPanel(input: {
         : !selected.canRemove
           ? t("demo.layers.errors.cannotDeleteLast")
           : t("demo.layers.delete");
+    groupBtn.button.title = t("demo.layers.groupTitle");
+    ungroupBtn.button.title = t("demo.layers.ungroupTitle");
     fitBtn.button.title = t("demo.layers.fitTitle");
     newBtn.button.title = t("demo.layers.new");
+    const linkedCount = states.filter((item) => item.draggable).length;
+    linkedBar.hidden = linkedCount === 0;
+    if (linkedCount > 0) {
+      linkedText.textContent = t("demo.layers.linkedBar.count", { count: linkedCount });
+      clearLinkedBtn.textContent = t("demo.layers.linkedBar.clear");
+      clearLinkedBtn.setAttribute("aria-label", t("demo.layers.linkedBar.clearAria"));
+      clearLinkedBtn.title = t("demo.layers.linkedBar.clearAria");
+    }
   }
 
   function captureFocus(): FocusDescriptor | null {
@@ -1510,10 +2086,17 @@ export function createLayersPanel(input: {
     if (active === numberInput) return { kind: "opacity", action: "number" };
     if (active === resetBtn) return { kind: "opacity", action: "reset" };
     const rowEl = active.closest<HTMLElement>(".layer-row");
+    if (rowEl?.classList.contains("is-stack-child") && rowEl.dataset.stackId && rowEl.dataset.stackItemId) {
+      const childKey = `${rowEl.dataset.stackId}:${rowEl.dataset.stackItemId}`;
+      const action = active.dataset.stackItemAction ?? "name";
+      return { kind: "child-row", childKey, action };
+    }
     if (rowEl?.dataset.layerId) {
       const action = active.dataset.layerAction ?? "select";
       return { kind: "row", rowId: rowEl.dataset.layerId, action };
     }
+    const panelAction = active.dataset.panelAction;
+    if (panelAction) return { kind: "panel-action", action: panelAction };
     const action = active.dataset.layerAction;
     if (action) return { kind: "panel", action };
     return null;
@@ -1539,6 +2122,21 @@ export function createLayersPanel(input: {
       else resetBtn.focus({ preventScroll: true });
       return;
     }
+    if (descriptor.kind === "child-row" && descriptor.childKey) {
+      const childView = childRows.get(descriptor.childKey);
+      if (childView) {
+        const target =
+          descriptor.action === "toggle-visible"
+            ? childView.eye
+            : descriptor.action === "toggle-lock"
+              ? childView.lock
+              : descriptor.action === "toggle-follow"
+                ? childView.follow
+                : childView.nameBtn;
+        target.focus({ preventScroll: true });
+        return;
+      }
+    }
     if (descriptor.kind === "row" && descriptor.rowId) {
       const view = rows.get(descriptor.rowId);
       if (view) {
@@ -1547,7 +2145,24 @@ export function createLayersPanel(input: {
             ? view.eye
             : descriptor.action === "lock"
               ? view.lock
-              : view.select;
+              : descriptor.action === "toggle-follow"
+                ? view.follow
+                : descriptor.action === "toggle-draggable"
+                  ? view.dragLink
+                  : descriptor.action === "toggle-group-expand"
+                    ? view.groupToggle
+                    : view.select;
+        if (!target.hidden) {
+          target.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+    if (descriptor.kind === "panel-action" && descriptor.action) {
+      const target = container.querySelector<HTMLElement>(
+        `[data-panel-action="${descriptor.action}"]`,
+      );
+      if (target && !(target instanceof HTMLButtonElement && target.disabled)) {
         target.focus({ preventScroll: true });
         return;
       }
@@ -1567,19 +2182,33 @@ export function createLayersPanel(input: {
   function syncOnce(): void {
     const doc = docNow();
     const geometry = host.getGeometry();
+    const activeRootLayer = activeLayer(doc);
+    const rootNode = activeRootLayer ? doc.nodes[activeRootLayer.rootId] : undefined;
+    container.dataset.stripPosition =
+      rootNode && rootNode.kind === "pipe"
+        ? resolvePipeTraits(doc, rootNode.id).stripPosition
+        : "bottom";
+    const hostSyncHidden = host.getSyncHidden?.();
+    if (hostSyncHidden !== undefined) syncHidden = hostSyncHidden;
+    showHiddenCheck.checked = showHidden;
+    syncHiddenCheck.checked = syncHidden;
     applyStaticLabels();
 
     // Resolve/runtime-follow selection.
-    const visual = visualLayers(doc);
+    const visual = visualLayers(doc, showHidden);
+    const listed = (id: LayerId): boolean => visual.some((layer) => layer.id === id);
     if (selectedLayerId) {
       const idx = visual.findIndex((layer) => layer.id === selectedLayerId);
       if (idx >= 0) lastSelectedVisualIndex = idx;
     }
     if (!userSelected) {
       const activeLayer = doc.layers.find((layer) => layer.id === doc.activeLayerId);
-      selectedLayerId = activeLayer?.id ?? resolveSelectedLayerId(doc, null, lastSelectedVisualIndex);
-    } else if (!selectedLayerId || !doc.layers.some((layer) => layer.id === selectedLayerId)) {
-      selectedLayerId = resolveSelectedLayerId(doc, null, lastSelectedVisualIndex);
+      selectedLayerId =
+        activeLayer && listed(activeLayer.id)
+          ? activeLayer.id
+          : resolveSelectedLayerId(doc, null, lastSelectedVisualIndex, showHidden);
+    } else if (!selectedLayerId || !listed(selectedLayerId)) {
+      selectedLayerId = resolveSelectedLayerId(doc, null, lastSelectedVisualIndex, showHidden);
       userSelected = false;
     }
     if (selectedLayerId) {
@@ -1589,6 +2218,28 @@ export function createLayersPanel(input: {
     if (renamingId && !doc.layers.some((layer) => layer.id === renamingId)) {
       renamingId = null;
       renameInput = null;
+    }
+    if (renamingChild) {
+      const stack = getStack(doc, renamingChild.stackId);
+      const item = stack?.items.find((entry) => entry.id === renamingChild!.itemId);
+      if (
+        !item ||
+        (!showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId)))
+      ) {
+        renamingChild = null;
+        renameChildInput = null;
+      }
+    }
+    for (const groupKey of [...collapsedGroups]) {
+      if (groupKey.includes(":")) {
+        const [stackId, itemId] = groupKey.split(":");
+        const stack = stackId ? getStack(doc, stackId) : null;
+        const item = stack?.items.find((entry) => entry.id === itemId);
+        if (!item || !getStack(doc, item.nodeId)) collapsedGroups.delete(groupKey);
+      } else {
+        const layer = doc.layers.find((item) => item.id === groupKey);
+        if (!layer || !getStack(doc, layer.rootId)) collapsedGroups.delete(groupKey);
+      }
     }
     if (opacityPreview.active && opacityPreview.layerId !== selectedLayerId) {
       cleanupOpacityPreview(true);
@@ -1606,28 +2257,63 @@ export function createLayersPanel(input: {
       rows.delete(id);
     }
 
-    // Create/update rows in visual top→bottom order.
-    const orderedViews: RowView[] = [];
+    // Create/update rows (and expanded group child rows, recursively) in visual top→bottom order.
+    const orderedRowEls: HTMLElement[] = [];
+    const activeChildKeys = new Set<string>();
+    const appendStackChildren = (
+      stackId: NodeId,
+      parentLayerId: LayerId,
+      depth: number,
+      visited: Set<NodeId>,
+    ): void => {
+      if (visited.has(stackId)) return;
+      visited.add(stackId);
+      const stack = getStack(doc, stackId);
+      if (!stack) return;
+      for (let docIndex = stack.items.length - 1; docIndex >= 0; docIndex -= 1) {
+        const item = stack.items[docIndex]!;
+        if (!showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId))) continue;
+        const key = `${stack.id}:${item.id}`;
+        activeChildKeys.add(key);
+        const childView = childRows.get(key) ?? createChildRowView(stack.id, item.id);
+        updateChildRow(childView, doc, parentLayerId, item, docIndex, depth);
+        orderedRowEls.push(childView.row);
+        const nestedStack = getStack(doc, item.nodeId);
+        if (nestedStack && !collapsedGroups.has(key)) {
+          appendStackChildren(nestedStack.id, parentLayerId, depth + 1, visited);
+        }
+      }
+    };
     for (const state of states) {
       const view = rows.get(state.id) ?? createRowView(state.id);
       updateRow(view, state, doc, geometry);
-      orderedViews.push(view);
+      orderedRowEls.push(view.row);
+      if (state.isGroup && !collapsedGroups.has(state.id)) {
+        appendStackChildren(state.layer.rootId, state.id, 1, new Set());
+      }
+    }
+
+    for (const [key, childView] of childRows) {
+      if (activeChildKeys.has(key)) continue;
+      childView.row.remove();
+      childRows.delete(key);
     }
 
     // Reorder row DOM only when it differs; avoids unnecessary blur.
     const currentRows = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"));
     if (
-      currentRows.length !== orderedViews.length ||
-      currentRows.some((el, index) => el !== orderedViews[index]?.row)
+      currentRows.length !== orderedRowEls.length ||
+      currentRows.some((el, index) => el !== orderedRowEls[index])
     ) {
-      for (let index = 0; index < orderedViews.length; index += 1) {
-        const desired = orderedViews[index]!.row;
-        const reference = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"))[index] ?? emptyEl;
+      for (let index = 0; index < orderedRowEls.length; index += 1) {
+        const desired = orderedRowEls[index]!;
+        const reference =
+          Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row"))[index] ?? emptyEl;
         if (desired !== reference) list.insertBefore(desired, reference);
       }
     }
     emptyEl.hidden = states.length > 0;
-    const count = doc.layers.length;
+    const count = states.length;
     countEl.textContent = host.t("demo.layers.count", { count });
     countEl.setAttribute("aria-label", host.t("demo.layers.countAria", { count }));
 
@@ -1698,7 +2384,7 @@ export function createLayersPanel(input: {
 
   function selectVisualOffset(delta: number): void {
     const doc = docNow();
-    const visual = visualLayers(doc);
+    const visual = visualLayers(doc, showHidden);
     if (visual.length === 0) return;
     const currentIndex = selectedLayerId
       ? visual.findIndex((layer) => layer.id === selectedLayerId)
@@ -1715,7 +2401,7 @@ export function createLayersPanel(input: {
 
   function selectVisualIndex(index: number): void {
     const doc = docNow();
-    const visual = visualLayers(doc);
+    const visual = visualLayers(doc, showHidden);
     if (visual.length === 0) return;
     const target = visual[Math.max(0, Math.min(visual.length - 1, Math.trunc(index)))];
     if (!target) return;
@@ -1780,6 +2466,264 @@ export function createLayersPanel(input: {
       );
     }
     sync();
+  }
+
+  function toggleFollow(layerId: LayerId): void {
+    const doc = docNow();
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    if (!state || state.detached) return;
+    const nextFollow = !state.follow;
+    const command: LayoutCommand = {
+      type: "set-layer-follow",
+      layerId,
+      follow: nextFollow,
+    };
+    const changed = host.commit(describeCommand(command), [command]);
+    if (changed) {
+      announce(
+        nextFollow
+          ? host.t("demo.layers.live.unpinned", { name: state.displayName })
+          : host.t("demo.layers.live.pinned", { name: state.displayName }),
+      );
+    }
+    sync();
+  }
+
+  function toggleDraggable(layerId: LayerId): void {
+    const doc = docNow();
+    const state = visualState(doc, layerId).find((item) => item.id === layerId);
+    if (!state || state.detached || state.maximized || state.minimized) return;
+    const current = new Set(host.getMoveLinkedLayers?.() ?? []);
+    const nextLinked = !current.has(layerId);
+    if (nextLinked) current.add(layerId);
+    else current.delete(layerId);
+    host.setMoveLinkedLayers?.([...current]);
+    announce(
+      nextLinked
+        ? host.t("demo.layers.live.linkedMove", { name: state.displayName })
+        : host.t("demo.layers.live.unlinkedMove", { name: state.displayName }),
+    );
+    sync();
+  }
+
+  function clearDraggable(): void {
+    host.setMoveLinkedLayers?.([]);
+    announce(host.t("demo.layers.live.clearedLinkedMove"));
+    sync();
+  }
+
+  function toggleGroupExpand(layerId: LayerId): void {
+    const doc = docNow();
+    const layer = doc.layers.find((item) => item.id === layerId);
+    if (!layer || !getStack(doc, layer.rootId)) return;
+    const willExpand = collapsedGroups.has(layerId);
+    if (willExpand) collapsedGroups.delete(layerId);
+    else collapsedGroups.add(layerId);
+    const name = layerDisplayName(layer);
+    sync();
+    announce(
+      willExpand
+        ? host.t("demo.layers.live.groupExpanded", { name })
+        : host.t("demo.layers.live.groupCollapsed", { name }),
+    );
+  }
+
+  function groupLayersAction(): void {
+    const doc = docNow();
+    const { layerIds, fromLinked } = groupTargetLayerIds(doc);
+    const command = planGroupLayers(doc, layerIds);
+    if (!command) return;
+    const changed = host.commit(describeCommand(command), [command]);
+    if (!changed) return;
+    if (fromLinked) host.setMoveLinkedLayers?.([]);
+    collapsedGroups.delete(command.groupLayerId);
+    selectedLayerId = command.groupLayerId;
+    userSelected = true;
+    sync();
+    const created = docNow().layers.find((item) => item.id === command.groupLayerId);
+    announce(
+      host.t("demo.layers.live.grouped", {
+        name: created ? layerDisplayName(created) : command.groupLayerId,
+      }),
+    );
+    focusSelectButton(command.groupLayerId);
+  }
+
+  function ungroupLayerAction(): void {
+    const layerId = selectedLayerId;
+    if (!layerId) return;
+    const doc = docNow();
+    const layer = doc.layers.find((item) => item.id === layerId);
+    const command = planUngroupLayer(doc, layerId);
+    if (!layer || !command) return;
+    const name = layerDisplayName(layer);
+    const changed = host.commit(describeCommand(command), [command]);
+    if (!changed) return;
+    collapsedGroups.delete(layerId);
+    selectedLayerId = null;
+    userSelected = false;
+    sync();
+    announce(host.t("demo.layers.live.ungrouped", { name }));
+    focusSelectedRow();
+  }
+
+  function commitStackItemPatch(
+    stackId: NodeId,
+    itemId: LayerId,
+    patch: StackItemPatch,
+  ): boolean {
+    const command: LayoutCommand = {
+      type: "set-stack-item",
+      stackId,
+      itemId,
+      patch,
+    };
+    return host.commit(describeCommand(command), [command]);
+  }
+
+  function toggleStackItemVisible(stackId: NodeId, itemId: LayerId): void {
+    const stack = getStack(docNow(), stackId);
+    const item = stack?.items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    const nextVisible = !isStackItemVisible(item);
+    const name = stackItemDisplayName(item);
+    if (commitStackItemPatch(stackId, itemId, { visible: nextVisible })) {
+      announce(
+        nextVisible
+          ? host.t("demo.layers.live.shown", { name })
+          : host.t("demo.layers.live.hidden", { name }),
+      );
+    }
+    sync();
+  }
+
+  function toggleStackItemLock(stackId: NodeId, itemId: LayerId): void {
+    const stack = getStack(docNow(), stackId);
+    const item = stack?.items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    const nextPointerEvents =
+      resolveStackItemPointerEvents(item) === "none" ? "auto" : "none";
+    const name = stackItemDisplayName(item);
+    if (commitStackItemPatch(stackId, itemId, { pointerEvents: nextPointerEvents })) {
+      announce(
+        nextPointerEvents === "none"
+          ? host.t("demo.layers.live.locked", { name })
+          : host.t("demo.layers.live.unlocked", { name }),
+      );
+    }
+    sync();
+  }
+
+  function toggleStackItemFollow(stackId: NodeId, itemId: LayerId): void {
+    const stack = getStack(docNow(), stackId);
+    const item = stack?.items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    const nextFollow = !resolveStackItemFollow(item);
+    const name = stackItemDisplayName(item);
+    if (commitStackItemPatch(stackId, itemId, { follow: nextFollow })) {
+      announce(
+        nextFollow
+          ? host.t("demo.layers.live.unpinned", { name })
+          : host.t("demo.layers.live.pinned", { name }),
+      );
+    }
+    sync();
+  }
+
+  function restoreChildNameSlot(key: string): void {
+    const view = childRows.get(key);
+    if (!view) return;
+    view.row.classList.remove("is-renaming");
+    if (view.nameSlot.firstElementChild !== view.nameBtn) {
+      view.nameSlot.replaceChildren(view.nameBtn);
+    }
+  }
+
+  function startChildRename(stackId: NodeId, itemId: LayerId): void {
+    const stack = getStack(docNow(), stackId);
+    const item = stack?.items.find((entry) => entry.id === itemId);
+    const key = `${stackId}:${itemId}`;
+    const view = childRows.get(key);
+    if (!item || !view) return;
+    if (renamingId) cancelRename(renamingId, false);
+    if (renamingChild && renamingChild.key !== key) {
+      commitChildRename(renamingChild.stackId, renamingChild.itemId, renameChildInput?.value ?? "", false);
+    }
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "layer-rename-input";
+    input.spellcheck = false;
+    const display = stackItemDisplayName(item);
+    input.value = display;
+    input.placeholder = item.id;
+    input.setAttribute("aria-label", host.t("demo.layers.renameInputAria", { name: display }));
+    input.title = host.t("demo.layers.rename");
+    input.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitChildRename(stackId, itemId, input.value, true);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        cancelChildRename(key, true);
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (renamingChild?.key === key && renameChildInput === input) {
+        commitChildRename(stackId, itemId, input.value, false);
+      }
+    });
+    renamingChild = { stackId, itemId, key };
+    renameChildInput = input;
+    view.nameSlot.replaceChildren(input);
+    view.row.classList.add("is-renaming");
+    input.focus();
+    input.select();
+  }
+
+  function commitChildRename(
+    stackId: NodeId,
+    itemId: LayerId,
+    raw: string,
+    restoreFocusToName: boolean,
+  ): void {
+    const key = `${stackId}:${itemId}`;
+    if (renamingChild?.key !== key) return;
+    const stack = getStack(docNow(), stackId);
+    const item = stack?.items.find((entry) => entry.id === itemId);
+    const input = renameChildInput;
+    let nextName = normalizeLayerNameInput(raw);
+    if (item && item.name === undefined && nextName === item.id) nextName = null;
+    const oldName = item?.name ?? null;
+    renamingChild = null;
+    renameChildInput = null;
+    if (input) input.onblur = null;
+    restoreChildNameSlot(key);
+    if (!item) {
+      sync();
+      return;
+    }
+    const changed =
+      nextName !== oldName ? commitStackItemPatch(stackId, itemId, { name: nextName }) : false;
+    sync();
+    if (changed || nextName !== oldName) {
+      if (nextName === null) announce(host.t("demo.layers.live.renameCleared"));
+      else announce(host.t("demo.layers.live.renamed", { name: nextName }));
+    }
+    if (restoreFocusToName) {
+      childRows.get(key)?.nameBtn.focus();
+    }
+  }
+
+  function cancelChildRename(key: string, restoreFocusToName: boolean): void {
+    if (renamingChild?.key !== key) return;
+    const input = renameChildInput;
+    renamingChild = null;
+    renameChildInput = null;
+    if (input) input.onblur = null;
+    restoreChildNameSlot(key);
+    sync();
+    if (restoreFocusToName) childRows.get(key)?.nameBtn.focus();
   }
 
   function commitOpacity(percent: number): void {
@@ -1986,7 +2930,7 @@ export function createLayersPanel(input: {
     const layerId = selectedLayerId;
     if (!layerId) return;
     const doc = docNow();
-    const command = moveLayerVisualStep(doc, layerId, step);
+    const command = moveLayerVisualStep(doc, layerId, step, showHidden);
     if (!command) return;
     const state = visualState(doc, layerId).find((item) => item.id === layerId);
     const changed = host.commit(describeCommand(command), [command]);
@@ -2010,9 +2954,9 @@ export function createLayersPanel(input: {
   }
 
   function computeDropSlot(clientY: number, draggedId: LayerId): number {
-    const remaining = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row")).filter(
-      (el) => el.dataset.layerId !== draggedId,
-    );
+    const remaining = Array.from(
+      list.querySelectorAll<HTMLElement>(":scope > .layer-row:not(.is-stack-child)"),
+    ).filter((el) => el.dataset.layerId !== draggedId);
     for (let index = 0; index < remaining.length; index += 1) {
       const rect = remaining[index]!.getBoundingClientRect();
       if (clientY < rect.top + rect.height / 2) return index;
@@ -2022,9 +2966,9 @@ export function createLayersPanel(input: {
 
   function showDropSlot(slot: number, draggedId: LayerId): void {
     clearDropIndicator();
-    const remaining = Array.from(list.querySelectorAll<HTMLElement>(":scope > .layer-row")).filter(
-      (el) => el.dataset.layerId !== draggedId,
-    );
+    const remaining = Array.from(
+      list.querySelectorAll<HTMLElement>(":scope > .layer-row:not(.is-stack-child)"),
+    ).filter((el) => el.dataset.layerId !== draggedId);
     if (remaining.length === 0) return;
     if (slot < remaining.length) remaining[slot]!.classList.add("is-drop-before");
     else remaining[remaining.length - 1]!.classList.add("is-drop-after");
@@ -2093,7 +3037,12 @@ export function createLayersPanel(input: {
     }, 0);
     if (commit && gesture.moved && gesture.slot !== null) {
       const doc = docNow();
-      const command = moveLayerCommandForVisualTarget(doc, gesture.layerId, gesture.slot);
+      const command = moveLayerCommandForVisualTarget(
+        doc,
+        gesture.layerId,
+        gesture.slot,
+        showHidden,
+      );
       if (command) {
         const state = visualState(doc, gesture.layerId).find((item) => item.id === gesture.layerId);
         const changed = host.commit(describeCommand(command), [command]);
@@ -2140,9 +3089,9 @@ export function createLayersPanel(input: {
     if (!target) return;
     if (target.closest("button, input, select, textarea, a, .layer-rename-input")) return;
     const row = target.closest<HTMLElement>(".layer-row");
-    if (!row?.dataset.layerId) return;
+    if (!row?.dataset.layerId || row.classList.contains("is-stack-child")) return;
     const doc = docNow();
-    const visual = visualLayers(doc);
+    const visual = visualLayers(doc, showHidden);
     const fromVisual = visual.findIndex((layer) => layer.id === row.dataset.layerId);
     if (fromVisual < 0) return;
     const gesture: DragGesture = {
@@ -2175,6 +3124,25 @@ export function createLayersPanel(input: {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     if (target.closest(".layer-rename-input")) return;
+    const childActionEl = target.closest<HTMLElement>("[data-stack-item-action]");
+    if (childActionEl) {
+      const childRow = childActionEl.closest<HTMLElement>(".layer-row.is-stack-child");
+      const stackId = childRow?.dataset.stackId as NodeId | undefined;
+      const itemId = childRow?.dataset.stackItemId as LayerId | undefined;
+      const action = childActionEl.dataset.stackItemAction;
+      if (stackId && itemId) {
+        if (action === "toggle-visible") toggleStackItemVisible(stackId, itemId);
+        else if (action === "toggle-lock") toggleStackItemLock(stackId, itemId);
+        else if (action === "toggle-follow") toggleStackItemFollow(stackId, itemId);
+        else if (action === "toggle-group-expand") {
+          const key = `${stackId}:${itemId}`;
+          if (collapsedGroups.has(key)) collapsedGroups.delete(key);
+          else collapsedGroups.add(key);
+          sync();
+        }
+      }
+      return;
+    }
     const actionEl = target.closest<HTMLElement>("[data-layer-action]");
     if (actionEl) {
       const row = actionEl.closest<HTMLElement>(".layer-row");
@@ -2186,7 +3154,18 @@ export function createLayersPanel(input: {
         toggleVisibility(layerId);
       } else if (action === "lock" && layerId) {
         toggleLock(layerId);
+      } else if (action === "toggle-follow" && layerId) {
+        toggleFollow(layerId);
+      } else if (action === "toggle-draggable" && layerId) {
+        toggleDraggable(layerId);
+      } else if (action === "toggle-group-expand" && layerId) {
+        toggleGroupExpand(layerId);
       }
+      return;
+    }
+    const childRow = target.closest<HTMLElement>(".layer-row.is-stack-child");
+    if (childRow?.dataset.parentLayerId) {
+      selectLayer(childRow.dataset.parentLayerId, { activate: false, focusRow: false });
       return;
     }
     const row = target.closest<HTMLElement>(".layer-row");
@@ -2197,6 +3176,15 @@ export function createLayersPanel(input: {
 
   function onListDoubleClick(event: MouseEvent): void {
     const target = event.target instanceof Element ? event.target : null;
+    const childName = target?.closest<HTMLElement>(".layer-row.is-stack-child .layer-child-name");
+    if (childName) {
+      const childRow = childName.closest<HTMLElement>(".layer-row.is-stack-child");
+      if (childRow?.dataset.stackId && childRow.dataset.stackItemId) {
+        event.preventDefault();
+        startChildRename(childRow.dataset.stackId, childRow.dataset.stackItemId);
+      }
+      return;
+    }
     const select = target?.closest<HTMLElement>(".layer-row .layer-select");
     const row = select?.closest<HTMLElement>(".layer-row");
     if (!row?.dataset.layerId) return;
@@ -2214,6 +3202,18 @@ export function createLayersPanel(input: {
     }
     if (panelAction === "opacity-reset") {
       commitOpacity(100);
+      return;
+    }
+    if (panelAction === "clear-draggable") {
+      clearDraggable();
+      return;
+    }
+    if (panelAction === "group") {
+      groupLayersAction();
+      return;
+    }
+    if (panelAction === "ungroup") {
+      ungroupLayerAction();
       return;
     }
     const actionEl = target.closest<HTMLElement>("[data-layer-action]");
@@ -2270,7 +3270,7 @@ export function createLayersPanel(input: {
     }
     if (!event.altKey && !mod && inList && (event.key === "Home" || event.key === "End")) {
       event.preventDefault();
-      const visual = visualLayers(doc);
+      const visual = visualLayers(doc, showHidden);
       selectVisualIndex(event.key === "Home" ? 0 : visual.length - 1);
       return;
     }
@@ -2398,6 +3398,16 @@ export function createLayersPanel(input: {
     commitOpacity(percent);
   }
 
+  showHiddenCheck.addEventListener("change", () => {
+    showHidden = showHiddenCheck.checked;
+    sync();
+  });
+  syncHiddenCheck.addEventListener("change", () => {
+    syncHidden = syncHiddenCheck.checked;
+    host.setSyncHidden?.(syncHidden);
+    sync();
+  });
+
   closeBtn.addEventListener("click", () => closePanel({ restoreFocus: true }));
 
   list.addEventListener("click", onListClick);
@@ -2436,6 +3446,7 @@ export function createLayersPanel(input: {
     if (!open) return;
     if (drag) finishDrag(false);
     if (renamingId) cancelRename(renamingId, false);
+    if (renamingChild) cancelChildRename(renamingChild.key, false);
     cleanupOpacityPreview(true);
     opacityDragging = false;
     savedScrollTop = list.scrollTop;

@@ -33,11 +33,8 @@ import {
   type ThemeMode,
   type ThemeName,
 } from "@niri-layout/dom";
-import {
-  createMemoryShellStateStore,
-  type ShellEditorLoader,
-  type ShellHost,
-} from "@niri-layout/shell-web";
+import { createMemoryShellStateStore, type ShellHost } from "@niri-layout/shell";
+import type { ShellEditorLoader } from "@niri-layout/dom/shell";
 import {
   ALL_PANE_KINDS,
   DEMO_BOUNDS,
@@ -208,7 +205,7 @@ const shellHost: ShellHost = {
 };
 
 const loadEditor: ShellEditorLoader = async (options) => {
-  const { createCodeMirrorEditor } = await import("@niri-layout/shell-codemirror");
+  const { createCodeMirrorEditor } = await import("@niri-layout/dom/codemirror");
   return createCodeMirrorEditor(options);
 };
 

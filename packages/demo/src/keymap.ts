@@ -38,7 +38,7 @@ export const DEMO_KEYBINDINGS: Readonly<Record<string, readonly string[]>> = {
   ...DEFAULT_ACTION_KEYS,
 };
 
-/** CodeMirror editor command defaults (consumed via @niri-layout/shell-codemirror). */
+/** CodeMirror editor command defaults (consumed via @niri-layout/dom/codemirror). */
 export const EDITOR_KEYBINDINGS = {
   "cm-run": ["Mod+Enter"],
   "cm-delete-line": ["Shift+Backspace"],

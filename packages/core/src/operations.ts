@@ -8,12 +8,15 @@
  */
 import {
   activeLayer,
+  collectSubtreePaneIds,
   firstPaneInSubtree,
   getLayer,
   getPipe,
   parentOf,
   parentPipeOf,
   findNodePosition,
+  resolvePaneCloseable,
+  resolvePipeUngroupable,
   type LayoutDoc,
   type NodeId,
   type PaneId,
@@ -31,6 +34,15 @@ export function nodeDisplayTitle(
   const node = doc.nodes[nodeId];
   if (!node) return nodeId;
   if (node.kind === "pane") return node.title ?? node.id;
+  if (node.kind === "stack") {
+    if (node.label !== undefined) return node.label;
+    const paneId = firstPaneInSubtree(doc, nodeId);
+    if (paneId) {
+      const pane = doc.nodes[paneId];
+      return pane?.kind === "pane" ? (pane.title ?? paneId) : paneId;
+    }
+    return nodeId;
+  }
   // A singleton pipe displays its only member's title; its stored pipeName is
   // kept in the doc and returns once another child joins.
   if (node.children.length === 1 && !seen.has(nodeId)) {
@@ -168,7 +180,7 @@ export function insertionCommands(
   ];
 }
 
-/** Remove every child of a pipe (defaults to the active layer root) as one batch. */
+/** Remove every closeable/removable child of a pipe (defaults to the active layer root) as one batch. */
 export function closePipeChildrenCommands(doc: LayoutDoc, pipeId?: NodeId): LayoutCommand[] {
   const rootId = pipeId ?? activeLayer(doc)?.rootId;
   if (!rootId) return [];
@@ -178,8 +190,25 @@ export function closePipeChildrenCommands(doc: LayoutDoc, pipeId?: NodeId): Layo
   for (const childId of pipe.children) {
     const node = doc.nodes[childId];
     if (!node) continue;
-    if (node.kind === "pane") commands.push({ type: "remove-pane", paneId: childId });
-    else commands.push({ type: "remove-pipe", pipeId: childId });
+    if (node.kind === "pane") {
+      if (!resolvePaneCloseable(node)) continue;
+      const hasProtectedOverlayPane = collectSubtreePaneIds(doc.nodes, childId).some((id) => {
+        const desc = doc.nodes[id];
+        return desc?.kind === "pane" && !resolvePaneCloseable(desc);
+      });
+      if (hasProtectedOverlayPane) continue;
+      commands.push({ type: "remove-pane", paneId: childId });
+    } else if (node.kind === "pipe") {
+      if (!resolvePipeUngroupable(node)) continue;
+      const hasProtectedPane = collectSubtreePaneIds(doc.nodes, childId).some((id) => {
+        const desc = doc.nodes[id];
+        return desc?.kind === "pane" && !resolvePaneCloseable(desc);
+      });
+      if (hasProtectedPane) continue;
+      commands.push({ type: "remove-pipe", pipeId: childId });
+    } else if (node.kind === "stack") {
+      commands.push({ type: "remove-stack", stackId: childId });
+    }
   }
   return commands;
 }

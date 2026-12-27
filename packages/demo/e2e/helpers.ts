@@ -53,7 +53,7 @@ export async function shellCodeText(
 /** Set the document's drag-out pop-out mode through the public command. */
 export async function setPopoutMode(
   page: Page,
-  mode: "none" | "pip" | "window" | "tab",
+  mode: "none" | "auto" | "pip" | "window" | "tab",
 ): Promise<void> {
   await page.evaluate((popout) => {
     const demo = window.__niriDemo;

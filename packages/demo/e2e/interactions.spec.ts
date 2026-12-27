@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { setPopoutMode } from "./helpers.ts";
+import { DESKTOP_CHROME_USER_AGENT } from "./testEnv.ts";
 
 /**
  * v0.1.0 interaction coverage for the DOM adapter + pop-out surfaces: pane drag
@@ -158,7 +159,7 @@ test("Escape cancels a drag without touching the document", async ({ page }) => 
   const state = await snapshot(page);
   expect(state.children["pipe-source"]).toEqual(["source", "diagnostics", "imports"]);
   expect(state.children["pipe-graph"]).toEqual(["graph", "symbols"]);
-  expect(state.panes).toBe(15);
+  expect(state.panes).toBe(23);
   await expect(page.locator("#status-command")).not.toContainText("move-pane");
 });
 
@@ -245,7 +246,7 @@ test("corrupt storage falls back to the seed layout with a warning chip", async 
   await page.goto("/");
   await expect(page.locator("#chip")).toBeVisible();
   await expect(page.locator("#chip-text")).toContainText(/parse|repair|invalid/i);
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(15);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(23);
   await expect(page.locator(`${WORKBENCH} .nl-pipe`)).toHaveCount(8);
 });
 
@@ -253,11 +254,11 @@ test("the layout persists across reloads and reports no repair warnings", async 
   await page.goto("/");
   await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
   await page.keyboard.press("Alt+t");
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(16);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(24);
   await page.waitForTimeout(400); // debounced save (200ms)
 
   await page.reload();
-  await expect.poll(async () => (await snapshot(page)).panes).toBe(16);
+  await expect.poll(async () => (await snapshot(page)).panes).toBe(24);
   await expect(page.locator("#chip")).toBeHidden();
   await expect(page.locator(`${WORKBENCH} .nl-pane`)).toHaveCount(14);
 });
@@ -322,7 +323,12 @@ test("pop-out window: targets the active pane/pipe branch, bridges focus, and re
   const exported = JSON.parse(
     await page.evaluate(() => window.__niriDemo.serialize()),
   ) as { layers: Array<{ id: string }>; nodes: Record<string, { kind: string; children?: string[] }> };
-  expect(exported.layers.map((layer) => layer.id)).toEqual(["workbench", "overlay"]);
+  expect(exported.layers.map((layer) => layer.id)).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+  ]);
   expect(exported.nodes.root!.children).toContain("pipe-graph");
 
   // Interacting in the popup bridges commands back to the main document.
@@ -333,7 +339,14 @@ test("pop-out window: targets the active pane/pipe branch, bridges focus, and re
 
   // Closing restores the branch to its original slot/active pane and removes the carrier.
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   await expect.poll(async () => (await snapshot(page)).children.root).toEqual(before.children.root);
   expect((await snapshot(page)).activePane.workbench).toBe("graph");
   expect((await snapshot(page)).activeLayerId).toBe("workbench");
@@ -366,7 +379,14 @@ test("pop-out page follows doc.ui theme and density changes live", async ({ page
   await expect(popup.locator(".nl-root")).toHaveAttribute("data-theme", "warm");
   await expect(popup.locator(".nl-root")).toHaveAttribute("data-density", "compact");
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
 });
 
 test("pop-out keeps doc globals, creates panes from the inherited trait in one batch, and restores", async ({
@@ -378,7 +398,7 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.applyBatch([
-      { type: "set-resize-mode", mode: "resize" },
+      { type: "set-resize-mode", mode: "split" },
       { type: "set-title-double-click", mode: "web" },
       { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "shell" }] },
     ]);
@@ -396,7 +416,7 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
   // Document-global fields survive the layer slice: splitter mode + title action.
   await expect(
     popup.locator('.nl-pipe[data-node-id="pipe-graph"] .nl-splitter').first(),
-  ).toHaveAttribute("data-resize-mode", "resize");
+  ).toHaveAttribute("data-resize-mode", "split");
   await popup.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').dblclick();
   await expect(popup.locator(".nl-root")).toHaveAttribute("data-fill-mode", "web");
   await popup.keyboard.press("Escape");
@@ -423,9 +443,16 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
   expect(addedPaneType).toBe("shell");
 
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   await expect.poll(async () => (await snapshot(page)).children.root).toEqual(beforeRoot.children.root);
-  expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("resize");
+  expect(await page.evaluate(() => window.__niriDemo.doc().resizeMode)).toBe("split");
   expect(await page.evaluate(() => window.__niriDemo.doc().titleDoubleClick)).toBe("web");
 });
 
@@ -453,52 +480,113 @@ test("pop-out tab: same active branch bridge and restore", async ({ page }) => {
   expect((await snapshot(page)).activeLayerId).toBe("workbench");
 
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   await expect.poll(async () => (await snapshot(page)).children.root).toEqual(before.children.root);
   expect((await snapshot(page)).activePane.workbench).toBe("graph");
   await expect(page.locator("#status-geometry")).toContainText("surface none");
 });
 
-test("dragging a pane outside the layout defaults to a PiP pop-out", async ({ page }) => {
+test("dragging a pane outside in auto mode prefers a new tab on mobile and PiP on desktop", async ({
+  page,
+  browser,
+}) => {
+  // Default project UA is Android Chrome (mobile) → auto resolves to a new tab.
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();
   await page.waitForTimeout(220);
-  const supported = await page.evaluate(() => "documentPictureInPicture" in window);
-  test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
 
-  const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
-  const viewport = page.viewportSize()!;
-  await page.mouse.move(header.x + 24, header.y + header.height / 2);
+  const mobileHeader = (await page
+    .locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header')
+    .boundingBox())!;
+  const mobileViewport = page.viewportSize()!;
+  await page.mouse.move(mobileHeader.x + 24, mobileHeader.y + mobileHeader.height / 2);
   await page.mouse.down();
-  await page.mouse.move(header.x + 40, header.y + 12, { steps: 3 });
-  await page.mouse.move(viewport.width / 2, 18, { steps: 12 });
+  await page.mouse.move(mobileHeader.x + 40, mobileHeader.y + 12, { steps: 3 });
+  await page.mouse.move(mobileViewport.width / 2, 18, { steps: 12 });
   await expect(page.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
-  const popoutHint = page.locator(".nl-root .nl-popout-hint");
-  await expect(popoutHint).toBeVisible();
-  await expect(popoutHint).toHaveAttribute("data-drop-kind", "popout");
-  await expect(popoutHint).toHaveAttribute("data-popout", "pip");
-  await expect(popoutHint).toContainText("Release to pop out");
-  await expect(popoutHint).toContainText("Picture-in-Picture");
-  await page.mouse.up();
-  await expect(popoutHint).toHaveCount(0);
-  await expect(page.locator("#status-geometry")).toContainText("popout:pip");
-  await expect.poll(async () => (await snapshot(page)).detached.popout).toBe(true);
-  await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const pip = (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
-          .documentPictureInPicture?.window;
-        return pip?.document.querySelectorAll('.nl-pane[data-pane-id="symbols"]').length ?? 0;
-      }),
-    )
-    .toBeGreaterThan(0);
-  await page.evaluate(() => {
-    (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
-      .documentPictureInPicture?.window?.close();
-  });
+  const mobileHint = page.locator(".nl-root .nl-popout-hint");
+  await expect(mobileHint).toBeVisible();
+  await expect(mobileHint).toHaveAttribute("data-drop-kind", "popout");
+  await expect(mobileHint).toHaveAttribute("data-popout", "tab");
+  await expect(mobileHint).toContainText("Release to pop out");
+  await expect(mobileHint).toContainText("new tab");
+  const [tabPage] = await Promise.all([page.context().waitForEvent("page"), page.mouse.up()]);
+  await expect(mobileHint).toHaveCount(0);
+  await expect(page.locator("#status-geometry")).toContainText("popout:tab");
+  await tabPage.waitForSelector('.nl-pane[data-pane-id="symbols"]');
+  await tabPage.close();
   await expect.poll(async () => (await snapshot(page)).detached.popout ?? false).toBe(false);
   await expect(page.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+
+  // Desktop Chrome → auto prefers Document Picture-in-Picture.
+  const desktopContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    userAgent: DESKTOP_CHROME_USER_AGENT,
+  });
+  try {
+    const desktopPage = await desktopContext.newPage();
+    await desktopPage.goto("/");
+    await expect(desktopPage.locator(".nl-pane").first()).toBeVisible();
+    await desktopPage.waitForTimeout(220);
+    const supported = await desktopPage.evaluate(() => "documentPictureInPicture" in window);
+    test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
+    // Use pointer backend so mouse.move drives the drag-out path cleanly.
+    await desktopPage.evaluate(() => window.__niriDemo.setDragBackend("pointer"));
+    await expect(desktopPage.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
+    // Dismiss the info chip before measuring the header: its timed auto-hide
+    // shifts the stage and would move the drag start point mid-gesture.
+    if (await desktopPage.locator("#chip-dismiss").isVisible()) {
+      await desktopPage.locator("#chip-dismiss").click();
+    }
+    await expect(desktopPage.locator("#chip")).toBeHidden();
+    const headerLocator = desktopPage.locator(
+      '.nl-pane[data-pane-id="symbols"] .nl-pane-header',
+    );
+    await headerLocator.hover();
+    const header = (await headerLocator.boundingBox())!;
+    const viewport = desktopPage.viewportSize()!;
+    await desktopPage.mouse.move(header.x + 24, header.y + header.height / 2);
+    await desktopPage.mouse.down();
+    await desktopPage.mouse.move(header.x + 40, header.y + 12, { steps: 3 });
+    await desktopPage.mouse.move(viewport.width / 2, 18, { steps: 12 });
+    await expect(desktopPage.locator(".nl-drag-ghost.is-detach")).toHaveCount(1);
+    const popoutHint = desktopPage.locator(".nl-root .nl-popout-hint");
+    await expect(popoutHint).toBeVisible();
+    await expect(popoutHint).toHaveAttribute("data-drop-kind", "popout");
+    await expect(popoutHint).toHaveAttribute("data-popout", "pip");
+    await expect(popoutHint).toContainText("Release to pop out");
+    await expect(popoutHint).toContainText("Picture-in-Picture");
+    await desktopPage.mouse.up();
+    await expect(popoutHint).toHaveCount(0);
+    await expect(desktopPage.locator("#status-geometry")).toContainText("popout:pip");
+    await expect.poll(async () => (await snapshot(desktopPage)).detached.popout).toBe(true);
+    await expect(desktopPage.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        desktopPage.evaluate(() => {
+          const pip = (
+            window as unknown as { documentPictureInPicture?: { window?: Window | null } }
+          ).documentPictureInPicture?.window;
+          return pip?.document.querySelectorAll('.nl-pane[data-pane-id="symbols"]').length ?? 0;
+        }),
+      )
+      .toBeGreaterThan(0);
+    await desktopPage.evaluate(() => {
+      (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
+        .documentPictureInPicture?.window?.close();
+    });
+    await expect.poll(async () => (await snapshot(desktopPage)).detached.popout ?? false).toBe(false);
+    await expect(desktopPage.locator('#layout .nl-pane[data-pane-id="symbols"]')).toHaveCount(1);
+  } finally {
+    await desktopContext.close();
+  }
 });
 
 test("pop-out PiP: detaches the active branch and mounts it in the PiP document", async ({ page }) => {
@@ -536,7 +624,14 @@ test("pop-out PiP: detaches the active branch and mounts it in the PiP document"
     (window as unknown as { documentPictureInPicture?: { window?: Window | null } })
       .documentPictureInPicture?.window?.close();
   });
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   await expect.poll(async () => (await snapshot(page)).children.root).toEqual(before.children.root);
   expect((await snapshot(page)).activePane.workbench).toBe("graph");
   await expect(page.locator('#layout .nl-pane[data-pane-id="graph"]')).toHaveCount(1);
@@ -618,7 +713,14 @@ test("pop-out close/ungroup falls back to parent DOM and restores surviving node
   })).toEqual({ pipeGraph: false, carrierChildren: ["symbols"] });
 
   await popup.close();
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   const restored = await page.evaluate(() => {
     const doc = window.__niriDemo.doc() as {
       layers: Array<{ id: string }>;
@@ -634,7 +736,14 @@ test("pop-out close/ungroup falls back to parent DOM and restores surviving node
       )?.[0],
     };
   });
-  expect(restored.layers).toEqual(["workbench", "overlay"]);
+  expect(restored.layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(restored.pipeGraph).toBe(false);
   expect(restored.rootChildren[0]).toBe("symbols");
   expect(restored.symbolsParent).toBe("root");
@@ -662,7 +771,14 @@ test("pop-out close/ungroup falls back to parent DOM and restores surviving node
   await expect(popup2.locator('.nl-pane[data-pane-id="graph"]')).toBeVisible();
   await expect(popup2.locator('.nl-pane[data-pane-id="symbols"]')).toBeVisible();
   await popup2.close();
-  await expect.poll(async () => (await snapshot(page)).layers).toEqual(["workbench", "overlay"]);
+  await expect.poll(async () => (await snapshot(page)).layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   const restored2 = await page.evaluate(() => {
     const doc = window.__niriDemo.doc() as {
       nodes: Record<string, { kind: string; children?: string[]; size?: unknown }>;
@@ -703,6 +819,7 @@ test("drag-out PiP treats a pending async request as handled and mounts after de
   await page.waitForTimeout(220);
   const supported = await page.evaluate(() => "documentPictureInPicture" in window);
   test.skip(!supported, "Document Picture-in-Picture is not available in this browser");
+  await setPopoutMode(page, "pip");
   await page.evaluate(() => {
     const holder = window as unknown as {
       documentPictureInPicture: {
@@ -791,6 +908,7 @@ test("drag-out PiP rolls back a rejected async request without carrier or histor
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();
   await page.waitForTimeout(220);
+  await setPopoutMode(page, "pip");
   await page.evaluate(() => {
     Object.defineProperty(window, "documentPictureInPicture", {
       configurable: true,
@@ -823,6 +941,7 @@ test("drag-out falls back to in-layout detach when Document PiP is unavailable",
   await page.goto("/");
   await expect(page.locator(".nl-pane").first()).toBeVisible();
   await page.waitForTimeout(220);
+  await setPopoutMode(page, "pip");
   await page.evaluate(() => {
     Object.defineProperty(window, "documentPictureInPicture", {
       configurable: true,
@@ -843,7 +962,14 @@ test("drag-out falls back to in-layout detach when Document PiP is unavailable",
       hasSymbols: Boolean(doc.nodes.symbols),
     };
   });
-  expect(after.layers).toEqual(["workbench", "overlay"]);
+  expect(after.layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(after.hasGraph).toBe(true);
   expect(after.hasSymbols).toBe(true);
   expect(after.graphParent).toBeTruthy();

@@ -32,16 +32,26 @@ import {
   getNode,
   isAncestor,
   isLayerLive,
+  isStackItemVisible,
   LAYOUT_GAP_TOKEN,
   isMaxLengthValue,
   pathOf,
+  resolveLayerFollow,
   resolvePipeTraits,
   resolveResizeMode,
   resolveSingleTabsBar,
+  resolveStackItemFollow,
+  resolveStackItemOpacity,
+  resolveStackItemPointerEvents,
+  resolveStackItemWindow,
+  resolveStackItemWorld,
   type Axis,
   type DefaultLength,
   type GapValue,
   type LayerId,
+  type LayerPointerEvents,
+  type LayerWindow,
+  type LayerWorld,
   type LayoutDoc,
   type LayoutNode,
   type MaxLength,
@@ -51,6 +61,7 @@ import {
   type Pipe,
   type ResizeMode,
   type Size,
+  type StackNode,
   type StripPosition,
 } from "./doc.ts";
 import {
@@ -183,6 +194,20 @@ export interface Rect {
   height: number;
 }
 
+/** Resolved geometry & presentation metadata for one item inside a StackNode. */
+export interface StackItemBox {
+  id: LayerId;
+  nodeId: NodeId;
+  frame: Rect;
+  visible: boolean;
+  opacity: number;
+  pointerEvents: LayerPointerEvents;
+  follow: boolean;
+  world: LayerWorld;
+  window: LayerWindow | null;
+  zIndex: number;
+}
+
 export type SizeMode = "root" | "fixed" | "fit" | "fill";
 
 export interface NodeBox {
@@ -243,6 +268,10 @@ export interface NodeBox {
   color?: string;
   /** True for geometry placeholders of inactive tabs in `flow:"tabs"` pipes. */
   hidden?: boolean;
+  /** StackNode: resolved z-ordered item boxes (bottom → top). */
+  stackItems?: StackItemBox[];
+  /** Pane: id of the pane's internal overlay StackNode (`Pane.stackId`). */
+  overlayStackId?: NodeId;
 }
 
 export interface LayerGeometry {
@@ -269,9 +298,10 @@ export interface LayoutGeometry {
   byId: Map<NodeId, NodeBox>;
   layerById: Map<LayerId, LayerGeometry>;
   /**
-   * Union of frames of live (visible, non-detached, non-minimized) layers,
-   * including pointer-through layers; hidden/detached/minimized layers are
-   * excluded.
+   * Union of frames of live (visible, non-detached, non-minimized) layers
+   * that follow the canvas camera (`resolveLayerFollow(layer) === true`),
+   * including pointer-through layers; hidden/detached/minimized/pinned layers
+   * are excluded.
    */
   canvasBounds: CanvasBounds | null;
 }
@@ -300,32 +330,50 @@ export function computeGeometry(
   const liveFrames: CanvasRect[] = [];
 
   for (const layer of doc.layers) {
-    const rootPipe = getNode(doc, layer.rootId);
-    if (!rootPipe || rootPipe.kind !== "pipe") continue;
+    const rootNode = getNode(doc, layer.rootId);
+    if (!rootNode || (rootNode.kind !== "pipe" && rootNode.kind !== "stack")) continue;
     const frame = canvasFrameForLayer(
       layer,
       options.viewportWidth,
       options.viewportHeight,
     );
-    const x = options.padding;
-    const y = options.padding;
-    const width = Math.max(0, frame.width - options.padding * 2);
-    const height = Math.max(0, frame.height - options.padding * 2);
-    const root = layoutPipe({
-      doc,
-      pipe: rootPipe,
-      box: { x, y, width, height },
-      parentId: null,
-      layerId: layer.id,
-      depth: 0,
-      sizeMode: "root",
-      isRoot: true,
-      forceStrip: Boolean(layer.window),
-      options,
-      measurement,
-      byId,
-      overrides,
-    });
+    let root: NodeBox;
+    if (rootNode.kind === "pipe") {
+      const x = options.padding;
+      const y = options.padding;
+      const width = Math.max(0, frame.width - options.padding * 2);
+      const height = Math.max(0, frame.height - options.padding * 2);
+      root = layoutPipe({
+        doc,
+        pipe: rootNode,
+        box: { x, y, width, height },
+        parentId: null,
+        layerId: layer.id,
+        depth: 0,
+        sizeMode: "root",
+        isRoot: true,
+        forceStrip: Boolean(layer.window),
+        options,
+        measurement,
+        byId,
+        overrides,
+      });
+    } else {
+      root = layoutStack({
+        doc,
+        stack: rootNode,
+        box: { x: 0, y: 0, width: frame.width, height: frame.height },
+        parentId: null,
+        layerId: layer.id,
+        depth: 0,
+        sizeMode: "root",
+        isRoot: true,
+        options,
+        measurement,
+        byId,
+        overrides,
+      });
+    }
     const boxes: NodeBox[] = [];
     const collect = (box: NodeBox): void => {
       boxes.push(box);
@@ -333,9 +381,13 @@ export function computeGeometry(
         const child = byId.get(childId);
         if (child && child.layerId === layer.id) collect(child);
       }
+      if (box.overlayStackId) {
+        const overlay = byId.get(box.overlayStackId);
+        if (overlay && overlay.layerId === layer.id) collect(overlay);
+      }
     };
     collect(root);
-    if (isLayerLive(layer)) liveFrames.push(frame);
+    if (isLayerLive(layer) && resolveLayerFollow(layer)) liveFrames.push(frame);
     const layerGeometry: LayerGeometry = {
       layerId: layer.id,
       frame,
@@ -453,6 +505,85 @@ function layoutHiddenNode(input: {
       hidden: true,
     };
     byId.set(node.id, box);
+    if (node.stackId) {
+      const overlay = doc.nodes[node.stackId];
+      if (overlay && overlay.kind === "stack") {
+        box.overlayStackId = overlay.id;
+        layoutHiddenNode({
+          doc,
+          node: overlay,
+          x,
+          y,
+          parentId: node.id,
+          layerId,
+          depth: depth + 1,
+          options,
+          byId,
+        });
+      }
+    }
+    return box;
+  }
+  if (node.kind === "stack") {
+    const stackItems: StackItemBox[] = [];
+    const box: NodeBox = {
+      id: node.id,
+      kind: "stack",
+      parentId,
+      layerId,
+      depth,
+      x,
+      y,
+      width: 0,
+      height: 0,
+      flowAxis: null,
+      contentWidth: 0,
+      contentHeight: 0,
+      overflowX: false,
+      overflowY: false,
+      sizeMode: "fill",
+      extent: 0,
+      childIds: [],
+      autoSize: false,
+      stripHeight: 0,
+      stripWidth: 0,
+      stripPosition: null,
+      stripRect: null,
+      inner: { x, y, width: 0, height: 0 },
+      hidden: true,
+      stackItems,
+      ...(node.label !== undefined ? { label: node.label } : {}),
+    };
+    byId.set(node.id, box);
+    for (let index = 0; index < node.items.length; index += 1) {
+      const item = node.items[index]!;
+      const child = doc.nodes[item.nodeId];
+      if (!child) continue;
+      stackItems.push({
+        id: item.id,
+        nodeId: item.nodeId,
+        frame: { x, y, width: 0, height: 0 },
+        visible: isStackItemVisible(item),
+        opacity: resolveStackItemOpacity(item),
+        pointerEvents: resolveStackItemPointerEvents(item),
+        follow: resolveStackItemFollow(item),
+        world: resolveStackItemWorld(item),
+        window: resolveStackItemWindow(item),
+        zIndex: index + 1,
+      });
+      const hiddenChild = layoutHiddenNode({
+        doc,
+        node: child,
+        x,
+        y,
+        parentId: node.id,
+        layerId,
+        depth: depth + 1,
+        options,
+        byId,
+      });
+      box.childIds.push(hiddenChild.id);
+    }
     return box;
   }
   const pipe: Pipe = node;
@@ -890,6 +1021,149 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   return nodeBox;
 }
 
+interface StackLayoutInput {
+  doc: LayoutDoc;
+  stack: StackNode;
+  box: Rect;
+  parentId: NodeId | null;
+  layerId: LayerId;
+  depth: number;
+  sizeMode: SizeMode;
+  isRoot: boolean;
+  parentAxis?: Axis | null;
+  options: LayoutOptions;
+  measurement: Measurement;
+  byId: Map<NodeId, NodeBox>;
+  overrides: GeometryOverrides;
+}
+
+function layoutStack(input: StackLayoutInput): NodeBox {
+  const { doc, stack, box, options, measurement, layerId, depth, byId, overrides } = input;
+  const stackItems: StackItemBox[] = [];
+  const nodeBox: NodeBox = {
+    id: stack.id,
+    kind: "stack",
+    parentId: input.parentId,
+    layerId,
+    depth,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+    flowAxis: null,
+    contentWidth: box.width,
+    contentHeight: box.height,
+    overflowX: false,
+    overflowY: false,
+    sizeMode: input.sizeMode,
+    extent: input.parentAxis === "y" ? box.height : box.width,
+    childIds: [],
+    autoSize: false,
+    stripHeight: 0,
+    stripWidth: 0,
+    stripPosition: null,
+    stripRect: null,
+    inner: { x: box.x, y: box.y, width: box.width, height: box.height },
+    stackItems,
+    ...(stack.label !== undefined ? { label: stack.label } : {}),
+  };
+  byId.set(stack.id, nodeBox);
+
+  for (let index = 0; index < stack.items.length; index += 1) {
+    const item = stack.items[index]!;
+    const child = doc.nodes[item.nodeId];
+    if (!child) continue;
+    const world = resolveStackItemWorld(item);
+    const window = resolveStackItemWindow(item);
+    const itemFrame: Rect = window
+      ? window.state === "maximized"
+        ? { x: box.x, y: box.y, width: box.width, height: box.height }
+        : {
+            x: box.x + world.x,
+            y: box.y + world.y,
+            width: Math.max(0, window.width),
+            height: Math.max(0, window.height),
+          }
+      : {
+          x: box.x + world.x,
+          y: box.y + world.y,
+          width: box.width,
+          height: box.height,
+        };
+    stackItems.push({
+      id: item.id,
+      nodeId: item.nodeId,
+      frame: itemFrame,
+      visible: isStackItemVisible(item),
+      opacity: resolveStackItemOpacity(item),
+      pointerEvents: resolveStackItemPointerEvents(item),
+      follow: resolveStackItemFollow(item),
+      world,
+      window,
+      zIndex: index + 1,
+    });
+    let rendered: NodeBox | null = null;
+    if (child.kind === "pipe") {
+      const pad = input.isRoot ? options.padding : 0;
+      const pipeBox: Rect =
+        pad > 0
+          ? {
+              x: itemFrame.x + pad,
+              y: itemFrame.y + pad,
+              width: Math.max(0, itemFrame.width - pad * 2),
+              height: Math.max(0, itemFrame.height - pad * 2),
+            }
+          : itemFrame;
+      rendered = layoutPipe({
+        doc,
+        pipe: child,
+        box: pipeBox,
+        parentId: stack.id,
+        layerId,
+        depth: depth + 1,
+        sizeMode: "fill",
+        isRoot: true,
+        forceStrip: Boolean(window),
+        options,
+        measurement,
+        byId,
+        overrides,
+      });
+    } else if (child.kind === "stack") {
+      rendered = layoutStack({
+        doc,
+        stack: child,
+        box: itemFrame,
+        parentId: stack.id,
+        layerId,
+        depth: depth + 1,
+        sizeMode: "fill",
+        isRoot: input.isRoot,
+        options,
+        measurement,
+        byId,
+        overrides,
+      });
+    } else {
+      rendered = layoutPane({
+        doc,
+        node: child,
+        box: itemFrame,
+        parentId: stack.id,
+        layerId,
+        depth: depth + 1,
+        sizeMode: "fill",
+        options,
+        measurement,
+        byId,
+        overrides,
+      });
+    }
+    if (rendered) nodeBox.childIds.push(rendered.id);
+  }
+  return nodeBox;
+}
+
 interface NodeLayoutInput {
   doc: LayoutDoc;
   node: LayoutNode;
@@ -922,6 +1196,25 @@ function layoutNode(input: NodeLayoutInput): NodeBox | null {
       overrides: input.overrides,
     });
   }
+  if (node.kind === "stack") {
+    const parentNode = input.parentId ? input.doc.nodes[input.parentId] : undefined;
+    const parentAxis = parentNode?.kind === "pipe" ? parentNode.flowAxis : null;
+    return layoutStack({
+      doc: input.doc,
+      stack: node,
+      box: input.box,
+      parentId: input.parentId,
+      layerId: input.layerId,
+      depth: input.depth,
+      sizeMode: input.sizeMode,
+      isRoot: false,
+      parentAxis,
+      options: input.options,
+      measurement: input.measurement,
+      byId: input.byId,
+      overrides: input.overrides,
+    });
+  }
   return layoutPane(input);
 }
 
@@ -930,6 +1223,7 @@ function layoutPane(input: NodeLayoutInput): NodeBox {
   const pane = node as Extract<LayoutNode, { kind: "pane" }>;
   const header = input.options.headerSize;
   const bodyHeight = Math.max(0, box.height - header);
+  const body: Rect = { x: box.x, y: box.y, width: box.width, height: bodyHeight };
   const paneBox: NodeBox = {
     id: pane.id,
     kind: "pane",
@@ -948,7 +1242,7 @@ function layoutPane(input: NodeLayoutInput): NodeBox {
     sizeMode: input.sizeMode,
     extent: box.width,
     childIds: [],
-    body: { x: box.x, y: box.y, width: box.width, height: bodyHeight },
+    body,
     // A fit pane is sized by its content (the adapter measures content height).
     autoSize: input.sizeMode === "fit",
     stripHeight: 0,
@@ -958,6 +1252,26 @@ function layoutPane(input: NodeLayoutInput): NodeBox {
     inner: { x: box.x, y: box.y, width: box.width, height: box.height },
   };
   input.byId.set(pane.id, paneBox);
+  if (pane.stackId) {
+    const overlay = input.doc.nodes[pane.stackId];
+    if (overlay && overlay.kind === "stack") {
+      paneBox.overlayStackId = overlay.id;
+      layoutStack({
+        doc: input.doc,
+        stack: overlay,
+        box: body,
+        parentId: pane.id,
+        layerId: input.layerId,
+        depth: input.depth + 1,
+        sizeMode: "fill",
+        isRoot: false,
+        options: input.options,
+        measurement: input.measurement,
+        byId: input.byId,
+        overrides: input.overrides,
+      });
+    }
+  }
   return paneBox;
 }
 
@@ -976,7 +1290,7 @@ function resolveSizeMode(node: LayoutNode): SizeMode {
  * null so code-requested sizes are respected without a legacy floor.
  */
 function nodeOwnMin(node: LayoutNode, axis: Axis, options: LayoutOptions): number {
-  if (node.kind === "pipe") return node.minSize ?? 0;
+  if (node.kind === "pipe" || node.kind === "stack") return node.minSize ?? 0;
   if (axis === "y") return Math.max(0, (node.minHeight ?? 0) + options.headerSize);
   return Math.max(0, node.minWidth ?? 0);
 }
@@ -1032,7 +1346,24 @@ export function intrinsicExtent(
   measurement: Measurement = {},
 ): number {
   if (node.kind === "pane") return paneIntrinsic(node, axis, options, measurement);
+  if (node.kind === "stack") return stackIntrinsic(doc, node, axis, options, measurement);
   return pipeIntrinsic(doc, node, axis, options, measurement);
+}
+
+function stackIntrinsic(
+  doc: LayoutDoc,
+  stack: StackNode,
+  axis: Axis,
+  options: LayoutOptions,
+  measurement: Measurement,
+): number {
+  let extent = 0;
+  for (const item of stack.items) {
+    const child = doc.nodes[item.nodeId];
+    if (!child) continue;
+    extent = Math.max(extent, intrinsicExtent(doc, child, axis, options, measurement));
+  }
+  return Math.max(stack.minSize ?? options.minPipeSize, extent);
 }
 
 function paneIntrinsic(
@@ -1099,7 +1430,7 @@ function pipeIntrinsic(
 }
 
 function minExtent(node: LayoutNode, axis: Axis, options: LayoutOptions): number {
-  if (node.kind === "pipe") return node.minSize ?? options.minPipeSize;
+  if (node.kind === "pipe" || node.kind === "stack") return node.minSize ?? options.minPipeSize;
   if (axis === "y") return Math.max(options.minPaneHeight, (node.minHeight ?? 0) + options.headerSize);
   return Math.max(options.minPaneWidth, node.minWidth ?? 0);
 }
@@ -1306,7 +1637,14 @@ export function scrollPlanForNode(
   let child = target;
   while (child.parentId) {
     const parent = geometry.byId.get(child.parentId);
-    if (!parent || parent.flowAxis === null) break;
+    if (!parent) break;
+    if (parent.flowAxis === null) {
+      if (parent.kind === "stack" || parent.kind === "pane") {
+        child = parent;
+        continue;
+      }
+      break;
+    }
     const axis = parent.flowAxis;
     const inner = axis === "x" ? parent.inner.width : parent.inner.height;
     const content = axis === "x" ? parent.contentWidth : parent.contentHeight;

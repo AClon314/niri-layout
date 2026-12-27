@@ -371,8 +371,8 @@ describe("resize-pair and resize mode history", () => {
     ).toBe(true);
     expect((history.doc.nodes.a as Pane).size).toBe(320);
     expect((history.doc.nodes.b as Pane).size).toBe(180);
-    expect(history.apply({ type: "set-resize-mode", mode: "resize" })).toBe(true);
-    expect(history.doc.resizeMode).toBe("resize");
+    expect(history.apply({ type: "set-resize-mode", mode: "split" })).toBe(true);
+    expect(history.doc.resizeMode).toBe("split");
     expect(history.undo()).toBe(true);
     expect(history.doc.resizeMode).toBeUndefined();
     expect((history.doc.nodes.a as Pane).size).toBe(320);
@@ -382,7 +382,7 @@ describe("resize-pair and resize mode history", () => {
     expect(history.redo()).toBe(true);
     expect((history.doc.nodes.a as Pane).size).toBe(320);
     expect((history.doc.nodes.b as Pane).size).toBe(180);
-    expect(history.doc.resizeMode).toBe("resize");
+    expect(history.doc.resizeMode).toBe("split");
   });
 });
 

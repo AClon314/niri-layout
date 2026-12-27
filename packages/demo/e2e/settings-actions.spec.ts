@@ -194,7 +194,7 @@ test("Screen action requests native Fullscreen API and toggles off", async ({ pa
 
   await page.locator(SOURCE_LABEL).click();
   const settings = page.locator(SOURCE_SETTINGS);
-  await expect(settings.locator('[data-settings-action="screen"]')).toHaveText("Exit screen");
+  await expect(settings.locator('[data-settings-action="screen"]')).toHaveText("Exit fullscreen");
   await settings.locator('[data-settings-action="screen"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
   expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill)).toBeNull();
@@ -203,7 +203,7 @@ test("Screen action requests native Fullscreen API and toggles off", async ({ pa
 test("Expand enlarges to 100% after strips, keeps scroll and document, Escape restores", async ({ page }) => {
   await open(page);
   const before = await page.evaluate(() => {
-    const docJson = JSON.stringify(window.__niriDemo.handle.layout.doc);
+    const docJson = window.__niriDemo.serialize();
     const rootBody = document.querySelector(".nl-pipe.is-root > .nl-pipe-body") as HTMLElement;
     const colBody = document.querySelector('.nl-pipe[data-node-id="pipe-source"] > .nl-pipe-body') as HTMLElement;
     rootBody.scrollLeft = 120;
@@ -259,7 +259,7 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
       panes,
       scrollLeft: rootBody.scrollLeft,
       scrollTop: colBody.scrollTop,
-      docJson: JSON.stringify(handle.layout.doc),
+      docJson: window.__niriDemo.serialize(),
     };
   });
   expect(expanded.docJson).toBe(before.docJson);
@@ -297,7 +297,7 @@ test("Expand enlarges to 100% after strips, keeps scroll and document, Escape re
   expect(after.colWidth).toBeCloseTo(before.colWidth, 0);
   expect(after.colHeight).toBeCloseTo(before.colHeight, 0);
   expect(after.panes[0]!.height).toBeCloseTo(before.panes[0]!.height, 0);
-  expect(await page.evaluate(() => JSON.stringify(window.__niriDemo.handle.layout.doc))).toBe(before.docJson);
+  expect(await page.evaluate(() => window.__niriDemo.serialize())).toBe(before.docJson);
 });
 
 test("Expand state machine is single-target and toggles cleanly", async ({ page }) => {

@@ -13,6 +13,12 @@ import { mountLayout } from "../src/mount.ts";
 import { resolveMountOptions } from "../src/mount-options-resolve.ts";
 import { filterDocForLayer } from "../src/surface.ts";
 import { LAYOUT_STYLES } from "../src/styles.ts";
+import { renderPipeFieldsPane } from "../src/settings-fields.ts";
+import {
+  selectDragBackendForEnvironment,
+  selectPopoutForEnvironment,
+} from "../src/dnd/environment.ts";
+import { createI18n, en_US, zh_CN } from "@niri-layout/i18n";
 import type { InteractionHost } from "../src/dnd/types.ts";
 
 type Listener = EventListenerOrEventListenerObject;
@@ -813,6 +819,7 @@ describe("modifier gestures and canvas runtime bridge", () => {
           pointerEvents: "none",
           world: { x: 10, y: -20 },
           window: { width: 400, height: 300 },
+          follow: false,
           root: { kind: "pipe", id: "r1", flowAxis: "x", children: [{ kind: "pane", id: "p1" }] },
         },
         {
@@ -830,6 +837,7 @@ describe("modifier gestures and canvas runtime bridge", () => {
     expect("opacity" in layer).toBe(false);
     expect("pointerEvents" in layer).toBe(false);
     expect("window" in layer).toBe(false);
+    expect("follow" in layer).toBe(false);
     expect("visible" in layer).toBe(false);
     expect("detached" in layer).toBe(false);
     const original = doc.layers[0]!;
@@ -837,6 +845,7 @@ describe("modifier gestures and canvas runtime bridge", () => {
     expect(original.opacity).toBe(0.4);
     expect(original.pointerEvents).toBe("none");
     expect(original.window).toEqual({ width: 400, height: 300 });
+    expect(original.follow).toBe(false);
   });
 
   test("keydown creates shield immediately; pointermove selects deepest, wheel walks path boundaries, keyup clears", () => {
@@ -2154,3 +2163,165 @@ describe("window layers DOM and pointer interactions", () => {
     }
   });
 });
+
+describe("root strip position dataset and settings fields localization", () => {
+  test("data-root-strip-position follows the active interactive layer root pipe and clears on destroy", () => {
+    for (const pos of ["bottom", "top", "left", "right"] as const) {
+      const doc = createLayout({
+        activeLayerId: "L",
+        layers: [
+          {
+            id: "L",
+            activePaneId: "a",
+            root: {
+              kind: "pipe",
+              id: "root",
+              flowAxis: "x",
+              stripPosition: pos,
+              children: [{ kind: "pane", id: "a" }],
+            },
+          },
+        ],
+      });
+      const { env, handle } = mountInEnv(doc);
+      try {
+        expect(env.root.dataset.rootStripPosition).toBe(pos);
+      } finally {
+        handle.destroy();
+        expect(env.root.dataset.rootStripPosition).toBeUndefined();
+        env.restore();
+      }
+    }
+
+    const base = createLayout({
+      activeLayerId: "L",
+      layers: [
+        {
+          id: "L",
+          activePaneId: "a",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            stripPosition: "bottom",
+            children: [{ kind: "pane", id: "a" }],
+          },
+        },
+        {
+          id: "W",
+          activePaneId: "b",
+          root: {
+            kind: "pipe",
+            id: "wroot",
+            flowAxis: "x",
+            stripPosition: "top",
+            children: [{ kind: "pane", id: "b" }],
+          },
+        },
+      ],
+    });
+    const { env, handle } = mountInEnv(base);
+    try {
+      expect(env.root.dataset.rootStripPosition).toBe("bottom");
+      handle.layout.update({ ...base, activeLayerId: "W" });
+      expect(env.root.dataset.rootStripPosition).toBe("top");
+    } finally {
+      handle.destroy();
+      env.restore();
+    }
+  });
+
+  test("settings fields localize resizeMode/flow/strip labels and resolved auto values", () => {
+    const doc = createLayout({
+      activeLayerId: "L",
+      layers: [
+        {
+          id: "L",
+          activePaneId: "a",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            flow: "tabs",
+            stripPosition: "top",
+            children: [
+              {
+                kind: "pipe",
+                id: "child",
+                flowAxis: "y",
+                children: [{ kind: "pane", id: "a" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const env = createEnv(doc);
+    try {
+      const i18n = createI18n({ locale: "zh_CN", catalogs: { en_US, zh_CN } });
+      const ctx = {
+        doc: () => doc,
+        t: (key: string, params?: Record<string, string | number>) => i18n.t(key, params),
+        detectorState: new Map(),
+        paneTypes: () => [],
+        gap: 8,
+        onCommand: () => undefined,
+        render: () => undefined,
+      };
+      const slot = new FakeHTMLElement("div");
+      const rootPipe = doc.nodes.root!;
+      renderPipeFieldsPane(ctx as never, slot as unknown as HTMLElement, rootPipe as never, "root");
+      const inputs = slot.querySelectorAll<FakeElement>("input");
+      const radioLabel = (field: string, value: string): string | undefined => {
+        const input = inputs.find(
+          (item) => item.dataset.settingsField === field && item.getAttribute("value") === value,
+        );
+        return input?.parentElement?.querySelector<FakeElement>(".nl-pipe-settings-radio-text")
+          ?.textContent;
+      };
+      expect(radioLabel("resizeMode", "push")).toBe("单侧推挤");
+      expect(radioLabel("resizeMode", "split")).toBe("双侧联动");
+      expect(radioLabel("flow", "scroll")).toBe("滚动");
+      expect(radioLabel("flow", "tabs")).toBe("标签页");
+      expect(radioLabel("stripPosition", "bottom")).toBe("底部");
+      expect(radioLabel("stripPosition", "top")).toBe("顶部");
+      expect(radioLabel("stripPosition", "left")).toBe("左侧");
+      expect(radioLabel("stripPosition", "right")).toBe("右侧");
+
+      const popoutResolved = selectPopoutForEnvironment();
+      const backendResolved = selectDragBackendForEnvironment();
+      expect(radioLabel("dragOutPopout", "auto")).toBe(
+        i18n.t("dom.settings.fields.autoWith", {
+          value: i18n.t(`dom.settings.fields.dragOutPopoutOptions.${popoutResolved}`),
+        }),
+      );
+      expect(radioLabel("dragBackend", "auto")).toBe(
+        i18n.t("dom.settings.fields.autoWith", {
+          value: i18n.t(`dom.settings.fields.dragBackendOptions.${backendResolved}`),
+        }),
+      );
+
+      // Non-root inherited flow/strip options show localized computed values.
+      const childSlot = new FakeHTMLElement("div");
+      renderPipeFieldsPane(
+        ctx as never,
+        childSlot as unknown as HTMLElement,
+        doc.nodes.child as never,
+        "child",
+      );
+      const childInputs = childSlot.querySelectorAll<FakeElement>("input");
+      const inheritedLabel = (field: string): string | undefined => {
+        const input = childInputs.find(
+          (item) => item.dataset.settingsField === field && item.getAttribute("value") === "",
+        );
+        return input?.parentElement?.querySelector<FakeElement>(".nl-pipe-settings-radio-text")
+          ?.textContent;
+      };
+      expect(inheritedLabel("flow")).toBe("沿用上级：标签页");
+      expect(inheritedLabel("stripPosition")).toBe("沿用上级：顶部");
+    } finally {
+      env.restore();
+    }
+  });
+});
+

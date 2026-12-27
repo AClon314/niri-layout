@@ -20,6 +20,7 @@ import {
   resolveLongPressDuration,
   resolveParentPipeTraits,
   resolvePipeTraits,
+  resolvePipeUngroupable,
   resolveResizeMode,
   resolveSingleTabsBar,
   resolveTitleDoubleClick,
@@ -344,6 +345,12 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       record.id,
       activePane,
       (id) => state.treeCollapsed.has(id),
+      {
+        showHidden: state.showHidden,
+        settingsTabs: normalizedOrder,
+        settingsTitle: t("dom.settings.rows.settingsSelf"),
+        activeSettingsTab: activeTab,
+      },
     );
     state.pruneSelection(new Set(allDescendantIds));
     const key: SettingsRenderKey = {
@@ -373,6 +380,8 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
         return `${priority.shortcuts.join(">")}|${priority.gestures.join(">")}`;
       })(),
       singleTabsBar: resolveSingleTabsBar(currentDoc),
+      showHidden: state.showHidden,
+      ungroupable: resolvePipeUngroupable(pipe),
       tree: treeRows.map((row) => ({
         id: row.id,
         kind: row.kind,
@@ -380,6 +389,9 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
         depth: row.depth,
         collapsed: row.collapsed,
         activePath: row.activePath,
+        hiddenPrefix: row.hiddenPrefix,
+        closeable: row.closeable,
+        ungroupable: row.ungroupable,
       })),
       treeCollapsed: state.collapsedTree(),
       fieldsState: (() => {
@@ -412,6 +424,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
           resolveResizeMode(currentDoc),
           resolveTitleDoubleClick(currentDoc),
           resolveDragOutPopout(currentDoc),
+          currentDoc.dragOutPopout,
           resolveDragBackend(currentDoc),
           currentDoc.dragBackend,
           pipe.autoCloseEmpty,

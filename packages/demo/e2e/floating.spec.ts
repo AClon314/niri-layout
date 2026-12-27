@@ -414,7 +414,7 @@ test("maximize pins the window to the viewport and restores the stored world/siz
   expect(Math.abs(maximizedBox.width - layoutBox.width)).toBeLessThan(1);
   expect(Math.abs(maximizedBox.height - layoutBox.height)).toBeLessThan(1);
   await expect(maximizeButton).toHaveAttribute("title", "Restore");
-  await expect(maximizeButton).toHaveAttribute("aria-label", /Restore window/);
+  await expect(maximizeButton).toHaveAttribute("aria-label", /Restore /);
   // Resize handles hide while maximized.
   await expect(
     windowLayer.locator('[data-window-resize="se"]'),
@@ -475,7 +475,14 @@ test("dock removes the window layer and restores the branch slot as one undo/red
       entries: window.__niriDemo.history.entries.length,
     };
   });
-  expect(docked.layers).toEqual(["workbench", "overlay"]);
+  expect(docked.layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(docked.activeLayerId).toBe("workbench");
   expect(docked.activePaneId).toBe("graph");
   expect(docked.pipeGraph.sort()).toEqual(["graph", "symbols"]);
@@ -529,7 +536,14 @@ test("close deletes the window layer and its branch as one undo/redo step", asyn
       status: document.querySelector("#status-command")?.textContent ?? "",
     };
   });
-  expect(closed.layers).toEqual(["workbench", "overlay"]);
+  expect(closed.layers).toEqual([
+    "workbench",
+    "overlay",
+    "toolbar",
+    "status",
+    "_layers",
+    "_settings",
+  ]);
   expect(closed.activeLayerId).toBe("workbench");
   expect(closed.hasGraph).toBe(false);
   expect(closed.pipeGraph).toEqual(["symbols"]);

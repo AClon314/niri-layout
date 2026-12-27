@@ -47,7 +47,7 @@ test("default auto switches between Day ink and Night OLED with prefers-color-sc
   expect(state.rootBg).toBe("oklch(1 0 0)");
   expect(state.paneBg).toBe("oklch(1 0 0)");
   expect(state.rootFg).toBe("oklch(0.1776 0 0)");
-  expect(state.button).toBe("Theme: Auto · Day");
+  expect(state.button).toBe("Theme: Auto (Day)");
   expect(state.uiTheme).toBeNull();
   expect(state.legacyStored).toBeNull();
 
@@ -60,7 +60,7 @@ test("default auto switches between Day ink and Night OLED with prefers-color-sc
   expect(state.rootBg).toBe("oklch(0 0 0)");
   expect(state.paneBg).toBe("oklch(0 0 0)");
   expect(state.rootFg).toBe("oklch(0.9687 0.0051 247.88)");
-  expect(state.button).toBe("Theme: Auto · Night");
+  expect(state.button).toBe("Theme: Auto (Dark)");
 
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(async () => (await themeState(page)).rootTheme).toBe("day");
@@ -70,11 +70,11 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   await page.emulateMedia({ colorScheme: "light" });
   await open(page);
   const button = page.locator('.actions button[data-action="theme"]');
-  await expect(button).toHaveText("Theme: Auto · Day");
+  await expect(button).toHaveText("Theme: Auto (Day)");
 
-  // auto → day ink
+  // auto → day
   await button.click();
-  await expect(button).toHaveText("Theme: Day ink");
+  await expect(button).toHaveText("Theme: Day");
   let state = await themeState(page);
   expect(state.rootMode).toBe("day");
   expect(state.rootTheme).toBe("day");
@@ -82,9 +82,9 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
   expect(state.uiTheme).toBe("day");
   expect(state.legacyStored).toBeNull();
 
-  // day → night OLED
+  // day → night
   await button.click();
-  await expect(button).toHaveText("Theme: Night OLED");
+  await expect(button).toHaveText("Theme: Dark");
   state = await themeState(page);
   expect(state.rootMode).toBe("night");
   expect(state.rootTheme).toBe("night");
@@ -122,7 +122,7 @@ test("theme button cycles Day ink / Night OLED / Warm eye-care and persists expl
 
   // warm → auto (now follows the dark media emulation)
   await button.click();
-  await expect(button).toHaveText("Theme: Auto · Night");
+  await expect(button).toHaveText("Theme: Auto (Dark)");
   state = await themeState(page);
   expect(state.rootMode).toBe("auto");
   expect(state.rootTheme).toBe("night");
@@ -135,14 +135,14 @@ test("theme shortcut is unassigned by default; toolbar button cycles all modes",
   await page.emulateMedia({ colorScheme: "light" });
   await open(page);
   await page.keyboard.press("Alt+y");
-  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Auto · Day");
+  await expect(page.locator('.actions button[data-action="theme"]')).toHaveText("Theme: Auto (Day)");
   const button = page.locator('.actions button[data-action="theme"]');
   await button.click();
-  await expect(button).toHaveText("Theme: Day ink");
+  await expect(button).toHaveText("Theme: Day");
   await button.click();
-  await expect(button).toHaveText("Theme: Night OLED");
+  await expect(button).toHaveText("Theme: Dark");
   await button.click();
   await expect(button).toHaveText("Theme: Warm");
   await button.click();
-  await expect(button).toHaveText("Theme: Auto · Day");
+  await expect(button).toHaveText("Theme: Auto (Day)");
 });

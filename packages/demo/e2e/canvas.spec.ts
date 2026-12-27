@@ -110,7 +110,7 @@ test("canvas stage: bounds = live layer frames; Alt+middle pans/clamps 4 ways, f
   await open(page);
 
   // Stage structure and geometry-backed bounds exclude the hidden overlay.
-  await expect(page.locator(".nl-root > .nl-canvas > .nl-layer")).toHaveCount(2);
+  await expect(page.locator(".nl-root > .nl-canvas > .nl-layer")).toHaveCount(6);
   const initial = await page.evaluate(() => {
     const demo = window.__niriDemo;
     const handle = demo.handle;
@@ -354,4 +354,197 @@ test("canvas pan guards: inputExclusive/document block pan, Escape/pointerup cle
   expect(await page.locator(".nl-canvas").evaluate((el) => (el as HTMLElement).style.transform)).toBe(
     "translate3d(-100px, -50px, 0px)",
   );
+});
+
+test("layers panel follow pinning and linked move-elements via Alt+middle with single undo", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await open(page);
+
+  // Open Layers panel and reveal overlay as a compact window so both layers are visible.
+  await page.keyboard.press("Alt+Shift+L");
+  await expect(page.locator("#layers")).toBeVisible();
+  await applyCommands(page, [
+    { type: "set-layer-visible", layerId: "overlay", visible: true },
+    { type: "set-layer-window", layerId: "overlay", window: { width: 340, height: 220 } },
+    { type: "set-layer-world", layerId: "overlay", world: { x: 80, y: 60 } },
+    { type: "focus-layer", layerId: "workbench" },
+  ]);
+
+  const overlayRow = page.locator('#layer-list .layer-row[data-layer-id="overlay"]');
+  const workbenchRow = page.locator('#layer-list .layer-row[data-layer-id="workbench"]');
+  const overlayLayer = page.locator('.nl-layer[data-layer-id="overlay"]');
+  const workbenchLayer = page.locator('.nl-layer[data-layer-id="workbench"]');
+
+  // 1. Toggle follow off on overlay -> pins it to viewport during Alt+middle camera pan.
+  await expect(workbenchLayer).toHaveAttribute("data-layer-follow", "true");
+  await overlayRow.locator('[data-layer-action="toggle-follow"]').click();
+  await expect(overlayRow).toHaveAttribute("data-layer-follow", "false");
+  await expect(overlayRow).toHaveClass(/is-pinned/);
+  await expect(overlayLayer).toHaveAttribute("data-layer-follow", "false");
+  await expect(overlayLayer).toHaveClass(/is-layer-pinned/);
+  expect(
+    await page.evaluate(
+      () => window.__niriDemo.doc().layers.find((layer) => layer.id === "overlay")?.follow,
+    ),
+  ).toBe(false);
+
+  const beforePanRects = await page.evaluate(() => {
+    const wb = document
+      .querySelector<HTMLElement>('.nl-layer[data-layer-id="workbench"]')!
+      .getBoundingClientRect();
+    const ov = document
+      .querySelector<HTMLElement>('.nl-layer[data-layer-id="overlay"]')!
+      .getBoundingClientRect();
+    return {
+      workbench: { left: Math.round(wb.left), top: Math.round(wb.top) },
+      overlay: { left: Math.round(ov.left), top: Math.round(ov.top) },
+    };
+  });
+
+  const root = await rootBox(page);
+  const dragStart = { x: root.x + root.width * 0.4, y: root.y + root.height * 0.65 };
+  await blurActive(page);
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.keyboard.down("Alt");
+  await page.mouse.down({ button: "middle" });
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-canvas-panning", "true");
+  await page.mouse.move(dragStart.x - 120, dragStart.y - 70, { steps: 6 });
+  await page.mouse.up({ button: "middle" });
+  await page.keyboard.up("Alt");
+  await expect(page.locator(".nl-root")).not.toHaveAttribute("data-canvas-panning", "true");
+
+  expect(await getCamera(page)).toEqual({ x: 120, y: 70 });
+  const afterPanRects = await page.evaluate(() => {
+    const wb = document
+      .querySelector<HTMLElement>('.nl-layer[data-layer-id="workbench"]')!
+      .getBoundingClientRect();
+    const ov = document
+      .querySelector<HTMLElement>('.nl-layer[data-layer-id="overlay"]')!
+      .getBoundingClientRect();
+    return {
+      workbench: { left: Math.round(wb.left), top: Math.round(wb.top) },
+      overlay: { left: Math.round(ov.left), top: Math.round(ov.top) },
+    };
+  });
+  // workbench (follow:true) panned by (-120, -70); overlay (follow:false) stayed pinned in viewport.
+  expect(afterPanRects.workbench.left).toBe(beforePanRects.workbench.left - 120);
+  expect(afterPanRects.workbench.top).toBe(beforePanRects.workbench.top - 70);
+  expect(afterPanRects.overlay.left).toBe(beforePanRects.overlay.left);
+  expect(afterPanRects.overlay.top).toBe(beforePanRects.overlay.top);
+
+  // Undo restores follow:true on overlay.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect(overlayRow).toHaveAttribute("data-layer-follow", "true");
+  await expect(overlayLayer).toHaveAttribute("data-layer-follow", "true");
+  await expect(overlayLayer).not.toHaveClass(/is-layer-pinned/);
+  expect(
+    await page.evaluate(
+      () => window.__niriDemo.doc().layers.find((layer) => layer.id === "overlay")?.follow,
+    ),
+  ).toBeUndefined();
+
+  // 2. Pin overlay again and link both workbench + overlay as draggable -> Alt+middle runs move-elements.
+  await overlayRow.locator('[data-layer-action="toggle-follow"]').click();
+  await expect(overlayLayer).toHaveAttribute("data-layer-follow", "false");
+  await workbenchRow.locator('[data-layer-action="toggle-draggable"]').click();
+  await overlayRow.locator('[data-layer-action="toggle-draggable"]').click();
+  await expect(workbenchRow).toHaveAttribute("data-draggable", "true");
+  await expect(overlayRow).toHaveAttribute("data-draggable", "true");
+  await expect(page.locator('#layers [data-panel-action="clear-draggable"]')).toBeVisible();
+
+  const beforeMove = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const wb = demo.doc().layers.find((layer) => layer.id === "workbench")!;
+    const ov = demo.doc().layers.find((layer) => layer.id === "overlay")!;
+    return {
+      camera: demo.handle.controls.getCamera(),
+      entries: demo.history.entries.length,
+      workbenchWorld: wb.world ?? { x: 0, y: 0 },
+      overlayWorld: ov.world ?? { x: 0, y: 0 },
+    };
+  });
+
+  await blurActive(page);
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.keyboard.down("Alt");
+  await page.mouse.down({ button: "middle" });
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-elements-moving", "true");
+  await expect(page.locator(".nl-root")).not.toHaveAttribute("data-canvas-panning", "true");
+  await page.mouse.move(dragStart.x + 90, dragStart.y + 50, { steps: 6 });
+  await page.mouse.up({ button: "middle" });
+  await page.keyboard.up("Alt");
+  await expect(page.locator(".nl-root")).not.toHaveAttribute("data-elements-moving", "true");
+
+  const afterMove = await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    const wb = demo.doc().layers.find((layer) => layer.id === "workbench")!;
+    const ov = demo.doc().layers.find((layer) => layer.id === "overlay")!;
+    return {
+      camera: demo.handle.controls.getCamera(),
+      entries: demo.history.entries.length,
+      workbenchWorld: wb.world ?? { x: 0, y: 0 },
+      overlayWorld: ov.world ?? { x: 0, y: 0 },
+    };
+  });
+  expect(afterMove.camera).toEqual(beforeMove.camera);
+  expect(afterMove.entries).toBe(beforeMove.entries + 1);
+  expect(afterMove.workbenchWorld).toEqual({
+    x: beforeMove.workbenchWorld.x + 90,
+    y: beforeMove.workbenchWorld.y + 50,
+  });
+  expect(afterMove.overlayWorld).toEqual({
+    x: beforeMove.overlayWorld.x + 90,
+    y: beforeMove.overlayWorld.y + 50,
+  });
+
+  // Single undo reverts both layers' world offsets together.
+  await page.locator('#actions button[data-action="undo"]').click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const doc = window.__niriDemo.doc();
+        return {
+          workbenchWorld: doc.layers.find((layer) => layer.id === "workbench")!.world ?? {
+            x: 0,
+            y: 0,
+          },
+          overlayWorld: doc.layers.find((layer) => layer.id === "overlay")!.world ?? {
+            x: 0,
+            y: 0,
+          },
+        };
+      }),
+    )
+    .toEqual({
+      workbenchWorld: beforeMove.workbenchWorld,
+      overlayWorld: beforeMove.overlayWorld,
+    });
+
+  // Clicking clear-draggable clears linked layers and restores Alt+middle pan-canvas.
+  await page.locator('#layers [data-panel-action="clear-draggable"]').click();
+  await expect(workbenchRow).toHaveAttribute("data-draggable", "false");
+  await expect(overlayRow).toHaveAttribute("data-draggable", "false");
+  await expect(page.locator('#layers [data-panel-action="clear-draggable"]')).toBeHidden();
+  expect(await page.evaluate(() => window.__niriDemo.handle.controls.getMoveLinkedLayers())).toEqual(
+    [],
+  );
+
+  const camBeforeRestorePan = await getCamera(page);
+  await blurActive(page);
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.keyboard.down("Alt");
+  await page.mouse.down({ button: "middle" });
+  await expect(page.locator(".nl-root")).toHaveAttribute("data-canvas-panning", "true");
+  await expect(page.locator(".nl-root")).not.toHaveAttribute("data-elements-moving", "true");
+  await page.mouse.move(dragStart.x + 60, dragStart.y + 30, { steps: 5 });
+  await page.mouse.up({ button: "middle" });
+  await page.keyboard.up("Alt");
+  expect(await getCamera(page)).toEqual({
+    x: camBeforeRestorePan.x - 60,
+    y: camBeforeRestorePan.y - 30,
+  });
+  expect(errors).toEqual([]);
 });

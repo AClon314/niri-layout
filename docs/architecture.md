@@ -7,10 +7,37 @@ audits and research notes live in [`UX.md`](./UX.md).
 
 ## 1. Document model
 
-- `LayoutDoc` is a flat serializable model: `nodes: Record<NodeId, Pipe | Pane>`
-  plus ordered `layers` and `activeLayerId`. There is no persisted `parentId` or
-  index; tree position is derived by `LayoutIndex` (`layoutIndex(doc)`, cached
-  per immutable doc with a `WeakMap`).
+- `LayoutDoc` is a flat serializable model:
+  `nodes: Record<NodeId, Pipe | Pane | StackNode>` plus ordered `layers` and
+  `activeLayerId`. There is no persisted `parentId` or index; tree position is
+  derived by `LayoutIndex` (`layoutIndex(doc)`, cached per immutable doc with a
+  `WeakMap`).
+- **Decoupled `StackNode`, `Layer.follow`, and Move System**:
+  `StackNode` (`kind: "stack"`, `items: StackItem[]`, `activeItemId`) decouples
+  z-stacked layer layout from niri scrolling `Pipe`s. A `StackNode` can serve
+  as a top-level `Layer.rootId` (PS-style layer group via `group-layers` /
+  `ungroup-layers`), sit inside `Pipe.children`, or attach to a `Pane` via
+  `Pane.stackId`. `Layer.follow` (and `StackItem.follow`) defaults to `true`
+  (omitted): `false` pins a top-level layer to the camera/viewport (excluded
+  from `canvasBounds`, synced recursively by `syncPinnedLayers`) or pins a
+  nested stack item to its nearest scrollable container frame
+  (`syncNestedStackScrollers`) while still allowing explicit movement via the
+  generalized Move System (`packages/core/src/move.ts`, `packages/dom/src/move.ts`),
+  which separates `pan-canvas` from `move-elements` (`camera | layer | node`
+  targets + `MoveNodeAdapter`, linked layers in `#layers`).
+- **Protection & `_` hidden-prefix self-hosting**:
+  `Pipe.ungroupable?: boolean` (default `true` omitted; `false` blocks
+  ungroup/dissolve/drag-out) and `Pane.closeable?: boolean` (default `true`
+  omitted; `false` blocks `remove-pane` and close UI) let protected meta
+  structures live cleanly inside `LayoutDoc` (`buildSettingsPipeModel` →
+  `_settings`). Any layer, node, or stack item whose ID starts with `_`
+  (`isHiddenId`) is hidden by default in UI lists (`Show hidden (_)` toggle in
+  both settings Tabs tree and `#layers`), excluded from undo/redo and export by
+  default (`syncHidden: false`, `isHiddenCommand`, `preserveHiddenEntities`,
+  `stripHiddenFromDoc`), and opt-in synchronized when `syncHidden` is enabled.
+  The web demo (`packages/demo/src/metaLayers.ts`) mirrors `_layers` and
+  `_settings` as hidden meta layers and mounts `toolbar` and `status` as
+  non-hidden camera-pinned demo chrome layers.
 - A `Layer` is one viewport-sized niri workspace sitting on a world canvas,
   optionally styled as a first-class **window layer**:
   `{ id, rootId, activePaneId, visible?, detached?, name?, opacity?, pointerEvents?: "auto" | "none", world?: { x, y }, window?: { width, height, state?: "minimized" | "maximized" } }`
@@ -139,13 +166,15 @@ audits and research notes live in [`UX.md`](./UX.md).
   than `history.reset`.
   Resolution is cached per immutable doc in `resolvePipeTraits`; all DOM/TUI/
   geometry consumers read the resolved values, not raw pipe fields.
-- Global document fields (not inherited, never on nodes; validation rejects them on node objects and branch payloads exclude them): `resizeMode`
-  (`"extend"` default | `"resize"`), `titleDoubleClick` (`"niri"` | `"web"` |
+- Global document fields (not inherited, never on nodes; validation rejects them on node objects and branch payloads exclude them): `resizeMode` (`"push"` is omitted on serialize; `"split"` persisted; legacy `extend`/`resize` rejected)
+  (`"push"` default | `"split"`), `titleDoubleClick` (`"niri"` | `"web"` |
   `"screen"`), `singleTabsBar`, `doubleClickInterval` (ms, default 200),
-  `longPressDuration` (ms, default 500), `dragOutPopout` (default `"pip"`;
-  `"pip" | "window" | "tab"` choose the pop-out surface, `"none"` is a
-  host-only disable and DOM settings show it read-only only when the current
-  doc resolves to it), `dragBackend` (default omitted = `"auto"`;
+  `longPressDuration` (ms, default 500), `dragOutPopout` (default omitted =
+  `"auto"`; `"auto"` prefers `"pip"` on desktop with `"window"` fallback and
+  `"tab"` on mobile via `selectPopoutForEnvironment` /
+  `resolveEffectiveDragOutPopout`; `"pip" | "window" | "tab"` force a surface;
+  `"none"` is a host-only disable and DOM settings show it read-only only when
+  the current doc resolves to it), `dragBackend` (default omitted = `"auto"`;
   `"auto" | "pointer" | "native"`; command `set-drag-backend` is a normal
   undoable document command persisted in doc/JSON/export, `"auto"` deletes the
   field; `resolveDragBackend`), `inputPriority` (default
@@ -627,8 +656,8 @@ audits and research notes live in [`UX.md`](./UX.md).
   actions with ordinary panes. `Alt+T` is add-pane, so pipe flow is `Alt+W`
   (canonical combos are case-insensitive).
 - Drag out of the layout root calls `InteractionConfig.onDragOut({ nodeId,
-  isPipe, sourcePipeId, popout })` when `dragOutPopout !== "none"`. Default is
-  `"pip"`; returning `true` means the host opened the corresponding surface and
+  isPipe, sourcePipeId, popout })` when `resolveEffectiveDragOutPopout(doc) !== "none"`. Default is
+  `"auto"` (desktop prefers `"pip"` with `"window"` fallback; mobile prefers `"tab"`); returning `true` means the host opened the corresponding surface and
   the active backend skips the default in-layout detach/wrap. Returning false
   or throwing falls back to the classic in-layout behavior. The demo focuses the branch
   first, opens the requested surface via `openPopout`, and returns whether it
@@ -705,17 +734,19 @@ audits and research notes live in [`UX.md`](./UX.md).
 
 ## 5. Shell & demo integration
 
-- Optional packages: `@niri-layout/shell-web` (zero external runtime deps;
-  textarea-first editor with optional async `loadEditor`, `ShellHost` bridge,
-  `ShellStateStore`, safe console inspector, launcher primitives
-  `niri.pane/pipe/layer/action/help`; `LayerInfo` resolves `name?`/`opacity`/
+- Optional packages: `@niri-layout/shell` (zero-DOM/zero-Node headless core:
+  `ShellHost` bridge, `ShellStateStore`, safe console inspector, launcher
+  primitives `niri.pane/pipe/layer/action/help`, headless completions and
+  launcher/session; `LayerInfo` resolves `name?`/`opacity`/
   `pointerEvents`/`interactive`, `LayerSearchQuery` accepts
   `name`/`opacity`/`pointerEvents`/`interactive`, `ShellLayerPatch` accepts
   `name`/`opacity`/`pointerEvents`, and `layer.set` dispatches the matching
   `set-layer-*` commands with no-op suppression while locked layers cannot be
-  activated) and `@niri-layout/shell-codemirror` (only
-  package importing CodeMirror 6; CM packages are peer dependencies and loaded
-  via dynamic import). Shell single full-bleed surface puts output inline at the
+  activated), `@niri-layout/dom/shell` (textarea-first DOM editor with optional
+  async `loadEditor`) and `@niri-layout/dom/codemirror` (only
+  module importing CodeMirror 6; CM packages are optional peer dependencies and
+  loaded via dynamic import; the main `@niri-layout/dom` entry stays isolated
+  from both subpaths). Shell single full-bleed surface puts output inline at the
   end of the editor block widget; expression-first browser evaluation; CodeMirror
   smart Enter, `Mod+Enter`, `Shift+Backspace` delete line, `Alt+Space`
   completion; `@niri-layout/i18n` holds pure JSON catalogs (`en_US`, `zh_CN`).
@@ -1053,7 +1084,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   DOM, i18n, shell packages and demo tests; `bun run demo:build` builds all
   packages plus Vite; `bun run e2e` runs Playwright against preview :4173;
   `bun run perf` drives `packages/demo/perf.html`.
-- Current verification baseline: **591 unit tests / 43 test files**; **245 e2e tests / 22 spec files**. Core properties: random
+- Current verification baseline: **660 unit tests / 51 test files**; **252 e2e tests / 22 spec files** (including `core/test/{move,stack,meta}.test.ts`, `dom/test/{move,stack,meta}.test.ts`, `demo/test/{extraPanes,metaLayers}.test.ts`). Core properties: random
   docs/commands must preserve id uniqueness, acyclic trees, pane uniqueness,
   valid active focus, non-overlapping geometry and serialize→repair stability.
   Pure reducer commands return the same doc reference on invalid/no-op input.
@@ -1131,3 +1162,18 @@ audits and research notes live in [`UX.md`](./UX.md).
   unit tests.
 - Keep generated build output out of git (`dist/`/stray `src/*.js|d.ts|map`);
   package manifests stay at version `0.1.0` until a deliberate release window.
+
+
+## TUI 交互控制器与 Shell 子路径（Stage B2 / T2）
+
+- `packages/tui/src/controller.ts`：`mountTuiLayout(TuiMountOptions)` 仅依赖 core/i18n/自身渲染与纯叠层，零 DOM/Node/计时器全局（时间由 `now?: () => number` 注入）。能力分级 `capabilities.pointer: "none" | "click" | "full"`：full 支持 pane/pipe 拖拽（移动/换位/wrap/group，遵守 `Pipe.ungroupable:false`）、flow/cross splitter 拖拽（flow push 发 `resize-nodes`、split 发 `resize-pair`，cross 发 `resize-nodes [{crossSize}]`；双击 flow 切换 `100% ↔ fit`）、窗口层 strip 拖动世界坐标、`e/s/se` 缩放（最小 160×120）、`Alt+中键` 画布/联动图层移动（非联动时 `panCanvasCamera`，联动时 `planElementsMove` 批量 `set-layer-world`）；click-only 支持全部单击动作、splitter ±60px nudge 与两步 pick→drop（边缘插入/wrap、中心 group）。键盘覆盖 core `resolveLayoutKey`/`planLayoutAction`、独占输入 `Ctrl+Shift+Enter`、`resolveInputPriority` 门控、`closeable:false`/`ungroupable:false` 保护、裁切/权限/切页/帮助/设置/图层快捷键。`controls` 暴露相机（clamp/canvasBounds/fit/reveal/pan）、moveElements、moveLinkedLayers、fillMode（runtime 预览不改文档）、主题/密度/i18n/独占/修饰键/showHidden/pick/toast；`overlays` 暴露设置/图层/帮助开关与状态快照。
+- `packages/tui/src/overlays/`：`chrome.ts`（窗口 Dock `[ ❐ name ]`、空布局提示、toast）、`help.ts`（i18n 帮助模态与快捷键列表，键盘/滚轮滚动）、`settings.ts`（`SettingsOverlayState`；tabs/preferences/history/keys/import 五页，root Global 字段 + 8 项可继承 pipe traits 循环/编辑/重置继承 + 宿主 preferences 循环 + history jump + shortcut 捕获重绑/过滤/重置 + import JSON 预览/编辑/应用；键盘与 overlay hit 指针）、`layers.ts`（`LayersOverlayState`；自上而下图层树、StackNode 递归展开/折叠、每行显隐/锁/跟随/联动/透明度与窗口徽标、底部新建/复制/删除/上下移/分组/解组/适应/显示隐藏/同步隐藏、inline rename、最小化窗口行激活恢复 normal + focus + reveal）。
+- `packages/tui/src/shell/index.ts`（`@niri-layout/tui/shell`）：基于 `@niri-layout/shell` 的 `createShellSession`/`searchLauncherItems`/`getShellCompletions`/`entriesToText`；launcher 模式实时模糊搜索动作/窗格类型/文档 pane/pipe/layer 并 Enter/点击执行；repl 模式行编辑、历史、Tab 补全弹窗（键盘/点击接受）、Enter 智能运行 / Ctrl+Enter 强制运行、Ctrl+K 清空、滚轮/PageUp/PageDown 输出滚动；`Ctrl+Space`/模式 tab 切换；`renderPaneLines` 直接挂 shell pane，`renderOverlay` 绘制居中 rofi/krunner 风格弹层与完成弹窗；主入口 `@niri-layout/tui` 不 import 该子路径。
+- `packages/demo/src/tui/`：共享宿主无关 demo `createTuiDemo`（chat-like mock panes、scenario/theme/density/locale、Settings/Layers/Help/Launcher、交互 JS shell、点击模式 pick→drop、导出/导入、快捷键与修饰键 runtime 状态），供 `bun run tui`（`cli.ts`，唯一接触 TTY/process 的模块）与 Fresh 插件复用。
+
+## Fresh 宿主适配与 Demo 插件（Stage C2）
+
+- `packages/fresh/src/`（`@niri-layout/fresh`）：零运行时依赖、零 Node/DOM/计时器/第三方 import，QuickJS 兼容。`frame.ts` 把 `TuiFrame` 转为 Fresh `TextPropertyEntry[]`（逐 run 样式 + 显式 `\n` 条目）并保持 `lineTexts` 平铺；`utf8ByteOffsetToDisplayCol` 在纯 JS 中计算 UTF-8 字节偏移→终端显示列（处理 CJK/宽字符/emoji/越界 clamp）。`input.ts` 解析 Fresh 修饰键与键位映射（`DEFAULT_FRESH_MODE_BINDINGS` 覆盖导航/Alt+动作/可打印 ASCII/F1/Esc 等），把 `mouse_click`（兼容 `buffer_id`/`buffer_row`/`buffer_col` 与 `row`/`column` 字段、双击阈值）和 `mouse_scroll`（delta/direction/修饰键）转为 `@niri-layout/tui` 事件。`mount.ts` 的 `mountTuiInFresh` 注册 mode 键位与事件 handler，创建只读/禁编辑/无行号/无光标虚拟缓冲，初始 clamp `minCols=40`/`minRows=12`（默认 `120×36`），同步 `setVirtualBufferContent`，处理 `resize`、`buffer_closed`（仅匹配 bufferId）、异步 `dispatchEvent` settle 后重绘、关闭后停止写入并取消 `editor.on` 监听；`onClose` 在清理时回调。
+- `packages/demo/src/fresh/index.ts`：`registerNiriFreshPlugin(editor, registerHandler, defaults?)` 通过 `mountTuiInFresh` 创建 `*niri-layout*` / 模式 `niri-layout-demo` / handlerPrefix `niri_layout_demo` 会话；`createApp` 使用 `createTuiDemo` 的 `capabilities:{pointer:"click",wheelModifiers:false,truecolor:true}`、`onToast→editor.setStatus`、`onQuit→session.destroy()`（关闭虚拟缓冲）。注册 4 个命令：Open Demo（默认场景或配置场景）、Open Demo (Blender)、Toggle Language（en_US↔zh_CN）、Cycle Theme（day→night→warm）；单一 live 会话复用时 `showBuffer` + 按需 `switchScenario` + `refresh`，关闭后重建；打开前清理同名遗留虚拟缓冲，带 `opening` 重入保护，所有 promise 内部捕获避免 QuickJS 未处理拒绝；`getActiveBufferId` 不匹配当前会话时语言/主题命令 no-op。默认 `scenario=code-graph`、`locale=en_US`、`theme=night`。
+- `packages/demo/src/fresh/plugin.ts`：IIFE 入口仅读取 Fresh 注入的 `getEditor`/`registerHandler`（`typeof` 守卫）及可选 `NIRI_LAYOUT_FRESH_SCENARIO`/`NIRI_LAYOUT_FRESH_LANG`/`NIRI_LAYOUT_FRESH_THEME` 全局，规范化后调用 `registerNiriFreshPlugin`；不触碰 Node/DOM/计时器全局。`bun run fresh:build` 输出 `packages/demo/dist-fresh/niri-layout.js`（当前约 1.14 MB，未 minify），`.gitignore` 忽略 `dist-fresh/`。
+- 测试：`packages/fresh/test/fresh.test.ts` 覆盖帧/样式转换、UTF-8 列换算、输入翻译、mount 生命周期/事件/边界；`packages/demo/test/freshDemo.test.ts` 覆盖 `registerNiriFreshPlugin` 全部命令、场景切换、工具栏/设置/图层/帮助/launcher 点击、Pick→Drop、zh_CN CJK 字节列点击对齐、主题循环、退出清理与重开、IIFE 构建静态检查与最小 `new Function("getEditor","registerHandler", ...)` 沙箱执行、运行时配置全局，并在隔离 XDG/HOME 临时目录启动真实 `fresh 0.5.13`（PTY，无 fresh 二进制时 skip）：通过 `init.ts` 运行命令并回读 `getBufferText` 验证真实 QuickJS 加载与渲染，日志检查零插件 JS 错误。

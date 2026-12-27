@@ -119,7 +119,7 @@ export function resolveNativeDragConfig(config?: NativeDragConfig): ResolvedNati
 
 export interface BranchDragData {
   json: string;
-  kind: "pane" | "pipe";
+  kind: "pane" | "pipe" | "stack";
 }
 
 /** Serialize a branch subtree into the native drag payload (pure). */

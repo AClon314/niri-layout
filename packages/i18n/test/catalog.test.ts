@@ -99,7 +99,13 @@ describe("catalogs", () => {
     const enFlat = flatten(en_US);
     const zhFlat = flatten(zh_CN);
     for (const key of [
-      "dom.splitter.tooltip.extend",
+      "dom.splitter.tooltip.push",
+      "dom.splitter.tooltip.split",
+      "dom.settings.fields.resizeModeOptions.push",
+      "dom.settings.fields.resizeModeOptions.split",
+      "dom.settings.fields.flowOptions.scroll",
+      "dom.settings.fields.flowOptions.tabs",
+      "dom.settings.fields.autoWith",
       "dom.settings.actions.fullNiri.title",
       "dom.drop.hoist",
       "shell.toolbar.run",

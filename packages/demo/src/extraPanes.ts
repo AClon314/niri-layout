@@ -1,8 +1,8 @@
 /**
  * Demo-only live operation history view rendered inside the root settings pipe.
  * Kept host-owned and runtime-only (never part of `LayoutDoc`); the JS eval
- * shell lives in the optional `@niri-layout/shell-web` and
- * `@niri-layout/shell-codemirror` packages.
+ * shell lives in `@niri-layout/shell` plus the isolated
+ * `@niri-layout/dom/shell` and `@niri-layout/dom/codemirror` subpaths.
  */
 import type { LayoutCommand } from "@niri-layout/core";
 
@@ -64,7 +64,7 @@ export function renderHistoryPane(id: string, slot: HTMLElement, env: HistoryPan
   const head = div("demo-head");
   const tag = document.createElement("span");
   tag.className = "tag";
-  tag.textContent = "history";
+  tag.textContent = tr("demo.historyPane.tag", "History");
   const count = document.createElement("span");
   head.append(tag, count);
 
@@ -78,7 +78,7 @@ export function renderHistoryPane(id: string, slot: HTMLElement, env: HistoryPan
   const footLeft = document.createElement("span");
   const footRight = document.createElement("span");
   footRight.className = "mono";
-  footRight.textContent = id;
+  footRight.textContent = id === "root-settings" ? "" : id;
   foot.append(footLeft, footRight);
   root.append(head, bar, list, foot);
   slot.appendChild(root);

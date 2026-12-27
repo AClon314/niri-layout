@@ -12,12 +12,15 @@ import type {
   DragOutPopoutAction,
   InputPriority,
   Layer,
+  LayerId,
   LayoutNode,
   NodeId,
   Pane,
   Pipe,
   ResizeMode,
   Size,
+  StackItem,
+  StackNode,
   StripPosition,
   TitleDoubleClickAction,
   UiPreferences,
@@ -27,6 +30,7 @@ import {
   DEFAULT_INPUT_PRIORITY,
   UI_PREFERENCE_KEYS,
   isInputPriority,
+  isLayerFollow,
   isLayerName,
   isLayerOpacity,
   isLayerPointerEvents,
@@ -39,6 +43,9 @@ import {
 export type SchemaFieldKind =
   | "string"
   | "paneType"
+  | "stackId"
+  | "closeable"
+  | "ungroupable"
   | "nonNegative"
   | "size"
   | "crossSize"
@@ -62,6 +69,7 @@ export type SchemaFieldKind =
   | "layerPointerEvents"
   | "layerWorld"
   | "layerWindow"
+  | "layerFollow"
   | "resizeMode"
   | "titleDoubleClick"
   | "dragOutPopout"
@@ -140,6 +148,7 @@ export const LAYER_FIELDS: readonly SchemaField[] = [
   { key: "pointerEvents", kind: "layerPointerEvents" },
   { key: "world", kind: "layerWorld" },
   { key: "window", kind: "layerWindow" },
+  { key: "follow", kind: "layerFollow" },
 ];
 
 /** Optional pane fields (kind + id are structural). */
@@ -150,7 +159,42 @@ export const PANE_FIELDS: readonly SchemaField[] = [
   { key: "minHeight", kind: "nonNegative" },
   { key: "size", kind: "size" },
   { key: "crossSize", kind: "crossSize" },
+  { key: "stackId", kind: "stackId" },
+  { key: "closeable", kind: "closeable" },
 ];
+
+/** Optional stack node fields (kind + id + items are structural). */
+export const STACK_FIELDS: readonly SchemaField[] = [
+  { key: "label", kind: "label" },
+  { key: "size", kind: "size" },
+  { key: "crossSize", kind: "crossSize" },
+  { key: "minSize", kind: "nonNegative" },
+  { key: "activeItemId", kind: "activePaneId" },
+];
+
+/** Optional fields of a StackItem (id + nodeId are structural). */
+export const STACK_ITEM_FIELDS: readonly SchemaField[] = [
+  { key: "name", kind: "layerName" },
+  { key: "visible", kind: "visible" },
+  { key: "opacity", kind: "layerOpacity" },
+  { key: "pointerEvents", kind: "layerPointerEvents" },
+  { key: "follow", kind: "layerFollow" },
+  { key: "world", kind: "layerWorld" },
+  { key: "window", kind: "layerWindow" },
+];
+
+export const DANGEROUS_OBJECT_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+export const STACK_ALLOWED_KEYS = new Set([
+  "kind",
+  "id",
+  "items",
+  ...STACK_FIELDS.map((field) => field.key),
+]);
+export const STACK_ITEM_ALLOWED_KEYS = new Set([
+  "id",
+  "nodeId",
+  ...STACK_ITEM_FIELDS.map((field) => field.key),
+]);
 
 /** Structural pipe fields validated in addition to PIPE_FIELDS. */
 export const PIPE_STRUCTURAL_FIELDS: readonly SchemaField[] = [
@@ -173,6 +217,7 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "minLength", kind: "minLength" },
   { key: "newPaneType", kind: "newPaneType" },
   { key: "autoCloseEmpty", kind: "autoCloseEmpty" },
+  { key: "ungroupable", kind: "ungroupable" },
 ];
 
 /** Fields that are valid only on a LayoutDoc (rejected on node objects). */
@@ -199,6 +244,17 @@ export function fieldValidationError(
     case "paneType":
     case "color":
       return typeof value === "string" ? null : "expected string";
+    case "stackId": {
+      if (typeof value !== "string" || value.length === 0) {
+        return "expected a non-empty stack node id";
+      }
+      if (ctx?.nodes) {
+        const target = ctx.nodes[value];
+        if (!target) return `unknown stack node ${value}`;
+        if (target.kind !== "stack") return `node ${value} must be a stack`;
+      }
+      return null;
+    }
     case "nonNegative":
       return isFiniteNonNegative(value) ? null : "expected a non-negative finite number";
     case "size":
@@ -258,6 +314,8 @@ export function fieldValidationError(
       return value === null || typeof value === "string" ? null : "expected string or null";
     case "visible":
     case "detached":
+    case "closeable":
+    case "ungroupable":
       return typeof value === "boolean" ? null : "expected boolean";
     case "layerName":
       return isLayerName(value) ? null : "expected a non-empty trimmed string";
@@ -273,10 +331,12 @@ export function fieldValidationError(
       return isLayerWindow(value)
         ? null
         : 'expected { width, height, state?: "minimized" | "maximized" }';
+    case "layerFollow":
+      return isLayerFollow(value) ? null : "expected boolean";
     case "resizeMode":
-      return value === undefined || value === "extend" || value === "resize"
+      return value === undefined || value === "push" || value === "split"
         ? null
-        : 'expected "extend" | "resize"';
+        : 'expected "push" | "split"';
     case "titleDoubleClick":
       return value === undefined || value === "niri" || value === "web" || value === "screen"
         ? null
@@ -284,11 +344,12 @@ export function fieldValidationError(
     case "dragOutPopout":
       return value === undefined ||
         value === "none" ||
+        value === "auto" ||
         value === "pip" ||
         value === "window" ||
         value === "tab"
         ? null
-        : 'expected "none" | "pip" | "window" | "tab"';
+        : 'expected "none" | "auto" | "pip" | "window" | "tab"';
     case "dragBackend":
       return value === undefined ||
         value === "auto" ||
@@ -314,6 +375,151 @@ export function fieldValidationError(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+const FORBIDDEN_GLOBAL_FIELD_SET = new Set<string>(GLOBAL_FIELDS_FORBIDDEN_ON_NODES);
+
+/** Validate a single StackItem record; appends path-prefixed errors. */
+export function validateStackItemRecord(
+  raw: unknown,
+  path: string,
+  errors: string[],
+  options: {
+    nodes?: Readonly<Record<string, unknown>>;
+    strictJson?: boolean;
+  } = {},
+): { id?: LayerId; nodeId?: NodeId } {
+  if (!isPlainObject(raw)) {
+    errors.push(`${path}: expected an object`);
+    return {};
+  }
+  for (const key of Object.keys(raw)) {
+    if (DANGEROUS_OBJECT_KEYS.has(key)) {
+      errors.push(`${path}.${key}: forbidden key`);
+      continue;
+    }
+    if (!STACK_ITEM_ALLOWED_KEYS.has(key)) {
+      errors.push(`${path}.${key}: unknown field`);
+    }
+  }
+  let validId: LayerId | undefined;
+  if (typeof raw.id !== "string" || raw.id.length === 0) {
+    errors.push(`${path}.id: expected a non-empty string`);
+  } else if (DANGEROUS_OBJECT_KEYS.has(raw.id)) {
+    errors.push(`${path}.id: forbidden key`);
+  } else {
+    validId = raw.id;
+  }
+  let validNodeId: NodeId | undefined;
+  if (typeof raw.nodeId !== "string" || raw.nodeId.length === 0) {
+    errors.push(`${path}.nodeId: expected a non-empty string`);
+  } else if (DANGEROUS_OBJECT_KEYS.has(raw.nodeId)) {
+    errors.push(`${path}.nodeId: forbidden key`);
+  } else {
+    if (options.nodes && !Object.prototype.hasOwnProperty.call(options.nodes, raw.nodeId)) {
+      errors.push(`${path}.nodeId: unknown node ${raw.nodeId}`);
+    } else {
+      validNodeId = raw.nodeId;
+    }
+  }
+  for (const field of STACK_ITEM_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(raw, field.key)) continue;
+    const value = raw[field.key];
+    if (value === undefined) {
+      if (options.strictJson) errors.push(`${path}.${field.key}: expected a JSON value`);
+      continue;
+    }
+    const err = fieldError(field, `${path}.${field.key}`, value);
+    if (err) errors.push(err);
+  }
+  return {
+    ...(validId !== undefined ? { id: validId } : {}),
+    ...(validNodeId !== undefined ? { nodeId: validNodeId } : {}),
+  };
+}
+
+/** Validate a StackNode record (fields, items, activeItemId, forbidden/unknown keys). */
+export function validateStackNodeRecord(
+  raw: Record<string, unknown>,
+  path: string,
+  errors: string[],
+  options: {
+    nodes?: Readonly<Record<string, unknown>>;
+    strictJson?: boolean;
+  } = {},
+): void {
+  if (!isPlainObject(raw)) {
+    errors.push(`${path}: expected a plain object`);
+    return;
+  }
+  for (const key of Object.keys(raw)) {
+    if (DANGEROUS_OBJECT_KEYS.has(key)) {
+      errors.push(`${path}.${key}: forbidden key`);
+      continue;
+    }
+    if (FORBIDDEN_GLOBAL_FIELD_SET.has(key)) {
+      errors.push(`${path}.${key}: ${key} is a global document property`);
+      continue;
+    }
+    if (key === "window") {
+      errors.push(`${path}.window: window is a layer property`);
+      continue;
+    }
+    if (!STACK_ALLOWED_KEYS.has(key)) {
+      errors.push(`${path}.${key}: unknown field`);
+    }
+  }
+  for (const field of STACK_FIELDS) {
+    if (field.key === "activeItemId") continue;
+    if (!Object.prototype.hasOwnProperty.call(raw, field.key)) continue;
+    const value = raw[field.key];
+    if (value === undefined) {
+      if (options.strictJson) errors.push(`${path}.${field.key}: expected a JSON value`);
+      continue;
+    }
+    const err = fieldError(field, `${path}.${field.key}`, value);
+    if (err) errors.push(err);
+  }
+  const seenItemIds = new Set<LayerId>();
+  const seenNodeIds = new Set<NodeId>();
+  if (!Array.isArray(raw.items)) {
+    errors.push(`${path}.items: expected an array`);
+  } else {
+    for (let index = 0; index < raw.items.length; index += 1) {
+      const itemPath = `${path}.items[${index}]`;
+      const { id, nodeId } = validateStackItemRecord(raw.items[index], itemPath, errors, options);
+      if (id !== undefined) {
+        if (seenItemIds.has(id)) {
+          errors.push(`${itemPath}.id: duplicate item id ${id}`);
+        } else {
+          seenItemIds.add(id);
+        }
+      }
+      if (nodeId !== undefined) {
+        if (seenNodeIds.has(nodeId)) {
+          errors.push(`${itemPath}.nodeId: duplicate item nodeId ${nodeId}`);
+        } else {
+          seenNodeIds.add(nodeId);
+        }
+      }
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(raw, "activeItemId")) {
+    const active = raw.activeItemId;
+    if (active === undefined) {
+      if (options.strictJson) errors.push(`${path}.activeItemId: expected a JSON value`);
+    } else if (active !== null && typeof active !== "string") {
+      errors.push(`${path}.activeItemId: expected string or null`);
+    } else if (typeof active === "string" && Array.isArray(raw.items) && !seenItemIds.has(active)) {
+      errors.push(`${path}.activeItemId: unknown item ${active}`);
+    }
+  }
 }
 
 /** Validate the optional `ui` preference object and report `ui.<key>` paths. */
@@ -400,6 +606,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
     case "paneType":
     case "color":
       return typeof value === "string" ? value : undefined;
+    case "stackId":
+      return typeof value === "string" && value.length > 0 ? value : undefined;
     case "nonNegative":
       return isFiniteNonNegative(value) ? value : undefined;
     case "size":
@@ -433,6 +641,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
     case "activePaneId":
       return typeof value === "string" ? value : null;
     case "visible":
+    case "closeable":
+    case "ungroupable":
       return value === false ? false : undefined;
     case "detached":
       return value === true ? true : undefined;
@@ -456,12 +666,15 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
         ? { width: value.width, height: value.height }
         : { width: value.width, height: value.height, state: value.state };
     }
+    case "layerFollow":
+      return value === false ? false : undefined;
     case "resizeMode":
-      return value === "resize" || value === "extend" ? value : undefined;
+      return value === "split" || value === "push" ? value : undefined;
     case "titleDoubleClick":
       return value === "niri" || value === "web" || value === "screen" ? value : undefined;
     case "dragOutPopout":
       return value === "none" ||
+        value === "auto" ||
         value === "pip" ||
         value === "window" ||
         value === "tab"
@@ -534,7 +747,12 @@ export function serializePaneRecord(pane: Pane): Record<string, unknown> {
   const out: Record<string, unknown> = { kind: "pane", id: pane.id };
   for (const field of PANE_FIELDS) {
     const value = (pane as unknown as Record<string, unknown>)[field.key];
-    if (value !== undefined) out[field.key] = value;
+    if (value === undefined) continue;
+    if (field.kind === "closeable") {
+      if (value === false) out[field.key] = false;
+      continue;
+    }
+    out[field.key] = value;
   }
   return out;
 }
@@ -549,7 +767,12 @@ export function serializePipeRecord(pipe: Pipe): Record<string, unknown> {
   };
   for (const field of PIPE_FIELDS) {
     const value = (pipe as unknown as Record<string, unknown>)[field.key];
-    if (value !== undefined) out[field.key] = value;
+    if (value === undefined) continue;
+    if (field.kind === "ungroupable") {
+      if (value === false) out[field.key] = false;
+      continue;
+    }
+    out[field.key] = value;
   }
   return out;
 }
@@ -585,6 +808,93 @@ export function serializeLayerRecord(layer: Layer): Record<string, unknown> {
     if (value !== undefined) out[field.key] = value;
   }
   return out;
+}
+
+/** Sanitize a single StackItem record (unknown/default fields omitted). */
+export function sanitizeStackItemRecord(raw: Record<string, unknown>): StackItem | null {
+  const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : null;
+  const nodeId = typeof raw.nodeId === "string" && raw.nodeId.length > 0 ? raw.nodeId : null;
+  if (!id || !nodeId) return null;
+  const item: StackItem = { id, nodeId };
+  for (const field of STACK_ITEM_FIELDS) {
+    const value = sanitizeFieldValue(field, raw[field.key]);
+    if (value !== undefined) (item as unknown as Record<string, unknown>)[field.key] = value;
+  }
+  return item;
+}
+
+/** Sanitize a StackNode record; invalid/duplicate items and invalid activeItemId are cleaned. */
+export function sanitizeStackRecord(raw: Record<string, unknown>, fallbackId: string): StackNode {
+  const id = typeof raw.id === "string" && raw.id.length > 0 ? raw.id : fallbackId;
+  const items: StackItem[] = [];
+  const seenIds = new Set<LayerId>();
+  const seenNodes = new Set<NodeId>();
+  if (Array.isArray(raw.items)) {
+    for (const entry of raw.items) {
+      if (!isRecord(entry)) continue;
+      const sanitized = sanitizeStackItemRecord(entry);
+      if (!sanitized) continue;
+      if (seenIds.has(sanitized.id) || seenNodes.has(sanitized.nodeId)) continue;
+      seenIds.add(sanitized.id);
+      seenNodes.add(sanitized.nodeId);
+      items.push(sanitized);
+    }
+  }
+  const stack: StackNode = { kind: "stack", id, items };
+  for (const field of STACK_FIELDS) {
+    if (field.key === "activeItemId") {
+      if (raw.activeItemId === null) {
+        stack.activeItemId = null;
+      } else if (typeof raw.activeItemId === "string" && seenIds.has(raw.activeItemId)) {
+        stack.activeItemId = raw.activeItemId;
+      }
+      continue;
+    }
+    const value = sanitizeFieldValue(field, raw[field.key]);
+    if (value !== undefined) (stack as unknown as Record<string, unknown>)[field.key] = value;
+  }
+  return stack;
+}
+
+/** Serialize a StackItem with stable key order (defaults omitted). */
+export function serializeStackItemRecord(item: StackItem): Record<string, unknown> {
+  const sanitized = sanitizeStackItemRecord(item as unknown as Record<string, unknown>);
+  const source = sanitized ?? { id: item.id, nodeId: item.nodeId };
+  const out: Record<string, unknown> = {
+    id: source.id,
+    nodeId: source.nodeId,
+  };
+  for (const field of STACK_ITEM_FIELDS) {
+    const value = (source as unknown as Record<string, unknown>)[field.key];
+    if (value !== undefined) out[field.key] = value;
+  }
+  return out;
+}
+
+/** Serialize a StackNode with stable key order (defaults omitted). */
+export function serializeStackRecord(stack: StackNode): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    kind: "stack",
+    id: stack.id,
+  };
+  for (const field of STACK_FIELDS) {
+    if (field.key === "activeItemId") continue;
+    const value = (stack as unknown as Record<string, unknown>)[field.key];
+    if (value !== undefined) out[field.key] = value;
+  }
+  out.items = stack.items.map(serializeStackItemRecord);
+  if (stack.activeItemId !== undefined) out.activeItemId = stack.activeItemId;
+  return out;
+}
+
+/** Clone a StackItem (breaks shared world/window objects, omits defaults). */
+export function cloneStackItemRecord(item: StackItem): StackItem {
+  return serializeStackItemRecord(item) as unknown as StackItem;
+}
+
+/** Clone a StackNode (items array and item objects copied). */
+export function cloneStackRecord(stack: StackNode): StackNode {
+  return serializeStackRecord(stack) as unknown as StackNode;
 }
 
 /** Clone known fields of a pane. */
@@ -641,8 +951,8 @@ export function pickDocGlobalFields(
     inputPriority?: InputPriority;
     ui?: UiPreferences;
   } = {};
-  if (raw.resizeMode === "resize" || (mode === "storage" && raw.resizeMode === "extend")) {
-    out.resizeMode = raw.resizeMode;
+  if (raw.resizeMode === "split") {
+    out.resizeMode = "split";
   }
   if (
     raw.titleDoubleClick === "web" ||
@@ -653,6 +963,7 @@ export function pickDocGlobalFields(
   }
   if (
     raw.dragOutPopout === "none" ||
+    raw.dragOutPopout === "pip" ||
     raw.dragOutPopout === "window" ||
     raw.dragOutPopout === "tab"
   ) {

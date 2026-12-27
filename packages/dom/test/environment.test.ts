@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { applyCommand, createLayout } from "@niri-layout/core";
 import {
   CHROMIUM_MOBILE_DND_BUG_FORM_URL,
   CHROMIUM_MOBILE_DND_BUG_URL,
   isChromiumMobileEnvironment,
+  isMobileEnvironment,
   normalizeDragBackend,
+  resolveEffectiveDragOutPopout,
   selectDragBackendForEnvironment,
+  selectPopoutForEnvironment,
   type DragBackendEnvironmentSource,
 } from "../src/index.ts";
 
@@ -198,5 +202,60 @@ describe("drag backend environment selection", () => {
     expect(normalizeDragBackend("bogus", desktopChrome)).toBe("native");
     expect(normalizeDragBackend("bogus", androidChrome)).toBe("pointer");
     expect(normalizeDragBackend(undefined)).toBe(selectDragBackendForEnvironment());
+  });
+});
+
+describe("pop-out environment selection", () => {
+  test("mobile browsers resolve auto pop-out to tab", () => {
+    for (const userAgent of [
+      ANDROID_CHROME_UA,
+      ANDROID_FIREFOX_UA,
+      IPHONE_CHROME_UA,
+      IPAD_CHROME_UA,
+      IPAD_FIREFOX_UA,
+    ]) {
+      expect(isMobileEnvironment(source(userAgent))).toBe(true);
+      expect(selectPopoutForEnvironment({ userAgent, hasDocumentPictureInPicture: true })).toBe("tab");
+      expect(selectPopoutForEnvironment({ userAgent, hasDocumentPictureInPicture: false })).toBe("tab");
+    }
+    // iPadOS reporting desktop Macintosh UA with multi-touch.
+    expect(
+      selectPopoutForEnvironment({
+        userAgent: DESKTOP_SAFARI_UA,
+        platform: "MacIntel",
+        maxTouchPoints: 5,
+        hasDocumentPictureInPicture: true,
+      }),
+    ).toBe("tab");
+  });
+
+  test("desktop browsers prefer PiP and fall back to window when Document PiP is unavailable", () => {
+    for (const userAgent of [DESKTOP_CHROME_UA, DESKTOP_EDGE_UA, DESKTOP_FIREFOX_UA, DESKTOP_SAFARI_UA]) {
+      expect(isMobileEnvironment(source(userAgent))).toBe(false);
+      expect(selectPopoutForEnvironment({ userAgent, hasDocumentPictureInPicture: true })).toBe("pip");
+      expect(selectPopoutForEnvironment({ userAgent, hasDocumentPictureInPicture: false })).toBe("window");
+    }
+  });
+
+  test("resolveEffectiveDragOutPopout honors explicit doc modes and resolves auto by environment", () => {
+    const doc = createLayout({
+      layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }],
+    });
+    const desktopPip = { userAgent: DESKTOP_CHROME_UA, hasDocumentPictureInPicture: true };
+    const desktopNoPip = { userAgent: DESKTOP_FIREFOX_UA, hasDocumentPictureInPicture: false };
+    const mobile = { userAgent: ANDROID_CHROME_UA, hasDocumentPictureInPicture: false };
+
+    expect(resolveEffectiveDragOutPopout(doc, desktopPip)).toBe("pip");
+    expect(resolveEffectiveDragOutPopout(doc, desktopNoPip)).toBe("window");
+    expect(resolveEffectiveDragOutPopout(doc, mobile)).toBe("tab");
+
+    const explicitPip = applyCommand(doc, { type: "set-drag-out-popout", popout: "pip" });
+    expect(resolveEffectiveDragOutPopout(explicitPip, mobile)).toBe("pip");
+    const explicitWindow = applyCommand(doc, { type: "set-drag-out-popout", popout: "window" });
+    expect(resolveEffectiveDragOutPopout(explicitWindow, desktopPip)).toBe("window");
+    const explicitTab = applyCommand(doc, { type: "set-drag-out-popout", popout: "tab" });
+    expect(resolveEffectiveDragOutPopout(explicitTab, desktopPip)).toBe("tab");
+    const explicitNone = applyCommand(doc, { type: "set-drag-out-popout", popout: "none" });
+    expect(resolveEffectiveDragOutPopout(explicitNone, desktopPip)).toBe("none");
   });
 });

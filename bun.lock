@@ -29,9 +29,10 @@
         "@lezer/highlight": "^1",
         "@niri-layout/core": "workspace:*",
         "@niri-layout/dom": "workspace:*",
+        "@niri-layout/fresh": "workspace:*",
         "@niri-layout/i18n": "workspace:*",
-        "@niri-layout/shell-codemirror": "workspace:*",
-        "@niri-layout/shell-web": "workspace:*",
+        "@niri-layout/shell": "workspace:*",
+        "@niri-layout/tui": "workspace:*",
       },
       "devDependencies": {
         "@playwright/test": "^1.56.0",
@@ -44,21 +45,6 @@
       "dependencies": {
         "@niri-layout/i18n": "workspace:*",
       },
-      "peerDependencies": {
-        "@niri-layout/core": "0.1.0",
-      },
-    },
-    "packages/i18n": {
-      "name": "@niri-layout/i18n",
-      "version": "0.1.0",
-    },
-    "packages/shell-codemirror": {
-      "name": "@niri-layout/shell-codemirror",
-      "version": "0.1.0",
-      "dependencies": {
-        "@niri-layout/i18n": "workspace:*",
-        "@niri-layout/shell-web": "0.1.0",
-      },
       "devDependencies": {
         "@codemirror/autocomplete": "^6.0.0",
         "@codemirror/commands": "^6.0.0",
@@ -67,6 +53,7 @@
         "@codemirror/state": "^6.0.0",
         "@codemirror/view": "^6.0.0",
         "@lezer/highlight": "^1.0.0",
+        "@niri-layout/shell": "workspace:*",
       },
       "peerDependencies": {
         "@codemirror/autocomplete": "^6.0.0",
@@ -76,10 +63,38 @@
         "@codemirror/state": "^6.0.0",
         "@codemirror/view": "^6.0.0",
         "@lezer/highlight": "^1.0.0",
+        "@niri-layout/core": "0.1.0",
+        "@niri-layout/shell": "0.1.0",
+      },
+      "optionalPeers": [
+        "@codemirror/autocomplete",
+        "@codemirror/commands",
+        "@codemirror/lang-javascript",
+        "@codemirror/language",
+        "@codemirror/state",
+        "@codemirror/view",
+        "@lezer/highlight",
+        "@niri-layout/shell",
+      ],
+    },
+    "packages/fresh": {
+      "name": "@niri-layout/fresh",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@niri-layout/core": "workspace:*",
+        "@niri-layout/tui": "workspace:*",
+      },
+      "peerDependencies": {
+        "@niri-layout/core": "0.1.0",
+        "@niri-layout/tui": "0.1.0",
       },
     },
-    "packages/shell-web": {
-      "name": "@niri-layout/shell-web",
+    "packages/i18n": {
+      "name": "@niri-layout/i18n",
+      "version": "0.1.0",
+    },
+    "packages/shell": {
+      "name": "@niri-layout/shell",
       "version": "0.1.0",
       "dependencies": {
         "@niri-layout/i18n": "workspace:*",
@@ -87,6 +102,24 @@
       "peerDependencies": {
         "@niri-layout/core": "0.1.0",
       },
+    },
+    "packages/tui": {
+      "name": "@niri-layout/tui",
+      "version": "0.1.0",
+      "dependencies": {
+        "@niri-layout/i18n": "workspace:*",
+      },
+      "devDependencies": {
+        "@niri-layout/core": "workspace:*",
+        "@niri-layout/shell": "workspace:*",
+      },
+      "peerDependencies": {
+        "@niri-layout/core": "0.1.0",
+        "@niri-layout/shell": "0.1.0",
+      },
+      "optionalPeers": [
+        "@niri-layout/shell",
+      ],
     },
   },
   "packages": {
@@ -122,11 +155,13 @@
 
     "@niri-layout/dom": ["@niri-layout/dom@workspace:packages/dom"],
 
+    "@niri-layout/fresh": ["@niri-layout/fresh@workspace:packages/fresh"],
+
     "@niri-layout/i18n": ["@niri-layout/i18n@workspace:packages/i18n"],
 
-    "@niri-layout/shell-codemirror": ["@niri-layout/shell-codemirror@workspace:packages/shell-codemirror"],
+    "@niri-layout/shell": ["@niri-layout/shell@workspace:packages/shell"],
 
-    "@niri-layout/shell-web": ["@niri-layout/shell-web@workspace:packages/shell-web"],
+    "@niri-layout/tui": ["@niri-layout/tui@workspace:packages/tui"],
 
     "@oxc-project/types": ["@oxc-project/types@0.161.0", "", {}, "sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg=="],
 

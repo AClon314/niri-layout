@@ -13,38 +13,38 @@
       "ariaLabel": "Layer {id}"
     },
     "pane": {
-      "roleDescription": "panel",
+      "roleDescription": "pane",
       "fitSize": "fit {height}",
       "dimensions": "{width}×{height}"
     },
     "strip": {
       "settingsTab": {
         "title": "Settings: {label}",
-        "ariaLabel": "Open settings for group {label}"
+        "ariaLabel": "Open settings for {label}"
       },
       "addPane": {
-        "label": "Add pane to this group",
-        "title": "Add pane to this group"
+        "label": "New pane",
+        "title": "Add a pane to this group"
       },
       "group": {
-        "treeAriaLabel": "Pipe tab groups",
-        "ariaLabel": "{label}, group, {count} panes",
-        "ariaLabelActive": "{label}, group, {count} panes, contains active pane",
-        "expandTitle": "Expand group {label} ({count} panes)",
-        "collapseTitle": "Collapse group {label} ({count} panes)"
+        "treeAriaLabel": "Group tabs",
+        "ariaLabel": "{label}, {count} panes",
+        "ariaLabelActive": "{label}, {count} panes, active",
+        "expandTitle": "Expand {label} ({count} panes)",
+        "collapseTitle": "Collapse {label} ({count} panes)"
       },
       "ariaLabel": "{label} tabs"
     },
     "splitter": {
       "tooltip": {
-        "extend": "Edge: extend (drag grows previous) · click: inert · hold & release: toggle extend/resize · double-click: 100% → fit ↔ 100%",
-        "resize": "Edge: resize (drag moves both) · click: inert · hold & release: toggle resize/extend · double-click: 100% → fit ↔ 100%",
-        "trailing": "Edge: extend only (drag resizes the last child along the flow axis) · click: inert · double-click: 100% → fit ↔ 100%",
-        "crossSize": "Bottom/right edge: drag to resize the cross-axis size (height/width) · click: inert"
+        "push": "Drag to resize this pane · Hold and release to switch mode · Double-click to toggle full/fit",
+        "split": "Drag to resize both panes together · Hold and release to switch mode · Double-click to toggle full/fit",
+        "trailing": "Drag to resize the last pane · Double-click to toggle full/fit",
+        "crossSize": "Drag to resize height or width"
       }
     },
     "settings": {
-      "ariaLabel": "Pipe settings panel",
+      "ariaLabel": "Layout settings",
       "tabCount": {
         "one": "{count} tab",
         "other": "{count} tabs"
@@ -55,41 +55,41 @@
         "fullNiri": {
           "label": "Full niri",
           "exitLabel": "Exit full niri",
-          "title": "Fill the layout root area (full niri)"
+          "title": "Fill the layout area"
         },
         "webFill": {
           "label": "Web fill",
           "exitLabel": "Exit web fill",
-          "title": "Fill the browser viewport (web fullscreen)"
+          "title": "Fill the browser window"
         },
         "screen": {
-          "label": "Screen",
-          "exitLabel": "Exit screen",
-          "title": "Native Fullscreen API on the layout root, with this pipe filling it"
+          "label": "Fullscreen",
+          "exitLabel": "Exit fullscreen",
+          "title": "Enter browser fullscreen"
         },
         "expand": {
           "label": "Expand",
           "collapseLabel": "Collapse",
-          "title": "Quickly enlarge to 100% at every level while keeping scroll"
+          "title": "Scale up to 100% at every level while keeping scroll"
         },
         "center": {
           "label": "Center",
-          "title": "Center the active pane/pipe in every ancestor scroller (one-shot)"
+          "title": "Scroll the active pane to the center"
         },
         "centerFollow": {
-          "label": "Center follow",
-          "exitLabel": "Exit center follow",
-          "title": "Keep the active pane centered as focus/layout changes (continuous)"
+          "label": "Auto-center",
+          "exitLabel": "Stop auto-center",
+          "title": "Keep the active pane centered as you move around"
         },
         "dissolve": {
           "label": "Ungroup",
-          "title": "Dissolve this group: move its tabs into the parent pipe"
+          "title": "Move these panes up into the parent group"
         },
         "stripCycle": {
-          "label": "Strip: {position}",
-          "title": "Cycle tab strip edge: bottom → top → left → right"
+          "label": "Tabs bar: {position}",
+          "title": "Move the tabs bar: bottom → top → left → right"
         },
-        "stripSelectAria": "Strip position"
+        "stripSelectAria": "Tabs bar position"
       },
       "stripPositions": {
         "bottom": "Bottom",
@@ -97,25 +97,31 @@
         "left": "Left",
         "right": "Right"
       },
-      "empty": "This pipe has no tabs yet. Use + Pane or the group + tab.",
+      "empty": "No panes here yet. Click + Pane or the + button on the tabs bar.",
       "rows": {
         "selectAria": "Select {title}",
         "badgePane": "pane",
         "badgeGroup": "group",
+        "badgeStack": "stack",
+        "badgeHidden": "hidden",
+        "badgeProtected": "locked",
+        "settingsSelf": "Settings",
         "open": "Open",
         "openAria": "Open {title}",
         "close": "Close",
         "closeAria": "Close {title}",
         "closeTitle": "Close {title}",
         "closeGlyph": "×",
-        "expandGroupAria": "Expand group {title}",
-        "collapseGroupAria": "Collapse group {title}",
-        "openPipeSettingsAria": "Open settings for group {title}",
-        "openPipeSettingsTitle": "Open group settings: {title}"
+        "expandGroupAria": "Expand {title}",
+        "collapseGroupAria": "Collapse {title}",
+        "openPipeSettingsAria": "Open settings for {title}",
+        "openPipeSettingsTitle": "Settings: {title}"
       },
       "footer": {
-        "selectAllAria": "Select all tabs",
+        "selectAllAria": "Select all",
         "all": "All",
+        "showHidden": "Show hidden (_)",
+        "showHiddenAria": "Show _-prefixed hidden nodes and settings",
         "closeSelected": "Close selected",
         "closeOthers": "Close others",
         "closeAll": "Close all"
@@ -125,112 +131,122 @@
         "fields": "preferences"
       },
       "resetAll": "Reset all",
-      "resetAllAria": "Restore the default layout",
+      "resetAllAria": "Reset to the default layout",
       "tabsAriaLabel": "Settings sections",
       "widthHandle": {
-        "title": "Drag to resize the centered settings pipe · double-click resets to 720px",
-        "ariaLabel": "Resize settings pipe width"
+        "title": "Drag to resize the settings panel · Double-click to reset width",
+        "ariaLabel": "Resize settings panel"
       },
       "fields": {
-        "label": "Pipe name",
+        "label": "Group name",
         "labelPlaceholder": "niri",
         "color": "Group color",
-        "colorPlaceholder": "empty = theme accent",
+        "colorPlaceholder": "Leave blank to match theme",
         "flow": "Flow",
-        "resizeMode": "Resize mode",
+        "resizeMode": "Edge drag resize",
         "gap": "Gap",
-        "gapPlaceholder": "Default (var(--layout-gap) = {gap})",
-        "stripPosition": "Strip edge",
-        "maxLength": "Max length",
-        "maxLengthPlaceholder": "e.g. 100%, 100cqmin, 400px · empty = unlimited",
-        "defaultLength": "Default length",
-        "defaultLengthPlaceholder": "e.g. 50%, 100%, 320px, fit, fill · empty = default",
-        "defaultLengthInvalid": "Enter a valid CSS length, fit, or fill (or leave empty for the default)",
-        "minLength": "Min length",
-        "minLengthPlaceholder": "e.g. 120px, 160px, 20% · empty = no minimum",
-        "minLengthInvalid": "Enter a valid CSS length or leave empty for no minimum",
-        "inheritPlaceholder": "Inherit: {value}",
+        "gapPlaceholder": "Default ({gap})",
+        "stripPosition": "Tabs bar edge",
+        "maxLength": "Max size",
+        "maxLengthPlaceholder": "e.g. 100%, 400px · blank = no limit",
+        "defaultLength": "Default size",
+        "defaultLengthPlaceholder": "e.g. 50%, 320px, fit, fill · blank = default",
+        "defaultLengthInvalid": "Enter a CSS length, fit, or fill, or leave blank",
+        "minLength": "Min size",
+        "minLengthPlaceholder": "e.g. 120px, 20% · blank = no minimum",
+        "minLengthInvalid": "Enter a valid CSS length, or leave blank",
+        "inheritPlaceholder": "Inherited: {value}",
         "unlimited": "Unlimited",
-        "gapInvalid": "Enter a non-negative number or a valid CSS length (8px, 2cqmin, var(--layout-gap)…), or leave empty for the default",
-        "maxLengthInvalid": "Enter a valid CSS length (100%, 100cqmin, 400px…) or leave empty for no limit",
-        "note": "Groups inherit these settings from their parent. Set a value to override it. Minimum and maximum lengths also apply to manually resized panes.",
+        "gapInvalid": "Enter a number or CSS length (like 8px or 2cqmin), or leave blank",
+        "maxLengthInvalid": "Enter a CSS length (like 100% or 400px), or leave blank",
+        "note": "Child groups inherit these defaults unless overridden. Min and max limits also apply when resizing by hand.",
         "sections": {
-          "identity": "Root pipe only (not inherited)",
-          "identityNote": "Pipe name and color identify this group only; nested pipes keep their own label/color.",
-          "inherited": "Inherited traits (new child pipes inherit)",
-          "inheritedNonRoot": "Inherited traits (blank = inherit from parent)",
-          "global": "Global (not inherited)",
-          "globalNote": "Global layout properties apply to the whole document and are not inherited: resize mode controls every splitter; title double-click chooses what double-clicking a pane/pipe title does (Full niri, Web fill, or native Screen fullscreen); single global tabs bar replaces every nested group strip with one root tabs bar (nested tabs are managed from the settings tree)."
+          "identity": "This group",
+          "identityNote": "Only applies to this group; nested groups keep their own name and color.",
+          "inherited": "Defaults for child groups",
+          "inheritedNonRoot": "Group rules (blank inherits parent)",
+          "global": "Global",
+          "globalNote": "Applies to the whole workspace, not per group."
         },
         "titleDoubleClick": "Title double-click",
         "titleDoubleClickOptions": {
           "niri": "Full niri",
           "web": "Web fill",
-          "screen": "Screen (native fullscreen)"
+          "screen": "Fullscreen"
         },
-        "dragOutPopout": "Pop out (drag outside browser/layout)",
+        "dragOutPopout": "Pop-out mode",
         "dragOutPopoutOptions": {
           "none": "Disabled (host only)",
+          "auto": "Auto",
           "pip": "Picture-in-Picture",
-          "window": "Separate window",
+          "window": "New window",
           "tab": "New tab"
         },
-        "dragBackend": "Drag backend",
+        "dragBackend": "Drag engine",
         "dragBackendOptions": {
           "auto": "Auto",
           "pointer": "Pointer",
           "native": "Native DnD"
         },
-        "autoCloseEmpty": "Auto-close empty pop-out",
+        "autoCloseEmpty": "Close pop-out when empty",
         "autoCloseEmptyInherit": "Inherit",
-        "autoCloseEmptyInheritTitle": "Inherit from parent pipe",
-        "newPaneType": "New tab pane type",
-        "noteNonRoot": "Blank fields inherit the parent pipe's computed value (shown in the placeholder). Explicit values override the parent; clear the field to inherit again. Changes apply immediately and are undoable.",
+        "autoCloseEmptyInheritTitle": "Inherit from parent group",
+        "newPaneType": "New pane type",
+        "noteNonRoot": "Leave blank to inherit from the parent group. Clear a field to reset it.",
         "rootLink": "Root settings",
-        "singleTabsBar": "Single global tabs bar",
+        "singleTabsBar": "Tabs bar style",
         "singleTabsBarOptions": {
-          "perPipe": "Per-pipe strips",
-          "single": "One global tabs bar"
+          "perPipe": "One per group",
+          "single": "Single combined bar"
         },
-        "doubleClickInterval": "Double-click interval (ms)",
-        "longPressDuration": "Long-press duration (ms)",
-        "doubleClickIntervalInvalid": "Enter a double-click interval between 10 and 10000 ms",
-        "longPressDurationInvalid": "Enter a long-press duration between 10 and 10000 ms",
+        "doubleClickInterval": "Double-click speed (ms)",
+        "longPressDuration": "Long-press delay (ms)",
+        "doubleClickIntervalInvalid": "Enter a value between 10 and 10000 ms",
+        "longPressDurationInvalid": "Enter a value between 10 and 10000 ms",
         "detectors": {
           "doubleClickInterval": {
-            "label": "Double-click detector",
-            "hint": "Double-click repeatedly to sample the interval",
-            "ariaLabel": "Double-click tempo detector",
-            "title": "Double-click repeatedly; the average gap between each pair of clicks syncs into the number field",
-            "sample": "avg {avg} ms · {count} samples"
+            "label": "Test your double-click speed",
+            "hint": "Double-click a few times to fill the average",
+            "ariaLabel": "Double-click speed test",
+            "title": "Double-click a few times to measure your average gap",
+            "sample": "avg {avg} ms ({count} tries)"
           },
           "longPressDuration": {
-            "label": "Long-press detector",
-            "hint": "Press and hold; release to record the duration",
-            "ariaLabel": "Long-press duration detector",
-            "title": "Press and hold, then release; the detector changes only after release and syncs the average into the number field",
-            "sample": "avg {avg} ms · {count} samples"
+            "label": "Test your long-press timing",
+            "hint": "Press, hold, and release to measure",
+            "ariaLabel": "Long-press timing test",
+            "title": "Hold and release to fill your average press duration",
+            "sample": "avg {avg} ms ({count} tries)"
           }
         },
-        "rootLinkAria": "Jump to the root niri pipe settings panel",
+        "rootLinkAria": "Go to root settings",
         "inputPriority": "Input priority",
         "inputPriorityShortcuts": "Shortcuts",
         "inputPriorityGestures": "Gestures",
         "inputPriorityScopes": {
-          "layout": "niri-layout",
-          "host": "host system",
-          "pane": "pane app"
+          "layout": "Layout",
+          "host": "Browser / OS",
+          "pane": "Pane app"
         },
-        "inputPriorityNote": "Order from highest to lowest priority. Default niri-layout → pane app → host system: layout shortcuts and gestures win, e.g. Alt+ArrowLeft is handled by the layout. Host-first lets the browser keep Back/Forward and F5 refresh. Pane-first is exclusive input mode (iframe/game receives raw input); the runtime exclusive toggle is the Exclusive input action in Keys (default Ctrl+Shift+Enter, rebindable)."
+        "inputPriorityNote": "Highest to lowest priority. By default, layout shortcuts come first. Put Browser first to keep Back and Refresh; put Pane app first to pass all input straight to embedded apps or games (or toggle Exclusive input anytime with Ctrl+Shift+Enter).",
+        "resizeModeOptions": {
+          "push": "Push",
+          "split": "Split"
+        },
+        "flowOptions": {
+          "scroll": "Scroll",
+          "tabs": "Tabs"
+        },
+        "autoWith": "Auto ({value})"
       },
-      "rootLinkAria": "Jump to the root niri pipe settings panel",
-      "treeAriaLabel": "Pipe tabs and groups"
+      "rootLinkAria": "Go to root settings",
+      "treeAriaLabel": "Tabs and groups"
     },
     "drop": {
-      "hoist": "Hoist into {pipe}",
-      "newPipe": "New {orientation} pipe · {pipe}",
-      "reorder": "Reorder {position} in {pipe}",
-      "join": "Join {pipe} {position}",
+      "hoist": "Move into {pipe}",
+      "newPipe": "New {orientation} group in {pipe}",
+      "reorder": "Move {position} in {pipe}",
+      "join": "Add {position} in {pipe}",
       "orientations": {
         "vertical": "vertical",
         "horizontal": "horizontal"
@@ -239,18 +255,18 @@
         "before": "before",
         "after": "after"
       },
-      "detachPipe": "out of pipe",
-      "detachPane": "new group",
+      "detachPipe": "Move out of group",
+      "detachPane": "Split into new group",
       "intoPipe": "Drop into {pipe}",
       "popoutHint": "Release to pop out",
       "popout": "Pop out",
       "popoutKinds": {
         "pip": "Picture-in-Picture",
-        "window": "separate window",
+        "window": "new window",
         "tab": "new tab"
       },
       "native": {
-        "invalid": "Drop ignored: this drag data is not a valid layout branch."
+        "invalid": "Drop ignored: not a valid layout item."
       }
     },
     "pipeHueColors": {
@@ -266,17 +282,17 @@
   "shell": {
     "tag": "js",
     "runtime": {
-      "ariaLabel": "Shell runtime",
-      "browser": "browser · {browser}",
-      "browserDocument": "browser · this document",
+      "ariaLabel": "Runtime",
+      "browser": "Browser · {browser}",
+      "browserDocument": "Browser · this page",
       "browsers": {
         "firefox": "Firefox",
         "edge": "Edge",
         "chrome": "Chrome",
         "safari": "Safari"
       },
-      "nodejs": "nodejs · host bridge",
-      "bun": "bun · host bridge"
+      "nodejs": "Node.js (bridge)",
+      "bun": "Bun (bridge)"
     },
     "toolbar": {
       "run": "▶ Run",
@@ -284,12 +300,12 @@
       "cancel": "Cancel"
     },
     "status": {
-      "running": "running…",
-      "browserRuntime": "browser runtime",
-      "bridgeRuntime": "bridge runtime",
-      "bridgeUnavailable": "bridge unavailable",
+      "running": "Running…",
+      "browserRuntime": "Browser",
+      "bridgeRuntime": "Host bridge",
+      "bridgeUnavailable": "Bridge offline",
       "finished": "{runtime} · {elapsed} ms",
-      "inspecting": "Inspecting properties…"
+      "inspecting": "Loading properties…"
     },
     "output": {
       "ariaLabel": "Shell output",
@@ -297,132 +313,132 @@
       "empty": "(no output)"
     },
     "editor": {
-      "ariaLabel": "JavaScript source",
+      "ariaLabel": "JavaScript code",
       "placeholder": "return 1 + 1; // Ctrl/Cmd+Enter to run"
     },
     "foot": {
-      "warning": "unsandboxed demo eval — do not run untrusted code"
+      "warning": "Demo eval is not sandboxed — only run code you trust"
     },
     "errors": {
-      "noHost": "This shell mount has no host actions attached.",
-      "addPaneFailed": "failed to add pane ({kind})",
-      "addPipeFailed": "failed to add pipe ({kind})",
-      "noDoc": "Shell host does not expose a document snapshot for this API.",
-      "noDispatch": "Shell host does not support dispatching layout commands.",
-      "rootPipe": "Cannot {action} the root pipe."
+      "noHost": "No host actions are connected to this shell.",
+      "addPaneFailed": "Couldn't add pane ({kind})",
+      "addPipeFailed": "Couldn't add group ({kind})",
+      "noDoc": "Host didn't provide a layout document for this API.",
+      "noDispatch": "Host doesn't support layout commands.",
+      "rootPipe": "Can't run {action} on the root group."
     },
     "bridge": {
-      "missing": "No {runtime} bridge in this document.",
-      "injectHint": "Inject window.__niriShellBridge with a run handler from your host (Node/Bun worker, native shell, or dev server) to execute this runtime."
+      "missing": "No {runtime} bridge is connected on this page.",
+      "injectHint": "Attach window.__niriShellBridge with a run handler from your host to use this runtime."
     }
   },
   "completions": {
     "niri": {
       "kinds": {
         "detail": "readonly string[]",
-        "info": "Available pane kinds in this host."
+        "info": "Available pane types."
       },
       "addPane": {
         "detail": "(kind?, options?) ⇒ paneId",
-        "info": "Insert a pane next to the active one. Options: id, title, size, pipeId."
+        "info": "Add a pane next to the active one (id, title, size, pipeId)."
       },
       "addPipe": {
         "detail": "(kind?, options?) ⇒ paneId",
-        "info": "Create a new column/pipe with a pane. Options: id, title, size."
+        "info": "Create a new group with a pane (id, title, size)."
       },
       "runAction": {
         "detail": "(actionId) ⇒ boolean",
-        "info": "Run a registered host action by id."
+        "info": "Run a registered host action by ID."
       },
       "close_all": {
         "detail": "() ⇒ void",
-        "info": "Close all panes in the active layer root."
+        "info": "Close every pane in the active layer."
       },
       "closeAll": {
         "detail": "() ⇒ void",
-        "info": "Alias of close_all()."
+        "info": "Alias for close_all()."
       },
       "pane": {
         "detail": "namespace",
-        "info": "Pane search/activate/add/close primitives (niri.pane.search / activate / ...)."
+        "info": "Find, focus, add, or close panes (niri.pane.search / activate / ...)."
       },
       "pipe": {
         "detail": "namespace",
-        "info": "Pipe (group) search/activate/set/add/close/ungroup primitives."
+        "info": "Find, focus, configure, add, close, or ungroup pipes."
       },
       "layer": {
         "detail": "namespace",
-        "info": "Layer list/get/activate primitives."
+        "info": "List, inspect, or switch layers."
       },
       "action": {
         "detail": "namespace",
-        "info": "Host action list()/run(id) primitives."
+        "info": "List or run host actions."
       },
       "help": {
         "detail": "() ⇒ string",
-        "info": "Print the shell API primitive reference and available kinds/actions."
+        "info": "Print the niri API quick reference."
       }
     },
     "console": {
       "log": {
         "detail": "(...data) ⇒ void",
-        "info": "Captured by the shell and appended to the output."
+        "info": "Print to the shell output."
       },
       "info": {
         "detail": "(...data) ⇒ void",
-        "info": "Captured by the shell and appended to the output."
+        "info": "Print info to the shell output."
       },
       "warn": {
         "detail": "(...data) ⇒ void",
-        "info": "Captured by the shell and appended to the output."
+        "info": "Print a warning to the shell output."
       },
       "error": {
         "detail": "(...data) ⇒ void",
-        "info": "Captured by the shell and appended to the output."
+        "info": "Print an error to the shell output."
       },
       "debug": {
         "detail": "(...data) ⇒ void",
-        "info": "Captured by the shell and appended to the output."
+        "info": "Print debug output."
       },
       "table": {
         "detail": "(...data) ⇒ void",
-        "info": "Captured by the shell and appended to the output."
+        "info": "Print a table to the shell output."
       }
     },
     "globals": {
       "niri": {
-        "detail": "host API",
-        "info": "Injected layout host API (niri.pane.add / pipe.add / action.run / pipe.closeChildren)."
+        "detail": "layout API",
+        "info": "Control the layout from JS (niri.pane.add / pipe.add / action.run / pipe.closeChildren)."
       },
       "console": {
-        "detail": "captured console",
-        "info": "Console output is collected by the shell."
+        "detail": "console",
+        "info": "Console output is shown below."
       },
       "print": {
         "detail": "(...data) ⇒ void",
-        "info": "Alias of console.log."
+        "info": "Shorthand for console.log."
       }
     },
     "options": {
       "id": {
         "detail": "string",
-        "info": "Optional explicit node id."
+        "info": "Optional custom node ID."
       },
       "title": {
         "detail": "string",
-        "info": "Pane title shown in the header and strip."
+        "info": "Pane title shown in the header and tabs bar."
       },
       "size": {
         "detail": "\"fit\" | \"fill\" | number",
-        "info": "Length along the parent pipe flow axis."
+        "info": "Size along the group's flow direction."
       },
       "pipeId": {
         "detail": "string",
-        "info": "Target pipe id (addPane only)."
+        "info": "Target group ID (addPane only)."
       }
     },
     "detail": {
-      "paneKind": "pane kind",
+      "paneKind": "pane type",
       "hostAction": "host action"
     },
     "values": {
@@ -433,66 +449,66 @@
   },
   "demo": {
     "app": {
-      "title": "niri-layout — code graph workbench",
-      "popoutTitle": "niri-layout — pop-out window",
+      "title": "niri-layout — workbench demo",
+      "popoutTitle": "niri-layout — pop-out",
       "popoutRootAria": "Pop-out window",
-      "toolbarAria": "Layout actions",
-      "layoutAria": "Scrolling pane layout",
-      "statusAria": "Layout status",
+      "toolbarAria": "Toolbar",
+      "layoutAria": "Layout workspace",
+      "statusAria": "Status bar",
       "helpButton": {
         "label": "?",
-        "title": "Keyboard help (F1)",
-        "ariaLabel": "Keyboard help (F1)"
+        "title": "Shortcuts & help (F1)",
+        "ariaLabel": "Open help (F1)"
       },
       "chip": {
-        "dismissAria": "Dismiss message"
+        "dismissAria": "Dismiss"
       },
       "emptyHint": {
-        "title": "No panes",
-        "body": "Click anywhere to create a new tab, or press {shortcut}.",
-        "bodyNoShortcut": "Click anywhere to create a new tab."
+        "title": "No panes yet",
+        "body": "Click anywhere to add a pane, or press {shortcut}.",
+        "bodyNoShortcut": "Click anywhere to add a pane."
       },
       "githubLink": {
-        "title": "GitHub repository",
+        "title": "View on GitHub",
         "ariaLabel": "GitHub repository"
       }
     },
     "themes": {
-      "day": "Day ink",
-      "night": "Night OLED",
+      "day": "Day",
+      "night": "Dark",
       "warm": "Warm",
       "auto": "Auto",
-      "autoNight": "Auto · Night",
-      "autoDay": "Auto · Day",
+      "autoNight": "Auto (Dark)",
+      "autoDay": "Auto (Day)",
       "button": "Theme: {label}",
-      "buttonTitle": "Cycle theme: Auto (day/night by prefers-color-scheme) → Day ink → Night OLED → Warm eye-care"
+      "buttonTitle": "Switch theme: Auto (system) → Day → Dark → Warm"
     },
     "density": {
       "compact": "Compact",
-      "default": "Default",
+      "default": "Standard",
       "touch": "Touch",
       "auto": "Auto",
-      "autoTouch": "Auto · Touch",
-      "autoDefault": "Auto · Default",
+      "autoTouch": "Auto (Touch)",
+      "autoDefault": "Auto (Standard)",
       "button": "Density: {label}",
-      "buttonTitle": "Cycle density (typography + spacing + control size): Auto → Compact → Default → Touch"
+      "buttonTitle": "Switch spacing and control size: Auto → Compact → Standard → Touch"
     },
     "dragPreview": {
-      "title": "title",
-      "element": "whole DOM",
-      "button": "Drag: {label}",
-      "buttonTitle": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone (G)"
+      "title": "Title only",
+      "element": "Full pane",
+      "button": "Preview: {label}",
+      "buttonTitle": "Switch drag preview: compact title chip ↔ full pane preview (G)"
     },
     "dragBackend": {
       "auto": "Auto",
       "autoWith": "Auto ({mode})",
       "button": "Drag: {mode}",
-      "buttonTitle": "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (global document property, stored in layout JSON and undoable). Auto resolves by environment: Chromium mobile → Pointer Events (Chromium issue 363930156), other environments → native DnD.",
-      "buttonAria": "Drag backend: {mode}. Click to cycle.",
-      "chromiumMobileIssue": "Chromium mobile: native DnD is affected by Chromium issue 363930156, so this environment defaults to Pointer Events ({issueUrl}). Report a new bug: {reportUrl}",
+      "buttonTitle": "Switch drag engine: Auto → Pointer → Native DnD. Auto uses Pointer on mobile Chromium to work around Chromium issue 363930156.",
+      "buttonAria": "Drag engine: {mode}. Click to switch.",
+      "chromiumMobileIssue": "Mobile Chromium has a known native DnD bug ({issueUrl}), so Auto defaults to Pointer here. Report a bug: {reportUrl}",
       "pointer": "Pointer",
       "native": "Native DnD",
-      "notification": "Drag backend: {mode}"
+      "notification": "Drag engine: {mode}"
     },
     "groups": {
       "newGroup": "New group",
@@ -509,14 +525,14 @@
       "closeAria": "Close {title}"
     },
     "dialogs": {
-      "pipeName": "Pipe name"
+      "pipeName": "Group name"
     },
     "toolbar": {
       "size": {
-        "caption": "size",
-        "title": "set-node-size for the active pane",
+        "caption": "Size",
+        "title": "Set the active pane's width or height",
         "ariaLabel": "Active pane size",
-        "auto": "auto"
+        "auto": "Auto"
       },
       "popOutLabel": "Pop out",
       "categories": {
@@ -530,27 +546,27 @@
       "actions": {
         "add-pane": {
           "label": "Pane +",
-          "hint": "Insert a pane next to the active one",
+          "hint": "Add a pane next to the active one",
           "category": "Layout"
         },
         "add-pipe": {
-          "label": "Pipe +",
-          "hint": "Insert a new scrolling pipe with a pane",
+          "label": "Group +",
+          "hint": "Create a new group with a pane",
           "category": "Layout"
         },
         "close-pane": {
           "label": "Pane −",
-          "hint": "Remove the active pane",
+          "hint": "Close the active pane",
           "category": "Layout"
         },
         "close-pipe": {
-          "label": "Pipe −",
-          "hint": "Remove the pipe holding the active pane",
+          "label": "Group −",
+          "hint": "Close the active group",
           "category": "Layout"
         },
         "undo": {
           "label": "↶",
-          "hint": "Undo the last structural edit (Alt+Z)",
+          "hint": "Undo last change (Alt+Z)",
           "category": "History"
         },
         "redo": {
@@ -559,23 +575,23 @@
           "category": "History"
         },
         "history-pane": {
-          "label": "Jump to history",
-          "hint": "Open the operation history in root settings",
+          "label": "History",
+          "hint": "Open operation history",
           "category": "Panes"
         },
         "shell-pane": {
-          "label": "New tab",
-          "hint": "Insert a new tab (JS shell pane)",
+          "label": "New shell",
+          "hint": "Open a new JS shell pane",
           "category": "Panes"
         },
         "reset": {
           "label": "Reset",
-          "hint": "Reset to the seed workbench",
+          "hint": "Reset to the default layout",
           "category": "Layout"
         },
         "pipe-flow": {
           "label": "Flow: scroll",
-          "hint": "Toggle the active pipe between scroll and tabs (set-pipe-flow)",
+          "hint": "Switch between scrolling panes and single-tab view",
           "category": "Layout",
           "flow": {
             "scroll": "Flow: scroll",
@@ -584,143 +600,147 @@
         },
         "group-meta": {
           "label": "Group: —",
-          "hint": "Randomly switch the active pipe label + color (set-pipe-meta + OKLCH hue)",
+          "hint": "Pick a new label and color for this group",
           "category": "Layout"
         },
         "copy": {
           "label": "Copy JSON",
-          "hint": "Copy layout JSON (including UI preferences and window layers) to the clipboard",
+          "hint": "Copy layout and settings as JSON",
           "category": "Layout"
         },
         "import": {
-          "label": "Load JSON",
-          "hint": "Paste and load a layout JSON document",
+          "label": "Import JSON",
+          "hint": "Load a layout from JSON",
           "category": "Layout"
         },
         "overlay": {
           "label": "Overlay",
-          "hint": "Show/hide the overlay layer (Alt+L)",
+          "hint": "Show or hide the overlay layer (Alt+L)",
           "category": "View"
         },
         "layers": {
           "label": "Layers",
-          "hint": "Show the layer z stack (Alt+Shift+L)",
+          "hint": "Open or close the layers panel (Alt+Shift+L)",
           "category": "View"
         },
         "popout": {
           "label": "Pop out",
-          "hint": "Open the active root branch as a pop-out using the current mode ({mode})",
+          "hint": "Pop out the active pane ({mode})",
           "category": "Pop out",
           "modes": {
+            "auto": {
+              "label": "Pop out ({target})",
+              "hint": "Pop out automatically ({target}; desktop prefers Picture-in-Picture, mobile prefers a new tab)"
+            },
             "pip": {
               "label": "PiP window",
-              "hint": "Open the active root branch as a pop-out using current mode: Picture-in-Picture"
+              "hint": "Open the active pane in a Picture-in-Picture window"
             },
             "window": {
-              "label": "Separate window",
-              "hint": "Open the active root branch in a separate window using current mode: New window (BroadcastChannel bridge)"
+              "label": "New window",
+              "hint": "Open the active pane in a new browser window"
             },
             "tab": {
               "label": "New tab",
-              "hint": "Open the active root branch in a browser tab using current mode: New tab (BroadcastChannel bridge)"
+              "hint": "Open the active pane in a new browser tab"
             },
             "none": {
               "label": "Pop-out (disabled)",
-              "hint": "Current Pop out (drag outside browser/layout) mode is disabled; change it in root settings preferences"
+              "hint": "Pop-out is disabled; change it in settings preferences"
             }
           }
         },
         "theme": {
           "label": "Theme: Auto",
-          "hint": "Cycle theme: Auto → Day ink → Night OLED → Warm eye-care",
+          "hint": "Switch theme: Auto → Day → Dark → Warm",
           "category": "View"
         },
         "density": {
           "label": "Density: Auto",
-          "hint": "Cycle density: Auto → Compact → Default → Touch",
+          "hint": "Switch density: Auto → Compact → Standard → Touch",
           "category": "View"
         },
         "drag-preview": {
-          "label": "Drag: title",
-          "hint": "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone",
+          "label": "Preview: Title only",
+          "hint": "Switch drag preview: title chip ↔ full pane",
           "category": "View"
         },
         "drag-backend": {
           "label": "Drag: Auto",
-          "hint": "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (global document property, stored in layout JSON and undoable). Auto resolves by environment: Chromium mobile → pointer, other environments → native DnD.",
+          "hint": "Switch drag engine: Auto → Pointer → Native DnD",
           "category": "View"
         },
         "shortcuts": {
           "label": "Keys",
-          "hint": "Open the keyboard shortcut settings (Alt+/)",
+          "hint": "View and edit shortcuts (Alt+/)",
           "category": "Help"
         },
         "help": {
           "label": "Help",
-          "hint": "Show keyboard, pointer and model help (F1)",
+          "hint": "Show shortcuts and gesture guide (F1)",
           "category": "Help"
         },
         "strip-cycle": {
-          "label": "Strip",
-          "hint": "Cycle the active pipe strip edge: bottom → top → left → right",
+          "label": "Tabs bar",
+          "hint": "Move the tabs bar: bottom → top → left → right",
           "category": "Layout"
         },
         "layer-prev": {
-          "label": "Layer −",
-          "hint": "Focus the layer below (niri workspace up)",
+          "label": "Layer down",
+          "hint": "Switch to the layer below",
           "category": "View"
         },
         "layer-next": {
-          "label": "Layer +",
-          "hint": "Focus the layer above (niri workspace down)",
+          "label": "Layer up",
+          "hint": "Switch to the layer above",
           "category": "View"
         },
         "shell-editor": {
           "label": "Editor: CodeMirror",
-          "hint": "Toggle shell editor for new JS shells: CodeMirror 6 when available ↔ plain native textarea fallback",
+          "hint": "Switch editor for new shells: CodeMirror ↔ plain text",
           "category": "View"
         },
         "input-exclusive": {
           "label": "Exclusive input",
-          "hint": "Toggle runtime exclusive input for the active pane",
+          "hint": "Pause layout shortcuts and send all input directly to the active pane",
           "category": "Panes"
         },
         "print-preview": {
           "label": "Print preview",
-          "hint": "Toggle read-only document projection for preview and printing (runtime only)",
+          "hint": "Switch to a read-only layout ready for printing",
           "exitLabel": "Exit preview",
-          "exitHint": "Return to the interactive layout",
+          "exitHint": "Return to interactive mode",
           "ariaLabel": "Toggle print preview",
           "category": "View"
         },
         "toggle-floating": {
-          "label": "Float / unfloat",
-          "hint": "Float the active pane/pipe into a window layer, or dock the active window layer back into the layout (Alt+V)",
+          "label": "Float / dock",
+          "hint": "Float the active pane as a window, or dock it back into the layout (Alt+V)",
           "category": "Layout"
         }
       },
       "scenario": {
-        "caption": "scenario",
-        "title": "Demo scenario",
+        "caption": "Scenario",
+        "title": "Switch demo scenario",
         "ariaLabel": "Demo scenario"
       },
       "language": {
-        "caption": "lang",
+        "caption": "Lang",
         "title": "Interface language",
         "ariaLabel": "Interface language"
       },
       "addPanes": {
-        "title": "Add panes of one kind to the current pipe in one undo step",
-        "kindAria": "Pane kind to add",
-        "countAria": "Number of panes to add",
-        "buttonAria": "Add panes to the current pipe",
-        "buttonTitle": "Add the selected count of panes"
+        "title": "Add multiple panes at once",
+        "kindAria": "Pane type",
+        "countAria": "Count",
+        "buttonAria": "Add panes to current group",
+        "buttonTitle": "Add panes"
       }
     },
     "hostSettingsActions": {
       "layers": {
         "label": "Layers",
-        "title": "Show/hide the layers panel (Alt+Shift+L)"
+        "title": "Show or hide the layers panel (Alt+Shift+L)"
       }
     },
     "layers": {
@@ -729,74 +749,120 @@
       "listAria": "Layers (top to bottom)",
       "close": "Close layers panel",
       "rename": "Rename layer",
-      "propertiesAria": "Selected layer properties",
+      "propertiesAria": "Layer properties",
       "selectedNone": "No layer selected",
       "opacity": "Opacity",
       "opacityAria": "Opacity for {name}",
       "opacityRangeAria": "Layer opacity",
-      "opacityReset": "Reset opacity to 100%",
-      "detachedOpacityHint": "Detached layers keep this value, but the pop-out surface ignores it.",
+      "opacityReset": "Reset to 100%",
+      "detachedOpacityHint": "Saved with the layer, though pop-out windows stay opaque.",
       "count": "{count} layers",
-      "countAria": "{count} layers in document",
+      "countAria": "{count} layers total",
       "new": "New",
       "duplicate": "Duplicate",
       "delete": "Delete",
+      "group": "Group",
+      "ungroup": "Ungroup",
+      "groupTitle": "Group linked or selected layers into a layer group",
+      "ungroupTitle": "Ungroup the selected layer group",
       "fit": "Fit",
-      "fitTitle": "Center all visible layers in the viewport",
+      "fitTitle": "Center all visible layers in view",
       "footerAria": "Layer actions",
-      "hints": "↑↓ select · Enter activate · F2 rename · Del delete · Alt+↑↓ reorder",
+      "hints": "↑↓ select · Enter focus · F2 rename · Del delete · Alt+↑↓ reorder",
       "hintClose": "Alt+Shift+L / Esc close",
       "empty": "No layers",
-      "renameInputAria": "Layer name for {name}",
+      "renameInputAria": "Rename {name}",
       "actions": {
-        "visibility": "Toggle visibility of layer {name}",
+        "visibility": "Show or hide {name}",
         "show": "Show layer",
         "hide": "Hide layer",
-        "lock": "Lock layer {name} (pointer-through)",
-        "unlock": "Unlock layer {name}",
-        "select": "Select layer {name}",
-        "drag": "Drag to reorder layer {name}"
+        "lock": "Lock {name} (click-through)",
+        "unlock": "Unlock {name}",
+        "pin": "Pin {name} to viewport (ignore canvas pan)",
+        "unpin": "Unpin {name} (follow canvas pan)",
+        "pinDisabled": "Popped-out layers can't be pinned here",
+        "linkMove": "Link {name} for Alt+Middle move",
+        "unlinkMove": "Unlink {name} from Alt+Middle move",
+        "linkMoveDisabled": "This layer cannot be moved in-place",
+        "select": "Select {name}",
+        "drag": "Drag to reorder {name}",
+        "expandGroup": "Expand group {name}",
+        "collapseGroup": "Collapse group {name}",
+        "childVisibility": "Show or hide item {name}",
+        "childLock": "Lock item {name} (click-through)",
+        "childUnlock": "Unlock item {name}",
+        "childPin": "Pin item {name} (ignore scroll/pan)",
+        "childUnpin": "Unpin item {name} (follow scroll/pan)",
+        "childRename": "Double-click to rename {name}"
       },
       "state": {
         "active": "active",
         "hidden": "hidden",
-        "through": "through",
-        "detached": "detached · {kind}",
-        "popoutFallback": "pop-out window",
+        "through": "locked",
+        "pinned": "pinned",
+        "detached": "pop-out · {kind}",
+        "popoutFallback": "pop-out",
         "window": "window",
         "minimized": "min",
-        "maximized": "max"
+        "maximized": "max",
+        "group": "group",
+        "groupCount": "{count} items",
+        "system": "system"
+      },
+      "meta": {
+        "showHidden": "Show hidden (_)",
+        "showHiddenTitle": "Show _-prefixed system layers and stack items",
+        "syncHidden": "Sync _ state",
+        "syncHiddenTitle": "Include _-prefixed hidden objects in undo/redo and JSON export",
+        "layersName": "Layers",
+        "settingsName": "Settings",
+        "toolbarName": "Toolbar",
+        "statusName": "Status bar"
+      },
+      "linkedBar": {
+        "count": "{count} linked · Alt+Middle moves",
+        "clear": "Clear",
+        "clearAria": "Clear linked move layers"
       },
       "errors": {
-        "cannotHideLast": "Cannot hide the last interactive layer",
-        "cannotLockLast": "Cannot lock the last interactive layer",
-        "cannotDeleteLast": "Cannot delete the last interactive layer",
-        "deleteDetachedBlocked": "Close the pop-out surface before deleting this layer",
-        "lockDetached": "Detached layers do not receive main-layout input"
+        "cannotHideLast": "Keep at least one interactive layer visible",
+        "cannotLockLast": "Keep at least one layer unlocked",
+        "cannotDeleteLast": "Can't delete the last interactive layer",
+        "deleteDetachedBlocked": "Close the pop-out window before deleting this layer",
+        "lockDetached": "Popped-out layers can't be locked here"
       },
       "live": {
-        "selected": "Selected layer {name}",
-        "selectedInactive": "Selected layer {name} (not interactive)",
-        "activated": "Activated layer {name}",
-        "shown": "Layer {name} shown",
-        "hidden": "Layer {name} hidden",
-        "locked": "Layer {name} locked (pointer-through)",
-        "unlocked": "Layer {name} unlocked",
-        "opacity": "Layer {name} opacity {percent}%",
-        "renamed": "Layer renamed to {name}",
+        "selected": "Selected {name}",
+        "selectedInactive": "Selected {name} (not interactive)",
+        "activated": "Switched to {name}",
+        "shown": "Shown {name}",
+        "hidden": "Hidden {name}",
+        "locked": "Locked {name} (click-through)",
+        "unlocked": "Unlocked {name}",
+        "pinned": "Pinned {name} to viewport",
+        "unpinned": "Unpinned {name} to follow canvas",
+        "linkedMove": "Linked {name} for move",
+        "unlinkedMove": "Unlinked {name} from move",
+        "clearedLinkedMove": "Cleared move-linked layers",
+        "opacity": "{name} opacity set to {percent}%",
+        "renamed": "Renamed layer to {name}",
         "renameCleared": "Layer name cleared",
-        "moved": "Layer {name} moved",
-        "created": "Layer {name} created",
+        "moved": "Moved {name}",
+        "created": "Created layer {name}",
         "duplicated": "Duplicated layer {name}",
-        "deleted": "Layer {name} deleted"
+        "deleted": "Deleted layer {name}",
+        "grouped": "Grouped into {name}",
+        "ungrouped": "Ungrouped {name}",
+        "groupExpanded": "Expanded group {name}",
+        "groupCollapsed": "Collapsed group {name}"
       },
-      "dragHint": "Drag to move the layers panel",
-      "resizeHint": "Drag to resize the layers panel"
+      "dragHint": "Drag to move panel",
+      "resizeHint": "Drag to resize panel"
     },
     "status": {
       "labels": {
         "panes": "panes",
-        "pipes": "pipes",
+        "pipes": "groups",
         "layers": "layers",
         "cmd": "cmd"
       },
@@ -807,35 +873,35 @@
       "geometry": "{viewport} · pipes {pipes} · scroll {scroll}/{maxScroll} · surface {surface}",
       "fps": "{fps} fps · p50 {p50}ms · p95 {p95}ms",
       "boot": {
-        "seed": "boot · seed workbench",
-        "restore": "restore · localStorage",
-        "reattached": "restore · reattached {count} layer(s)"
+        "seed": "default layout",
+        "restore": "restored session",
+        "reattached": "restored session ({count} pop-out reattached)"
       }
     },
     "notifications": {
-      "closePipeRoot": "The active pane sits directly in the layer root.",
-      "selectPaneInPipe": "Select a pane inside a pipe first.",
+      "closePipeRoot": "This pane is already in the top-level group.",
+      "selectPaneInPipe": "Select a pane inside a group first.",
       "selectPane": "Select a pane first.",
-      "reset": "Workbench restored.",
-      "jsonCopied": "Layout JSON copied to the clipboard.",
-      "clipboardBlocked": "Clipboard blocked — JSON placed in the import box.",
+      "reset": "Reset to the default layout.",
+      "jsonCopied": "Layout JSON copied.",
+      "clipboardBlocked": "Clipboard access blocked — JSON is ready in the import box.",
       "nothingToImport": "Nothing to import.",
-      "invalidLayout": "Cannot load this layout. Check the JSON, layers and nodes. Your workspace is unchanged.",
+      "invalidLayout": "Couldn't read that JSON. Check the syntax and the layers/nodes fields. Your layout wasn't changed.",
       "imported": "Layout imported.",
-      "importedWithIssues": "Imported with {count} repaired issue(s): {first}",
-      "noOverlay": "This document has no overlay layer.",
-      "layerDetached": "Layer {layer} is detached in the {kind} surface.",
-      "popoutDidNotOpen": "Pop-out window ({kind}) did not open (blocked or unavailable).",
-      "popoutFailed": "Pop-out window ({kind}) failed: {message}",
-      "restoredWithIssues": "Restored with {count} repaired issue(s): {first}",
-      "scenarioRestored": "Scenario restored: {scenario}.",
-      "scenarioLoaded": "Scenario loaded: {scenario}.",
-      "noOtherLayer": "No other layer in that direction.",
-      "shellEditor": "New shell editor: {mode}",
-      "printPreviewOn": "Print preview on — read-only document view. Exit from the sticky toolbar.",
-      "printPreviewOff": "Print preview off — interactive layout restored.",
+      "importedWithIssues": "Imported with {count} auto-fixed issue(s): {first}",
+      "noOverlay": "This layout has no overlay layer.",
+      "layerDetached": "Opened layer {layer} in {kind}.",
+      "popoutDidNotOpen": "Couldn't open {kind} (blocked by the browser or unsupported).",
+      "popoutFailed": "Failed to open {kind}: {message}",
+      "restoredWithIssues": "Session restored with {count} auto-fixed issue(s): {first}",
+      "scenarioRestored": "Restored scenario: {scenario}.",
+      "scenarioLoaded": "Loaded scenario: {scenario}.",
+      "noOtherLayer": "No more layers in that direction.",
+      "shellEditor": "New shells will use: {mode}",
+      "printPreviewOn": "Print preview on — click Exit preview to go back.",
+      "printPreviewOff": "Print preview off.",
       "windowActionFailed": "Window action failed.",
-      "windowDockFailed": "Could not dock this window back into the layout."
+      "windowDockFailed": "Couldn't dock this window back into the layout."
     },
     "historyPane": {
       "tag": "history",
@@ -843,38 +909,38 @@
       "redo": "↷ Redo",
       "count": "{past} undo · {future} redo",
       "last": "last: {label}",
-      "noEdits": "no layout edits yet",
-      "empty": "Make a layout edit (add/move/resize) to populate the operation list.",
-      "rowTitle": "Undo back to before this operation"
+      "noEdits": "No edits yet",
+      "empty": "Add, move, or resize a pane to see history here.",
+      "rowTitle": "Undo back to before this step"
     },
     "shortcuts": {
       "title": "Keyboard shortcuts",
       "closeAria": "Close shortcuts",
       "search": {
-        "placeholder": "Filter commands by name, category or key…",
-        "ariaLabel": "Filter shortcuts"
+        "placeholder": "Search actions or keys…",
+        "ariaLabel": "Search shortcuts"
       },
       "reset": "Reset all",
       "modifier": {
         "category": "Gesture",
-        "label": "Mod+ modifier",
-        "hint": "Standalone modifier for Mod+ pointer gestures (default Alt). Saved in this browser and exported with shortcuts; kept out of LayoutDoc.",
-        "ariaLabel": "Mod+ pointer gesture modifier",
+        "label": "Mod+ key",
+        "hint": "Hold this key while scrolling or dragging panes (default Alt). Saved locally and included in JSON exports.",
+        "ariaLabel": "Mod+ gesture key",
         "options": {
           "alt": "Alt / Option",
           "control": "Control / Ctrl",
           "meta": "Meta / Cmd"
         }
       },
-      "note": "Find an action, click its shortcut, then press the new keys. Changes are saved in this browser and included in JSON export. To use layout shortcuts, click outside the editor or input field.",
-      "empty": "No shortcuts match this filter.",
+      "note": "Click any shortcut, then press a new key combo. Changes save locally and travel with JSON exports. Click outside text fields to use layout shortcuts.",
+      "empty": "No matching shortcuts.",
       "key": {
-        "title": "Click, then press a key combination (Esc cancels)",
-        "recording": "Press keys… (Esc cancels)",
+        "title": "Click, then press a key combo (Esc to cancel)",
+        "recording": "Press keys… (Esc to cancel)",
         "unassigned": "Unassigned"
       },
-      "conflict": "conflict: {names}",
-      "clearTitle": "Clear this binding",
+      "conflict": "Conflicts with: {names}",
+      "clearTitle": "Clear shortcut",
       "titles": {
         "undo": "Undo",
         "redo": "Redo"
@@ -884,175 +950,175 @@
       },
       "editor": {
         "cm-run": {
-          "title": "Run CodeMirror code",
-          "hint": "Run the JS shell code from the CodeMirror editor"
+          "title": "Run code",
+          "hint": "Run code in the active JS shell"
         },
         "cm-delete-line": {
-          "title": "Delete current line",
-          "hint": "Delete the cursor's line including its newline in CodeMirror"
+          "title": "Delete line",
+          "hint": "Delete the current line in the editor"
         },
         "cm-complete": {
-          "title": "Show completions",
-          "hint": "Open the CodeMirror autocomplete list at the cursor"
+          "title": "Autocomplete",
+          "hint": "Show completions at the cursor"
         }
       }
     },
     "importSheet": {
       "title": "Import layout JSON",
       "closeAria": "Close import",
-      "note": "Load replaces your workspace and clears undo history. Export a copy first. The export includes the layout document (with its UI preferences and window layers), all keyboard shortcuts, and the Mod+ modifier; loading replaces them along with the workspace.",
-      "apply": "Load",
+      "note": "Importing replaces your current workspace and clears undo history — export a backup first. Exports include the layout, preferences, window layers, shortcuts, and Mod+ key.",
+      "apply": "Import",
       "fill": "Export & Copy",
-      "copied": "Exported JSON copied.",
-      "copyBlocked": "Clipboard blocked; JSON is in the textarea."
+      "copied": "Copied exported JSON.",
+      "copyBlocked": "Clipboard blocked — JSON is in the text box below."
     },
     "help": {
-      "title": "Arrange your workspace",
+      "title": "Quick guide",
       "closeAria": "Close help",
       "sections": {
         "keyboard": {
           "title": "Keyboard",
-          "focus": "Alt+Arrow focuses the nearest pane in that direction.",
-          "move": "Alt+Shift+Arrow moves the active pane instead.",
-          "movePipe": "Alt+Ctrl+←/→ moves the whole group.",
-          "resize": "Alt+- shrinks the pane. Alt+= grows it.",
-          "escape": "Esc cancels a drag or resize, or closes the panel.",
-          "toggles": "Alt+/ opens the full shortcut list for viewing or editing.",
-          "addClose": "Alt+T adds a pane. Alt+Q closes the active pane.",
+          "focus": "Alt+Arrow moves focus to the nearest pane.",
+          "move": "Alt+Shift+Arrow moves the active pane.",
+          "movePipe": "Alt+Ctrl+←/→ moves the entire group.",
+          "resize": "Alt+- shrinks a pane; Alt+= widens it.",
+          "escape": "Esc cancels a drag or resize, or closes panels.",
+          "toggles": "Alt+/ opens the shortcuts list.",
+          "addClose": "Alt+T adds a pane; Alt+Q closes the active one.",
           "panes": "Ctrl+Shift+Enter toggles exclusive input for the active pane.",
-          "undo": "Alt+Z undoes the last change. Alt+Shift+Z redoes it.",
-          "editor": "In the JS shell, press Ctrl+Enter (⌘+Enter on Mac) to run the example."
+          "undo": "Alt+Z undoes; Alt+Shift+Z redoes.",
+          "editor": "In a JS shell, press Ctrl+Enter (⌘+Enter on Mac) to run."
         },
         "pointer": {
-          "title": "Drag, group and resize",
-          "dragPane": "Drag a pane title to the insertion line to reorder, or onto the diamond to group panes.",
-          "clickChip": "Click a tab on the group strip to focus its pane. Middle-click to close it.",
-          "settingsTab": "Click the group name to open settings. Choose Preferences to rename the group or change its color.",
-          "wheel": "Scroll over the group name to switch tabs. Drag the name to move the group.",
-          "empty": "Click an empty layout to create your first pane.",
-          "add": "Click + on the strip to add another pane to that group.",
+          "title": "Mouse & touch",
+          "dragPane": "Drag a pane title to reorder, or drop it on the center diamond to group two panes.",
+          "clickChip": "Click a tab on the group strip to focus it; middle-click to close.",
+          "settingsTab": "Click a group name to open its settings, rename it, or pick a color.",
+          "wheel": "Scroll over a group name to switch tabs; drag the name to move the whole group.",
+          "empty": "Click anywhere on an empty canvas to create your first pane.",
+          "add": "Click + on a tabs bar to add a pane to that group.",
           "edges": "Drag an edge to resize, or a corner to change width and height together.",
-          "clickEdge": "Double-click a divider to switch between maximum size and fitting the content.",
-          "longPress": "Hold a divider still, then release to switch between resizing one pane and sharing space between two.",
-          "doubleClick": "Double-click a pane title to fill the layout. Press Esc to return.",
-          "touch": "On a touchscreen, swipe with three fingers to scroll the layout horizontally."
+          "clickEdge": "Double-click a divider to switch between full size and fit-to-content.",
+          "longPress": "Hold a divider and release to toggle between resizing one pane or both neighbors.",
+          "doubleClick": "Double-click a pane title to fill the workspace; press Esc to return.",
+          "touch": "Swipe horizontally with three fingers on touchscreens to scroll the layout."
         },
         "model": {
-          "title": "Groups and tabs",
-          "body": "Alt+W switches the group between scrolling through panes and showing one tab at a time. Alt+Shift+T moves the strip: bottom → top → left → right."
+          "title": "Groups & tabs",
+          "body": "Press Alt+W to switch a group between scrolling panes and single-tab view. Press Alt+Shift+T to move the tabs bar: bottom → top → left → right."
         },
         "theme": {
           "title": "Appearance",
-          "body": "In root settings, open Preferences to change the theme or density. Choose Touch for larger controls."
+          "body": "Open Preferences in root settings to switch themes or UI density. Pick Touch for larger hit targets."
         },
         "popouts": {
-          "title": "Window layers and pop-outs",
-          "body": "Alt+V moves the active pane into an in-page window layer on the canvas; press it again (or use the dock button on the pane title bar) to return it. Window layers keep a layout tabs bar, move and resize on the infinite canvas, can minimize/maximize to the HUD, and are saved with the layout. Alt+Shift+V opens the active pane or its top-level group as a detached pop-out using the current mode (Picture-in-Picture by default; change it in root settings preferences to a separate window or new tab). Dragging outside the layout uses the same pop-out mode. Alt+Shift+L opens the Layers HUD (drag its header to move, resize from a corner)."
+          "title": "Window layers & pop-outs",
+          "body": "Press Alt+V to float the active pane as an in-page window layer (moves with the canvas, drags by its tabs bar, resizes from edges, minimizes/maximizes, and saves with the layout); press it again or click Dock to put it back. Press Alt+Shift+V (or drag outside the layout) to pop out — Auto prefers Picture-in-Picture on desktop and a new tab on mobile, or pick a mode in Preferences. Press Alt+Shift+L for the Layers panel."
         },
         "demo": {
-          "title": "Save and restore",
-          "body": "The browser saves your workspace automatically, including window layers. Export JSON to back up your layout, UI preferences, window layers, shortcuts and Mod+ modifier. Restore from Import JSON in root settings."
+          "title": "Save & restore",
+          "body": "Changes save automatically in your browser. Use Copy JSON or Import JSON in root settings to back up or move your workspace."
         }
       }
     },
     "scenarios": {
       "code-graph": {
         "label": "Code graph",
-        "description": "Code-graph workbench with call graph, source, diagnostics and notes."
+        "description": "Code workspace with a call graph, source file, diagnostics, and notes."
       },
       "blender": {
         "label": "Blender",
-        "description": "Blender-like 3D workspace mock: viewport, outliner, properties and timeline."
+        "description": "Blender-style 3D layout with viewport, outliner, properties, and timeline."
       }
     },
     "panes": {
       "kinds": {
         "graph": {
           "label": "Graph",
-          "description": "Call graph, imports and type hierarchy"
+          "description": "Call graph, imports, and type hierarchy"
         },
         "code": {
           "label": "Code",
-          "description": "Syntax-highlighted mock source file"
+          "description": "Syntax-highlighted sample file"
         },
         "list": {
           "label": "List",
-          "description": "Symbols, exports, outline and notes"
+          "description": "Symbols, outline, and notes"
         },
         "diag": {
           "label": "Diagnostics",
-          "description": "Errors, warnings and lint findings"
+          "description": "Errors, warnings, and lint checks"
         },
         "log": {
           "label": "Log",
-          "description": "Session timeline and event trace"
+          "description": "Session timeline and events"
         },
         "palette": {
           "label": "Command palette",
-          "description": "Overlay command palette"
+          "description": "Quick command overlay"
         },
         "history": {
           "label": "History",
-          "description": "Live undo/redo operation list"
+          "description": "Live undo/redo list"
         },
         "shell": {
           "label": "JS shell",
-          "description": "JavaScript eval shell with niri host API"
+          "description": "JavaScript console with the niri layout API"
         },
         "blank": {
           "label": "Blank",
-          "description": "Empty distraction-free pane"
+          "description": "Clean empty pane"
         },
         "iframe": {
-          "label": "Iframe",
-          "description": "Embedded web page pane"
+          "label": "Web page",
+          "description": "Embedded web page"
         },
         "viewport": {
           "label": "Viewport",
-          "description": "3D viewport mock with grid, cube, camera and gizmo"
+          "description": "3D viewport with grid, cube, and axis gizmo"
         },
         "outliner": {
           "label": "Outliner",
-          "description": "Scene collection tree"
+          "description": "Scene object tree"
         },
         "properties": {
           "label": "Properties",
-          "description": "Transform / object properties"
+          "description": "Object transforms and parameters"
         },
         "timeline": {
           "label": "Timeline",
-          "description": "Playback ruler and keyframes"
+          "description": "Frame ruler and keyframes"
         },
         "toolbar": {
           "label": "Toolbar",
-          "description": "Blender-like tool rail"
+          "description": "Blender-style tool rail"
         }
       }
     },
     "iframe": {
       "title": "Embedded page",
-      "addressAria": "Page address",
+      "addressAria": "URL",
       "loading": "Loading…",
       "reload": "Reload",
       "openExternal": "Open in new tab",
-      "blocked": "This page refused to be embedded.",
-      "sandboxNote": "Sandboxed iframe"
+      "blocked": "This site doesn't allow embedding.",
+      "sandboxNote": "Sandboxed page"
     },
     "term": {
       "hud": {
         "app": "niri-layout · term",
         "panes": "panes {panes}",
-        "pipes": "pipes {pipes}",
+        "pipes": "groups {pipes}",
         "layers": "layers {layers}",
         "active": "active {active}",
         "layer": "layer {index}/{total} · {id}"
       },
-      "help": " hjkl/arrows focus · HJKL move pane · [ ] move pipe · +/- resize · f flow · r rename · 1-9 layer · u/U undo · q quit",
-      "ready": "ready — h j k l focus · HJKL move · [ ] pipe · +/- resize · f flow · r rename · 1-9 layer",
+      "help": " hjkl/arrows focus · HJKL move pane · [ ] move group · +/- resize · f flow · r rename · 1-9 layer · u/U undo/redo · q quit",
+      "ready": "ready — hjkl focus · HJKL move pane · [ ] move group · +/- resize · f flow · r rename · 1-9 layer",
       "notes": {
-        "seed": "seed · v0.1.0 pipes carry strips [LABEL] chip chip +",
-        "layers": "z stack: overlay above workbench (dimmed)",
-        "history": "undo ×{count} → the seed document"
+        "seed": "default layout · v0.1.0",
+        "layers": "layers: overlay above workbench",
+        "history": "undid {count} step(s) back to default layout"
       }
     },
     "locales": {
@@ -1073,9 +1139,9 @@
     },
     "shellEditor": {
       "codeMirror": "CodeMirror",
-      "plain": "plain textarea",
+      "plain": "Plain text",
       "button": "Editor: {label}",
-      "buttonTitle": "Toggle shell editor for new JS shell panes: CodeMirror 6 when available ↔ native plain textarea fallback"
+      "buttonTitle": "Switch editor for new shells: CodeMirror ↔ plain text"
     },
     "preferences": {
       "theme": "Theme",
@@ -1083,25 +1149,25 @@
       "dragPreview": "Drag preview",
       "shellEditor": "Shell editor",
       "language": "Language",
-      "dragLabel": "title chip",
-      "dragElement": "whole DOM",
-      "flush": "Flush layout edges",
-      "flushHint": "Remove layout padding and scroll inset around the niri instance.",
-      "fullPage": "Full-page mode",
-      "fullPageHint": "Let the layout root span the full page instead of clipping."
+      "dragLabel": "Title only",
+      "dragElement": "Full pane",
+      "flush": "Edge-to-edge",
+      "flushHint": "Remove outer padding around the layout.",
+      "fullPage": "Full page",
+      "fullPageHint": "Expand the layout to the full page instead of clipping to the viewport."
     },
     "window": {
       "actions": {
         "minimize": "Minimize",
         "maximize": "Maximize",
         "restore": "Restore",
-        "dock": "Dock to layout",
+        "dock": "Dock back",
         "close": "Close window",
-        "minimizeAria": "Minimize window {title}",
-        "maximizeAria": "Maximize window {title}",
-        "restoreAria": "Restore window {title}",
-        "dockAria": "Dock window {title} back into the layout",
-        "closeAria": "Close window {title}"
+        "minimizeAria": "Minimize {title}",
+        "maximizeAria": "Maximize {title}",
+        "restoreAria": "Restore {title}",
+        "dockAria": "Dock {title} back into the layout",
+        "closeAria": "Close {title}"
       },
       "dock": {
         "region": "Minimized windows",

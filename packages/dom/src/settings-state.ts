@@ -23,6 +23,7 @@ interface SettingsDetectorState {
  */
 export class PipeSettingsState {
   activePipeId: NodeId | null = null;
+  showHidden = false;
   readonly selection = new Set<NodeId>();
   readonly activeTab = new Map<NodeId, string>();
   readonly treeCollapsed = new Set<NodeId>();

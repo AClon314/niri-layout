@@ -1257,21 +1257,29 @@ describe("insert-layer and pipe template hardening", () => {
 });
 
 describe("set-resize-mode", () => {
-  test("sets one global document resize mode; extend resets to omitted default", () => {
+  test("sets one global document resize mode; push resets to omitted default", () => {
     const doc = baseDoc();
-    expect(applyCommand(doc, { type: "set-resize-mode", mode: "extend" })).toBe(doc);
-    const resized = applyCommand(doc, { type: "set-resize-mode", mode: "resize" });
-    expect(resized.resizeMode).toBe("resize");
-    expect(applyCommand(resized, { type: "set-resize-mode", mode: "resize" })).toBe(resized);
-    const back = applyCommand(resized, { type: "set-resize-mode", mode: "extend" });
+    expect(applyCommand(doc, { type: "set-resize-mode", mode: "push" })).toBe(doc);
+    const resized = applyCommand(doc, { type: "set-resize-mode", mode: "split" });
+    expect(resized.resizeMode).toBe("split");
+    expect(applyCommand(resized, { type: "set-resize-mode", mode: "split" })).toBe(resized);
+    const back = applyCommand(resized, { type: "set-resize-mode", mode: "push" });
     expect(back.resizeMode).toBeUndefined();
-    expect(applyCommand(back, { type: "set-resize-mode", mode: "extend" })).toBe(back);
+    expect(applyCommand(back, { type: "set-resize-mode", mode: "push" })).toBe(back);
     expect(
       validateCommand(doc, {
         type: "set-resize-mode",
-        mode: "bogus" as unknown as "extend",
+        mode: "bogus" as unknown as "push",
       }),
-    ).toBe('set-resize-mode: mode must be "extend" | "resize"');
+    ).toBe('set-resize-mode: mode must be "push" | "split"');
+    for (const legacy of ["extend", "resize"]) {
+      expect(
+        validateCommand(doc, {
+          type: "set-resize-mode",
+          mode: legacy as unknown as "push",
+        }),
+      ).toBe('set-resize-mode: mode must be "push" | "split"');
+    }
   });
 });
 
