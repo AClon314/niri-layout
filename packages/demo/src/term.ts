@@ -21,10 +21,10 @@
  *   h j k l / arrows   focus the neighbouring pane          (neighborPane)
  *   H J K L            move the pane across pipes           (moveCommandFor)
  *   [ ]                move the owning pipe one slot        (movePipeCommandFor)
- *   + -                resize the owning slot               (resize-node)
- *   f                  toggle pipe flow  scroll ⇄ tabs      (set-pipe-flow)
- *   r                  rename + recolour the active pipe    (set-pipe-meta)
- *   1..9               switch the active layer               (focus-layer)
+ *   + -                resize the owning slot               (resizeNode)
+ *   f                  toggle pipe flow  scroll ⇄ tabs      (setPipeFlow)
+ *   r                  rename + recolour the active pipe    (setPipeMeta)
+ *   1..9               switch the active layer               (focusLayer)
  *   u / U              undo / redo
  *   q / Ctrl-C         quit
  */
@@ -444,7 +444,7 @@ export function seedDoc(): LayoutDoc {
 }
 
 /**
- * `insert-layer` payload for the overlay: a horizontal strip of three fill
+ * `insertLayer` payload for the overlay: a horizontal strip of three fill
  * panes across the top of the viewport, so the dimmed base stays visible
  * underneath (that is what a z stack looks like in a terminal).
  */
@@ -479,7 +479,7 @@ function overlayCommand(): LayoutCommand | null {
   const layer = built.layers[0];
   if (!layer) return null;
   return {
-    type: "insert-layer",
+    type: "insertLayer",
     layer: {
       id: OVERLAY_LAYER,
       rootId: layer.rootId,
@@ -498,7 +498,7 @@ export function interactiveSeed(): LayoutDoc {
   const command = overlayCommand();
   if (!command) return base;
   const withOverlay = applyCommand(base, command);
-  return applyCommand(withOverlay, { type: "focus-layer", layerId: BASE_LAYER });
+  return applyCommand(withOverlay, { type: "focusLayer", layerId: BASE_LAYER });
 }
 
 // --- runtime scroll ------------------------------------------------------
@@ -1023,23 +1023,23 @@ function scripted(): void {
     "1. seed · v0.1.0 pipes carry strips [LABEL] chip chip + · p-files scrolls · p-editor flow:tabs · p-tools fit panes · p-notes nested groups",
   );
 
-  history.apply({ type: "focus-pane", paneId: "p-diff" });
+  history.apply({ type: "focusPane", paneId: "p-diff" });
   const moveAcrossPipes = moveCommandFor(history.doc, "p-diff", "right");
   if (moveAcrossPipes) history.apply(moveAcrossPipes);
-  history.apply({ type: "focus-pane", paneId: "p-todo" });
+  history.apply({ type: "focusPane", paneId: "p-todo" });
   const moveAcrossGroups = moveCommandFor(history.doc, "p-todo", "right");
   if (moveAcrossGroups) history.apply(moveAcrossGroups);
-  paint("2. focus + move-pane across pipes (p-diff → p-tools) and groups (p-todo → g-prev); active chips follow");
+  paint("2. focus + movePane across pipes (p-diff → p-tools) and groups (p-todo → g-prev); active chips follow");
 
   const resize = resizeCommandFor(history.doc, "p-tools", -8);
   if (resize) history.apply(resize);
-  paint("3. resize-node: p-tools narrows by 8 cells, bounds clamped in cells");
+  paint("3. resizeNode: p-tools narrows by 8 cells, bounds clamped in cells");
 
-  history.apply({ type: "set-pipe-traits", pipeId: "p-tools", patches: [{ trait: "flow", value: "tabs" }] });
-  paint("4. set-pipe-flow scroll→tabs on p-tools: only the active tab is visible, others are in the strip");
+  history.apply({ type: "setPipeTraits", pipeId: "p-tools", patches: [{ trait: "flow", value: "tabs" }] });
+  paint("4. setPipeFlow scroll→tabs on p-tools: only the active tab is visible, others are in the strip");
 
-  history.apply({ type: "set-pipe-traits", pipeId: "p-tools", patches: [{ trait: "label", value: "Output" }, { trait: "color", value: "purple" }] });
-  paint("5. set-pipe-meta: p-tools renamed to [Output] and recoloured purple — its strip updates");
+  history.apply({ type: "setPipeTraits", pipeId: "p-tools", patches: [{ trait: "label", value: "Output" }, { trait: "color", value: "purple" }] });
+  paint("5. setPipeMeta: p-tools renamed to [Output] and recoloured purple — its strip updates");
 
   const layerCommand = overlayCommand();
   if (layerCommand) history.apply(layerCommand);
@@ -1069,19 +1069,19 @@ const GROUP_PRESETS = [
  */
 export const TERM_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = {
   ...LAYOUT_KEYBINDINGS,
-  "add-pane": ["Alt+T"],
-  "close-pane": ["Alt+Q"],
-  "close-pipe": ["Alt+Shift+Q"],
+  "addPane": ["Alt+T"],
+  "closePane": ["Alt+Q"],
+  "closePipe": ["Alt+Shift+Q"],
   undo: ["Alt+Z"],
   redo: ["Alt+Shift+Z"],
-  "history-pane": ["Alt+H"],
-  "shell-pane": ["Alt+R"],
-  "pipe-flow": ["Alt+W"],
-  "group-meta": ["Alt+Shift+R"],
-  "strip-cycle": ["Alt+Shift+T"],
-  "input-exclusive": ["Control+Shift+Enter"],
-  "layer-prev": ["Alt+PageDown"],
-  "layer-next": ["Alt+PageUp"],
+  "historyPane": ["Alt+H"],
+  "shellPane": ["Alt+R"],
+  "pipeFlow": ["Alt+W"],
+  "groupMeta": ["Alt+Shift+R"],
+  "stripCycle": ["Alt+Shift+T"],
+  "inputExclusive": ["Control+Shift+Enter"],
+  "layerPrev": ["Alt+PageDown"],
+  "layerNext": ["Alt+PageUp"],
   overlay: ["Alt+L"],
   layers: ["Alt+Shift+L"],
   "popout": ["Alt+Shift+V"],
@@ -1390,7 +1390,7 @@ export function createTermSession(
       paneType,
     });
     const commands = insertionCommands(plan, pane);
-    const label = `insert-pane ${pane.id}`;
+    const label = `insertPane ${pane.id}`;
     if (applyBatch(commands, label)) revealActive("nearest");
   };
 
@@ -1429,7 +1429,7 @@ export function createTermSession(
       pane,
       pipe,
     );
-    if (applyBatch(commands, `insert-pipe ${pipe.id}`)) revealActive("nearest");
+    if (applyBatch(commands, `insertPipe ${pipe.id}`)) revealActive("nearest");
   };
 
   const focusLayerByIndex = (index: number): void => {
@@ -1439,7 +1439,7 @@ export function createTermSession(
       note = `no layer ${index + 1}`;
       return;
     }
-    applyOne({ type: "focus-layer", layerId: layer.id }, `layer ${index + 1}/${doc.layers.length} · ${layer.id}`);
+    applyOne({ type: "focusLayer", layerId: layer.id }, `layer ${index + 1}/${doc.layers.length} · ${layer.id}`);
   };
 
   const toggleOverlay = (): void => {
@@ -1451,15 +1451,15 @@ export function createTermSession(
     }
     const hidden = !isLayerVisible(overlay);
     const commands: LayoutCommand[] = [
-      { type: "set-layer-visible", layerId: "overlay", visible: hidden },
+      { type: "setLayerVisible", layerId: "overlay", visible: hidden },
     ];
     if (hidden) {
-      commands.push({ type: "focus-layer", layerId: "overlay" });
+      commands.push({ type: "focusLayer", layerId: "overlay" });
     } else {
       const fallback = doc.layers.find(
         (layer) => layer.id !== "overlay" && isLayerInteractive(layer),
       );
-      commands.push({ type: "focus-layer", layerId: fallback?.id ?? doc.activeLayerId });
+      commands.push({ type: "focusLayer", layerId: fallback?.id ?? doc.activeLayerId });
     }
     applyBatch(commands, hidden ? "overlay · show" : "overlay · hide");
   };
@@ -1494,7 +1494,7 @@ export function createTermSession(
     }
     if (key === "[" || key === "]") {
       const plan = planLayoutAction(doc, geometry, {
-        type: "move-pipe",
+        type: "movePipe",
         direction: key === "[" ? "left" : "right",
       });
       if (plan.commands.length === 0) {
@@ -1512,16 +1512,16 @@ export function createTermSession(
     }
 
     const direction =
-      action.endsWith("-left")
+      action.endsWith("Left")
         ? DIRECTIONS.left
-        : action.endsWith("-right")
+        : action.endsWith("Right")
           ? DIRECTIONS.right
-          : action.endsWith("-up")
+          : action.endsWith("Up")
             ? DIRECTIONS.up
-            : action.endsWith("-down")
+            : action.endsWith("Down")
               ? DIRECTIONS.down
               : undefined;
-    if (action.startsWith("focus-") && direction) {
+    if (action.startsWith("focus") && direction) {
       const plan = planLayoutAction(doc, geometry, { type: "focus", direction });
       if (!plan.focusPaneId) {
         note = plan.reason ?? "no active pane";
@@ -1530,8 +1530,8 @@ export function createTermSession(
       if (applyOne(plan.commands[0] ?? null, plan.label)) revealActive("nearest");
       return;
     }
-    if (action.startsWith("move-pane-") && direction) {
-      const plan = planLayoutAction(doc, geometry, { type: "move-pane", direction });
+    if (action.startsWith("movePane") && direction) {
+      const plan = planLayoutAction(doc, geometry, { type: "movePane", direction });
       if (plan.commands.length === 0) {
         note = plan.reason ?? "no-op";
         return;
@@ -1539,8 +1539,8 @@ export function createTermSession(
       if (applyOne(plan.commands[0]!, plan.label)) revealActive("nearest");
       return;
     }
-    if (action.startsWith("move-pipe-") && direction) {
-      const plan = planLayoutAction(doc, geometry, { type: "move-pipe", direction });
+    if (action.startsWith("movePipe") && direction) {
+      const plan = planLayoutAction(doc, geometry, { type: "movePipe", direction });
       if (plan.commands.length === 0) {
         note = plan.reason ?? "no movable pipe here";
         return;
@@ -1548,10 +1548,10 @@ export function createTermSession(
       if (applyOne(plan.commands[0]!, plan.label)) revealActive("nearest");
       return;
     }
-    if (action === "resize-shrink" || action === "resize-grow") {
+    if (action === "resizeShrink" || action === "resizeGrow") {
       const plan = planLayoutAction(doc, geometry, {
         type: "resize",
-        delta: action === "resize-grow" ? 2 : -2,
+        delta: action === "resizeGrow" ? 2 : -2,
       });
       if (plan.commands.length === 0) {
         note = plan.reason ?? "no active pane";
@@ -1570,51 +1570,51 @@ export function createTermSession(
       revealActive("nearest");
       return;
     }
-    if (action === "pipe-flow") {
-      const plan = planLayoutAction(doc, geometry, { type: "toggle-pipe-flow" });
+    if (action === "pipeFlow") {
+      const plan = planLayoutAction(doc, geometry, { type: "togglePipeFlow" });
       if (plan.commands.length === 0) note = plan.reason ?? "no-op";
       else applyOne(plan.commands[0]!, plan.label);
       return;
     }
-    if (action === "group-meta") {
+    if (action === "groupMeta") {
       const plan = planLayoutAction(doc, geometry, {
-        type: "cycle-pipe-meta",
+        type: "cyclePipeMeta",
         presets: GROUP_PRESETS,
       });
       if (plan.commands.length === 0) note = plan.reason ?? "no-op";
       else applyOne(plan.commands[0]!, plan.label);
       return;
     }
-    if (action === "strip-cycle") {
-      const plan = planLayoutAction(doc, geometry, { type: "cycle-strip-position" });
+    if (action === "stripCycle") {
+      const plan = planLayoutAction(doc, geometry, { type: "cycleStripPosition" });
       if (plan.commands.length === 0) note = plan.reason ?? "no-op";
       else applyOne(plan.commands[0]!, plan.label);
       return;
     }
-    if (action === "add-pane") {
+    if (action === "addPane") {
       addPane();
       return;
     }
-    if (action === "add-pipe") {
+    if (action === "addPipe") {
       addPipe();
       return;
     }
-    if (action === "close-pane") {
-      const plan = planLayoutAction(doc, geometry, { type: "close-pane" });
+    if (action === "closePane") {
+      const plan = planLayoutAction(doc, geometry, { type: "closePane" });
       if (plan.commands.length === 0) note = plan.reason ?? "no active pane";
       else if (applyOne(plan.commands[0]!, plan.label)) revealActive("nearest");
       return;
     }
-    if (action === "close-pipe") {
-      const plan = planLayoutAction(doc, geometry, { type: "close-pipe" });
+    if (action === "closePipe") {
+      const plan = planLayoutAction(doc, geometry, { type: "closePipe" });
       if (plan.commands.length === 0) note = plan.reason ?? "no removable pipe";
       else if (applyOne(plan.commands[0]!, plan.label)) revealActive("nearest");
       return;
     }
-    if (action === "layer-prev" || action === "layer-next") {
+    if (action === "layerPrev" || action === "layerNext") {
       const plan = planLayoutAction(doc, geometry, {
-        type: "focus-relative-layer",
-        step: action === "layer-prev" ? -1 : 1,
+        type: "focusRelativeLayer",
+        step: action === "layerPrev" ? -1 : 1,
       });
       if (plan.commands.length === 0) note = plan.reason ?? "no layer in that direction";
       else applyOne(plan.commands[0]!, plan.label);

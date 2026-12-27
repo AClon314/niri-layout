@@ -167,7 +167,7 @@ test("Layer Phase 1: hide/show invariants and DOM/z order reorder keep focus ind
   // Show overlay without focusing it: showing never steals focus.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-layer-visible", layerId: "overlay", visible: true });
+    demo.history.apply({ type: "setLayerVisible", layerId: "overlay", visible: true });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(160);
@@ -177,8 +177,8 @@ test("Layer Phase 1: hide/show invariants and DOM/z order reorder keep focus ind
   // and z-index follow doc.layers (both live layers remain visible).
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "focus-layer", layerId: "overlay" });
-    demo.history.apply({ type: "move-layer", layerId: "overlay", index: 0 });
+    demo.history.apply({ type: "focusLayer", layerId: "overlay" });
+    demo.history.apply({ type: "moveLayer", layerId: "overlay", index: 0 });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(160);
@@ -214,13 +214,13 @@ test("Layer Phase 1: hide/show invariants and DOM/z order reorder keep focus ind
   const invariants = await page.evaluate(() => {
     const demo = window.__niriDemo;
     const hidWorkbench = demo.history.apply({
-      type: "set-layer-visible",
+      type: "setLayerVisible",
       layerId: "workbench",
       visible: false,
     });
     const beforeLast = demo.history.doc;
     const hidLast = demo.history.apply({
-      type: "set-layer-visible",
+      type: "setLayerVisible",
       layerId: "overlay",
       visible: false,
     });
@@ -254,11 +254,11 @@ test("Layer Phase 1: hide/show invariants and DOM/z order reorder keep focus ind
     hidden: null,
   });
 
-  // focus-layer cannot target a hidden layer, and hide/show survives JSON.
+  // focusLayer cannot target a hidden layer, and hide/show survives JSON.
   const focusHidden = await page.evaluate(() => {
     const demo = window.__niriDemo;
     const before = demo.history.doc;
-    const applied = demo.history.apply({ type: "focus-layer", layerId: "workbench" });
+    const applied = demo.history.apply({ type: "focusLayer", layerId: "workbench" });
     const exported = JSON.parse(demo.layoutJson()) as {
       layers: Array<{ id: string; visible?: boolean }>;
     };

@@ -117,69 +117,69 @@ describe("Pipe.ungroupable", () => {
     expect("ungroupable" in (repair(rawBad).nodes.locked as Pipe)).toBe(false);
   });
 
-  test("blocks dissolve-pipe, remove-pipe, moving children out, wrap-pane, group-panes; allows in-pipe reorder", () => {
+  test("blocks dissolvePipe, removePipe, moving children out, wrapPane, groupPanes; allows in-pipe reorder", () => {
     const doc = protectedDoc();
 
-    expect(validateCommand(doc, { type: "dissolve-pipe", pipeId: "locked" })).toBe(
-      "dissolve-pipe: pipe is not ungroupable",
+    expect(validateCommand(doc, { type: "dissolvePipe", pipeId: "locked" })).toBe(
+      "dissolvePipe: pipe is not ungroupable",
     );
-    expect(applyCommand(doc, { type: "dissolve-pipe", pipeId: "locked" })).toBe(doc);
+    expect(applyCommand(doc, { type: "dissolvePipe", pipeId: "locked" })).toBe(doc);
 
-    expect(validateCommand(doc, { type: "remove-pipe", pipeId: "locked" })).toBe(
-      "remove-pipe: pipe is not ungroupable",
+    expect(validateCommand(doc, { type: "removePipe", pipeId: "locked" })).toBe(
+      "removePipe: pipe is not ungroupable",
     );
-    expect(applyCommand(doc, { type: "remove-pipe", pipeId: "locked" })).toBe(doc);
+    expect(applyCommand(doc, { type: "removePipe", pipeId: "locked" })).toBe(doc);
 
     // Moving child out to another pipe is blocked.
     expect(
-      validateCommand(doc, { type: "move-pane", paneId: "lp1", parentId: "root", index: 0 }),
-    ).toBe("move-pane: source pipe does not allow moving children out");
+      validateCommand(doc, { type: "movePane", paneId: "lp1", parentId: "root", index: 0 }),
+    ).toBe("movePane: source pipe does not allow moving children out");
     expect(
-      applyCommand(doc, { type: "move-pane", paneId: "lp1", parentId: "root", index: 0 }),
+      applyCommand(doc, { type: "movePane", paneId: "lp1", parentId: "root", index: 0 }),
     ).toBe(doc);
 
     // Reordering inside the SAME ungroupable:false pipe IS allowed.
     expect(
-      validateCommand(doc, { type: "move-pane", paneId: "lp1", parentId: "locked", index: 1 }),
+      validateCommand(doc, { type: "movePane", paneId: "lp1", parentId: "locked", index: 1 }),
     ).toBeNull();
     const reordered = applyCommand(doc, {
-      type: "move-pane",
+      type: "movePane",
       paneId: "lp1",
       parentId: "locked",
       index: 1,
     });
     expect((reordered.nodes.locked as Pipe).children).toEqual(["lp2", "lp1"]);
 
-    // wrap-pane out of an ungroupable:false pipe is blocked.
+    // wrapPane out of an ungroupable:false pipe is blocked.
     expect(
       validateCommand(doc, {
-        type: "wrap-pane",
+        type: "wrapPane",
         paneId: "lp1",
         pipe: createPipe({ id: "wrap1", flowAxis: "x" }),
         parentId: "root",
       }),
-    ).toBe("wrap-pane: source pipe does not allow moving children out");
+    ).toBe("wrapPane: source pipe does not allow moving children out");
     expect(
       applyCommand(doc, {
-        type: "wrap-pane",
+        type: "wrapPane",
         paneId: "lp1",
         pipe: createPipe({ id: "wrap1", flowAxis: "x" }),
         parentId: "root",
       }),
     ).toBe(doc);
 
-    // group-panes with any pane from an ungroupable:false pipe is blocked.
+    // groupPanes with any pane from an ungroupable:false pipe is blocked.
     expect(
       validateCommand(doc, {
-        type: "group-panes",
+        type: "groupPanes",
         paneIds: ["lp1", "p3"],
         pipe: createPipe({ id: "grp1", flowAxis: "y" }),
         parentId: "root",
       }),
-    ).toBe("group-panes: source pipe does not allow moving children out");
+    ).toBe("groupPanes: source pipe does not allow moving children out");
     expect(
       applyCommand(doc, {
-        type: "group-panes",
+        type: "groupPanes",
         paneIds: ["lp1", "p3"],
         pipe: createPipe({ id: "grp1", flowAxis: "y" }),
         parentId: "root",
@@ -187,13 +187,13 @@ describe("Pipe.ungroupable", () => {
     ).toBe(doc);
 
     // Removing a closeable pane from a 2-child ungroupable:false pipe keeps the pipe intact (no auto-ungroup).
-    const afterRemove = applyCommand(doc, { type: "remove-pane", paneId: "lp1" });
+    const afterRemove = applyCommand(doc, { type: "removePane", paneId: "lp1" });
     expect(afterRemove.nodes.locked).toBeDefined();
     expect((afterRemove.nodes.locked as Pipe).children).toEqual(["lp2"]);
     expect(validate(afterRemove).ok).toBe(true);
   });
 
-  test("move-pipe respects parent ungroupable (blocks out, allows same-pipe reorder and moving whole locked pipe)", () => {
+  test("movePipe respects parent ungroupable (blocks out, allows same-pipe reorder and moving whole locked pipe)", () => {
     const doc = createLayout({
       layers: [
         {
@@ -232,20 +232,20 @@ describe("Pipe.ungroupable", () => {
 
     // Moving childPipeA out of lockedOuter is rejected.
     expect(
-      validateCommand(doc, { type: "move-pipe", pipeId: "childPipeA", parentId: "root" }),
-    ).toBe("move-pipe: source pipe does not allow moving children out");
+      validateCommand(doc, { type: "movePipe", pipeId: "childPipeA", parentId: "root" }),
+    ).toBe("movePipe: source pipe does not allow moving children out");
 
     // Reordering childPipeA inside lockedOuter is allowed.
     expect(
       validateCommand(doc, {
-        type: "move-pipe",
+        type: "movePipe",
         pipeId: "childPipeA",
         parentId: "lockedOuter",
         index: 1,
       }),
     ).toBeNull();
     const reordered = applyCommand(doc, {
-      type: "move-pipe",
+      type: "movePipe",
       pipeId: "childPipeA",
       parentId: "lockedOuter",
       index: 1,
@@ -254,7 +254,7 @@ describe("Pipe.ungroupable", () => {
 
     // Moving lockedOuter itself within root (root is ungroupable) is allowed.
     const movedWhole = applyCommand(doc, {
-      type: "move-pipe",
+      type: "movePipe",
       pipeId: "lockedOuter",
       parentId: "root",
       index: 1,
@@ -262,45 +262,45 @@ describe("Pipe.ungroupable", () => {
     expect((movedWhole.nodes.root as Pipe).children).toEqual(["other", "lockedOuter"]);
   });
 
-  test("set-pipe-traits toggles ungroupable, rejects inherit and invalid values, and round-trips through branch protocol", () => {
+  test("setPipeTraits toggles ungroupable, rejects inherit and invalid values, and round-trips through branch protocol", () => {
     const doc = protectedDoc();
 
     // Reject inherit on non-inherited property.
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "locked",
         patches: [{ trait: "ungroupable", inherit: true } as never],
       }),
-    ).toBe("set-pipe-traits: ungroupable cannot inherit");
+    ).toBe("setPipeTraits: ungroupable cannot inherit");
 
     // Reject invalid value.
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "locked",
         patches: [{ trait: "ungroupable", value: "no" as never }],
       }),
-    ).toBe("set-pipe-traits: ungroupable must be boolean or null");
+    ).toBe("setPipeTraits: ungroupable must be boolean or null");
 
     // No-op returns exact same doc reference.
     expect(
       applyCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "locked",
         patches: [{ trait: "ungroupable", value: false }],
       }),
     ).toBe(doc);
     expect(
       applyCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "normal",
         patches: [{ trait: "ungroupable", value: true }],
       }),
     ).toBe(doc);
     expect(
       applyCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "normal",
         patches: [{ trait: "ungroupable", value: null }],
       }),
@@ -308,22 +308,22 @@ describe("Pipe.ungroupable", () => {
 
     // Toggle false -> true (deletes field), then null resets.
     const unlocked = applyCommand(doc, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "locked",
       patches: [{ trait: "ungroupable", value: true }],
     });
     expect("ungroupable" in (unlocked.nodes.locked as Pipe)).toBe(false);
-    expect(validateCommand(unlocked, { type: "dissolve-pipe", pipeId: "locked" })).toBeNull();
+    expect(validateCommand(unlocked, { type: "dissolvePipe", pipeId: "locked" })).toBeNull();
 
     const relocked = applyCommand(unlocked, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "locked",
       patches: [{ trait: "ungroupable", value: false }],
     });
     expect((relocked.nodes.locked as Pipe).ungroupable).toBe(false);
 
     const resetViaNull = applyCommand(relocked, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "locked",
       patches: [{ trait: "ungroupable", value: null }],
     });
@@ -400,54 +400,54 @@ describe("Pane.closeable", () => {
     expect(validateBranchPayload(badPayload).ok).toBe(false);
   });
 
-  test("blocks remove-pane and remove-pipe of ancestor; set-pane-closeable toggles and is undoable; closePipeChildrenCommands skips protected items", () => {
+  test("blocks removePane and removePipe of ancestor; setPaneCloseable toggles and is undoable; closePipeChildrenCommands skips protected items", () => {
     const doc = protectedDoc();
 
-    // remove-pane blocked on closeable: false.
-    expect(validateCommand(doc, { type: "remove-pane", paneId: "p4" })).toBe(
-      "remove-pane: pane is not closeable",
+    // removePane blocked on closeable: false.
+    expect(validateCommand(doc, { type: "removePane", paneId: "p4" })).toBe(
+      "removePane: pane is not closeable",
     );
-    expect(applyCommand(doc, { type: "remove-pane", paneId: "p4" })).toBe(doc);
+    expect(applyCommand(doc, { type: "removePane", paneId: "p4" })).toBe(doc);
 
-    // remove-pipe blocked when descendant pane has closeable: false (even if pipe itself is ungroupable).
-    expect(validateCommand(doc, { type: "remove-pipe", pipeId: "normal" })).toBe(
-      "remove-pipe: pipe contains a non-closeable pane",
+    // removePipe blocked when descendant pane has closeable: false (even if pipe itself is ungroupable).
+    expect(validateCommand(doc, { type: "removePipe", pipeId: "normal" })).toBe(
+      "removePipe: pipe contains a non-closeable pane",
     );
-    expect(applyCommand(doc, { type: "remove-pipe", pipeId: "normal" })).toBe(doc);
+    expect(applyCommand(doc, { type: "removePipe", pipeId: "normal" })).toBe(doc);
 
     // closePipeChildrenCommands skips non-closeable panes, ungroupable:false pipes, and pipes containing non-closeable panes.
     const rootClose = closePipeChildrenCommands(doc, "root");
-    expect(rootClose).toEqual([{ type: "remove-pane", paneId: "p3" }]);
+    expect(rootClose).toEqual([{ type: "removePane", paneId: "p3" }]);
 
     const normalClose = closePipeChildrenCommands(doc, "normal");
-    expect(normalClose).toEqual([{ type: "remove-pane", paneId: "np1" }]);
+    expect(normalClose).toEqual([{ type: "removePane", paneId: "np1" }]);
 
-    // set-pane-closeable validation, describe, no-op, toggle, undo/redo.
+    // setPaneCloseable validation, describe, no-op, toggle, undo/redo.
     expect(
-      validateCommand(doc, { type: "set-pane-closeable", paneId: "missing", closeable: false }),
-    ).toBe("set-pane-closeable: unknown pane missing");
+      validateCommand(doc, { type: "setPaneCloseable", paneId: "missing", closeable: false }),
+    ).toBe("setPaneCloseable: unknown pane missing");
     expect(
-      validateCommand(doc, { type: "set-pane-closeable", paneId: "root", closeable: false }),
-    ).toBe("set-pane-closeable: unknown pane root");
+      validateCommand(doc, { type: "setPaneCloseable", paneId: "root", closeable: false }),
+    ).toBe("setPaneCloseable: unknown pane root");
     expect(
-      validateCommand(doc, { type: "set-pane-closeable", paneId: "p3", closeable: "no" as never }),
-    ).toBe("set-pane-closeable: closeable must be boolean");
-    expect(describeCommand({ type: "set-pane-closeable", paneId: "p3", closeable: false })).toBe(
-      "set-pane-closeable p3 false",
+      validateCommand(doc, { type: "setPaneCloseable", paneId: "p3", closeable: "no" as never }),
+    ).toBe("setPaneCloseable: closeable must be boolean");
+    expect(describeCommand({ type: "setPaneCloseable", paneId: "p3", closeable: false })).toBe(
+      "setPaneCloseable p3 false",
     );
 
     // No-op returns exact same doc reference.
-    expect(applyCommand(doc, { type: "set-pane-closeable", paneId: "p3", closeable: true })).toBe(
+    expect(applyCommand(doc, { type: "setPaneCloseable", paneId: "p3", closeable: true })).toBe(
       doc,
     );
-    expect(applyCommand(doc, { type: "set-pane-closeable", paneId: "p4", closeable: false })).toBe(
+    expect(applyCommand(doc, { type: "setPaneCloseable", paneId: "p4", closeable: false })).toBe(
       doc,
     );
 
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-pane-closeable", paneId: "p4", closeable: true })).toBe(true);
+    expect(history.apply({ type: "setPaneCloseable", paneId: "p4", closeable: true })).toBe(true);
     expect("closeable" in (history.doc.nodes.p4 as Pane)).toBe(false);
-    expect(validateCommand(history.doc, { type: "remove-pane", paneId: "p4" })).toBeNull();
+    expect(validateCommand(history.doc, { type: "removePane", paneId: "p4" })).toBeNull();
     expect(history.undo()).toBe(true);
     expect((history.doc.nodes.p4 as Pane).closeable).toBe(false);
     expect(history.redo()).toBe(true);
@@ -542,7 +542,7 @@ describe("_ hidden prefix helpers", () => {
 
     // Attach a _-prefixed overlay stack to p1.
     doc = applyCommand(doc, {
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "p1",
       stack: createStack("_overlayStack", [{ id: "ovItem", nodeId: "ovPipe" }]),
       nodes: {
@@ -679,7 +679,7 @@ describe("_ hidden prefix helpers", () => {
       activeLayerId: "l1",
     });
     source = applyCommand(source, {
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "p1",
       stack: createStack("_p1Overlay", [{ id: "ov", nodeId: "ovNode" }]),
       nodes: { ovNode: createPane({ id: "ovNode" }) },
@@ -744,48 +744,48 @@ describe("_ hidden prefix helpers", () => {
     });
 
     // Layer commands
-    expect(isHiddenCommand(doc, { type: "set-layer-world", layerId: "_hud", world: { x: 10, y: 20 } })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "set-layer-visible", layerId: "_hud", visible: false })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "move-layer", layerId: "_hud", index: 0 })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "remove-layer", layerId: "_hud" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "focus-layer", layerId: "_hud" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "setLayerWorld", layerId: "_hud", world: { x: 10, y: 20 } })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "setLayerVisible", layerId: "_hud", visible: false })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "moveLayer", layerId: "_hud", index: 0 })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "removeLayer", layerId: "_hud" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "focusLayer", layerId: "_hud" })).toBe(true);
     expect(
       isHiddenCommand(doc, {
-        type: "insert-layer",
+        type: "insertLayer",
         layer: { id: "_hud2", rootId: "_r2", activePaneId: null },
         nodes: { _r2: createPipe({ id: "_r2", flowAxis: "x" }) },
       }),
     ).toBe(true);
-    expect(isHiddenCommand(doc, { type: "set-layer-world", layerId: "main", world: { x: 10, y: 20 } })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "setLayerWorld", layerId: "main", world: { x: 10, y: 20 } })).toBe(false);
 
     // Stack item commands
-    expect(isHiddenCommand(doc, { type: "set-stack-item", stackId: "s1", itemId: "_hidItem", patch: { visible: false } })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "remove-stack-item", stackId: "s1", itemId: "_hidItem" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "move-stack-item", stackId: "s1", itemId: "_hidItem", index: 0 })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "set-stack-item", stackId: "s1", itemId: "normItem", patch: { visible: false } })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "setStackItem", stackId: "s1", itemId: "_hidItem", patch: { visible: false } })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "removeStackItem", stackId: "s1", itemId: "_hidItem" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "moveStackItem", stackId: "s1", itemId: "_hidItem", index: 0 })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "setStackItem", stackId: "s1", itemId: "normItem", patch: { visible: false } })).toBe(false);
 
     // Node commands inside _ layer, _ stack item, or directly _-prefixed
-    expect(isHiddenCommand(doc, { type: "resize-node", nodeId: "hudPane", size: 300 })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "set-node-size", nodeId: "hudPane", size: "fill" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "set-pane-closeable", paneId: "hudPane", closeable: false })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "set-pipe-traits", pipeId: "_hudRoot", patches: [{ trait: "flow", value: "tabs" }] })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "focus-pane", paneId: "hudPane" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "insert-pane", pane: createPane({ id: "hp2" }), parentId: "_hudRoot" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "insert-pane", pane: createPane({ id: "_g2" }), parentId: "r1" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "remove-pane", paneId: "_ghost" })).toBe(true);
-    expect(isHiddenCommand(doc, { type: "resize-node", nodeId: "hidInStack", size: 200 })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "resizeNode", nodeId: "hudPane", size: 300 })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "setNodeSize", nodeId: "hudPane", size: "fill" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "setPaneCloseable", paneId: "hudPane", closeable: false })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "setPipeTraits", pipeId: "_hudRoot", patches: [{ trait: "flow", value: "tabs" }] })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "focusPane", paneId: "hudPane" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "insertPane", pane: createPane({ id: "hp2" }), parentId: "_hudRoot" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "insertPane", pane: createPane({ id: "_g2" }), parentId: "r1" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "removePane", paneId: "_ghost" })).toBe(true);
+    expect(isHiddenCommand(doc, { type: "resizeNode", nodeId: "hidInStack", size: 200 })).toBe(true);
 
     // Non-hidden & mixed commands return false
-    expect(isHiddenCommand(doc, { type: "resize-node", nodeId: "p1", size: 300 })).toBe(false);
-    expect(isHiddenCommand(doc, { type: "move-pane", paneId: "p1", parentId: "_hudRoot" })).toBe(false);
-    expect(isHiddenCommand(doc, { type: "move-pane", paneId: "hudPane", parentId: "r1" })).toBe(false);
-    expect(isHiddenCommand(doc, { type: "resize-nodes", sizes: [{ nodeId: "hudPane", size: 200 }, { nodeId: "p1", size: 200 }] })).toBe(false);
-    expect(isHiddenCommand(doc, { type: "group-layers", layerIds: ["main", "_hud"], groupLayerId: "_grp", stackId: "_stk" })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "resizeNode", nodeId: "p1", size: 300 })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "movePane", paneId: "p1", parentId: "_hudRoot" })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "movePane", paneId: "hudPane", parentId: "r1" })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "resizeNodes", sizes: [{ nodeId: "hudPane", size: 200 }, { nodeId: "p1", size: 200 }] })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "groupLayers", layerIds: ["main", "_hud"], groupLayerId: "_grp", stackId: "_stk" })).toBe(false);
 
-    // Globals and reset-layout always return false
-    expect(isHiddenCommand(doc, { type: "reset-layout", doc })).toBe(false);
-    expect(isHiddenCommand(doc, { type: "set-resize-mode", mode: "split" })).toBe(false);
-    expect(isHiddenCommand(doc, { type: "set-ui-preferences", patch: { theme: "night" } })).toBe(false);
+    // Globals and resetLayout always return false
+    expect(isHiddenCommand(doc, { type: "resetLayout", doc })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "setResizeMode", mode: "split" })).toBe(false);
+    expect(isHiddenCommand(doc, { type: "setUiPreferences", patch: { theme: "night" } })).toBe(false);
   });
 });
 
@@ -808,7 +808,7 @@ describe("LayoutHistory syncHidden", () => {
     // 1. Apply normal command (pushed to undo).
     expect(
       history.apply({
-        type: "insert-pane",
+        type: "insertPane",
         pane: createPane({ id: "p2" }),
         parentId: "r1",
       }),
@@ -818,7 +818,7 @@ describe("LayoutHistory syncHidden", () => {
     // 2. Apply _ layer insertion & move (excluded from undo).
     expect(
       history.apply({
-        type: "insert-layer",
+        type: "insertLayer",
         layer: { id: "_hud", rootId: "_hudRoot", activePaneId: "hudP1" },
         nodes: {
           _hudRoot: createPipe({ id: "_hudRoot", flowAxis: "x", children: ["hudP1"] }),
@@ -827,7 +827,7 @@ describe("LayoutHistory syncHidden", () => {
       }),
     ).toBe(true);
     expect(
-      history.apply({ type: "set-layer-world", layerId: "_hud", world: { x: 50, y: 80 } }),
+      history.apply({ type: "setLayerWorld", layerId: "_hud", world: { x: 50, y: 80 } }),
     ).toBe(true);
     expect(history.entries.length).toBe(1);
 
@@ -840,7 +840,7 @@ describe("LayoutHistory syncHidden", () => {
 
     // 4. Hidden mutation while redo stack is non-empty does NOT clear redo!
     expect(
-      history.apply({ type: "set-layer-world", layerId: "_hud", world: { x: 200, y: 300 } }),
+      history.apply({ type: "setLayerWorld", layerId: "_hud", world: { x: 200, y: 300 } }),
     ).toBe(true);
     expect(history.canRedo).toBe(true);
 
@@ -853,8 +853,8 @@ describe("LayoutHistory syncHidden", () => {
     //    and discardLast() rolls back only the normal command while keeping hidden state!
     expect(
       history.applyBatch([
-        { type: "insert-pane", pane: createPane({ id: "p3" }), parentId: "r1" },
-        { type: "set-layer-world", layerId: "_hud", world: { x: 400, y: 500 } },
+        { type: "insertPane", pane: createPane({ id: "p3" }), parentId: "r1" },
+        { type: "setLayerWorld", layerId: "_hud", world: { x: 400, y: 500 } },
       ]),
     ).toBe(true);
     expect(history.entries.length).toBe(2);
@@ -867,11 +867,11 @@ describe("LayoutHistory syncHidden", () => {
     expect(
       history.applyBatch([
         {
-          type: "insert-layer",
+          type: "insertLayer",
           layer: { id: "_hud2", rootId: "_hud2Root", activePaneId: null },
           nodes: { _hud2Root: createPipe({ id: "_hud2Root", flowAxis: "x" }) },
         },
-        { type: "insert-pane", pane: createPane({ id: "h2p1" }), parentId: "_hud2Root" },
+        { type: "insertPane", pane: createPane({ id: "h2p1" }), parentId: "_hud2Root" },
       ]),
     ).toBe(true);
     expect(history.entries.length).toBe(1);
@@ -886,7 +886,7 @@ describe("LayoutHistory syncHidden", () => {
 
     expect(
       history.apply({
-        type: "insert-layer",
+        type: "insertLayer",
         layer: { id: "_hud", rootId: "_hudRoot", activePaneId: "hudP1" },
         nodes: {
           _hudRoot: createPipe({ id: "_hudRoot", flowAxis: "x", children: ["hudP1"] }),
@@ -897,7 +897,7 @@ describe("LayoutHistory syncHidden", () => {
     expect(history.entries.length).toBe(1);
 
     expect(
-      history.apply({ type: "set-layer-world", layerId: "_hud", world: { x: 99, y: 77 } }),
+      history.apply({ type: "setLayerWorld", layerId: "_hud", world: { x: 99, y: 77 } }),
     ).toBe(true);
     expect(history.entries.length).toBe(2);
 
@@ -924,7 +924,7 @@ describe("LayoutHistory syncHidden", () => {
     expect(synced.syncHidden).toBe(true);
     expect(
       synced.apply({
-        type: "insert-pane",
+        type: "insertPane",
         pane: createPane({ id: "_ghost" }),
         parentId: "r1",
       }),

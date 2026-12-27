@@ -118,7 +118,7 @@ describe("DOM package public API namespaces and pane type factories", () => {
       { id: "blank", label: "Blank", builtin: true },
       { id: "graph", label: "Graph", builtin: false },
     ]);
-    resolved.onCommand?.({ type: "set-title-double-click" as never } as never);
+    resolved.onCommand?.({ type: "setTitleDoubleClick" as never } as never);
     expect(commands).toBe(1);
   });
 });

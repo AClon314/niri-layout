@@ -102,7 +102,7 @@ test("window layer focus routes layout shortcuts and pane close to the active wi
   });
   await expect(windowLayer).toHaveClass(/is-active/);
 
-  // Layout add-pane inserts into the active pane's pipe inside the window layer.
+  // Layout addPane inserts into the active pane's pipe inside the window layer.
   await page.keyboard.press("Alt+t");
   await expect
     .poll(() =>
@@ -229,7 +229,7 @@ test("typing, explicit exclusive, Help modal and host-first still gate shortcuts
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["host", "layout", "pane"], gestures: ["layout", "pane", "host"] },
     });
     demo.handle.layout.update(demo.history.doc);
@@ -243,7 +243,7 @@ test("typing, explicit exclusive, Help modal and host-first still gate shortcuts
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] },
     });
     demo.handle.layout.update(demo.history.doc);
@@ -268,9 +268,9 @@ test("rebound close shortcut and global add/undo target the active window pane, 
   page,
 }) => {
   await open(page);
-  // Rebind close-pane through the Keys panel (persisted override path).
+  // Rebind closePane through the Keys panel (persisted override path).
   await page.keyboard.press("Alt+/");
-  const row = page.locator('.shortcut-row[data-shortcut-id="close-pane"]');
+  const row = page.locator('.shortcut-row[data-shortcut-id="closePane"]');
   await expect(row).toHaveCount(1);
   await row.locator(".shortcut-key-btn").click();
   await page.keyboard.press("Control+Alt+c");
@@ -499,7 +499,7 @@ test("Escape keeps settings ownership, respects host-first/explicit exclusive an
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["host", "layout", "pane"], gestures: ["layout", "pane", "host"] },
     });
     demo.handle.layout.update(demo.history.doc);
@@ -510,7 +510,7 @@ test("Escape keeps settings ownership, respects host-first/explicit exclusive an
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] },
     });
     demo.handle.layout.update(demo.history.doc);

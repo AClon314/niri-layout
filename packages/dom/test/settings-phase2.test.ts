@@ -860,7 +860,7 @@ describe("Phase 2 settings gear icon and flat preferences form", () => {
     }
   });
 
-  test("flowAxis radio switches x/y on root and nested pipes via set-pipe-flow-axis", async () => {
+  test("flowAxis radio switches x/y on root and nested pipes via setPipeFlowAxis", async () => {
     const env = mountInEnv(
       createLayout({
         layers: [
@@ -1059,11 +1059,11 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
           (id) => current.nodes[id]?.kind === "stack",
         ),
       ).toBe(false);
-      expect(commands.every((command) => command.type === "insert-stack")).toBe(true);
+      expect(commands.every((command) => command.type === "insertStack")).toBe(true);
 
       fireElement(
         slot.querySelector<FakeElement>(
-          '[data-settings-layers-action="attach-stack"][data-settings-layers-target="a1"]',
+          '[data-settings-layers-action="attachStack"][data-settings-layers-target="a1"]',
         )!,
         "click",
       );
@@ -1071,7 +1071,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       expect(a1?.kind === "pane" && typeof a1.stackId === "string").toBe(true);
       // Scoped source rejects external targets outright.
       expect(
-        dataSource.planAction({ type: "remove-stack", stackId: alphaStack }),
+        dataSource.planAction({ type: "removeStack", stackId: alphaStack }),
       ).not.toBeNull();
     } finally {
       restore();
@@ -1114,7 +1114,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       let layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
       fireElement(
         layersPaneNow.querySelector<FakeElement>(
-          `[data-settings-layers-action="add-item"][data-settings-layers-target="${addedStackId}"]`,
+          `[data-settings-layers-action="addItem"][data-settings-layers-target="${addedStackId}"]`,
         )!,
         "click",
       );
@@ -1126,7 +1126,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
       fireElement(
         layersPaneNow.querySelector<FakeElement>(
-          `[data-settings-layers-action="add-item"][data-settings-layers-target="${addedStackId}"]`,
+          `[data-settings-layers-action="addItem"][data-settings-layers-target="${addedStackId}"]`,
         )!,
         "click",
       );
@@ -1144,7 +1144,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
         layersPaneNow.querySelector<FakeElement>(
           `[data-settings-layers-action="${action}"][data-settings-layers-stack="${addedStackId}"][data-settings-layers-item="${itemId}"]`,
         )!;
-      fireElement(findItemButton("toggle-visible", firstItemId), "click");
+      fireElement(findItemButton("toggleVisible", firstItemId), "click");
       await flushTimers(5);
       doc = env.getDoc();
       stack = doc.nodes[addedStackId] as StackNode;
@@ -1152,7 +1152,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
 
       panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
-      fireElement(findItemButton("toggle-lock", firstItemId), "click");
+      fireElement(findItemButton("toggleLock", firstItemId), "click");
       await flushTimers(5);
       doc = env.getDoc();
       stack = doc.nodes[addedStackId] as StackNode;
@@ -1160,7 +1160,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
 
       panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
-      fireElement(findItemButton("toggle-follow", firstItemId), "click");
+      fireElement(findItemButton("toggleFollow", firstItemId), "click");
       await flushTimers(5);
       doc = env.getDoc();
       stack = doc.nodes[addedStackId] as StackNode;
@@ -1168,7 +1168,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
 
       panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
-      fireElement(findItemButton("opacity-down", firstItemId), "click");
+      fireElement(findItemButton("opacityDown", firstItemId), "click");
       await flushTimers(5);
       doc = env.getDoc();
       stack = doc.nodes[addedStackId] as StackNode;
@@ -1177,7 +1177,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       // Reorder: move the first (bottom) item up toward the top (higher index).
       panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
-      fireElement(findItemButton("move-up", firstItemId), "click");
+      fireElement(findItemButton("moveUp", firstItemId), "click");
       await flushTimers(5);
       doc = env.getDoc();
       stack = doc.nodes[addedStackId] as StackNode;
@@ -1186,7 +1186,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       // Remove the first item and then the stack.
       panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
-      fireElement(findItemButton("remove-item", firstItemId), "click");
+      fireElement(findItemButton("removeItem", firstItemId), "click");
       await flushTimers(5);
       doc = env.getDoc();
       stack = doc.nodes[addedStackId] as StackNode;
@@ -1197,7 +1197,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
       fireElement(
         layersPaneNow.querySelector<FakeElement>(
-          `[data-settings-layers-action="remove-stack"][data-settings-layers-target="${addedStackId}"]`,
+          `[data-settings-layers-action="removeStack"][data-settings-layers-target="${addedStackId}"]`,
         )!,
         "click",
       );
@@ -1229,7 +1229,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
       layersPaneNow = panel.querySelector<FakeElement>('[data-settings-panel="layers"]')!;
       const attachOverlay = layersPaneNow.querySelector<FakeElement>(
-        '[data-settings-layers-action="attach-stack"][data-settings-layers-target="a1"]',
+        '[data-settings-layers-action="attachStack"][data-settings-layers-target="a1"]',
       );
       expect(attachOverlay).not.toBeNull();
       fireElement(attachOverlay!, "click");
@@ -1251,7 +1251,7 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       expect(ids.has("beta")).toBe(false);
       const plan = planAddStackItem(doc, alphaStackId, t);
       expect(plan).not.toBeNull();
-      expect(plan!.command.type).toBe("insert-stack-item");
+      expect(plan!.command.type).toBe("insertStackItem");
     } finally {
       env.handle.destroy();
       env.restore();

@@ -106,14 +106,14 @@ export interface NewLayerPlan {
   layerId: LayerId;
   rootId: NodeId;
   world: LayerWorld;
-  command: Extract<LayoutCommand, { type: "insert-layer" }>;
+  command: Extract<LayoutCommand, { type: "insertLayer" }>;
 }
 
 export interface DuplicateLayerPlan {
   layerId: LayerId;
   rootId: NodeId;
   activePaneId: string | null;
-  command: Extract<LayoutCommand, { type: "insert-layer" }>;
+  command: Extract<LayoutCommand, { type: "insertLayer" }>;
 }
 
 /** Default viewport used by pure planners when the host has no measurement yet. */
@@ -477,16 +477,16 @@ export function deriveLayerRowStates(
     const draggable = !detached && !maximized && !minimized && linkedSet.has(id);
     const canRestoreMinimized = minimized && visible && !detached && !locked;
     const hideCommand: LayoutCommand = {
-      type: "set-layer-visible",
+      type: "setLayerVisible",
       layerId: id,
       visible: !visible,
     };
     const lockCommand: LayoutCommand = {
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: id,
       pointerEvents: locked ? "auto" : "none",
     };
-    const removeCommand: LayoutCommand = { type: "remove-layer", layerId: id };
+    const removeCommand: LayoutCommand = { type: "removeLayer", layerId: id };
     return {
       layer,
       id,
@@ -523,7 +523,7 @@ export function deriveLayerRowStates(
 export { planDuplicateLayer, planGroupLayers, planNewLayer, planUngroupLayer };
 
 /**
- * Build the move-layer command that puts `layerId` at a visual (top→bottom)
+ * Build the moveLayer command that puts `layerId` at a visual (top→bottom)
  * index among listed layers. Hidden `_`-prefixed layers are skipped when
  * `showHidden` is false while preserving their relative doc order.
  */
@@ -532,7 +532,7 @@ export function moveLayerCommandForVisualTarget(
   layerId: LayerId,
   visualTargetIndex: number,
   showHidden = true,
-): Extract<LayoutCommand, { type: "move-layer" }> | null {
+): Extract<LayoutCommand, { type: "moveLayer" }> | null {
   const visual = visualLayers(doc, showHidden);
   const fromVisual = visual.findIndex((layer) => layer.id === layerId);
   if (fromVisual < 0 || visual.length === 0) return null;
@@ -557,8 +557,8 @@ export function moveLayerCommandForVisualTarget(
     index = anchorIndex < 0 ? -1 : anchorIndex + 1;
   }
   if (index < 0) return null;
-  const command: Extract<LayoutCommand, { type: "move-layer" }> = {
-    type: "move-layer",
+  const command: Extract<LayoutCommand, { type: "moveLayer" }> = {
+    type: "moveLayer",
     layerId,
     index,
   };
@@ -573,20 +573,20 @@ export function moveLayerVisualStep(
   layerId: LayerId,
   step: -1 | 1,
   showHidden = true,
-): Extract<LayoutCommand, { type: "move-layer" }> | null {
+): Extract<LayoutCommand, { type: "moveLayer" }> | null {
   const visual = visualLayers(doc, showHidden);
   const from = visual.findIndex((layer) => layer.id === layerId);
   if (from < 0) return null;
   return moveLayerCommandForVisualTarget(doc, layerId, from + step, showHidden);
 }
 
-/** Build a remove-layer command when core validation allows it. */
+/** Build a removeLayer command when core validation allows it. */
 export function deleteLayerCommand(
   doc: LayoutDoc,
   layerId: LayerId,
-): Extract<LayoutCommand, { type: "remove-layer" }> | null {
-  const command: Extract<LayoutCommand, { type: "remove-layer" }> = {
-    type: "remove-layer",
+): Extract<LayoutCommand, { type: "removeLayer" }> | null {
+  const command: Extract<LayoutCommand, { type: "removeLayer" }> = {
+    type: "removeLayer",
     layerId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -595,9 +595,9 @@ export function deleteLayerCommand(
 export function opacityCommand(
   layerId: LayerId,
   percent: number,
-): Extract<LayoutCommand, { type: "set-layer-opacity" }> {
+): Extract<LayoutCommand, { type: "setLayerOpacity" }> {
   return {
-    type: "set-layer-opacity",
+    type: "setLayerOpacity",
     layerId,
     opacity: opacityCommandValue(percent),
   };
@@ -606,8 +606,8 @@ export function opacityCommand(
 export function renameCommand(
   layerId: LayerId,
   raw: string,
-): Extract<LayoutCommand, { type: "set-layer-name" }> {
-  return { type: "set-layer-name", layerId, name: normalizeLayerNameInput(raw) };
+): Extract<LayoutCommand, { type: "setLayerName" }> {
+  return { type: "setLayerName", layerId, name: normalizeLayerNameInput(raw) };
 }
 
 function roundPercent(value: number): number {
@@ -1172,7 +1172,7 @@ function mountSettingsLayerManager(
       if (row.kind === "stack" && doc.nodes[row.id]?.kind === "stack") {
         controls.append(
           mini("+", {
-            "data-settings-layers-action": "add-item",
+            "data-settings-layers-action": "addItem",
             "data-settings-layers-target": row.id,
             "aria-label": t("dom.settings.layers.actions.addItem", { title: row.label }),
             title: t("dom.settings.layers.actions.addItem", { title: row.label }),
@@ -1180,12 +1180,12 @@ function mountSettingsLayerManager(
           mini(
             "×",
             {
-              "data-settings-layers-action": "remove-stack",
+              "data-settings-layers-action": "removeStack",
               "data-settings-layers-target": row.id,
               "aria-label": t("dom.settings.layers.actions.removeStack", { title: row.label }),
               title: t("dom.settings.layers.actions.removeStack", { title: row.label }),
             },
-            !row.ungroupable || dataSource.planAction({ type: "remove-stack", stackId: row.id }) === null,
+            !row.ungroupable || dataSource.planAction({ type: "removeStack", stackId: row.id }) === null,
           ),
         );
       } else if (row.kind === "stack-item" && row.stackId) {
@@ -1204,7 +1204,7 @@ function mountSettingsLayerManager(
           controls.append(
             mini(visible ? "◉" : "○", {
               ...base,
-              "data-settings-layers-action": "toggle-visible",
+              "data-settings-layers-action": "toggleVisible",
               "aria-pressed": visible ? "true" : "false",
               "aria-label": t(
                 visible ? "dom.settings.layers.actions.hide" : "dom.settings.layers.actions.show",
@@ -1217,7 +1217,7 @@ function mountSettingsLayerManager(
             }),
             mini(locked ? "🔒\uFE0E" : "·", {
               ...base,
-              "data-settings-layers-action": "toggle-lock",
+              "data-settings-layers-action": "toggleLock",
               "aria-pressed": locked ? "true" : "false",
               "aria-label": t(
                 locked ? "dom.settings.layers.actions.unlock" : "dom.settings.layers.actions.lock",
@@ -1230,7 +1230,7 @@ function mountSettingsLayerManager(
             }),
             mini(follow ? "↕" : "⚓\uFE0E", {
               ...base,
-              "data-settings-layers-action": "toggle-follow",
+              "data-settings-layers-action": "toggleFollow",
               "aria-pressed": follow ? "true" : "false",
               "aria-label": t(
                 follow
@@ -1256,13 +1256,13 @@ function mountSettingsLayerManager(
             opacitySpan,
             mini("-", {
               ...base,
-              "data-settings-layers-action": "opacity-down",
+              "data-settings-layers-action": "opacityDown",
               "aria-label": t("dom.settings.layers.actions.opacityDown", { title: row.label }),
               title: t("dom.settings.layers.actions.opacityDown", { title: row.label }),
             }),
             mini("+", {
               ...base,
-              "data-settings-layers-action": "opacity-up",
+              "data-settings-layers-action": "opacityUp",
               "aria-label": t("dom.settings.layers.actions.opacityUp", { title: row.label }),
               title: t("dom.settings.layers.actions.opacityUp", { title: row.label }),
             }),
@@ -1270,7 +1270,7 @@ function mountSettingsLayerManager(
               "↑",
               {
                 ...base,
-                "data-settings-layers-action": "move-up",
+                "data-settings-layers-action": "moveUp",
                 "aria-label": t("dom.settings.layers.actions.moveUp", { title: row.label }),
                 title: t("dom.settings.layers.actions.moveUp", { title: row.label }),
               },
@@ -1280,7 +1280,7 @@ function mountSettingsLayerManager(
               "↓",
               {
                 ...base,
-                "data-settings-layers-action": "move-down",
+                "data-settings-layers-action": "moveDown",
                 "aria-label": t("dom.settings.layers.actions.moveDown", { title: row.label }),
                 title: t("dom.settings.layers.actions.moveDown", { title: row.label }),
               },
@@ -1290,7 +1290,7 @@ function mountSettingsLayerManager(
               "×",
               {
                 ...base,
-                "data-settings-layers-action": "remove-item",
+                "data-settings-layers-action": "removeItem",
                 "aria-label": t("dom.settings.layers.actions.removeItem", { title: row.label }),
                 title: t("dom.settings.layers.actions.removeItem", { title: row.label }),
               },
@@ -1304,7 +1304,7 @@ function mountSettingsLayerManager(
           if (pane.stackId) {
             controls.appendChild(
               mini("⊞", {
-                "data-settings-layers-action": "expand-overlay",
+                "data-settings-layers-action": "expandOverlay",
                 "data-settings-layers-target": pane.stackId,
                 "data-settings-layers-pane": row.id,
                 "aria-label": t("dom.settings.layers.actions.expandOverlay", { title: row.label }),
@@ -1314,7 +1314,7 @@ function mountSettingsLayerManager(
           } else {
             controls.appendChild(
               mini("⊞", {
-                "data-settings-layers-action": "attach-stack",
+                "data-settings-layers-action": "attachStack",
                 "data-settings-layers-target": row.id,
                 "aria-label": t("dom.settings.layers.actions.attachOverlay", { title: row.label }),
                 title: t("dom.settings.layers.actions.attachOverlay", { title: row.label }),
@@ -1409,7 +1409,7 @@ function mountSettingsLayerManager(
       event.preventDefault();
       event.stopPropagation();
       adapter.tree.expandedIds.add(`node:${pipeId}`);
-      if (planAndRun({ type: "add-stack", pipeId }, "add-stack")) {
+      if (planAndRun({ type: "addStack", pipeId }, "addStack")) {
         if (slot.isConnected) sync();
       }
       return;
@@ -1421,29 +1421,29 @@ function mountSettingsLayerManager(
     const action = actionEl.dataset.settingsLayersAction;
     const targetId = actionEl.dataset.settingsLayersTarget;
     const doc = docFromProps();
-    if (action === "add-item" && targetId) {
+    if (action === "addItem" && targetId) {
       adapter.tree.expandedIds.add(`node:${targetId}`);
-      const plan = dataSource.planAction({ type: "add-stack-item", stackId: targetId });
-      if (plan && plan.commands.length > 0) settings.onCommands(plan.commands, plan.label ?? "add-stack-item");
+      const plan = dataSource.planAction({ type: "addStackItem", stackId: targetId });
+      if (plan && plan.commands.length > 0) settings.onCommands(plan.commands, plan.label ?? "addStackItem");
       else return;
       if (slot.isConnected) sync();
       return;
     }
-    if (action === "remove-stack" && targetId) {
-      if (!planAndRun({ type: "remove-stack", stackId: targetId }, "remove-stack")) return;
+    if (action === "removeStack" && targetId) {
+      if (!planAndRun({ type: "removeStack", stackId: targetId }, "removeStack")) return;
       if (slot.isConnected) sync();
       return;
     }
-    if (action === "attach-stack" && targetId) {
+    if (action === "attachStack" && targetId) {
       adapter.tree.expandedIds.add(`node:${targetId}`);
-      const plan = dataSource.planAction({ type: "attach-overlay-stack", paneId: targetId });
+      const plan = dataSource.planAction({ type: "attachOverlayStack", paneId: targetId });
       if (!plan || plan.commands.length === 0) return;
       if (plan.stackId) adapter.tree.expandedIds.add(`node:${plan.stackId}`);
-      settings.onCommands(plan.commands, plan.label ?? "attach-overlay-stack");
+      settings.onCommands(plan.commands, plan.label ?? "attachOverlayStack");
       if (slot.isConnected) sync();
       return;
     }
-    if (action === "expand-overlay" && targetId) {
+    if (action === "expandOverlay" && targetId) {
       adapter.tree.expandedIds.add(`node:${targetId}`);
       const paneId = actionEl.dataset.settingsLayersPane;
       if (paneId) adapter.tree.expandedIds.add(`node:${paneId}`);
@@ -1456,41 +1456,41 @@ function mountSettingsLayerManager(
     const stack = getStack(doc, stackId);
     const item = stack?.items.find((entry) => entry.id === itemId);
     if (!stack || !item) return;
-    if (action === "remove-item") {
+    if (action === "removeItem") {
       const node = doc.nodes[item.nodeId];
       if (node?.kind === "pane" && !resolvePaneCloseable(node)) return;
-      if (!planAndRun({ type: "remove-stack-item", stackId, itemId }, "remove-stack-item")) return;
+      if (!planAndRun({ type: "removeStackItem", stackId, itemId }, "removeStackItem")) return;
       if (slot.isConnected) sync();
       return;
     }
-    if (action === "move-up" || action === "move-down") {
+    if (action === "moveUp" || action === "moveDown") {
       const command = dataSource.planAction({
-        type: "move-stack-item",
+        type: "moveStackItem",
         stackId,
         itemId,
-        direction: action === "move-up" ? 1 : -1,
+        direction: action === "moveUp" ? 1 : -1,
       });
       if (!command || command.commands.length === 0) return;
-      settings.onCommands(command.commands, command.label ?? "move-stack-item");
+      settings.onCommands(command.commands, command.label ?? "moveStackItem");
       if (slot.isConnected) sync();
       return;
     }
     let patch: StackItemPatch | null = null;
-    if (action === "toggle-visible") patch = { visible: !isStackItemVisible(item) };
-    else if (action === "toggle-lock") {
+    if (action === "toggleVisible") patch = { visible: !isStackItemVisible(item) };
+    else if (action === "toggleLock") {
       patch = { pointerEvents: resolveStackItemPointerEvents(item) === "none" ? "auto" : "none" };
-    } else if (action === "toggle-follow") {
+    } else if (action === "toggleFollow") {
       patch = { follow: !resolveStackItemFollow(item) };
-    } else if (action === "opacity-down" || action === "opacity-up") {
+    } else if (action === "opacityDown" || action === "opacityUp") {
       const current = resolveStackItemOpacity(item);
       const next = Math.max(
         0,
-        Math.min(1, Math.round((current + (action === "opacity-up" ? 0.1 : -0.1)) * 10) / 10),
+        Math.min(1, Math.round((current + (action === "opacityUp" ? 0.1 : -0.1)) * 10) / 10),
       );
       patch = { opacity: next >= 1 ? null : next };
     }
     if (!patch) return;
-    if (!planAndRun({ type: "set-stack-item", stackId, itemId, patch }, `set-stack-item ${itemId}`)) return;
+    if (!planAndRun({ type: "setStackItem", stackId, itemId, patch }, `setStackItem ${itemId}`)) return;
     if (slot.isConnected) sync();
   });
 
@@ -1577,10 +1577,10 @@ export function mountLayerManager(
     activateLayer:
       hostInput.activateLayer ??
       ((layerId) => {
-        const plan = dataSource.planAction({ type: "activate-layer", layerId });
+        const plan = dataSource.planAction({ type: "activateLayer", layerId });
         if (!plan) return false;
         return (
-          props.onCommands?.(plan.commands, plan.label ?? `activate-layer ${layerId}`) !==
+          props.onCommands?.(plan.commands, plan.label ?? `activateLayer ${layerId}`) !==
           false
         );
       }),
@@ -1735,8 +1735,8 @@ function mountHudLayerManager(input: {
   const unitEl = document.createElement("span");
   unitEl.className = "layer-opacity-unit";
   unitEl.textContent = "%";
-  const resetBtn = iconButton("layer-mini-btn", "opacity-reset");
-  resetBtn.dataset.panelAction = "opacity-reset";
+  const resetBtn = iconButton("layer-mini-btn", "opacityReset");
+  resetBtn.dataset.panelAction = "opacityReset";
   resetBtn.textContent = "100%";
   numberWrap.append(numberInput, unitEl);
   opacityRow.append(opacityLabel, slider, numberWrap, resetBtn);
@@ -1796,7 +1796,7 @@ function mountHudLayerManager(input: {
   const clearLinkedBtn = document.createElement("button");
   clearLinkedBtn.type = "button";
   clearLinkedBtn.className = "layer-mini-btn layer-linked-clear";
-  clearLinkedBtn.dataset.panelAction = "clear-draggable";
+  clearLinkedBtn.dataset.panelAction = "clearDraggable";
   linkedBar.append(linkedText, clearLinkedBtn);
   const actions = document.createElement("div");
   actions.className = "layer-foot-actions";
@@ -2201,7 +2201,7 @@ function mountHudLayerManager(input: {
     nameCell.className = "layer-name-cell";
     const nameLine = document.createElement("div");
     nameLine.className = "layer-name-line";
-    const groupToggle = iconButton("layer-icon-btn layer-group-toggle", "toggle-group-expand");
+    const groupToggle = iconButton("layer-icon-btn layer-group-toggle", "toggleGroupExpand");
     groupToggle.classList.add("layer-tree-toggle");
     groupToggle.textContent = "▸";
     groupToggle.setAttribute("aria-expanded", "false");
@@ -2229,8 +2229,8 @@ function mountHudLayerManager(input: {
 
     const rowTools = document.createElement("div");
     rowTools.className = "layer-row-tools";
-    const follow = iconButton("layer-icon-btn layer-follow", "toggle-follow");
-    const dragLink = iconButton("layer-icon-btn layer-drag-link", "toggle-draggable");
+    const follow = iconButton("layer-icon-btn layer-follow", "toggleFollow");
+    const dragLink = iconButton("layer-icon-btn layer-drag-link", "toggleDraggable");
     rowTools.append(follow, dragLink);
 
     row.append(eye, lock, thumb, nameCell, rowTools);
@@ -2270,14 +2270,14 @@ function mountHudLayerManager(input: {
       button.dataset.stackItemAction = action;
       return button;
     };
-    const eye = makeChildBtn("layer-icon-btn layer-eye", "toggle-visible");
-    const lock = makeChildBtn("layer-icon-btn layer-lock", "toggle-lock");
+    const eye = makeChildBtn("layer-icon-btn layer-eye", "toggleVisible");
+    const lock = makeChildBtn("layer-icon-btn layer-lock", "toggleLock");
 
     const nameCell = document.createElement("div");
     nameCell.className = "layer-name-cell";
     const nameLine = document.createElement("div");
     nameLine.className = "layer-name-line";
-    const groupToggle = makeChildBtn("layer-icon-btn layer-group-toggle", "toggle-group-expand");
+    const groupToggle = makeChildBtn("layer-icon-btn layer-group-toggle", "toggleGroupExpand");
     groupToggle.classList.add("layer-tree-toggle");
     groupToggle.textContent = "▸";
     groupToggle.setAttribute("aria-expanded", "false");
@@ -2300,7 +2300,7 @@ function mountHudLayerManager(input: {
 
     const tools = document.createElement("div");
     tools.className = "layer-row-tools";
-    const follow = makeChildBtn("layer-icon-btn layer-follow", "toggle-follow");
+    const follow = makeChildBtn("layer-icon-btn layer-follow", "toggleFollow");
     tools.append(follow);
 
     row.append(eye, lock, nameCell, tools);
@@ -2498,7 +2498,7 @@ function mountHudLayerManager(input: {
       gearBtn = document.createElement("button");
       gearBtn.type = "button";
       gearBtn.className = "nl-pipe-settings-open-pipe layer-tree-gear";
-      gearBtn.dataset.layerTreeAction = "open-pipe-settings";
+      gearBtn.dataset.layerTreeAction = "openPipeSettings";
       gearBtn.dataset.layerTreeKey = key;
       gearBtn.appendChild(createGearIcon());
       actions.appendChild(gearBtn);
@@ -2509,7 +2509,7 @@ function mountHudLayerManager(input: {
       closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.className = "layer-tree-close";
-      closeBtn.dataset.layerTreeAction = "close-node";
+      closeBtn.dataset.layerTreeAction = "closeNode";
       closeBtn.dataset.layerTreeKey = key;
       closeBtn.textContent = "×";
       actions.appendChild(closeBtn);
@@ -2529,9 +2529,9 @@ function mountHudLayerManager(input: {
         actions.appendChild(button);
         return button;
       };
-      eye = stackBtn("stack-toggle-visible", "layer-icon-btn layer-eye");
-      lock = stackBtn("stack-toggle-lock", "layer-icon-btn layer-lock");
-      follow = stackBtn("stack-toggle-follow", "layer-icon-btn layer-follow");
+      eye = stackBtn("stackToggleVisible", "layer-icon-btn layer-eye");
+      lock = stackBtn("stackToggleLock", "layer-icon-btn layer-lock");
+      follow = stackBtn("stackToggleFollow", "layer-icon-btn layer-follow");
       opacity = document.createElement("span");
       opacity.className = "layer-badge layer-tree-opacity";
       actions.appendChild(opacity);
@@ -2727,8 +2727,8 @@ function mountHudLayerManager(input: {
     }
     if (!paneId) return;
     const result = planCommit(
-      { type: "focus-node", nodeId: row.kind === "pane" ? paneId : row.id },
-      `focus-node ${row.id}`,
+      { type: "focusNode", nodeId: row.kind === "pane" ? paneId : row.id },
+      `focusNode ${row.id}`,
     );
     if (result?.changed && row.layerId) host.revealLayer(row.layerId);
     sync();
@@ -2737,8 +2737,8 @@ function mountHudLayerManager(input: {
   function closeTreeNode(row: LayoutTreeRow): void {
     if (!row.closeable) return;
     if (row.kind !== "pipe" && row.kind !== "pane") return;
-    if (!dataSource.planAction({ type: "remove-node", nodeId: row.id })) return;
-    planCommit({ type: "remove-node", nodeId: row.id }, `remove-node ${row.id}`);
+    if (!dataSource.planAction({ type: "removeNode", nodeId: row.id })) return;
+    planCommit({ type: "removeNode", nodeId: row.id }, `removeNode ${row.id}`);
     sync();
   }
 
@@ -3125,11 +3125,11 @@ function mountHudLayerManager(input: {
       const childView = childRows.get(descriptor.childKey);
       if (childView) {
         const target =
-          descriptor.action === "toggle-visible"
+          descriptor.action === "toggleVisible"
             ? childView.eye
-            : descriptor.action === "toggle-lock"
+            : descriptor.action === "toggleLock"
               ? childView.lock
-              : descriptor.action === "toggle-follow"
+              : descriptor.action === "toggleFollow"
                 ? childView.follow
                 : childView.nameBtn;
         target.focus({ preventScroll: true });
@@ -3144,11 +3144,11 @@ function mountHudLayerManager(input: {
             ? view.eye
             : descriptor.action === "lock"
               ? view.lock
-              : descriptor.action === "toggle-follow"
+              : descriptor.action === "toggleFollow"
                 ? view.follow
-                : descriptor.action === "toggle-draggable"
+                : descriptor.action === "toggleDraggable"
                   ? view.dragLink
-                  : descriptor.action === "toggle-group-expand"
+                  : descriptor.action === "toggleGroupExpand"
                     ? view.groupToggle
                     : view.select;
         if (!target.hidden) {
@@ -3161,15 +3161,15 @@ function mountHudLayerManager(input: {
       const view = treeRows.get(descriptor.treeKey);
       if (view) {
         const target =
-          descriptor.action === "close-node"
+          descriptor.action === "closeNode"
             ? view.closeBtn
-            : descriptor.action === "open-pipe-settings"
+            : descriptor.action === "openPipeSettings"
               ? view.gearBtn
-              : descriptor.action === "stack-toggle-visible"
+              : descriptor.action === "stackToggleVisible"
                 ? view.eye
-                : descriptor.action === "stack-toggle-lock"
+                : descriptor.action === "stackToggleLock"
                   ? view.lock
-                  : descriptor.action === "stack-toggle-follow"
+                  : descriptor.action === "stackToggleFollow"
                     ? view.follow
                     : view.openBtn;
         if (target && !target.hidden && !target.disabled) {
@@ -3503,8 +3503,8 @@ function mountHudLayerManager(input: {
     }
     const nextVisible = !state.visible;
     const result = planCommit(
-      { type: "set-layer-visible", layerId, visible: nextVisible },
-      `toggle-visible ${layerId}`,
+      { type: "setLayerVisible", layerId, visible: nextVisible },
+      `toggleVisible ${layerId}`,
     );
     if (result?.changed) {
       announce(
@@ -3530,8 +3530,8 @@ function mountHudLayerManager(input: {
     }
     const nextPointerEvents = state.locked ? "auto" : "none";
     const result = planCommit(
-      { type: "set-layer-pointer-events", layerId, pointerEvents: nextPointerEvents },
-      `toggle-lock ${layerId}`,
+      { type: "setLayerPointerEvents", layerId, pointerEvents: nextPointerEvents },
+      `toggleLock ${layerId}`,
     );
     if (result?.changed) {
       announce(
@@ -3549,8 +3549,8 @@ function mountHudLayerManager(input: {
     if (!state || state.detached) return;
     const nextFollow = !state.follow;
     const result = planCommit(
-      { type: "set-layer-follow", layerId, follow: nextFollow },
-      `toggle-follow ${layerId}`,
+      { type: "setLayerFollow", layerId, follow: nextFollow },
+      `toggleFollow ${layerId}`,
     );
     if (result?.changed) {
       announce(
@@ -3611,8 +3611,8 @@ function mountHudLayerManager(input: {
     const doc = docNow();
     const { layerIds, fromLinked } = groupTargetLayerIds(doc);
     const result = planCommit(
-      { type: "group-layers", layerIds },
-      `group-layers ${layerIds.join(",")}`,
+      { type: "groupLayers", layerIds },
+      `groupLayers ${layerIds.join(",")}`,
     );
     if (!result?.changed) return;
     if (fromLinked) host.setMoveLinkedLayers?.([]);
@@ -3642,8 +3642,8 @@ function mountHudLayerManager(input: {
     const layer = doc.layers.find((item) => item.id === layerId);
     if (!layer) return;
     const result = planCommit(
-      { type: "ungroup-layers", layerId },
-      `ungroup-layers ${layerId}`,
+      { type: "ungroupLayers", layerId },
+      `ungroupLayers ${layerId}`,
     );
     if (!result?.changed) return;
     const name = layerDisplayName(layer);
@@ -3662,8 +3662,8 @@ function mountHudLayerManager(input: {
     patch: StackItemPatch,
   ): boolean {
     const result = planCommit(
-      { type: "set-stack-item", stackId, itemId, patch },
-      `set-stack-item ${itemId}`,
+      { type: "setStackItem", stackId, itemId, patch },
+      `setStackItem ${itemId}`,
     );
     return result?.changed === true;
   }
@@ -3822,8 +3822,8 @@ function mountHudLayerManager(input: {
     const layer = doc.layers.find((item) => item.id === layerId);
     if (!layer) return;
     const result = planCommit(
-      { type: "set-layer-opacity", layerId, percent },
-      `layer-opacity ${layerId} ${percent}%`,
+      { type: "setLayerOpacity", layerId, percent },
+      `layerOpacity ${layerId} ${percent}%`,
     );
     const name = layerDisplayName(layer);
     if (result?.changed) {
@@ -3909,7 +3909,7 @@ function mountHudLayerManager(input: {
     }
     const changed =
       nextName !== oldName
-        ? planCommit({ type: "rename-layer", layerId, name: nextName }, `rename-layer ${layerId}`)
+        ? planCommit({ type: "renameLayer", layerId, name: nextName }, `renameLayer ${layerId}`)
             ?.changed === true
         : false;
     sync();
@@ -3950,8 +3950,8 @@ function mountHudLayerManager(input: {
       return;
     }
     const result = planCommit(
-      { type: "delete-layer", layerId },
-      `remove-layer ${layerId}`,
+      { type: "deleteLayer", layerId },
+      `removeLayer ${layerId}`,
     );
     if (!result) {
       const message = host.t("demo.layers.errors.cannotDeleteLast");
@@ -3973,12 +3973,12 @@ function mountHudLayerManager(input: {
     const viewport = host.getViewport();
     const result = planCommit(
       {
-        type: "new-layer",
+        type: "newLayer",
         viewportWidth: viewport.width,
         viewportHeight: viewport.height,
         gap: NEW_LAYER_WORLD_GAP,
       },
-      "insert-layer",
+      "insertLayer",
     );
     if (!result) return;
     const newLayerId = result.plan.layerId!;
@@ -3995,8 +3995,8 @@ function mountHudLayerManager(input: {
     const sourceId = selectedLayerId;
     if (!sourceId) return;
     const result = planCommit(
-      { type: "duplicate-layer", layerId: sourceId },
-      `duplicate-layer ${sourceId}`,
+      { type: "duplicateLayer", layerId: sourceId },
+      `duplicateLayer ${sourceId}`,
     );
     if (!result) return;
     const duplicateId = result.plan.layerId!;
@@ -4029,8 +4029,8 @@ function mountHudLayerManager(input: {
     if (target < 0 || target >= visual.length) return;
     const state = visualState(doc, layerId).find((item) => item.id === layerId);
     const result = planCommit(
-      { type: "move-layer", layerId, visualIndex: target, showHidden },
-      `move-layer ${layerId}`,
+      { type: "moveLayer", layerId, visualIndex: target, showHidden },
+      `moveLayer ${layerId}`,
     );
     if (result?.changed) {
       sync();
@@ -4142,8 +4142,8 @@ function mountHudLayerManager(input: {
       if (command) {
         const state = visualState(doc, gesture.layerId).find((item) => item.id === gesture.layerId);
         const result = planCommit(
-          { type: "move-layer", layerId: gesture.layerId, visualIndex: gesture.slot, showHidden },
-          `move-layer ${gesture.layerId}`,
+          { type: "moveLayer", layerId: gesture.layerId, visualIndex: gesture.slot, showHidden },
+          `moveLayer ${gesture.layerId}`,
         );
         if (result?.changed) {
           sync();
@@ -4233,30 +4233,30 @@ function mountHudLayerManager(input: {
     if (treeActionEl?.dataset.layerTreeAction) {
       const action = treeActionEl.dataset.layerTreeAction;
       const key = treeActionEl.dataset.layerTreeKey;
-      if (action === "stack-toggle-visible") {
+      if (action === "stackToggleVisible") {
         const targetItem = stackRowItemTarget(treeActionEl);
         if (targetItem) toggleStackItemVisible(targetItem.stackId, targetItem.itemId);
         return;
       }
-      if (action === "stack-toggle-lock") {
+      if (action === "stackToggleLock") {
         const targetItem = stackRowItemTarget(treeActionEl);
         if (targetItem) toggleStackItemLock(targetItem.stackId, targetItem.itemId);
         return;
       }
-      if (action === "stack-toggle-follow") {
+      if (action === "stackToggleFollow") {
         const targetItem = stackRowItemTarget(treeActionEl);
         if (targetItem) toggleStackItemFollow(targetItem.stackId, targetItem.itemId);
         return;
       }
       const row = key ? currentTreeRows.get(key) : undefined;
-      if (action === "open-pipe-settings") {
+      if (action === "openPipeSettings") {
         const pipeId = treeActionEl.dataset.pipeId as NodeId | undefined;
         if (pipeId) host.openPipeSettings?.(pipeId);
         return;
       }
       if (!row) return;
       if (action === "focus") focusTreeNode(row);
-      else if (action === "close-node") closeTreeNode(row);
+      else if (action === "closeNode") closeTreeNode(row);
       return;
     }
     const childActionEl = target.closest<HTMLElement>("[data-stack-item-action]");
@@ -4266,10 +4266,10 @@ function mountHudLayerManager(input: {
       const itemId = childRow?.dataset.stackItemId as LayerId | undefined;
       const action = childActionEl.dataset.stackItemAction;
       if (stackId && itemId) {
-        if (action === "toggle-visible") toggleStackItemVisible(stackId, itemId);
-        else if (action === "toggle-lock") toggleStackItemLock(stackId, itemId);
-        else if (action === "toggle-follow") toggleStackItemFollow(stackId, itemId);
-        else if (action === "toggle-group-expand") {
+        if (action === "toggleVisible") toggleStackItemVisible(stackId, itemId);
+        else if (action === "toggleLock") toggleStackItemLock(stackId, itemId);
+        else if (action === "toggleFollow") toggleStackItemFollow(stackId, itemId);
+        else if (action === "toggleGroupExpand") {
           const key = childRow?.dataset.treeKey ?? `stack-item:${stackId}:${itemId}`;
           toggleTreeKey(key);
         }
@@ -4287,11 +4287,11 @@ function mountHudLayerManager(input: {
         toggleVisibility(layerId);
       } else if (action === "lock" && layerId) {
         toggleLock(layerId);
-      } else if (action === "toggle-follow" && layerId) {
+      } else if (action === "toggleFollow" && layerId) {
         toggleFollow(layerId);
-      } else if (action === "toggle-draggable" && layerId) {
+      } else if (action === "toggleDraggable" && layerId) {
         toggleDraggable(layerId);
-      } else if (action === "toggle-group-expand" && layerId) {
+      } else if (action === "toggleGroupExpand" && layerId) {
         toggleGroupExpand(layerId);
       }
       return;
@@ -4349,11 +4349,11 @@ function mountHudLayerManager(input: {
       closePanel({ restoreFocus: true });
       return;
     }
-    if (panelAction === "opacity-reset") {
+    if (panelAction === "opacityReset") {
       commitOpacity(100);
       return;
     }
-    if (panelAction === "clear-draggable") {
+    if (panelAction === "clearDraggable") {
       clearDraggable();
       return;
     }

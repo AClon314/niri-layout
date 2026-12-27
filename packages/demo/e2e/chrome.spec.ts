@@ -77,7 +77,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   for (const pane of hiddenPaneCount) {
     expect(pane).toEqual({ protected: "true", nodeId: null });
   }
-  await expect(settings.locator('[data-settings-action="close-all"]')).toHaveCount(1);
+  await expect(settings.locator('[data-settings-action="closeAll"]')).toHaveCount(1);
 
   // Runtime settings tabs cannot be dragged out / into another pipe, and the
   // embedded settings pipe is not a doc node that can be dissolved.
@@ -93,7 +93,7 @@ test("root settings is an embedded vertical tabs pipe (tabs / keys / import json
   expect(
     await page.evaluate(() =>
       (window.__niriDemo.history as unknown as { apply: (command: unknown) => boolean }).apply({
-        type: "dissolve-pipe",
+        type: "dissolvePipe",
         pipeId: "keys",
       }),
     ),
@@ -584,7 +584,7 @@ test("settings inner vertical pipe is centered, resizable by its edge handles, a
   // Root maxLength caps the settings pipe width (also centered).
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "maxLength", value: "500px" }] });
+    demo.history.apply({ type: "setPipeTraits", pipeId: "root", patches: [{ trait: "maxLength", value: "500px" }] });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
@@ -1013,7 +1013,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     const root = window.__niriDemo.doc().nodes.root as { children: string[] };
     return [...root.children];
   });
-  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  await page.evaluate(() => window.__niriDemo.runAction("addPipe"));
   await page.waitForTimeout(160);
   const inherited = await page.evaluate((known) => {
     const handle = window.__niriDemo.handle;
@@ -1049,7 +1049,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   });
 });
 
-test("newPaneType trait drives every default new-pane entry point", async ({ page }) => {
+test("newPaneType trait drives every default newPane entry point", async ({ page }) => {
   await open(page);
   const root = page.locator(".nl-layer.is-active .nl-pipe.is-root").first();
   const activeBlankCount = () =>
@@ -1100,7 +1100,7 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
   await clearLayout(page);
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "blank" }] });
+    demo.history.apply({ type: "setPipeTraits", pipeId: "root", patches: [{ trait: "newPaneType", value: "blank" }] });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
@@ -1112,17 +1112,17 @@ test("newPaneType trait drives every default new-pane entry point", async ({ pag
   await root.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label").click();
   const settings = root.locator(":scope > .nl-pipe-settings");
   await expect(settings).toBeVisible();
-  await settings.locator('[data-settings-action="add-pane"]').click();
+  await settings.locator('[data-settings-action="addPane"]').click();
   await page.waitForTimeout(100);
   expect(await activePaneTypes()).toEqual(["blank", "blank"]);
   await page.keyboard.press("Escape");
 
-  // Alt+T inserts into the active owner pipe (inherits trait); add-pipe shows
+  // Alt+T inserts into the active owner pipe (inherits trait); addPipe shows
   // up as unassigned in the simplified shortcut list but still creates a new
   // pipe whose first pane uses the inherited trait.
   await page.keyboard.press("Alt+t");
   await page.waitForTimeout(100);
-  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  await page.evaluate(() => window.__niriDemo.runAction("addPipe"));
   await page.waitForTimeout(100);
   expect(await activePaneTypes()).toEqual(["blank", "blank", "blank", "blank"]);
 
@@ -1437,8 +1437,8 @@ test("non-root settings exposes only tabs + layers + fields, blank fields inheri
   // Parent changes flow into non-root computed placeholders.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: "30%" }] });
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", value: "120px" }] });
+    demo.history.apply({ type: "setPipeTraits", pipeId: "root", patches: [{ trait: "defaultLength", value: "30%" }] });
+    demo.history.apply({ type: "setPipeTraits", pipeId: "root", patches: [{ trait: "minLength", value: "120px" }] });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(120);
@@ -2444,7 +2444,7 @@ test("input priority routes shortcuts/gestures between layout, host and pane; pe
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["pane", "layout", "host"], gestures: ["pane", "layout", "host"] },
     });
     demo.handle.layout.update(demo.history.doc);
@@ -2458,7 +2458,7 @@ test("input priority routes shortcuts/gestures between layout, host and pane; pe
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["host", "layout", "pane"] },
     });
     demo.handle.layout.update(demo.history.doc);
@@ -2475,7 +2475,7 @@ test("input priority routes shortcuts/gestures between layout, host and pane; pe
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["layout", "pane", "host"], gestures: ["layout", "pane", "host"] },
     });
     demo.handle.layout.update(demo.history.doc);
@@ -2540,7 +2540,7 @@ test("settings pipe tabs bar follows target pipe stripPosition top/left/right", 
   for (const pos of ["top", "left", "right", "bottom"] as const) {
     await page.evaluate((nextPos) => {
       const demo = window.__niriDemo;
-      demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "stripPosition", value: nextPos }] });
+      demo.history.apply({ type: "setPipeTraits", pipeId: "root", patches: [{ trait: "stripPosition", value: nextPos }] });
       demo.handle.layout.update(demo.history.doc);
     }, pos);
     await expect(inner).toHaveAttribute("data-strip-position", pos);
@@ -2608,7 +2608,7 @@ test("settings pipe tabs bar follows target pipe stripPosition top/left/right", 
   // Side tabs remain interactive in tabs mode: keyboard navigation follows axis.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "stripPosition", value: "left" }, { trait: "flow", value: "tabs" }] });
+    demo.history.apply({ type: "setPipeTraits", pipeId: "root", patches: [{ trait: "stripPosition", value: "left" }, { trait: "flow", value: "tabs" }] });
     demo.handle.layout.update(demo.history.doc);
   });
   await expect(inner).toHaveAttribute("data-strip-position", "left");
@@ -2638,7 +2638,7 @@ test("new pipes get id-seeded theme-token hue colors and color-word pipeNames wi
     const doc = window.__niriDemo.doc();
     return [...(doc.nodes.root as { children: string[] }).children];
   });
-  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  await page.evaluate(() => window.__niriDemo.runAction("addPipe"));
   const first = await page.evaluate((known) => {
     const doc = window.__niriDemo.doc();
     const root = doc.nodes.root as { children: string[] };
@@ -2668,7 +2668,7 @@ test("new pipes get id-seeded theme-token hue colors and color-word pipeNames wi
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     const commands = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple"].map((label, index) => ({
-      type: "insert-pipe" as const,
+      type: "insertPipe" as const,
       pipe: { kind: "pipe" as const, id: `occupied-${index}`, flowAxis: "y" as const, label, children: [] },
       parentId: "root",
     }));
@@ -2679,7 +2679,7 @@ test("new pipes get id-seeded theme-token hue colors and color-word pipeNames wi
     const doc = window.__niriDemo.doc();
     return [...(doc.nodes.root as { children: string[] }).children];
   });
-  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  await page.evaluate(() => window.__niriDemo.runAction("addPipe"));
   const suffixed = await page.evaluate((known) => {
     const doc = window.__niriDemo.doc();
     const root = doc.nodes.root as { children: string[] };
@@ -2779,7 +2779,7 @@ test("root strip position syncs root datasets, pane headers and layers panel hea
     await page.evaluate((nextPos) => {
       const demo = window.__niriDemo;
       demo.history.apply({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "stripPosition", value: nextPos }],
       });
@@ -2910,7 +2910,7 @@ test("root strip position syncs root datasets, pane headers and layers panel hea
   }
 
   // Document/print projection resets vertical pane rails to a horizontal top header.
-  await page.locator('#actions button[data-action="print-preview"]').click();
+  await page.locator('#actions button[data-action="printPreview"]').click();
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
   const projection = await page.evaluate(() => {
     const pane = document.querySelector<HTMLElement>(

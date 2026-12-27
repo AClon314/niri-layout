@@ -105,7 +105,7 @@ test("dragging a pane header into another pipe shows ghost + indicator and commi
   expect(moved.children["pipe-graph"]).toBeUndefined();
   expect(moved.children.root).toContain("graph");
   expect(moved.children["pipe-source"]).toContain("source");
-  await expect(page.locator("#status-command")).toContainText("move-pane");
+  await expect(page.locator("#status-command")).toContainText("movePane");
 
   // One undo step per gesture.
   await page.locator('#actions button[data-action="undo"]').click();
@@ -114,7 +114,7 @@ test("dragging a pane header into another pipe shows ghost + indicator and commi
     .toEqual(["graph", "symbols"]);
 });
 
-test("dragging the root splitter resizes the pipe and commits one resize-node", async ({ page }) => {
+test("dragging the root splitter resizes the pipe and commits one resizeNode", async ({ page }) => {
   await page.goto("/");
   const pipe = page.locator('.nl-pipe[data-node-id="pipe-graph"]');
   const before = (await pipe.boundingBox())!.width;
@@ -131,7 +131,7 @@ test("dragging the root splitter resizes the pipe and commits one resize-node", 
   await expect
     .poll(async () => (await pipe.boundingBox())?.width ?? 0)
     .toBeGreaterThan(before + 100);
-  await expect(page.locator("#status-command")).toContainText("resize-node");
+  await expect(page.locator("#status-command")).toContainText("resizeNode");
   const sizes = (await snapshot(page)).sizes;
   const width = sizes["pipe-graph"];
   expect(typeof width).toBe("number");
@@ -160,7 +160,7 @@ test("Escape cancels a drag without touching the document", async ({ page }) => 
   expect(state.children["pipe-source"]).toEqual(["source", "diagnostics", "imports"]);
   expect(state.children["pipe-graph"]).toEqual(["graph", "symbols"]);
   expect(state.panes).toBe(24);
-  await expect(page.locator("#status-command")).not.toContainText("move-pane");
+  await expect(page.locator("#status-command")).not.toContainText("movePane");
 });
 
 test("native wheel scrolling is left untouched", async ({ page }) => {
@@ -334,7 +334,7 @@ test("pop-out window: targets the active pane/pipe branch, bridges focus, and re
   // Interacting in the popup bridges commands back to the main document.
   await popup.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
   await expect.poll(async () => (await snapshot(page)).activePane.popout).toBe("symbols");
-  await expect(page.locator("#status-command")).toContainText("focus-pane");
+  await expect(page.locator("#status-command")).toContainText("focusPane");
   expect((await snapshot(page)).activeLayerId).toBe("workbench");
 
   // Closing restores the branch to its original slot/active pane and removes the carrier.
@@ -398,9 +398,9 @@ test("pop-out keeps doc globals, creates panes from the inherited trait in one b
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.applyBatch([
-      { type: "set-resize-mode", mode: "split" },
-      { type: "set-title-double-click", mode: "web" },
-      { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "shell" }] },
+      { type: "setResizeMode", mode: "split" },
+      { type: "setTitleDoubleClick", mode: "web" },
+      { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "newPaneType", value: "shell" }] },
     ]);
     demo.handle.layout.update(demo.history.doc);
   });
@@ -652,7 +652,7 @@ test("pop-out follows a direct pane branch (empty layout -> shell)", async ({
   const root = page.locator('.nl-layer.is-active .nl-pipe.is-root').first();
   const label = root.locator(":scope > .nl-pipe-strip .nl-pipe-strip-label");
   await label.click();
-  await root.locator('[data-settings-action="close-all"]').click();
+  await root.locator('[data-settings-action="closeAll"]').click();
   await page.waitForTimeout(120);
   if ((await root.locator(":scope > .nl-pipe-settings").count()) > 0) await label.click();
   await page.locator("#layout").click({ position: { x: 500, y: 300 } });
@@ -1011,9 +1011,9 @@ test("pointer drag-out of a window pop-out restores the top branch to its origin
   await setPopoutMode(page, "window");
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "focus-pane", paneId: "graph" });
+    demo.history.apply({ type: "focusPane", paneId: "graph" });
     demo.history.apply({
-      type: "resize-nodes",
+      type: "resizeNodes",
       sizes: [{ nodeId: "pipe-graph", crossSize: 320 }],
     });
     demo.handle.layout.update(demo.history.doc);
@@ -1070,7 +1070,7 @@ test("pointer drag-out of a window pop-out restores the top branch to its origin
   expect(after.activeLayerId).toBe("workbench");
   expect(after.activePane).toBe("graph");
   expect(after.entries).toBe(beforeDrop.entries + 1);
-  expect(after.status).toContain("move-pipe");
+  expect(after.status).toContain("movePipe");
 
   // The whole move + auto-close is one history step. Undo restores the
   // detached carrier branch (known orphan boundary: the surface record/window
@@ -1112,7 +1112,7 @@ test("pointer drag-out of a nested pop-out pane falls back before the active pan
   // pipe-notes (children: timeline, notes).
   const focused = await page.evaluate(() => {
     const demo = window.__niriDemo;
-    const ok = demo.history.apply({ type: "focus-pane", paneId: "notes" });
+    const ok = demo.history.apply({ type: "focusPane", paneId: "notes" });
     demo.handle.layout.update(demo.history.doc);
     return ok;
   });
@@ -1215,10 +1215,10 @@ test("pointer drag-out falls back to the active live layer when the source layer
   const switched = await page.evaluate(() => {
     const demo = window.__niriDemo;
     const ok = demo.history.applyBatch([
-      { type: "set-layer-visible", layerId: "overlay", visible: true },
-      { type: "focus-layer", layerId: "overlay" },
-      { type: "focus-pane", paneId: "recent" },
-      { type: "set-layer-visible", layerId: "workbench", visible: false },
+      { type: "setLayerVisible", layerId: "overlay", visible: true },
+      { type: "focusLayer", layerId: "overlay" },
+      { type: "focusPane", paneId: "recent" },
+      { type: "setLayerVisible", layerId: "workbench", visible: false },
     ]);
     demo.handle.layout.update(demo.history.doc);
     return ok;
@@ -1280,7 +1280,7 @@ test("pointer drag-out with autoCloseEmpty false keeps the emptied pop-out windo
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "pipe-graph",
       patches: [{ trait: "autoCloseEmpty", value: false }],
     });
@@ -1343,9 +1343,9 @@ test("pointer drag-out of a PiP window docks the branch back through the same-re
   await setPopoutMode(page, "pip");
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "focus-pane", paneId: "graph" });
+    demo.history.apply({ type: "focusPane", paneId: "graph" });
     demo.history.apply({
-      type: "resize-nodes",
+      type: "resizeNodes",
       sizes: [{ nodeId: "pipe-graph", crossSize: 320 }],
     });
     demo.handle.layout.update(demo.history.doc);

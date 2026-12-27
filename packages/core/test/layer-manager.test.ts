@@ -73,7 +73,7 @@ describe("layer manager data source", () => {
     expect(source.capabilities.layerActions).toBe(true);
     expect(source.capabilities.canNewLayer).toBe(true);
     expect(source.capabilities.canRenameLayer).toBe(true);
-    expect(source.capabilities.allowedActions.has("new-layer")).toBe(true);
+    expect(source.capabilities.allowedActions.has("newLayer")).toBe(true);
 
     const page = source.getRows({
       expandedKeys: new Set(["layer:L1", "node:root1"]),
@@ -130,14 +130,14 @@ describe("layer manager data source", () => {
     expect(source.capabilities.canReorderLayer).toBe(false);
     expect(source.capabilities.canRenameLayer).toBe(false);
     for (const forbidden of [
-      "new-layer",
-      "duplicate-layer",
-      "delete-layer",
-      "group-layers",
-      "ungroup-layers",
-      "reorder-layer",
-      "move-layer",
-      "rename-layer",
+      "newLayer",
+      "duplicateLayer",
+      "deleteLayer",
+      "groupLayers",
+      "ungroupLayers",
+      "reorderLayer",
+      "moveLayer",
+      "renameLayer",
     ]) {
       expect(source.capabilities.allowedActions.has(forbidden)).toBe(false);
     }
@@ -159,39 +159,39 @@ describe("layer manager data source", () => {
     expect(ids).not.toContain("st2");
 
     for (const type of [
-      "new-layer",
-      "duplicate-layer",
-      "delete-layer",
-      "group-layers",
-      "ungroup-layers",
-      "reorder-layer",
-      "rename-layer",
-      "activate-layer",
-      "set-layer-opacity",
+      "newLayer",
+      "duplicateLayer",
+      "deleteLayer",
+      "groupLayers",
+      "ungroupLayers",
+      "reorderLayer",
+      "renameLayer",
+      "activateLayer",
+      "setLayerOpacity",
     ]) {
       expect(source.planAction({ type, layerId: "L1" } as LayerManagerAction)).toBeNull();
     }
 
     // Internal stack/node actions work; external targets are rejected.
-    expect(source.planAction({ type: "add-stack", pipeId: "root1" })).not.toBeNull();
-    expect(source.planAction({ type: "add-stack" })).not.toBeNull();
-    expect(source.planAction({ type: "add-stack", pipeId: "root2" })).toBeNull();
-    expect(source.planAction({ type: "add-stack-item", stackId: "st1" })).not.toBeNull();
-    expect(source.planAction({ type: "add-stack-item", stackId: "st2" })).toBeNull();
-    expect(source.planAction({ type: "remove-stack", stackId: "st2" })).toBeNull();
+    expect(source.planAction({ type: "addStack", pipeId: "root1" })).not.toBeNull();
+    expect(source.planAction({ type: "addStack" })).not.toBeNull();
+    expect(source.planAction({ type: "addStack", pipeId: "root2" })).toBeNull();
+    expect(source.planAction({ type: "addStackItem", stackId: "st1" })).not.toBeNull();
+    expect(source.planAction({ type: "addStackItem", stackId: "st2" })).toBeNull();
+    expect(source.planAction({ type: "removeStack", stackId: "st2" })).toBeNull();
     expect(
-      source.planAction({ type: "set-stack-item", stackId: "st2", itemId: "si2", visible: false }),
+      source.planAction({ type: "setStackItem", stackId: "st2", itemId: "si2", visible: false }),
     ).toBeNull();
     expect(
-      source.planAction({ type: "focus-node", nodeId: "p1" })?.command?.type,
-    ).toBe("focus-pane");
-    expect(source.planAction({ type: "focus-node", nodeId: "p2" })).toBeNull();
-    expect(source.planAction({ type: "remove-node", nodeId: "p2" })).toBeNull();
-    expect(source.planAction({ type: "remove-node", nodeId: "p1" })?.command?.type).toBe(
-      "remove-pane",
+      source.planAction({ type: "focusNode", nodeId: "p1" })?.command?.type,
+    ).toBe("focusPane");
+    expect(source.planAction({ type: "focusNode", nodeId: "p2" })).toBeNull();
+    expect(source.planAction({ type: "removeNode", nodeId: "p2" })).toBeNull();
+    expect(source.planAction({ type: "removeNode", nodeId: "p1" })?.command?.type).toBe(
+      "removePane",
     );
-    expect(source.planAction({ type: "attach-overlay-stack", paneId: "p1" })).not.toBeNull();
-    expect(source.planAction({ type: "attach-overlay-stack", paneId: "p2" })).toBeNull();
+    expect(source.planAction({ type: "attachOverlayStack", paneId: "p1" })).not.toBeNull();
+    expect(source.planAction({ type: "attachOverlayStack", paneId: "p2" })).toBeNull();
 
     expect(source.getSummary()).toEqual({ count: expect.any(Number), titlePipeLabel: "OnePipe" });
   });
@@ -201,45 +201,45 @@ describe("layer manager data source", () => {
     let current = doc;
     const source = createLayerManagerDataSource(() => current, { kind: "global" });
 
-    const newLayer = source.planAction({ type: "new-layer", viewportWidth: 1000, viewportHeight: 800 });
-    expect(newLayer?.command?.type).toBe("insert-layer");
+    const newLayer = source.planAction({ type: "newLayer", viewportWidth: 1000, viewportHeight: 800 });
+    expect(newLayer?.command?.type).toBe("insertLayer");
     expect(newLayer?.layerId).toBeDefined();
     expect(validateCommand(current, newLayer!.command!)).toBeNull();
 
-    const duplicate = source.planAction({ type: "duplicate-layer", layerId: "L1" });
-    expect(duplicate?.command?.type).toBe("insert-layer");
+    const duplicate = source.planAction({ type: "duplicateLayer", layerId: "L1" });
+    expect(duplicate?.command?.type).toBe("insertLayer");
     expect(duplicate?.layerId).toBe("L1-copy");
     expect(validateCommand(current, duplicate!.command!)).toBeNull();
 
-    expect(source.planAction({ type: "delete-layer", layerId: "L1" })?.command?.type).toBe(
-      "remove-layer",
+    expect(source.planAction({ type: "deleteLayer", layerId: "L1" })?.command?.type).toBe(
+      "removeLayer",
     );
-    expect(source.planAction({ type: "rename-layer", layerId: "L1", name: "Renamed" })?.command).toEqual({
-      type: "set-layer-name",
+    expect(source.planAction({ type: "renameLayer", layerId: "L1", name: "Renamed" })?.command).toEqual({
+      type: "setLayerName",
       layerId: "L1",
       name: "Renamed",
     });
-    expect(source.planAction({ type: "set-layer-opacity", layerId: "L1", percent: 40 })?.command).toEqual({
-      type: "set-layer-opacity",
+    expect(source.planAction({ type: "setLayerOpacity", layerId: "L1", percent: 40 })?.command).toEqual({
+      type: "setLayerOpacity",
       layerId: "L1",
       opacity: 0.4,
     });
-    expect(source.planAction({ type: "reorder-layer", layerId: "L1", visualIndex: 0 })?.command?.type).toBe(
-      "move-layer",
+    expect(source.planAction({ type: "reorderLayer", layerId: "L1", visualIndex: 0 })?.command?.type).toBe(
+      "moveLayer",
     );
-    expect(source.planAction({ type: "activate-layer", layerId: "L1" })?.command).toEqual({
-      type: "focus-layer",
+    expect(source.planAction({ type: "activateLayer", layerId: "L1" })?.command).toEqual({
+      type: "focusLayer",
       layerId: "L1",
     });
 
-    const grouped = source.planAction({ type: "group-layers", layerIds: ["L1", "L2"], name: "Folder" });
-    expect(grouped?.command?.type).toBe("group-layers");
+    const grouped = source.planAction({ type: "groupLayers", layerIds: ["L1", "L2"], name: "Folder" });
+    expect(grouped?.command?.type).toBe("groupLayers");
     expect(validateCommand(current, grouped!.command!)).toBeNull();
     current = applyCommand(current, grouped!.command!);
     expect(validate(current).ok).toBe(true);
-    const groupId = (grouped!.command as Extract<LayoutCommand, { type: "group-layers" }>).groupLayerId;
-    expect(source.planAction({ type: "ungroup-layers", layerId: groupId })?.command?.type).toBe(
-      "ungroup-layers",
+    const groupId = (grouped!.command as Extract<LayoutCommand, { type: "groupLayers" }>).groupLayerId;
+    expect(source.planAction({ type: "ungroupLayers", layerId: groupId })?.command?.type).toBe(
+      "ungroupLayers",
     );
 
     // Minimized window activation restores normal then focuses.
@@ -256,10 +256,10 @@ describe("layer manager data source", () => {
       ],
     };
     const winSource = createLayerManagerDataSource(() => windowDoc, { kind: "global" });
-    const activate = winSource.planAction({ type: "activate-layer", layerId: "win" });
+    const activate = winSource.planAction({ type: "activateLayer", layerId: "win" });
     expect(activate?.commands.map((command) => command.type)).toEqual([
-      "set-layer-window-state",
-      "focus-layer",
+      "setLayerWindowState",
+      "focusLayer",
     ]);
   });
 
@@ -268,87 +268,87 @@ describe("layer manager data source", () => {
     let current = doc;
     const source = createLayerManagerDataSource(() => current, { kind: "global" });
 
-    const addStack = source.planAction({ type: "add-stack", pipeId: "root1" });
-    expect(addStack?.command?.type).toBe("insert-stack");
+    const addStack = source.planAction({ type: "addStack", pipeId: "root1" });
+    expect(addStack?.command?.type).toBe("insertStack");
     expect(validateCommand(current, addStack!.command!)).toBeNull();
     current = applyCommand(current, addStack!.command!);
     const stackId = addStack!.stackId!;
 
-    const addItem = source.planAction({ type: "add-stack-item", stackId });
-    expect(addItem?.command?.type).toBe("insert-stack-item");
+    const addItem = source.planAction({ type: "addStackItem", stackId });
+    expect(addItem?.command?.type).toBe("insertStackItem");
     expect(validateCommand(current, addItem!.command!)).toBeNull();
     current = applyCommand(current, addItem!.command!);
     const itemId = addItem!.itemId!;
 
-    const addItem2 = source.planAction({ type: "add-stack-item", stackId });
+    const addItem2 = source.planAction({ type: "addStackItem", stackId });
     current = applyCommand(current, addItem2!.command!);
     const itemId2 = addItem2!.itemId!;
     const paneId2 = addItem2!.paneId!;
 
-    const moved = source.planAction({ type: "move-stack-item", stackId, itemId: itemId2, direction: -1 });
-    expect(moved?.command?.type).toBe("move-stack-item");
+    const moved = source.planAction({ type: "moveStackItem", stackId, itemId: itemId2, direction: -1 });
+    expect(moved?.command?.type).toBe("moveStackItem");
     current = applyCommand(current, moved!.command!);
 
     const patched = source.planAction({
-      type: "set-stack-item",
+      type: "setStackItem",
       stackId,
       itemId,
       patch: { visible: false, opacity: 0.5 },
     });
-    expect(patched?.command?.type).toBe("set-stack-item");
+    expect(patched?.command?.type).toBe("setStackItem");
     expect(validateCommand(current, patched!.command!)).toBeNull();
     current = applyCommand(current, patched!.command!);
 
-    const removeItem = source.planAction({ type: "remove-stack-item", stackId, itemId });
-    expect(removeItem?.command?.type).toBe("remove-stack-item");
+    const removeItem = source.planAction({ type: "removeStackItem", stackId, itemId });
+    expect(removeItem?.command?.type).toBe("removeStackItem");
     expect(validateCommand(current, removeItem!.command!)).toBeNull();
     current = applyCommand(current, removeItem!.command!);
 
-    const attach = source.planAction({ type: "attach-overlay-stack", paneId: "p1" });
-    expect(attach?.command?.type).toBe("insert-stack");
+    const attach = source.planAction({ type: "attachOverlayStack", paneId: "p1" });
+    expect(attach?.command?.type).toBe("insertStack");
     expect(validateCommand(current, attach!.command!)).toBeNull();
     current = applyCommand(current, attach!.command!);
-    const removeStack = source.planAction({ type: "remove-stack", stackId: attach!.stackId! });
-    expect(removeStack?.command?.type).toBe("remove-stack");
+    const removeStack = source.planAction({ type: "removeStack", stackId: attach!.stackId! });
+    expect(removeStack?.command?.type).toBe("removeStack");
 
     // A stack containing a non-closeable pane cannot be removed or have the item removed.
     const protectedPane = applyCommand(current, {
-      type: "set-pane-closeable",
+      type: "setPaneCloseable",
       paneId: paneId2,
       closeable: false,
     });
     current = protectedPane;
-    expect(source.planAction({ type: "remove-stack", stackId })).toBeNull();
-    expect(source.planAction({ type: "remove-stack-item", stackId, itemId: itemId2 })).toBeNull();
+    expect(source.planAction({ type: "removeStack", stackId })).toBeNull();
+    expect(source.planAction({ type: "removeStackItem", stackId, itemId: itemId2 })).toBeNull();
   });
 
   test("direct planner exports validate and return expected commands", () => {
     const doc = sampleDoc();
     expect(planLayerRename("L1", "  Hello ")).toEqual({
-      type: "set-layer-name",
+      type: "setLayerName",
       layerId: "L1",
       name: "Hello",
     });
     expect(planLayerOpacity("L1", 50)).toEqual({
-      type: "set-layer-opacity",
+      type: "setLayerOpacity",
       layerId: "L1",
       opacity: 0.5,
     });
     expect(planLayerRename(doc, "missing", "x")).toBeNull();
     expect(planLayerOpacity(doc, "missing", 50)).toBeNull();
-    expect(planDeleteLayer(doc, "L1")?.type).toBe("remove-layer");
-    expect(planMoveLayer(doc, "L1", 0)?.type).toBe("move-layer");
-    expect(planActivateLayer(doc, "L1")?.type).toBe("focus-layer");
+    expect(planDeleteLayer(doc, "L1")?.type).toBe("removeLayer");
+    expect(planMoveLayer(doc, "L1", 0)?.type).toBe("moveLayer");
+    expect(planActivateLayer(doc, "L1")?.type).toBe("focusLayer");
     expect(planAddScopedStack(doc, "root1", "Custom")?.command).toMatchObject({
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "root1",
       stack: { label: "Custom" },
     });
-    expect(planRemoveStack(doc, "st1")?.type).toBe("remove-stack");
-    expect(planRemoveStackItem(doc, "st1", "si1")?.type).toBe("remove-stack-item");
+    expect(planRemoveStack(doc, "st1")?.type).toBe("removeStack");
+    expect(planRemoveStackItem(doc, "st1", "si1")?.type).toBe("removeStackItem");
     expect(
       planSetStackItem(doc, "st1", "si1", { visible: false })?.type,
-    ).toBe("set-stack-item");
+    ).toBe("setStackItem");
     expect(planSetStackItem(doc, "st1", "si1", { visible: true })).toBeNull();
   });
 });

@@ -1459,7 +1459,7 @@ export const LAYOUT_STYLES = `
   mask-image: linear-gradient(to top, transparent 0 50%, oklch(0 0 0) 100%);
 }
 
-/* Connected resize-pair bbox: the two adjacent nodes join into one outer
+/* Connected resizePair bbox: the two adjacent nodes join into one outer
    rounded dashed frame. Each pseudo extends half the shared gap toward the
    other and drops the shared border, keeping vertical/horizontal sides
    continuous without JS geometry overlays. */

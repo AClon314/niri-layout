@@ -222,12 +222,12 @@ describe("@niri-layout/shell runtime", () => {
 
     const activated = api.pane.activate({ title: /graph view/ });
     expect(activated).toMatchObject({ id: "p2", active: true });
-    expect(commands).toContainEqual({ type: "focus-pane", paneId: "p2" });
+    expect(commands).toContainEqual({ type: "focusPane", paneId: "p2" });
     expect(api.pane.get()?.id).toBe("p2");
 
     const activatedGroup = api.pipe.activate({ label: /Group/i });
     expect(activatedGroup).toMatchObject({ id: "group", active: true });
-    expect(commands).toContainEqual({ type: "focus-pane", paneId: "p2" });
+    expect(commands).toContainEqual({ type: "focusPane", paneId: "p2" });
 
     const pipe = api.pipe.set("group", {
       flow: "tabs",
@@ -374,7 +374,7 @@ describe("shell API structured errors, target grammar and de-aliasing", () => {
     expect(commands).toEqual([]);
     api.pipe.set("root", { color: null });
     expect(commands).toContainEqual({
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [{ trait: "color", value: null }],
     });
@@ -383,6 +383,6 @@ describe("shell API structured errors, target grammar and de-aliasing", () => {
       expect(maybeApi[legacy]).toBeUndefined();
     }
     expect(api.pipe.closeChildren()).toMatchObject({ id: "root" });
-    expect(commands).toContainEqual({ type: "remove-pane", paneId: "p1" });
+    expect(commands).toContainEqual({ type: "removePane", paneId: "p1" });
   });
 });

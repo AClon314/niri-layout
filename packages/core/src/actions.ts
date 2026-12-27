@@ -29,17 +29,17 @@ export interface LayoutPipeMetaPreset {
 
 export type LayoutAction =
   | { type: "focus"; direction: Direction }
-  | { type: "move-pane"; direction: Direction }
-  | { type: "move-pipe"; direction: Direction }
+  | { type: "movePane"; direction: Direction }
+  | { type: "movePipe"; direction: Direction }
   | { type: "resize"; delta: number }
-  | { type: "close-pane" }
-  | { type: "close-pipe" }
-  | { type: "toggle-pipe-flow" }
-  | { type: "set-pipe-flow-axis"; flowAxis: Axis }
-  | { type: "cycle-pipe-meta"; presets: readonly LayoutPipeMetaPreset[] }
-  | { type: "cycle-strip-position"; order?: readonly StripPosition[] }
-  | { type: "focus-relative-layer"; step: -1 | 1 }
-  | { type: "focus-layer"; layerId: LayerId };
+  | { type: "closePane" }
+  | { type: "closePipe" }
+  | { type: "togglePipeFlow" }
+  | { type: "setPipeFlowAxis"; flowAxis: Axis }
+  | { type: "cyclePipeMeta"; presets: readonly LayoutPipeMetaPreset[] }
+  | { type: "cycleStripPosition"; order?: readonly StripPosition[] }
+  | { type: "focusRelativeLayer"; step: -1 | 1 }
+  | { type: "focusLayer"; layerId: LayerId };
 
 export interface LayoutActionPlan {
   /** Commands to apply (empty when the action is a no-op). */
@@ -79,28 +79,28 @@ export function planLayoutAction(
         };
       }
       return {
-        commands: [{ type: "focus-pane", paneId: next }],
+        commands: [{ type: "focusPane", paneId: next }],
         focusPaneId: next,
         label: `focus ${next} (${action.direction})`,
       };
     }
-    case "move-pane": {
+    case "movePane": {
       const active = activePaneIdOf(doc);
       if (!active) return { commands: [], reason: "no active pane" };
       const command = moveCommandFor(doc, active, action.direction);
       if (!command) {
-        return { commands: [], reason: `no-op: move-pane ${action.direction}` };
+        return { commands: [], reason: `no-op: movePane ${action.direction}` };
       }
-      return { commands: [command], label: `move-pane ${action.direction}` };
+      return { commands: [command], label: `movePane ${action.direction}` };
     }
-    case "move-pipe": {
+    case "movePipe": {
       const pipe = removablePipeOf(doc);
       if (!pipe) return { commands: [], reason: "no movable pipe here" };
       const command = movePipeCommandFor(doc, pipe.id, action.direction);
       if (!command) {
-        return { commands: [], reason: `no-op: move-pipe ${pipe.id} ${action.direction}` };
+        return { commands: [], reason: `no-op: movePipe ${pipe.id} ${action.direction}` };
       }
-      return { commands: [command], label: `move-pipe ${pipe.id} ${action.direction}` };
+      return { commands: [command], label: `movePipe ${pipe.id} ${action.direction}` };
     }
     case "resize": {
       const active = activePaneIdOf(doc);
@@ -109,15 +109,15 @@ export function planLayoutAction(
       if (!command) return { commands: [], reason: "no-op: resize" };
       return {
         commands: [command],
-        label: `resize-node ${action.delta > 0 ? "+" : ""}${action.delta}`,
+        label: `resizeNode ${action.delta > 0 ? "+" : ""}${action.delta}`,
       };
     }
-    case "close-pane": {
+    case "closePane": {
       const active = activePaneIdOf(doc);
       if (!active) return { commands: [], reason: "no active pane" };
-      return { commands: [{ type: "remove-pane", paneId: active }], label: `remove-pane ${active}` };
+      return { commands: [{ type: "removePane", paneId: active }], label: `removePane ${active}` };
     }
-    case "close-pipe": {
+    case "closePipe": {
       const pipe = removablePipeOf(doc);
       if (!pipe) {
         return {
@@ -125,29 +125,29 @@ export function planLayoutAction(
           reason: "no removable pipe (the active pane sits in the layer root)",
         };
       }
-      return { commands: [{ type: "remove-pipe", pipeId: pipe.id }], label: `remove-pipe ${pipe.id}` };
+      return { commands: [{ type: "removePipe", pipeId: pipe.id }], label: `removePipe ${pipe.id}` };
     }
-    case "toggle-pipe-flow": {
+    case "togglePipeFlow": {
       const pipe = activePipeOf(doc);
       if (!pipe) return { commands: [], reason: "no pipe for the active pane" };
       const flow = resolvePipeTraits(doc, pipe.id).flow === "tabs" ? "scroll" : "tabs";
       return {
-        commands: [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "flow", value: flow }] }],
-        label: `set-pipe-flow ${pipe.id} ${flow}`,
+        commands: [{ type: "setPipeTraits", pipeId: pipe.id, patches: [{ trait: "flow", value: flow }] }],
+        label: `setPipeFlow ${pipe.id} ${flow}`,
       };
     }
-    case "set-pipe-flow-axis": {
+    case "setPipeFlowAxis": {
       const pipe = activePipeOf(doc);
       if (!pipe) return { commands: [], reason: "no pipe for the active pane" };
       if (pipe.flowAxis === action.flowAxis) {
         return { commands: [], reason: `no-op: flowAxis already ${action.flowAxis}` };
       }
       return {
-        commands: [{ type: "set-pipe-flow-axis", pipeId: pipe.id, flowAxis: action.flowAxis }],
-        label: `set-pipe-flow-axis ${pipe.id} ${action.flowAxis}`,
+        commands: [{ type: "setPipeFlowAxis", pipeId: pipe.id, flowAxis: action.flowAxis }],
+        label: `setPipeFlowAxis ${pipe.id} ${action.flowAxis}`,
       };
     }
-    case "cycle-pipe-meta": {
+    case "cyclePipeMeta": {
       const pipe = activePipeOf(doc);
       if (!pipe) return { commands: [], reason: "no pipe for the active pane" };
       if (action.presets.length === 0) return { commands: [], reason: "no group presets" };
@@ -159,12 +159,12 @@ export function planLayoutAction(
         action.presets[0]!;
       return {
         commands: [
-          { type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "label", value: next.label }, { trait: "color", value: next.color }] },
+          { type: "setPipeTraits", pipeId: pipe.id, patches: [{ trait: "label", value: next.label }, { trait: "color", value: next.color }] },
         ],
-        label: `set-pipe-meta ${pipe.id} ${next.label}`,
+        label: `setPipeMeta ${pipe.id} ${next.label}`,
       };
     }
-    case "cycle-strip-position": {
+    case "cycleStripPosition": {
       const pipe = activePipeOf(doc);
       if (!pipe) return { commands: [], reason: "no pipe for the active pane" };
       const order = action.order ?? DEFAULT_STRIP_ORDER;
@@ -172,11 +172,11 @@ export function planLayoutAction(
       const current = resolvePipeTraits(doc, pipe.id).stripPosition;
       const next = order[(order.indexOf(current) + 1) % order.length] ?? order[0]!;
       return {
-        commands: [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "stripPosition", value: next }] }],
-        label: `set-pipe-strip-position ${pipe.id} ${next}`,
+        commands: [{ type: "setPipeTraits", pipeId: pipe.id, patches: [{ trait: "stripPosition", value: next }] }],
+        label: `setPipeStripPosition ${pipe.id} ${next}`,
       };
     }
-    case "focus-relative-layer": {
+    case "focusRelativeLayer": {
       const activeIndex = doc.layers.findIndex((layer) => layer.id === doc.activeLayerId);
       if (activeIndex < 0) return { commands: [], reason: "no active layer" };
       for (let offset = 1; offset < doc.layers.length; offset += 1) {
@@ -184,14 +184,14 @@ export function planLayoutAction(
         if (!layer) break;
         if (!isLayerInteractive(layer)) continue;
         return {
-          commands: [{ type: "focus-layer", layerId: layer.id }],
+          commands: [{ type: "focusLayer", layerId: layer.id }],
           targetLayerId: layer.id,
           label: `layer ${layer.id}`,
         };
       }
       return { commands: [], reason: "no layer in that direction" };
     }
-    case "focus-layer": {
+    case "focusLayer": {
       const layer = getLayer(doc, action.layerId);
       if (!layer) return { commands: [], reason: `no layer ${action.layerId}` };
       if (!isLayerLive(layer)) {
@@ -204,7 +204,7 @@ export function planLayoutAction(
         };
       }
       return {
-        commands: [{ type: "focus-layer", layerId: layer.id }],
+        commands: [{ type: "focusLayer", layerId: layer.id }],
         targetLayerId: layer.id,
         label: `layer ${layer.id}`,
       };

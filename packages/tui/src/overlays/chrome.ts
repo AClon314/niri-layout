@@ -65,7 +65,7 @@ export function renderWindowDock(
       kind: "dock-restore",
       rect: buttonRect,
       layerId: layer.id,
-      action: "restore-window",
+      action: "restoreWindow",
       meta: { name, ariaLabel: i18n.t("demo.window.dock.restoreAria", { title: name }) },
     });
     cursorX += width + 1;
@@ -118,7 +118,7 @@ export function renderEmptyHint(
   hitMap.add({
     kind: "overlay",
     rect: boxRect,
-    action: "empty-hint-add",
+    action: "emptyHintAdd",
     meta: { emptyHint: true },
   });
 }

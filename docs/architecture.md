@@ -15,21 +15,21 @@ audits and research notes live in [`UX.md`](./UX.md).
 - **Decoupled `StackNode`, `Layer.follow`, and Move System**:
   `StackNode` (`kind: "stack"`, `items: StackItem[]`, `activeItemId`) decouples
   z-stacked layer layout from niri scrolling `Pipe`s. A `StackNode` can serve
-  as a top-level `Layer.rootId` (PS-style layer group via `group-layers` /
-  `ungroup-layers`), sit inside `Pipe.children`, or attach to a `Pane` via
+  as a top-level `Layer.rootId` (PS-style layer group via `groupLayers` /
+  `ungroupLayers`), sit inside `Pipe.children`, or attach to a `Pane` via
   `Pane.stackId`. `Layer.follow` (and `StackItem.follow`) defaults to `true`
   (omitted): `false` pins a top-level layer to the camera/viewport (excluded
   from `canvasBounds`, synced recursively by `syncPinnedLayers`) or pins a
   nested stack item to its nearest scrollable container frame
   (`syncNestedStackScrollers`) while still allowing explicit movement via the
   generalized Move System (`packages/core/src/move.ts`, `packages/dom/src/move.ts`),
-  which separates `pan-canvas` from `move-elements` (`camera | layer | node`
+  which separates `panCanvas` from `moveElements` (`camera | layer | node`
   targets + `MoveNodeAdapter`, linked layers in `#layers`).
 - **Protection & `_` hidden-prefix self-hosting**:
   `Pipe.ungroupable?: boolean` (default `true` omitted; `false` blocks
   ungroup/dissolve/drag-out/removing stacks with non-closeable panes),
   `Pane.closeable?: boolean` (default `true` omitted; `false` blocks
-  `remove-pane`/`remove-stack`/`remove-stack-item`), and
+  `removePane`/`removeStack`/`removeStackItem`), and
   `floatable?`/`popoutable?` (default `true` omitted; `false` blocks
   floating/pop-out on pane/pipe, inheriting through ancestor pipes and
   propagating up from protected descendants via `resolveNodeFloatable` /
@@ -38,7 +38,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `buildSettingsLayoutDoc` for the genuine validated protected settings doc
   mounted by both DOM (`mountLayout` with `embedded:true` / `settingsPanel:false`
   / `embeddedSettings`) and TUI (`renderLayoutIntoRect` + `blitGrid`).
-  `set-pipe-flow-axis` switches a pipe between `x`/`y` (non-inherited,
+  `setPipeFlowAxis` switches a pipe between `x`/`y` (non-inherited,
   undoable) and clears incompatible direct-child size/crossSize fields.
   Global/pipe-scoped layer-manager rows and command planning are unified in
   `packages/core/src/layerManager.ts` (`createLayerManagerDataSource`). Any layer, node, or stack item whose ID starts with `_`
@@ -81,32 +81,32 @@ audits and research notes live in [`UX.md`](./UX.md).
   on the topmost live layer; if none is live, the topmost layer becomes
   visible/non-detached/interactive and a minimized topmost window becomes
   normal while preserving `width`/`height`.
-  `focus-layer` and relative layer actions reject/skip hidden, detached,
-  pointer-through and minimized layers; `focus-pane` updates a
+  `focusLayer` and relative layer actions reject/skip hidden, detached,
+  pointer-through and minimized layers; `focusPane` updates a
   hidden/detached/through/minimized owning layer's `activePaneId` but never
   points `activeLayerId` at it.
-  `insert-layer` accepts an optional `index` (default append), validates and
+  `insertLayer` accepts an optional `index` (default append), validates and
   canonicalizes the new fields (including `window`), and hidden/through/
   minimized inserts do not steal the active layer. Hidden layers stay mounted with
   `data-layer-hidden="true"`/`.is-layer-hidden`, `inert`, `aria-hidden="true"`,
   `visibility:hidden`, `opacity:0`, `pointer-events:none` so scroll/editor/
   iframe state survives hide/show; pointer-through layers remain visible but
   get `pointer-events:none`, `inert` and `aria-hidden`, and clicks fall through
-  to the lower active layer. `move-layer` changes z/order only; DOM layer
+  to the lower active layer. `moveLayer` changes z/order only; DOM layer
   order and `zIndex` (array index + 1, background slot z0) follow `layers` and
   DOM nodes are only moved when the order actually differs (moving an ordered
   layer would release pointer capture). New layer commands are all undoable,
   validated, no-op same-reference and described by `describeCommand`:
-  `set-layer-name { layerId, name: null | string }` (trim; empty/null clears),
-  `set-layer-opacity { layerId, opacity: null | number }` (`null`/`1` clears),
-  `set-layer-pointer-events { layerId, pointerEvents }` (`auto` clears; locking
+  `setLayerName { layerId, name: null | string }` (trim; empty/null clears),
+  `setLayerOpacity { layerId, opacity: null | number }` (`null`/`1` clears),
+  `setLayerPointerEvents { layerId, pointerEvents }` (`auto` clears; locking
   the last interactive layer is rejected), and
-  `set-layer-world { layerId, world: null | { x, y } }` (`null`/`(0,0)`
-  clears), `set-layer-window { layerId, window: LayerWindow | null }` (`null`
+  `setLayerWorld { layerId, world: null | { x, y } }` (`null`/`(0,0)`
+  clears), `setLayerWindow { layerId, window: LayerWindow | null }` (`null`
   turns the layer back into a canvas layer; strict window shape accepts only
   `state: "minimized" | "maximized"` and normal is encoded by omitting `state`;
   rejects changes that would leave no interactive live layer), and
-  `set-layer-window-state { layerId, state: "normal" | "minimized" | "maximized" }`
+  `setLayerWindowState { layerId, state: "normal" | "minimized" | "maximized" }`
   (requires an existing valid `window`; `"normal"` removes `state`; validates
   the same interactive-live invariant, falls back active when minimized, and
   no-ops identical states). All are undoable, validated, return the same doc
@@ -171,7 +171,7 @@ audits and research notes live in [`UX.md`](./UX.md).
     pop-out open for adding content. `planBranchDetach` writes the source pipe's
     resolved value onto the carrier root (pane branch → source parent pipe; pipe
     branch → itself), storing only explicit `false` and omitting default `true`.
-- `reset-layout { doc }` is the undoable full-document replacement primitive
+- `resetLayout { doc }` is the undoable full-document replacement primitive
   (validate target doc; history undo restores the prior doc reference, redo
   reapplies the target). Root settings "Reset all" uses this command rather
   than `history.reset`.
@@ -202,11 +202,11 @@ audits and research notes live in [`UX.md`](./UX.md).
   `resolveInputPriority` accept optional `pipeId?`; omitted resolves from
   `activeRootPipeId(doc)` (walking `StackNode` root layers to active/first pipe),
   falling back to defaults, and `resolveInputPriority` returns a fresh copy.
-  Eight convenience commands (`set-resize-mode`, `set-title-double-click`,
-  `set-single-tabs-bar`, `set-double-click-interval`, `set-long-press-duration`,
-  `set-drag-out-popout`, `set-drag-backend`, `set-input-priority`) accept
+  Eight convenience commands (`setResizeMode`, `setTitleDoubleClick`,
+  `setSingleTabsBar`, `setDoubleClickInterval`, `setLongPressDuration`,
+  `setDragOutPopout`, `setDragBackend`, `setInputPriority`) accept
   optional `pipeId?` (default active root pipe) and apply the same pipe trait
-  update; `set-pipe-traits` supports all 16 with `value`/`null`/`inherit:true`.
+  update; `setPipeTraits` supports all 16 with `value`/`null`/`inherit:true`.
   `createLayout(input)` accepts the old eight top-level keys only as
   convenience defaults written onto initial layer root pipe(s) (defaults
   omitted); they never enter `LayoutDoc`. Geometry boxes carry per-pipe
@@ -241,12 +241,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   `dragPreview` (`label|element`), `shellEditor` (`auto|plain`), `flush`, and
   `fullPage`. Omitted fields resolve through `resolveUiPreferences(doc)` to
   defaults (`auto`/`auto`/`label`/`auto`/`false`/`false`); only explicitly
-  stored fields are serialized. `set-ui-preferences { patch }` merges a patch
+  stored fields are serialized. `setUiPreferences { patch }` merges a patch
   and is history-neutral (`isHistoryNeutralCommand`): it applies without
   pushing an undo entry or clearing redo, and is excluded from batch replay.
   Undo/redo/discardLast use `preserveUiPreferences(target, source)` so layout
   history never rolls back current UI preferences; an explicit document restore
-  (`reset-layout`, import) replaces `ui` as part of the document. Validation
+  (`resetLayout`, import) replaces `ui` as part of the document. Validation
   reports unknown keys/non-objects/invalid values under `ui.<key>`; `repair`
   drops invalid subfields and forbids `ui` on nodes. Runtime-only state
   (shortcuts overrides, settings open state, fill/expand, presentation, demo
@@ -264,8 +264,8 @@ audits and research notes live in [`UX.md`](./UX.md).
   doc, avoiding existing node ids plus optional `reservedIds` iterables
   (`remapBranchIds(doc, payload, { reservedIds })` / `planBranchImport`
   target `reservedIds`); `planBranchImport` returns only
-  `[insert-branch, focus-pane?]` commands (clamped index, appends by default).
-  `insert-branch` is a normal validated, undoable command.
+  `[insertBranch, focusPane?]` commands (clamped index, appends by default).
+  `insertBranch` is a normal validated, undoable command.
 - `LAYOUT_VERSION` reads the package version (`0.1.0`) so schema and storage key
   stay in sync. Current-schema `repair()` rebuilds defensively; no legacy schema
   migration or aliases are kept. Any incompatible schema change bumps the major
@@ -307,7 +307,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   sync path. If a wider scene projection is needed later, move to
   shared spatial/scene helpers without changing the document/command model.
   The current "infinite canvas" is **pan-only** (no zoom); canvas layers are
-  positioned only by new-layer auto placement or explicit commands, while
+  positioned only by newLayer auto placement or explicit commands, while
   normal window layers can also be moved/resized via DOM pointer gestures;
   simultaneous cross-layer interaction is still closed (single active
   interactive input model).
@@ -470,7 +470,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   resizes the target from the pointer-down baseline: dx/dy map to the parent
   flow axis' `size` and cross-axis `crossSize`, clamped by `nodeSizeLimits`
   and parent.inner cross extent, previewed with `previewSizes`, and committed
-  on release as one `resize-nodes` command containing only changed fields (an
+  on release as one `resizeNodes` command containing only changed fields (an
   unchanged fit/fill/CSS token is never materialized); neighbors, resize pairs
   and `resizeMode` are untouched and `contextmenu` is suppressed. Cancel/Esc/
   blur/keyup/pointercancel/inputExclusive/document/destroy clear modifier and
@@ -519,7 +519,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `nodeId`/`kind` do not match the payload `rootId`/`rootKind`). With a valid
   drop target, `nativeDrag.onExternalDrop({payload,target,origin})` runs first;
   returning `true` takes ownership and skips the default copy, otherwise the
-  receiver applies `planBranchImport` (`insert-branch` with fresh ids plus
+  receiver applies `planBranchImport` (`insertBranch` with fresh ids plus
   optional focus/`reservedIds`) as a copy, never mutating on invalid/oversized
   payloads (announced in the live region). `NativeDragConfig.reservedNodeIds`
   supplies extra ids to avoid; pop-out pages receive the main document's full
@@ -528,12 +528,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   the mounted layer. The demo injects `onExternalDrop` on its main mount: only
   when the origin names a detached pop-out carrier owned by the demo surfaces
   (node belongs to that layer and payload root matches) does it move the
-  existing branch back — pane via `move-pane` / pipe via `move-pipe`, preserving
+  existing branch back — pane via `movePane` / pipe via `movePipe`, preserving
   ids (no import copy), using the main-layout drop target parent/index, restoring
   the original same-axis `size` and numeric `crossSize` for the top branch when
   the target parent has the same flow axis, focusing the target layer/pane, and
   when the carrier root becomes empty with resolved `autoCloseEmpty=true`
-  appending `remove-layer` in the same batch and closing the popup without
+  appending `removeLayer` in the same batch and closing the popup without
   restore (false keeps the empty popup); all as one undo/redo step. Other drops
   across windows or layouts still fall back to copy import. Pointer cross-window limitation: separate windows/documents have no
   shared Pointer Event drop target (pointer capture is bound to the source
@@ -552,7 +552,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   hidden/deleted, parent missing, or dragging a nested node) it inserts before
   the active pane in the active live layer (the active pane's parent pipe at its
   current index; no valid active pane falls back to that layer's root pipe index
-  0). An emptied carrier with `autoCloseEmpty=true` appends `remove-layer` and
+  0). An emptied carrier with `autoCloseEmpty=true` appends `removeLayer` and
   closes the popup in the same batch, `false` keeps the empty popup, all as one
   undo/redo step; `dragOutPopout="none"` keeps the pop-up's own fallback. Known
   edge: undo of a popout→main move restores
@@ -561,7 +561,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   until reload or redo). Runtime switching (`controls.setDragBackend`) updates
   root `data-drag-backend` and cancels any in-flight gesture; it is overridden
   when the document's `dragBackend` preference changes, and the persisted
-  document command `set-drag-backend` is what enters JSON/export. Document
+  document command `setDragBackend` is what enters JSON/export. Document
   presentation disables native drag marks/events and previews until layout mode
   returns.
 - DOM public hooks: `renderBackground`, `renderPane`, `renderPaneTitle`,
@@ -655,7 +655,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   shrunk; full-span nested children use corner drag or the wrapping pipe edge).
   Root panes therefore consistently expose orthogonal flow trailing edge
   (`size`) and cross trailing edge (`crossSize`). Pointer/keyboard drags emit a
-  single `resize-nodes` crossSize command; double-click does not touch
+  single `resizeNodes` crossSize command; double-click does not touch
   flow-axis sizes. Flow-axis edge double-click cycles 100% → fit-content → 100%:
   if the node's explicit numeric `size` is within 1px of the resolved
   `maxLength` target (`null`/unlimited falls back to 100% of parent inner flow
@@ -701,7 +701,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `interaction.exclusiveShortcut`). It sets `data-input-exclusive="true"` on the
   root and suppresses layout shortcuts/gestures until toggled again; `Esc`/fill
   still have their normal escape hatches. The demo registers it as the
-  rebindable Keys action `input-exclusive` (default `Control+Shift+Enter`,
+  rebindable Keys action `inputExclusive` (default `Control+Shift+Enter`,
   persisted overrides) and passes `interaction.exclusiveShortcut: null` on the
   main mount so the built-in does not shadow restores/clears; the capture
   listener still lets this action turn exclusive mode back off. Exclusive mode
@@ -726,11 +726,11 @@ audits and research notes live in [`UX.md`](./UX.md).
   action on the single layout focus surface (window layers live inside the main
   layout, so there is no separate window focus route):
   typing targets (`input`, `textarea`, `select`, contenteditable, `.cm-content`)
-  keep their keys; the modal help sheet only allows `help`; `input-exclusive`
-  and `toggle-floating` remain available in explicit-exclusive and host-first
+  keep their keys; the modal help sheet only allows `help`; `inputExclusive`
+  and `toggleFloating` remain available in explicit-exclusive and host-first
   modes; explicit runtime exclusive or non-layout shortcut priority blocks
   ordinary actions. Window-layer panes share focus, shortcuts and layout-scoped
-  actions with ordinary panes. `Alt+T` is add-pane, so pipe flow is `Alt+W`
+  actions with ordinary panes. `Alt+T` is addPane, so pipe flow is `Alt+W`
   (canonical combos are case-insensitive).
 - Drag out of the layout root calls `InteractionConfig.onDragOut({ nodeId,
   isPipe, sourcePipeId, popout })` when `resolveEffectiveDragOutPopout(doc) !== "none"`. Default is
@@ -768,9 +768,9 @@ audits and research notes live in [`UX.md`](./UX.md).
   updates sync new same-realm pop-out mounts and all window layers in the main mount,
   and both backends read it per drag start. document mode disables preview/drag.
 - Demo toolbar actions with no default shortcut are not in Keys
-  (`inKeys:false`): `drag-backend` cycles the active root pipe preference
+  (`inKeys:false`): `dragBackend` cycles the active root pipe preference
   `auto → pointer → native → auto`, committing the normal undoable
-  `set-drag-backend` command (persisted in doc/JSON/export, `auto` deletes the
+  `setDragBackend` command (persisted in doc/JSON/export, `auto` deletes the
   field); the toolbar button shows preference plus resolved result (e.g.
   `Drag: Auto (Native DnD)`) and `data-drag-backend` reflects the actually
   resolved backend. The old `niri-layout-demo/dragBackend` localStorage key and
@@ -778,12 +778,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   the doc snapshot/updates; window layers stay in the main doc. DOM settings Global offers the three
   radios Auto/Pointer/Native DnD (default Auto). In Chromium mobile environments
   the button tooltip and aria-label include both the Chromium issue 363930156
-  link and the new-bug form link. `print-preview` explicitly toggles the
+  link and the new-bug form link. `printPreview` explicitly toggles the
   runtime document presentation (page chrome hidden, sticky exit affordance, no
   document/history mutation); mount `beforeprint`/`afterprint` also switch
   automatically and restore afterwards, and `callbacks.onPresentationChange`
   syncs demo chrome (presentation(), html/body data attribute, saved/restored
-  page scroll, print-preview button state/label/aria) without firing a
+  page scroll, printPreview button state/label/aria) without firing a
   notification for automatic print switches. Demo exposes
   `window.__niriDemo.{dragBackend,dragBackendPreference,dragBackendDefault,setDragBackend,presentation,setPresentation}`
   for tests/host integration.
@@ -818,7 +818,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `pointerEvents`/`interactive`, `LayerSearchQuery` accepts
   `name`/`opacity`/`pointerEvents`/`interactive`, `ShellLayerPatch` accepts
   `name`/`opacity`/`pointerEvents`, and `layer.set` dispatches the matching
-  `set-layer-*` commands with no-op suppression while locked layers cannot be
+  `setLayer*` commands with no-op suppression while locked layers cannot be
   activated), `@niri-layout/dom/shell` (textarea-first DOM editor with optional
   async `loadEditor`) and `@niri-layout/dom/codemirror` (only
   module importing CodeMirror 6; CM packages are optional peer dependencies and
@@ -827,8 +827,8 @@ audits and research notes live in [`UX.md`](./UX.md).
   end of the editor block widget; expression-first browser evaluation; CodeMirror
   smart Enter, `Mod+Enter`, `Shift+Backspace` delete line, `Alt+Space`
   completion; `@niri-layout/i18n` holds pure JSON catalogs (`en_US`, `zh_CN`).
-- Demo action label `shell-pane` is "New tab" / "新建标签页" (still inserts a JS
-  shell pane via `Alt+R`). The NO PANES hint interpolates the live `add-pane`
+- Demo action label `shellPane` is "New tab" / "新建标签页" (still inserts a JS
+  shell pane via `Alt+R`). The NO PANES hint interpolates the live `addPane`
   binding (or the no-shortcut sentence after clearing it) and refreshes on
   `shortcuts.onChange` and locale changes.
 - Settings tabs order is `tabs` → `layers` → `preferences` (label 偏好) → host
@@ -838,15 +838,15 @@ audits and research notes live in [`UX.md`](./UX.md).
   `data-settings-layers-search`) and render matching rows with early-stop caps.
   `layers` is a built-in protected (`closeable:false` pane in the
   `ungroupable:false` `_settings` pipe) per-pipe Layers Manager scoped downwards
-  from the owning pipe (`pipe-layers` tree): `+ Stack` (`insert-stack`), stack
-  item add/remove/reorder/visible/lock/follow/opacity (`insert-stack-item`,
-  `remove-stack-item`, `move-stack-item`, `set-stack-item`), pane overlay-stack
+  from the owning pipe (`pipe-layers` tree): `+ Stack` (`insertStack`), stack
+  item add/remove/reorder/visible/lock/follow/opacity (`insertStackItem`,
+  `removeStackItem`, `moveStackItem`, `setStackItem`), pane overlay-stack
   attach/expand, and a clean empty state. The `tabs` tree renders pipe rows
   with a special-character gear `⚙︎` (`span.nl-icon-gear`) — all UI chrome
   icons are text glyphs; only the GitHub toolbar logo keeps an inline SVG
   (pane mock content and the favicon are data/content). The flat preferences
   form also renders a non-inherited `flowAxis` radio group (`x` Horizontal /
-  `y` Vertical, `set-pipe-flow-axis`, undoable) after label/color and before
+  `y` Vertical, `setPipeFlowAxis`, undoable) after label/color and before
   flow; TUI preferences has the equivalent non-inherited Direction row. `preferences` is one flat `<form class="nl-pipe-settings-form"
   data-settings-form="pipe">` with NO fieldset/legend/section wrappers: label,
   color and all 16 inheritable Pipe traits render on every pipe (root and
@@ -860,11 +860,11 @@ audits and research notes live in [`UX.md`](./UX.md).
   `maxLength`, `defaultLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
   `resizeMode`, `titleDoubleClick`, `singleTabsBar`, `doubleClickInterval`,
   `longPressDuration`, `dragOutPopout`, `dragBackend` (Auto / Pointer / Native
-  DnD radios) and ordered `inputPriority` selects; all emit `set-pipe-traits`
+  DnD radios) and ordered `inputPriority` selects; all emit `setPipeTraits`
   with the target `pipeId` and non-root blank values map to `inherit:true`.
   Host preferences merge theme, density, drag preview, shell editor, flush
   edges and full-page mode in `doc.ui` via the history-neutral
-  `set-ui-preferences` command (two-option drag preview/shell editor render as
+  `setUiPreferences` command (two-option drag preview/shell editor render as
   radio groups; theme/density/language stay selects). `gap` is a text input
   with datalist suggestions (`var(--layout-gap)`, `8px`, `2cqmin`, `12px`),
   pure numeric input stores a number and CSS tokens store a string
@@ -906,8 +906,8 @@ audits and research notes live in [`UX.md`](./UX.md).
   fresh ids, preserved traits/fields/world/deep-copied `window`/`<name> copy`,
   no detached flag, inserted above source), Delete (guards last interactive
   layer and detached layers with an open surface), and Fit (`fitCamera`).
-  Activating a minimized window row batches `set-layer-window-state normal` +
-  `focus-layer`, then reveals/focuses it; `surfaceInfo` only inspects external
+  Activating a minimized window row batches `setLayerWindowState normal` +
+  `focusLayer`, then reveals/focuses it; `surfaceInfo` only inspects external
   pop-out surface records. The panel header `.layer-panel-head` uses the
   unified pane-style title bar (`.nl-pane-header` / `.nl-pane-title` /
   `.nl-pane-header-actions` / `.pane-close-btn`, mirroring pane header height,
@@ -930,7 +930,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   eye/lock/follow/opacity/expand controls, and `hasMore` renders a
   `[data-layers-tree-more]` Load more button that grows the page limit.
   Pointer-events row drag (no HTML5 DnD; insertion lines; auto-scroll) and
-  Alt+ArrowUp/Down reorder emit single `move-layer` commands;
+  Alt+ArrowUp/Down reorder emit single `moveLayer` commands;
   Eye/Lock/Opacity/Rename/New/Duplicate/Delete/Reorder all commit core commands
   as one undo step. Keyboard/ARIA: roving tabindex, Arrow/Home/End, Enter/Space
   activate an interactive live layer (or restore a minimized window),
@@ -977,7 +977,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `niri-layout-demo/modifier`. Language stays in its independent host key and
   never round-trips through JSON; `dragBackend` and window layers round-trip
   with the document. Reset and scenario switching preserve current `ui` via
-  `preserveUiPreferences`; redo of a `reset-layout` entry also keeps current
+  `preserveUiPreferences`; redo of a `resetLayout` entry also keeps current
   `ui`. Import UI buttons are `Load` and `Export & Copy` (fills the textarea and
   copies the JSON). Runtime pop-out carrier layers and transient sizes are
   excluded from exported/stored documents by `docForStorage`; window layers are
@@ -1030,7 +1030,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   follow `storage` events; a newly opened PiP inherits the current mount
   options, while hot-syncing an already-open PiP remains a known boundary.
   Empty carriers with resolved `autoCloseEmpty=true` are auto-closed: the demo
-  pre-simulates the batch, appends `remove-layer` for each emptied pop-out
+  pre-simulates the batch, appends `removeLayer` for each emptied pop-out
   carrier, and closes the popup record without restoring the branch (single
   undo step); `false` leaves the empty popup open for adding content. Closing
   restores surviving branch nodes to their original source slot/size and
@@ -1065,16 +1065,16 @@ audits and research notes live in [`UX.md`](./UX.md).
   while preserving `width`/`height`). Locking/hiding/detaching/minimizing/
   removing the last interactive live layer is rejected. Hiding or locking the
   active layer falls back to the topmost interactive live layer; showing/
-  unlocking/minimizing another layer does not steal focus. `focus-layer` and
+  unlocking/minimizing another layer does not steal focus. `focusLayer` and
   relative layer actions skip hidden/detached/pointer-through/minimized layers;
-  `focus-pane` may update the owning layer's `activePaneId` even for
+  `focusPane` may update the owning layer's `activePaneId` even for
   non-interactive layers but never points `activeLayerId` at them.
-  `insert-layer` validates/normalizes `window`; a visible interactive insert
+  `insertLayer` validates/normalizes `window`; a visible interactive insert
   becomes active, while hidden/through/minimized inserts leave the current
   active untouched.
-- **Commands**: `set-layer-window { layerId, window: LayerWindow | null }`
+- **Commands**: `setLayerWindow { layerId, window: LayerWindow | null }`
   (null clears back to canvas; normalized; validates the interactive-live
-  invariant; no-op same reference), `set-layer-window-state { layerId, state:
+  invariant; no-op same reference), `setLayerWindowState { layerId, state:
   "normal" | "minimized" | "maximized" }` (requires an existing valid window;
   normal removes `state`; validates the same invariant; active fallback when a
   minimized active layer loses interactivity; no-op same reference). Both are
@@ -1102,10 +1102,10 @@ audits and research notes live in [`UX.md`](./UX.md).
   root strip blank area as a drag bar: pointer drag skips buttons/tabs/labels/
   add/no-drag controls, focuses a non-active layer first, tracks `world` with
   root `data-window-drag="true"`, restores styles on cancel/lost capture/blur/
-  exclusive/document, and commits one `set-layer-world` on release (rounded,
+  exclusive/document, and commits one `setLayerWorld` on release (rounded,
   no commit if unchanged). Resize drag is pointer-capture based, only for normal
   interactive windows, clamps to 160×120, previews `width`/`height`/track size,
-  restores on cancel, and commits one `set-layer-window { width, height }` when
+  restores on cancel, and commits one `setLayerWindow { width, height }` when
   changed. Neither gesture triggers strip swipe. `PaneRenderContext` includes
   `layerId` and the owning `layer`; pane chrome/actions rebuild when the pane
   or layer identity/name/window-state key changes. Document/print projection
@@ -1126,7 +1126,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   detached layers (external pop-out residue), leaving window layers intact;
   `docForStorage()` restores open pop-out carriers out of the serialized/stored
   copy first.
-- **Demo integration**: `Alt+V` (Keys action `toggle-floating`, rebindable;
+- **Demo integration**: `Alt+V` (Keys action `toggleFloating`, rebindable;
   English label "Float / unfloat", Chinese "浮动 / 停靠") / `toggleFloating`
   floats the active pane (or a specified pane/pipe via
   `window.__niriDemo.toggleFloating(nodeId)`) into a new carrier layer with
@@ -1135,7 +1135,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `windowLayerPlacement(bounds, camera)` / `withWindowLayerPlacement(commands,
   bounds, camera)` convert viewport-space bounds into `window:{width,height}`
   and `world = camera + bounds` (world omitted at 0,0, dimensions rounded,
-  non-finite fallbacks), mapping only `insert-layer` commands.
+  non-finite fallbacks), mapping only `insertLayer` commands.
   `floatNodeFromLayout` uses `planBranchDetach` (`keepSourcePipe` preserves the
   source slot, carrier root inherits resolved `autoCloseEmpty` storing only
   `false`), applies placement, commits one history batch, records the runtime
@@ -1145,12 +1145,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   back to the active/fallback live layer root; same-axis `size`/numeric
   `crossSize` restore, cross-axis/CSS-length values cannot be written back),
   removes the carrier and updates history in one step; `closeWindowLayer` uses
-  `remove-layer` while respecting the last-interactive invariant. Window-layer
+  `removeLayer` while respecting the last-interactive invariant. Window-layer
   panes render title-bar controls from `demoHooks.ts` when
   `context.layer.window` exists: `.pane-window-action[data-window-action=
   "minimize"|"maximize"|"dock"|"close"][data-layer-id]`; maximize toggles
   normal↔maximized and shows restore icon/label/aria while maximized; minimize
-  emits `set-layer-window-state minimized`; dock/close call the planners.
+  emits `setLayerWindowState minimized`; dock/close call the planners.
   `#window-dock.window-dock` is a `#stage` HUD (sibling of `#layout`, outside
   `.nl-canvas`, not camera-transformed, z-index 2500, below `#layers` 3000,
   hidden in document/print) listing non-detached minimized window layers as
@@ -1204,7 +1204,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   DOM, i18n, shell packages and demo tests; `bun run demo:build` builds all
   packages plus Vite; `bun run e2e` runs Playwright against preview :4173;
   `bun run perf` drives `packages/demo/perf.html`.
-- Current verification baseline: **660 unit tests / 51 test files**; **252 e2e tests / 22 spec files** (including `core/test/{move,stack,meta}.test.ts`, `dom/test/{move,stack,meta}.test.ts`, `demo/test/{extraPanes,metaLayers}.test.ts`). Core properties: random
+- Current verification baseline: **846 unit tests / 71 test files**; **260 e2e tests / 23 spec files** (including `core/test/{move,stack,meta}.test.ts`, `dom/test/{move,stack,meta}.test.ts`, `demo/test/{extraPanes,metaLayers}.test.ts`). Core properties: random
   docs/commands must preserve id uniqueness, acyclic trees, pane uniqueness,
   valid active focus, non-overlapping geometry and serialize→repair stability.
   Pure reducer commands return the same doc reference on invalid/no-op input.
@@ -1287,7 +1287,7 @@ audits and research notes live in [`UX.md`](./UX.md).
 
 ## TUI 交互控制器与 Shell 子路径（Stage B2 / T2）
 
-- `packages/tui/src/controller.ts`：`mountTuiLayout(TuiMountOptions)` 仅依赖 core/i18n/自身渲染与纯叠层，零 DOM/Node/计时器全局（时间由 `now?: () => number` 注入）。能力分级 `capabilities.pointer: "none" | "click" | "full"`：full 支持 pane/pipe 拖拽（移动/换位/wrap/group，遵守 `Pipe.ungroupable:false`）、flow/cross splitter 拖拽（flow push 发 `resize-nodes`、split 发 `resize-pair`，cross 发 `resize-nodes [{crossSize}]`；双击 flow 切换 `100% ↔ fit`）、窗口层 strip 拖动世界坐标、`e/s/se` 缩放（最小 160×120）、`Alt+中键` 画布/联动图层移动（非联动时 `panCanvasCamera`，联动时 `planElementsMove` 批量 `set-layer-world`）；click-only 支持全部单击动作、splitter ±60px nudge 与两步 pick→drop（边缘插入/wrap、中心 group）。键盘覆盖 core `resolveLayoutKey`/`planLayoutAction`、独占输入 `Ctrl+Shift+Enter`、`resolveInputPriority` 门控、`closeable:false`/`ungroupable:false` 保护、裁切/权限/切页/帮助/设置/图层快捷键。`controls` 暴露相机（clamp/canvasBounds/fit/reveal/pan）、moveElements、moveLinkedLayers、fillMode（runtime 预览不改文档）、主题/密度/i18n/独占/修饰键/showHidden/pick/toast；`overlays` 暴露设置/图层/帮助开关与状态快照。指针 move 的拖拽/缩放/图层 HUD 标题拖动预览经 `renderPreview()` 渲染：当宿主未注册 `onRender` 时不推进 `previousGrid` 差量基线，使外层显式 `render()`（如 ANSI CLI）仍携带 dirty rows 显示 crosshair/尺寸 pill/HUD 移动。
+- `packages/tui/src/controller.ts`：`mountTuiLayout(TuiMountOptions)` 仅依赖 core/i18n/自身渲染与纯叠层，零 DOM/Node/计时器全局（时间由 `now?: () => number` 注入）。能力分级 `capabilities.pointer: "none" | "click" | "full"`：full 支持 pane/pipe 拖拽（移动/换位/wrap/group，遵守 `Pipe.ungroupable:false`）、flow/cross splitter 拖拽（flow push 发 `resizeNodes`、split 发 `resizePair`，cross 发 `resizeNodes [{crossSize}]`；双击 flow 切换 `100% ↔ fit`）、窗口层 strip 拖动世界坐标、`e/s/se` 缩放（最小 160×120）、`Alt+中键` 画布/联动图层移动（非联动时 `panCanvasCamera`，联动时 `planElementsMove` 批量 `setLayerWorld`）；click-only 支持全部单击动作、splitter ±60px nudge 与两步 pick→drop（边缘插入/wrap、中心 group）。键盘覆盖 core `resolveLayoutKey`/`planLayoutAction`、独占输入 `Ctrl+Shift+Enter`、`resolveInputPriority` 门控、`closeable:false`/`ungroupable:false` 保护、裁切/权限/切页/帮助/设置/图层快捷键。`controls` 暴露相机（clamp/canvasBounds/fit/reveal/pan）、moveElements、moveLinkedLayers、fillMode（runtime 预览不改文档）、主题/密度/i18n/独占/修饰键/showHidden/pick/toast；`overlays` 暴露设置/图层/帮助开关与状态快照。指针 move 的拖拽/缩放/图层 HUD 标题拖动预览经 `renderPreview()` 渲染：当宿主未注册 `onRender` 时不推进 `previousGrid` 差量基线，使外层显式 `render()`（如 ANSI CLI）仍携带 dirty rows 显示 crosshair/尺寸 pill/HUD 移动。
 - `packages/tui/src/overlays/`：`chrome.ts`（窗口 Dock `[ ❐ name ]`、空布局提示、toast）、`help.ts`（i18n 帮助模态与快捷键列表，键盘/滚轮滚动）、`settings.ts`（`SettingsOverlayState`；tabs/preferences/history/keys/import 五页，preferences 为单一扁平 16 项可继承 pipe traits 列表（无 Global/hdr-traits 分区标题）+ 宿主 preferences 循环 + history jump + shortcut 捕获重绑/过滤/重置 + import JSON 预览/编辑/应用；键盘与 overlay hit 指针）、`layers.ts`（`LayersOverlayState`；自上而下图层树、StackNode 递归展开/折叠、每行显隐/锁/跟随/联动/透明度与窗口徽标、底部新建/复制/删除/上下移/分组/解组/适应/显示隐藏/同步隐藏、inline rename、最小化窗口行激活恢复 normal + focus + reveal）。
 - `packages/tui/src/shell/index.ts`（`@niri-layout/tui/shell`）：基于 `@niri-layout/shell` 的 `createShellSession`/`searchLauncherItems`/`getShellCompletions`/`entriesToText`；launcher 模式实时模糊搜索动作/窗格类型/文档 pane/pipe/layer 并 Enter/点击执行；repl 模式行编辑、历史、Tab 补全弹窗（键盘/点击接受）、Enter 智能运行 / Ctrl+Enter 强制运行、Ctrl+K 清空、滚轮/PageUp/PageDown 输出滚动；`Ctrl+Space`/模式 tab 切换；`renderPaneLines` 直接挂 shell pane，`renderOverlay` 绘制居中 rofi/krunner 风格弹层与完成弹窗；主入口 `@niri-layout/tui` 不 import 该子路径。
 - `packages/demo/src/tui/`：共享宿主无关 demo `createTuiDemo`（chat-like mock panes、scenario/theme/density/locale、Settings/Layers/Help/Launcher、交互 JS shell、点击模式 pick→drop、导出/导入、快捷键与修饰键 runtime 状态），供 `bun run tui`（`cli.ts`，唯一接触 TTY/process 的模块）与 Fresh 插件复用。

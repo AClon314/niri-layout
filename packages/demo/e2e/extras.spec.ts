@@ -63,7 +63,7 @@ test("pipeName settings tab: batch close selected / others and add pane", async 
   await expect(
     settings.locator('.nl-settings-pane[data-settings-panel="tabs"] .nl-pipe-settings-row'),
   ).toHaveCount(3);
-  const closeSelected = settings.locator('[data-settings-action="close-selected"]');
+  const closeSelected = settings.locator('[data-settings-action="closeSelected"]');
   await expect(closeSelected).toBeDisabled();
 
   // Select diagnostics + imports → Close selected removes both in one action.
@@ -108,7 +108,7 @@ test("pipeName settings tab: batch close selected / others and add pane", async 
     const doc = window.__niriDemo.doc();
     return (doc.nodes["pipe-source"] as { children: string[] }).children.length;
   });
-  await settings2.locator('[data-settings-action="add-pane"]').click();
+  await settings2.locator('[data-settings-action="addPane"]').click();
   await page.waitForTimeout(220);
   const added = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -122,7 +122,7 @@ test("pipeName settings tab: batch close selected / others and add pane", async 
   expect(added.activePaneId).toBeTruthy();
   // Close others keeps the newly added active pane; source becomes a singleton
   // group and is automatically ungrouped into root.
-  await settings2.locator('[data-settings-action="close-others"]').click();
+  await settings2.locator('[data-settings-action="closeOthers"]').click();
   await page.waitForTimeout(220);
   expect(await page.evaluate((activeId) => {
     const doc = window.__niriDemo.doc();
@@ -160,7 +160,7 @@ test("wheel over pipeName cycles the pipe's tabs", async ({ page }) => {
   await page.mouse.wheel(0, -120);
   await page.waitForTimeout(160);
   expect(await activePane()).toBe("diagnostics");
-  await expect(page.locator("#status-command")).toContainText("focus-pane diagnostics");
+  await expect(page.locator("#status-command")).toContainText("focusPane diagnostics");
 });
 
 test("dragging pipeName moves the whole pipe", async ({ page }) => {
@@ -294,7 +294,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   const sourceHeader = source.locator(".nl-pane-header");
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-title-double-click", mode: "web" });
+    demo.history.apply({ type: "setTitleDoubleClick", mode: "web" });
     demo.handle.layout.update(demo.history.doc);
   });
   await sourceHeader.dblclick();
@@ -308,7 +308,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
 
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-title-double-click", mode: "screen" });
+    demo.history.apply({ type: "setTitleDoubleClick", mode: "screen" });
     demo.handle.layout.update(demo.history.doc);
   });
   await sourceHeader.dblclick();
@@ -323,7 +323,7 @@ test("double-click pane/pipe title toggles web fullscreen; root pipe requests fu
   // Resetting to the default "niri" action returns to Full niri.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-title-double-click", mode: "niri" });
+    demo.history.apply({ type: "setTitleDoubleClick", mode: "niri" });
     demo.handle.layout.update(demo.history.doc);
   });
   await sourceHeader.dblclick();

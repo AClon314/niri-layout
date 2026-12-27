@@ -1,6 +1,6 @@
 /**
  * Browser environment fixtures shared by Playwright config, manual contexts
- * and drag-backend default tests.
+ * and dragBackend default tests.
  *
  * The Chromium project defaults to Android Chrome so the existing pointer
  * regression suite keeps its pointer backend; desktop/native and mobile
@@ -19,7 +19,7 @@ export const DESKTOP_FIREFOX_USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0";
 
 /**
- * Legacy localStorage key for the removed runtime drag-backend preference.
+ * Legacy localStorage key for the removed runtime dragBackend preference.
  * `dragBackend` now lives in `LayoutDoc`; tests assert this key stays unused.
  */
 export const LEGACY_DRAG_BACKEND_STORAGE_KEY = "niri-layout-demo/dragBackend";

@@ -38,16 +38,16 @@ function uiDoc(ui?: UiPreferences): LayoutDoc {
 }
 
 const setUi = (patch: Partial<UiPreferences>): LayoutCommand => ({
-  type: "set-ui-preferences",
+  type: "setUiPreferences",
   patch,
 });
 const insertX: LayoutCommand = {
-  type: "insert-pane",
+  type: "insertPane",
   pane: { kind: "pane", id: "x" },
   parentId: "p1",
   index: 0,
 };
-const focusB: LayoutCommand = { type: "focus-pane", paneId: "b" };
+const focusB: LayoutCommand = { type: "focusPane", paneId: "b" };
 
 describe("ui preferences schema", () => {
   test("defaults and resolveUiPreferences", () => {
@@ -188,23 +188,23 @@ describe("ui preferences schema", () => {
   });
 });
 
-describe("set-ui-preferences command", () => {
-  test("isHistoryNeutralCommand marks only set-ui-preferences", () => {
+describe("setUiPreferences command", () => {
+  test("isHistoryNeutralCommand marks only setUiPreferences", () => {
     expect(isHistoryNeutralCommand(setUi({ theme: "night" }))).toBe(true);
     expect(isHistoryNeutralCommand(insertX)).toBe(false);
     expect(isHistoryNeutralCommand(focusB)).toBe(false);
-    expect(isHistoryNeutralCommand({ type: "set-resize-mode", mode: "split" })).toBe(false);
+    expect(isHistoryNeutralCommand({ type: "setResizeMode", mode: "split" })).toBe(false);
   });
 
   test("validate rejects non-objects, unknown keys, explicit undefined and bad values", () => {
     const doc = uiDoc();
-    expect(validateCommand(doc, { type: "set-ui-preferences", patch: null as never })).toContain(
+    expect(validateCommand(doc, { type: "setUiPreferences", patch: null as never })).toContain(
       "patch must be an object",
     );
-    expect(validateCommand(doc, { type: "set-ui-preferences", patch: [] as never })).toContain(
+    expect(validateCommand(doc, { type: "setUiPreferences", patch: [] as never })).toContain(
       "patch must be an object",
     );
-    expect(validateCommand(doc, { type: "set-ui-preferences", patch: "night" as never })).toContain(
+    expect(validateCommand(doc, { type: "setUiPreferences", patch: "night" as never })).toContain(
       "patch must be an object",
     );
     expect(validateCommand(doc, setUi({ theme: "night", bogus: true } as never))).toContain(
@@ -266,9 +266,9 @@ describe("set-ui-preferences command", () => {
 
   test("describeCommand is friendly and stable", () => {
     expect(describeCommand(setUi({ flush: true, theme: "night" }))).toBe(
-      "set-ui-preferences theme=night flush=true",
+      "setUiPreferences theme=night flush=true",
     );
-    expect(describeCommand(setUi({}))).toBe("set-ui-preferences");
+    expect(describeCommand(setUi({}))).toBe("setUiPreferences");
   });
 });
 
@@ -419,7 +419,7 @@ describe("history with neutral ui commands", () => {
     expect(recorded.doc.layers[0]!.activePaneId).toBe("a");
   });
 
-  test("redo uses current ui even for reset-layout replay; reset replaces whole doc", () => {
+  test("redo uses current ui even for resetLayout replay; reset replaces whole doc", () => {
     const initial = uiDoc();
     const replacement = createLayout({
       ui: { theme: "day" },
@@ -429,7 +429,7 @@ describe("history with neutral ui commands", () => {
       }],
     });
     const history = createHistory(initial);
-    expect(history.apply({ type: "reset-layout", doc: replacement })).toBe(true);
+    expect(history.apply({ type: "resetLayout", doc: replacement })).toBe(true);
     expect(history.doc.ui).toEqual({ theme: "day" });
     expect(history.apply(setUi({ theme: "night" }))).toBe(true);
     expect(history.doc.ui).toEqual({ theme: "night" });

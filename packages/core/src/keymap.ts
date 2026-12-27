@@ -13,18 +13,18 @@ export const NIRI_MODIFIER: LayoutModifier = "Alt";
 
 /** Built-in layout keyboard bindings (handled by the layout adapters). */
 export const LAYOUT_KEYBINDINGS = {
-  "focus-left": ["Alt+H", "Alt+ArrowLeft"],
-  "focus-right": ["Alt+L", "Alt+ArrowRight"],
-  "focus-up": ["Alt+K", "Alt+ArrowUp"],
-  "focus-down": ["Alt+J", "Alt+ArrowDown"],
-  "move-pane-left": ["Alt+Shift+H", "Alt+Shift+ArrowLeft"],
-  "move-pane-right": ["Alt+Shift+L", "Alt+Shift+ArrowRight"],
-  "move-pane-up": ["Alt+Shift+K", "Alt+Shift+ArrowUp"],
-  "move-pane-down": ["Alt+Shift+J", "Alt+Shift+ArrowDown"],
-  "move-pipe-left": ["Alt+Control+H", "Alt+Control+ArrowLeft"],
-  "move-pipe-right": ["Alt+Control+L", "Alt+Control+ArrowRight"],
-  "resize-shrink": ["Alt+Minus"],
-  "resize-grow": ["Alt+Equal", "Alt+Plus"],
+  "focusLeft": ["Alt+H", "Alt+ArrowLeft"],
+  "focusRight": ["Alt+L", "Alt+ArrowRight"],
+  "focusUp": ["Alt+K", "Alt+ArrowUp"],
+  "focusDown": ["Alt+J", "Alt+ArrowDown"],
+  "movePaneLeft": ["Alt+Shift+H", "Alt+Shift+ArrowLeft"],
+  "movePaneRight": ["Alt+Shift+L", "Alt+Shift+ArrowRight"],
+  "movePaneUp": ["Alt+Shift+K", "Alt+Shift+ArrowUp"],
+  "movePaneDown": ["Alt+Shift+J", "Alt+Shift+ArrowDown"],
+  "movePipeLeft": ["Alt+Control+H", "Alt+Control+ArrowLeft"],
+  "movePipeRight": ["Alt+Control+L", "Alt+Control+ArrowRight"],
+  "resizeShrink": ["Alt+Minus"],
+  "resizeGrow": ["Alt+Equal", "Alt+Plus"],
 } as const;
 
 /** Layout-only defaults; host action ids live in the host/demo keymap. */
@@ -66,8 +66,8 @@ export interface LayoutKeyInput {
 
 export type LayoutKeyResolution =
   | { kind: "focus"; direction: Direction }
-  | { kind: "move-pane"; direction: Direction }
-  | { kind: "move-pipe"; direction: Direction }
+  | { kind: "movePane"; direction: Direction }
+  | { kind: "movePipe"; direction: Direction }
   | { kind: "inert"; direction: Direction }
   | { kind: "resize"; grow: boolean; factor: number }
   | null;
@@ -104,11 +104,11 @@ export function resolveLayoutKey(
   if (direction) {
     if (pipeModifier) {
       if (direction === "left" || direction === "right") {
-        return { kind: "move-pipe", direction };
+        return { kind: "movePipe", direction };
       }
       return { kind: "inert", direction };
     }
-    if (input.shiftKey) return { kind: "move-pane", direction };
+    if (input.shiftKey) return { kind: "movePane", direction };
     return { kind: "focus", direction };
   }
   if (pipeModifier) return null;

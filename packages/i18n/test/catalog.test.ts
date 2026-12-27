@@ -113,7 +113,7 @@ describe("catalogs", () => {
       "shell.editor.placeholder",
       "completions.niri.addPane.info",
       "completions.options.pipeId.info",
-      "demo.toolbar.actions.add-pane.hint",
+      "demo.toolbar.actions.addPane.hint",
       "demo.notifications.imported",
       "demo.shortcuts.empty",
       "demo.historyPane.empty",

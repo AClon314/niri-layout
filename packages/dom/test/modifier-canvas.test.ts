@@ -1081,7 +1081,7 @@ describe("modifier gestures and canvas runtime bridge", () => {
       expect(env.previews.at(-1)).toBeNull();
       expect(env.emitted).toEqual([
         {
-          type: "resize-nodes",
+          type: "resizeNodes",
           sizes: [{ nodeId: "a", size: Math.round(start.width + 40) }],
         },
       ]);
@@ -1135,7 +1135,7 @@ describe("modifier gestures and canvas runtime bridge", () => {
         target: shield,
       });
       expect(env.emitted).toEqual([
-        { type: "resize-nodes", sizes: [{ nodeId: "p1", size: 96, crossSize: 120 }] },
+        { type: "resizeNodes", sizes: [{ nodeId: "p1", size: 96, crossSize: 120 }] },
       ]);
       interactions.destroy();
     } finally {
@@ -1247,7 +1247,7 @@ describe("modifier gestures and canvas runtime bridge", () => {
       fireElement(env, chip, "pointerdown", {
         ...pointerProps({ button: 1, altKey: false }),
       });
-      expect(env.emitted).toEqual([{ type: "remove-pane", paneId: "a" }]);
+      expect(env.emitted).toEqual([{ type: "removePane", paneId: "a" }]);
       interactions.destroy();
     } finally {
       env.restore();
@@ -1919,7 +1919,7 @@ describe("window layers DOM and pointer interactions", () => {
       expect(env.layerEl.style.top).toBe("30px");
       expect(env.root.dataset.windowDrag).toBeUndefined();
       expect(env.emitted).toEqual([
-        { type: "set-layer-world", layerId: "L", world: { x: 70, y: 50 } },
+        { type: "setLayerWorld", layerId: "L", world: { x: 70, y: 50 } },
       ]);
 
       // Scroll/swipe routing is skipped; cancel restores preview and styles.
@@ -1952,7 +1952,7 @@ describe("window layers DOM and pointer interactions", () => {
       expect(onButton.defaultPrevented).toBe(false);
       expect(env.root.dataset.windowDrag).toBeUndefined();
 
-      // A non-active normal window requests focus-layer on drag start.
+      // A non-active normal window requests focusLayer on drag start.
       env.setDoc(
         createLayout({
           layers: [baseLayerInput(), windowLayerInput()],
@@ -1962,7 +1962,7 @@ describe("window layers DOM and pointer interactions", () => {
       fireElement(env, strip, "pointerdown", {
         ...pointerProps({ button: 0, clientX: 100, clientY: 60 }),
       });
-      expect(env.emitted.at(-1)).toEqual({ type: "focus-layer", layerId: "L" });
+      expect(env.emitted.at(-1)).toEqual({ type: "focusLayer", layerId: "L" });
       fireWindow(env, "pointerup", {
         ...pointerProps({ button: 0, clientX: 100, clientY: 60 }),
         target: strip,
@@ -2088,7 +2088,7 @@ describe("window layers DOM and pointer interactions", () => {
       expect(track.style.width).toBe("420px");
       expect(track.style.height).toBe("260px");
       expect(env.emitted).toEqual([
-        { type: "set-layer-window", layerId: "L", window: { width: 460, height: 310 } },
+        { type: "setLayerWindow", layerId: "L", window: { width: 460, height: 310 } },
       ]);
 
       // Cancel restores preview without emitting.
@@ -2122,7 +2122,7 @@ describe("window layers DOM and pointer interactions", () => {
         target: e,
       });
       expect(env.emitted.at(-1)).toEqual({
-        type: "set-layer-window",
+        type: "setLayerWindow",
         layerId: "L",
         window: { width: 160, height: 260 },
       });
@@ -2142,7 +2142,7 @@ describe("window layers DOM and pointer interactions", () => {
         target: s,
       });
       expect(env.emitted.at(-1)).toEqual({
-        type: "set-layer-window",
+        type: "setLayerWindow",
         layerId: "L",
         window: { width: 420, height: 120 },
       });

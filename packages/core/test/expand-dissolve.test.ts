@@ -97,18 +97,18 @@ describe("default root pipeName", () => {
     expect(nextRootPipeLabel(multi.nodes, "r2")).toBe("niri 2");
   });
 
-  test("resetting a root label with set-pipe-meta(label: null) returns niri", () => {
+  test("resetting a root label with setPipeMeta(label: null) returns niri", () => {
     const doc = createLayout({
       layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }],
     });
-    const renamed = applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "label", value: "Work" }] });
+    const renamed = applyCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "label", value: "Work" }] });
     expect((renamed.nodes.root as Pipe).label).toBe("Work");
-    const reset = applyCommand(renamed, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "label", value: null }] });
+    const reset = applyCommand(renamed, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "label", value: null }] });
     expect((reset.nodes.root as Pipe).label).toBe("niri");
   });
 });
 
-describe("dissolve-pipe command", () => {
+describe("dissolvePipe command", () => {
   function doc(): LayoutDoc {
     return createLayout({
       layers: [
@@ -142,15 +142,15 @@ describe("dissolve-pipe command", () => {
 
   test("rejects unknown and root pipes without mutating the document", () => {
     const initial = doc();
-    expect(validateCommand(initial, { type: "dissolve-pipe", pipeId: "missing" })).toContain("unknown");
-    expect(validateCommand(initial, { type: "dissolve-pipe", pipeId: "root" })).toContain("root");
-    expect(applyCommand(initial, { type: "dissolve-pipe", pipeId: "root" })).toBe(initial);
-    expect(applyCommand(initial, { type: "dissolve-pipe", pipeId: "missing" })).toBe(initial);
+    expect(validateCommand(initial, { type: "dissolvePipe", pipeId: "missing" })).toContain("unknown");
+    expect(validateCommand(initial, { type: "dissolvePipe", pipeId: "root" })).toContain("root");
+    expect(applyCommand(initial, { type: "dissolvePipe", pipeId: "root" })).toBe(initial);
+    expect(applyCommand(initial, { type: "dissolvePipe", pipeId: "missing" })).toBe(initial);
   });
 
   test("promotes children into the parent slot in order and keeps metadata/focus", () => {
     const initial = doc();
-    const next = applyCommand(initial, { type: "dissolve-pipe", pipeId: "col" });
+    const next = applyCommand(initial, { type: "dissolvePipe", pipeId: "col" });
     expect(next).not.toBe(initial);
     expect(next.nodes.col).toBeUndefined();
     expect((next.nodes.root as Pipe).children).toEqual(["before", "a", "b", "after"]);
@@ -163,7 +163,7 @@ describe("dissolve-pipe command", () => {
     expect((initial.nodes.root as Pipe).children).toEqual(["before", "col", "after"]);
     // Undo / redo restores the exact group.
     const history = createHistory(initial);
-    expect(history.apply({ type: "dissolve-pipe", pipeId: "col" })).toBe(true);
+    expect(history.apply({ type: "dissolvePipe", pipeId: "col" })).toBe(true);
     expect(history.undo()).toBe(true);
     expect((history.doc.nodes.col as Pipe).children).toEqual(["a", "b"]);
     expect(history.redo()).toBe(true);
@@ -191,12 +191,12 @@ describe("dissolve-pipe command", () => {
         },
       ],
     });
-    const pruned = applyCommand(initial, { type: "dissolve-pipe", pipeId: "empty" });
+    const pruned = applyCommand(initial, { type: "dissolvePipe", pipeId: "empty" });
     expect(pruned.nodes.empty).toBeUndefined();
     expect(pruned.nodes.outer).toBeUndefined();
     expect((pruned.nodes.root as Pipe).children).toEqual([]);
 
-    const kept = applyCommand(initial, { type: "dissolve-pipe", pipeId: "empty" }, { keepEmptyPipes: true });
+    const kept = applyCommand(initial, { type: "dissolvePipe", pipeId: "empty" }, { keepEmptyPipes: true });
     expect(kept.nodes.empty).toBeUndefined();
     expect((kept.nodes.outer as Pipe).children).toEqual([]);
   });

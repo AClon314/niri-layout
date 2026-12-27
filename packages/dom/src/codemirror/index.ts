@@ -20,7 +20,7 @@ export interface CodeMirrorEditorOptions extends ShellEditorOptions {
   /**
    * Live editor command keybindings: command id -> canonical combos such as
    * "Mod+Enter", "Shift+Backspace", "Alt+Space". Supported ids:
-   * `cm-run`, `cm-delete-line`, `cm-complete`. Called on each keydown so
+   * `cmRun`, `cmDeleteLine`, `cmComplete`. Called on each keydown so
    * host rebinding takes effect immediately.
    */
   keybindings?: () => Readonly<Record<string, readonly string[]>>;
@@ -357,9 +357,9 @@ export async function createCodeMirrorEditor(
               return true;
             }
             const defaults: Record<string, readonly string[]> = {
-              "cm-run": ["Mod+Enter"],
-              "cm-delete-line": ["Shift+Backspace"],
-              "cm-complete": ["Alt+Space"],
+              "cmRun": ["Mod+Enter"],
+              "cmDeleteLine": ["Shift+Backspace"],
+              "cmComplete": ["Alt+Space"],
             };
             const custom = options.keybindings?.();
             const bindingsFor = (id: string): readonly string[] =>
@@ -367,12 +367,12 @@ export async function createCodeMirrorEditor(
                 ? (custom[id] ?? [])
                 : (defaults[id] ?? []);
             const commands: Record<string, (target: typeof view) => boolean> = {
-              "cm-run": () => {
+              "cmRun": () => {
                 options.onRun();
                 return true;
               },
-              "cm-delete-line": (target) => deleteLine(target),
-              "cm-complete": (target) => startCompletion(target),
+              "cmDeleteLine": (target) => deleteLine(target),
+              "cmComplete": (target) => startCompletion(target),
             };
             for (const [id, run] of Object.entries(commands)) {
               const combos = bindingsFor(id);

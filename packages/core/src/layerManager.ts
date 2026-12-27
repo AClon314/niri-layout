@@ -142,14 +142,14 @@ export interface NewLayerPlan {
   layerId: LayerId;
   rootId: NodeId;
   world: LayerWorld;
-  command: Extract<LayoutCommand, { type: "insert-layer" }>;
+  command: Extract<LayoutCommand, { type: "insertLayer" }>;
 }
 
 export interface DuplicateLayerPlan {
   layerId: LayerId;
   rootId: NodeId;
   activePaneId: string | null;
-  command: Extract<LayoutCommand, { type: "insert-layer" }>;
+  command: Extract<LayoutCommand, { type: "insertLayer" }>;
 }
 
 export function planNewLayer(
@@ -200,8 +200,8 @@ export function planNewLayer(
   });
   const layer: Layer = { id: layerId, rootId, activePaneId: null };
   if (world.x !== 0 || world.y !== 0) layer.world = { ...world };
-  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
-    type: "insert-layer",
+  const command: Extract<LayoutCommand, { type: "insertLayer" }> = {
+    type: "insertLayer",
     layer,
     nodes: { [rootId]: root },
     index: newLayerInsertionIndex(doc),
@@ -307,8 +307,8 @@ export function planDuplicateLayer(
   const sourceWindow = resolveLayerWindow(source);
   if (sourceWindow) nextLayer.window = { ...sourceWindow };
   const sourceIndex = doc.layers.findIndex((layer) => layer.id === sourceLayerId);
-  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
-    type: "insert-layer",
+  const command: Extract<LayoutCommand, { type: "insertLayer" }> = {
+    type: "insertLayer",
     layer: nextLayer,
     nodes,
     index: sourceIndex + 1,
@@ -321,14 +321,14 @@ export function planGroupLayers(
   doc: LayoutDoc,
   layerIds: readonly LayerId[],
   name?: string,
-): Extract<LayoutCommand, { type: "group-layers" }> | null {
+): Extract<LayoutCommand, { type: "groupLayers" }> | null {
   if (!Array.isArray(layerIds) || layerIds.length === 0) return null;
   const used = collectUsedIds(doc);
   const groupLayerId = allocateUniqueId("group", used);
   const stackId = allocateUniqueId("stack", used);
   const trimmedName = typeof name === "string" ? name.trim() : "";
-  const command: Extract<LayoutCommand, { type: "group-layers" }> = {
-    type: "group-layers",
+  const command: Extract<LayoutCommand, { type: "groupLayers" }> = {
+    type: "groupLayers",
     layerIds: [...layerIds],
     groupLayerId,
     stackId,
@@ -340,9 +340,9 @@ export function planGroupLayers(
 export function planUngroupLayer(
   doc: LayoutDoc,
   layerId: LayerId,
-): Extract<LayoutCommand, { type: "ungroup-layers" }> | null {
-  const command: Extract<LayoutCommand, { type: "ungroup-layers" }> = {
-    type: "ungroup-layers",
+): Extract<LayoutCommand, { type: "ungroupLayers" }> | null {
+  const command: Extract<LayoutCommand, { type: "ungroupLayers" }> = {
+    type: "ungroupLayers",
     layerId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -351,9 +351,9 @@ export function planUngroupLayer(
 export function planDeleteLayer(
   doc: LayoutDoc,
   layerId: LayerId,
-): Extract<LayoutCommand, { type: "remove-layer" }> | null {
-  const command: Extract<LayoutCommand, { type: "remove-layer" }> = {
-    type: "remove-layer",
+): Extract<LayoutCommand, { type: "removeLayer" }> | null {
+  const command: Extract<LayoutCommand, { type: "removeLayer" }> = {
+    type: "removeLayer",
     layerId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -367,7 +367,7 @@ export function moveLayerCommandForVisualTarget(
   layerId: LayerId,
   visualTargetIndex: number,
   showHidden = true,
-): Extract<LayoutCommand, { type: "move-layer" }> | null {
+): Extract<LayoutCommand, { type: "moveLayer" }> | null {
   const visual = visualLayers(doc, showHidden);
   const fromVisual = visual.findIndex((layer) => layer.id === layerId);
   if (fromVisual < 0 || visual.length === 0) return null;
@@ -392,8 +392,8 @@ export function moveLayerCommandForVisualTarget(
     index = anchorIndex < 0 ? -1 : anchorIndex + 1;
   }
   if (index < 0) return null;
-  const command: Extract<LayoutCommand, { type: "move-layer" }> = {
-    type: "move-layer",
+  const command: Extract<LayoutCommand, { type: "moveLayer" }> = {
+    type: "moveLayer",
     layerId,
     index,
   };
@@ -408,7 +408,7 @@ export function planMoveLayer(
   layerId: LayerId,
   visualTargetIndex: number,
   showHidden = true,
-): Extract<LayoutCommand, { type: "move-layer" }> | null {
+): Extract<LayoutCommand, { type: "moveLayer" }> | null {
   return moveLayerCommandForVisualTarget(doc, layerId, visualTargetIndex, showHidden);
 }
 
@@ -417,7 +417,7 @@ export function moveLayerVisualStep(
   layerId: LayerId,
   step: -1 | 1,
   showHidden = true,
-): Extract<LayoutCommand, { type: "move-layer" }> | null {
+): Extract<LayoutCommand, { type: "moveLayer" }> | null {
   const visual = visualLayers(doc, showHidden);
   const from = visual.findIndex((layer) => layer.id === layerId);
   if (from < 0) return null;
@@ -427,9 +427,9 @@ export function moveLayerVisualStep(
 function layerOpacityCommand(
   layerId: LayerId,
   percent: number,
-): Extract<LayoutCommand, { type: "set-layer-opacity" }> {
+): Extract<LayoutCommand, { type: "setLayerOpacity" }> {
   return {
-    type: "set-layer-opacity",
+    type: "setLayerOpacity",
     layerId,
     opacity: opacityCommandValue(percent),
   };
@@ -438,17 +438,17 @@ function layerOpacityCommand(
 export function planLayerOpacity(
   layerId: LayerId,
   percent: number,
-): Extract<LayoutCommand, { type: "set-layer-opacity" }>;
+): Extract<LayoutCommand, { type: "setLayerOpacity" }>;
 export function planLayerOpacity(
   doc: LayoutDoc,
   layerId: LayerId,
   percent: number,
-): Extract<LayoutCommand, { type: "set-layer-opacity" }> | null;
+): Extract<LayoutCommand, { type: "setLayerOpacity" }> | null;
 export function planLayerOpacity(
   docOrLayerId: LayoutDoc | LayerId,
   layerIdOrPercent: LayerId | number,
   maybePercent?: number,
-): Extract<LayoutCommand, { type: "set-layer-opacity" }> | null {
+): Extract<LayoutCommand, { type: "setLayerOpacity" }> | null {
   if (typeof docOrLayerId === "string") {
     return layerOpacityCommand(docOrLayerId, layerIdOrPercent as number);
   }
@@ -457,30 +457,30 @@ export function planLayerOpacity(
   return validateCommand(docOrLayerId, command) === null ? command : null;
 }
 
-export const opacityCommand = (layerId: LayerId, percent: number): Extract<LayoutCommand, { type: "set-layer-opacity" }> =>
+export const opacityCommand = (layerId: LayerId, percent: number): Extract<LayoutCommand, { type: "setLayerOpacity" }> =>
   layerOpacityCommand(layerId, percent);
 
 function layerRenameCommand(
   layerId: LayerId,
   raw: string,
-): Extract<LayoutCommand, { type: "set-layer-name" }> {
-  return { type: "set-layer-name", layerId, name: normalizeLayerNameInput(raw) };
+): Extract<LayoutCommand, { type: "setLayerName" }> {
+  return { type: "setLayerName", layerId, name: normalizeLayerNameInput(raw) };
 }
 
 export function planLayerRename(
   layerId: LayerId,
   raw: string,
-): Extract<LayoutCommand, { type: "set-layer-name" }>;
+): Extract<LayoutCommand, { type: "setLayerName" }>;
 export function planLayerRename(
   doc: LayoutDoc,
   layerId: LayerId,
   raw: string,
-): Extract<LayoutCommand, { type: "set-layer-name" }> | null;
+): Extract<LayoutCommand, { type: "setLayerName" }> | null;
 export function planLayerRename(
   docOrLayerId: LayoutDoc | LayerId,
   layerIdOrRaw: LayerId | string,
   maybeRaw?: string,
-): Extract<LayoutCommand, { type: "set-layer-name" }> | null {
+): Extract<LayoutCommand, { type: "setLayerName" }> | null {
   if (typeof docOrLayerId === "string") {
     return layerRenameCommand(docOrLayerId, layerIdOrRaw as string);
   }
@@ -489,15 +489,15 @@ export function planLayerRename(
   return validateCommand(docOrLayerId, command) === null ? command : null;
 }
 
-export const renameCommand = (layerId: LayerId, raw: string): Extract<LayoutCommand, { type: "set-layer-name" }> =>
+export const renameCommand = (layerId: LayerId, raw: string): Extract<LayoutCommand, { type: "setLayerName" }> =>
   layerRenameCommand(layerId, raw);
 
 export function planActivateLayer(
   doc: LayoutDoc,
   layerId: LayerId,
-): Extract<LayoutCommand, { type: "focus-layer" }> | null {
-  const command: Extract<LayoutCommand, { type: "focus-layer" }> = {
-    type: "focus-layer",
+): Extract<LayoutCommand, { type: "focusLayer" }> | null {
+  const command: Extract<LayoutCommand, { type: "focusLayer" }> = {
+    type: "focusLayer",
     layerId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -553,7 +553,7 @@ export function planAddScopedStack(
     "Stack",
   );
   const stack = createStack(stackId, [], { label });
-  const command: LayoutCommand = { type: "insert-stack", parentId: pipeId, stack };
+  const command: LayoutCommand = { type: "insertStack", parentId: pipeId, stack };
   if (validateCommand(doc, command) !== null) return null;
   return { command, stackId };
 }
@@ -573,7 +573,7 @@ export function planAttachOverlayStack(
     "Overlay",
   );
   const stack = createStack(stackId, [], { label });
-  const command: LayoutCommand = { type: "insert-stack", parentId: paneId, stack };
+  const command: LayoutCommand = { type: "insertStack", parentId: paneId, stack };
   if (validateCommand(doc, command) !== null) return null;
   return { command, stackId };
 }
@@ -594,7 +594,7 @@ export function planAddStackItem(
   );
   const pane = createPane({ id: paneId, title });
   const command: LayoutCommand = {
-    type: "insert-stack-item",
+    type: "insertStackItem",
     stackId,
     item: { id: itemId, nodeId: paneId },
     nodes: { [paneId]: pane },
@@ -616,7 +616,7 @@ export function planMoveStackItem(
   const target = Math.max(0, Math.min(stack.items.length - 1, from + direction));
   if (target === from) return null;
   const command: LayoutCommand = {
-    type: "move-stack-item",
+    type: "moveStackItem",
     stackId,
     itemId,
     index: target,
@@ -629,9 +629,9 @@ export function planMoveStackItem(
 export function planRemoveStack(
   doc: LayoutDoc,
   stackId: NodeId,
-): Extract<LayoutCommand, { type: "remove-stack" }> | null {
-  const command: Extract<LayoutCommand, { type: "remove-stack" }> = {
-    type: "remove-stack",
+): Extract<LayoutCommand, { type: "removeStack" }> | null {
+  const command: Extract<LayoutCommand, { type: "removeStack" }> = {
+    type: "removeStack",
     stackId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -641,9 +641,9 @@ export function planRemoveStackItem(
   doc: LayoutDoc,
   stackId: NodeId,
   itemId: LayerId,
-): Extract<LayoutCommand, { type: "remove-stack-item" }> | null {
-  const command: Extract<LayoutCommand, { type: "remove-stack-item" }> = {
-    type: "remove-stack-item",
+): Extract<LayoutCommand, { type: "removeStackItem" }> | null {
+  const command: Extract<LayoutCommand, { type: "removeStackItem" }> = {
+    type: "removeStackItem",
     stackId,
     itemId,
   };
@@ -655,9 +655,9 @@ export function planSetStackItem(
   stackId: NodeId,
   itemId: LayerId,
   patch: StackItemPatch,
-): Extract<LayoutCommand, { type: "set-stack-item" }> | null {
-  const command: Extract<LayoutCommand, { type: "set-stack-item" }> = {
-    type: "set-stack-item",
+): Extract<LayoutCommand, { type: "setStackItem" }> | null {
+  const command: Extract<LayoutCommand, { type: "setStackItem" }> = {
+    type: "setStackItem",
     stackId,
     itemId,
     patch,
@@ -682,36 +682,36 @@ export interface LayerManagerState {
 }
 
 export type LayerManagerActionType =
-  | "new-layer"
-  | "duplicate-layer"
-  | "delete-layer"
-  | "group-layers"
-  | "ungroup-layers"
-  | "reorder-layer"
-  | "move-layer"
-  | "rename-layer"
-  | "set-layer-opacity"
-  | "layer-opacity"
-  | "activate-layer"
-  | "focus-layer"
-  | "set-layer-visible"
-  | "set-layer-pointer-events"
-  | "set-layer-follow"
-  | "focus-node"
-  | "activate-node"
-  | "focus-pane"
-  | "remove-node"
-  | "close-node"
-  | "remove-pane"
-  | "remove-pipe"
-  | "add-stack"
-  | "add-scoped-stack"
-  | "attach-overlay-stack"
-  | "add-stack-item"
-  | "move-stack-item"
-  | "remove-stack"
-  | "remove-stack-item"
-  | "set-stack-item"
+  | "newLayer"
+  | "duplicateLayer"
+  | "deleteLayer"
+  | "groupLayers"
+  | "ungroupLayers"
+  | "reorderLayer"
+  | "moveLayer"
+  | "renameLayer"
+  | "setLayerOpacity"
+  | "layerOpacity"
+  | "activateLayer"
+  | "focusLayer"
+  | "setLayerVisible"
+  | "setLayerPointerEvents"
+  | "setLayerFollow"
+  | "focusNode"
+  | "activateNode"
+  | "focusPane"
+  | "removeNode"
+  | "closeNode"
+  | "removePane"
+  | "removePipe"
+  | "addStack"
+  | "addScopedStack"
+  | "attachOverlayStack"
+  | "addStackItem"
+  | "moveStackItem"
+  | "removeStack"
+  | "removeStackItem"
+  | "setStackItem"
   | (string & {});
 
 export interface LayerManagerAction {
@@ -834,41 +834,41 @@ export interface LayerManagerDataSource {
 }
 
 const GLOBAL_LAYER_ACTION_TYPES = new Set<string>([
-  "new-layer",
-  "duplicate-layer",
-  "delete-layer",
-  "group-layers",
-  "ungroup-layers",
-  "reorder-layer",
-  "move-layer",
-  "rename-layer",
-  "set-layer-opacity",
-  "layer-opacity",
-  "activate-layer",
-  "focus-layer",
-  "set-layer-visible",
-  "set-layer-pointer-events",
-  "set-layer-follow",
+  "newLayer",
+  "duplicateLayer",
+  "deleteLayer",
+  "groupLayers",
+  "ungroupLayers",
+  "reorderLayer",
+  "moveLayer",
+  "renameLayer",
+  "setLayerOpacity",
+  "layerOpacity",
+  "activateLayer",
+  "focusLayer",
+  "setLayerVisible",
+  "setLayerPointerEvents",
+  "setLayerFollow",
 ]);
 
 function buildCapabilities(scope: LayerManagerScope): LayerManagerCapabilities {
   const global = scope.kind === "global";
   const allowed = new Set<LayerManagerActionType>([
-    "add-stack",
-    "add-scoped-stack",
-    "attach-overlay-stack",
-    "add-stack-item",
-    "move-stack-item",
-    "remove-stack",
-    "remove-stack-item",
-    "set-stack-item",
-    "focus-node",
-    "activate-node",
-    "focus-pane",
-    "remove-node",
-    "close-node",
-    "remove-pane",
-    "remove-pipe",
+    "addStack",
+    "addScopedStack",
+    "attachOverlayStack",
+    "addStackItem",
+    "moveStackItem",
+    "removeStack",
+    "removeStackItem",
+    "setStackItem",
+    "focusNode",
+    "activateNode",
+    "focusPane",
+    "removeNode",
+    "closeNode",
+    "removePane",
+    "removePipe",
   ]);
   if (global) {
     for (const action of GLOBAL_LAYER_ACTION_TYPES) allowed.add(action);
@@ -1064,7 +1064,7 @@ export function createLayerManagerDataSource(
     }
 
     switch (type) {
-      case "new-layer": {
+      case "newLayer": {
         if (scope.kind !== "global") return null;
         const plan = planNewLayer(doc, {
           ...(action.viewportWidth !== undefined ? { viewportWidth: action.viewportWidth } : {}),
@@ -1080,10 +1080,10 @@ export function createLayerManagerDataSource(
           rootId: plan.rootId,
           world: plan.world,
           layer: plan.command.layer,
-          label: `new-layer ${plan.layerId}`,
+          label: `newLayer ${plan.layerId}`,
         };
       }
-      case "duplicate-layer": {
+      case "duplicateLayer": {
         if (scope.kind !== "global") return null;
         const sourceId = action.layerId ?? action.sourceLayerId;
         if (!sourceId) return null;
@@ -1099,17 +1099,17 @@ export function createLayerManagerDataSource(
           rootId: plan.rootId,
           activePaneId: plan.activePaneId,
           layer: plan.command.layer,
-          label: `duplicate-layer ${plan.layerId}`,
+          label: `duplicateLayer ${plan.layerId}`,
         };
       }
-      case "delete-layer": {
+      case "deleteLayer": {
         if (scope.kind !== "global" || !action.layerId) return null;
         return planFromCommand(planDeleteLayer(doc, action.layerId), {
           layerId: action.layerId,
-          label: `delete-layer ${action.layerId}`,
+          label: `deleteLayer ${action.layerId}`,
         });
       }
-      case "group-layers": {
+      case "groupLayers": {
         if (scope.kind !== "global") return null;
         const layerIds =
           action.layerIds ?? (action.layerId !== undefined ? [action.layerId] : []);
@@ -1123,14 +1123,14 @@ export function createLayerManagerDataSource(
           ...(command ? { layerId: command.groupLayerId, nodeId: command.stackId } : {}),
         });
       }
-      case "ungroup-layers": {
+      case "ungroupLayers": {
         if (scope.kind !== "global" || !action.layerId) return null;
         return planFromCommand(planUngroupLayer(doc, action.layerId), {
           layerId: action.layerId,
         });
       }
-      case "reorder-layer":
-      case "move-layer": {
+      case "reorderLayer":
+      case "moveLayer": {
         if (scope.kind !== "global" || !action.layerId) return null;
         const target = action.visualIndex ?? action.index ?? 0;
         return planFromCommand(
@@ -1138,7 +1138,7 @@ export function createLayerManagerDataSource(
           { layerId: action.layerId },
         );
       }
-      case "rename-layer": {
+      case "renameLayer": {
         if (scope.kind !== "global" || !action.layerId) return null;
         const raw =
           action.name === null
@@ -1150,8 +1150,8 @@ export function createLayerManagerDataSource(
           layerId: action.layerId,
         });
       }
-      case "set-layer-opacity":
-      case "layer-opacity": {
+      case "setLayerOpacity":
+      case "layerOpacity": {
         if (scope.kind !== "global" || !action.layerId) return null;
         let percent = action.percent;
         if (percent === undefined) {
@@ -1162,8 +1162,8 @@ export function createLayerManagerDataSource(
           layerId: action.layerId,
         });
       }
-      case "activate-layer":
-      case "focus-layer": {
+      case "activateLayer":
+      case "focusLayer": {
         if (scope.kind !== "global" || !action.layerId) return null;
         const layer = getLayer(doc, action.layerId);
         if (!layer) return null;
@@ -1178,8 +1178,8 @@ export function createLayerManagerDataSource(
           resolveLayerPointerEvents(layer) !== "none";
         if (!canRestoreMinimized) return null;
         const commands: LayoutCommand[] = [
-          { type: "set-layer-window-state", layerId: layer.id, state: "normal" },
-          { type: "focus-layer", layerId: layer.id },
+          { type: "setLayerWindowState", layerId: layer.id, state: "normal" },
+          { type: "focusLayer", layerId: layer.id },
         ];
         let current = doc;
         for (const command of commands) {
@@ -1190,15 +1190,15 @@ export function createLayerManagerDataSource(
           command: commands[0]!,
           commands,
           layerId: layer.id,
-          label: `activate-layer ${layer.id}`,
+          label: `activateLayer ${layer.id}`,
         };
       }
-      case "set-layer-visible": {
+      case "setLayerVisible": {
         if (scope.kind !== "global" || !action.layerId || typeof action.visible !== "boolean") {
           return null;
         }
         const command: LayoutCommand = {
-          type: "set-layer-visible",
+          type: "setLayerVisible",
           layerId: action.layerId,
           visible: action.visible,
         };
@@ -1207,7 +1207,7 @@ export function createLayerManagerDataSource(
           layerId: action.layerId,
         });
       }
-      case "set-layer-pointer-events": {
+      case "setLayerPointerEvents": {
         if (
           scope.kind !== "global" ||
           !action.layerId ||
@@ -1216,7 +1216,7 @@ export function createLayerManagerDataSource(
           return null;
         }
         const command: LayoutCommand = {
-          type: "set-layer-pointer-events",
+          type: "setLayerPointerEvents",
           layerId: action.layerId,
           pointerEvents: action.pointerEvents,
         };
@@ -1225,12 +1225,12 @@ export function createLayerManagerDataSource(
           layerId: action.layerId,
         });
       }
-      case "set-layer-follow": {
+      case "setLayerFollow": {
         if (scope.kind !== "global" || !action.layerId || typeof action.follow !== "boolean") {
           return null;
         }
         const command: LayoutCommand = {
-          type: "set-layer-follow",
+          type: "setLayerFollow",
           layerId: action.layerId,
           follow: action.follow,
         };
@@ -1239,8 +1239,8 @@ export function createLayerManagerDataSource(
           layerId: action.layerId,
         });
       }
-      case "add-stack":
-      case "add-scoped-stack": {
+      case "addStack":
+      case "addScopedStack": {
         const pipeId = action.pipeId ?? (scope.kind === "pipe" ? scope.pipeId : action.nodeId);
         if (!pipeId || !nodeInScope(doc, pipeId, scope)) return null;
         const plan = planAddScopedStack(doc, pipeId, action.label);
@@ -1248,7 +1248,7 @@ export function createLayerManagerDataSource(
           ? { command: plan.command, commands: [plan.command], pipeId, stackId: plan.stackId }
           : null;
       }
-      case "attach-overlay-stack": {
+      case "attachOverlayStack": {
         const paneId = action.paneId ?? action.nodeId;
         if (!paneId || !nodeInScope(doc, paneId, scope)) return null;
         const plan = planAttachOverlayStack(doc, paneId, action.label);
@@ -1256,7 +1256,7 @@ export function createLayerManagerDataSource(
           ? { command: plan.command, commands: [plan.command], paneId, stackId: plan.stackId }
           : null;
       }
-      case "add-stack-item": {
+      case "addStackItem": {
         const stackId = action.stackId;
         if (!stackId || !nodeInScope(doc, stackId, scope)) return null;
         const plan = planAddStackItem(doc, stackId, action.title ?? action.label);
@@ -1270,13 +1270,13 @@ export function createLayerManagerDataSource(
             }
           : null;
       }
-      case "move-stack-item": {
+      case "moveStackItem": {
         const stackId = action.stackId;
         const itemId = action.itemId;
         if (!stackId || !itemId || !nodeInScope(doc, stackId, scope)) return null;
         if (action.index !== undefined) {
           const command: LayoutCommand = {
-            type: "move-stack-item",
+            type: "moveStackItem",
             stackId,
             itemId,
             index: action.index,
@@ -1295,18 +1295,18 @@ export function createLayerManagerDataSource(
         }
         return null;
       }
-      case "remove-stack": {
+      case "removeStack": {
         const stackId = action.stackId;
         if (!stackId || !nodeInScope(doc, stackId, scope)) return null;
         return planFromCommand(planRemoveStack(doc, stackId), { stackId });
       }
-      case "remove-stack-item": {
+      case "removeStackItem": {
         const stackId = action.stackId;
         const itemId = action.itemId;
         if (!stackId || !itemId || !nodeInScope(doc, stackId, scope)) return null;
         return planFromCommand(planRemoveStackItem(doc, stackId, itemId), { stackId, itemId });
       }
-      case "set-stack-item": {
+      case "setStackItem": {
         const stackId = action.stackId;
         const itemId = action.itemId;
         if (!stackId || !itemId || !nodeInScope(doc, stackId, scope)) return null;
@@ -1317,9 +1317,9 @@ export function createLayerManagerDataSource(
           itemId,
         });
       }
-      case "focus-node":
-      case "activate-node":
-      case "focus-pane": {
+      case "focusNode":
+      case "activateNode":
+      case "focusPane": {
         const nodeId =
           action.nodeId ??
           action.targetId ??
@@ -1329,31 +1329,31 @@ export function createLayerManagerDataSource(
         const node = doc.nodes[nodeId];
         if (!node) return null;
         if (node.kind === "pane") {
-          const command: LayoutCommand = { type: "focus-pane", paneId: node.id };
+          const command: LayoutCommand = { type: "focusPane", paneId: node.id };
           if (validateCommand(doc, command) !== null) return null;
           return { command, commands: [command], nodeId: node.id, paneId: node.id, focusPaneId: node.id };
         }
         const paneId = firstPaneInSubtree(doc, node.id);
         if (!paneId) return null;
-        const command: LayoutCommand = { type: "focus-pane", paneId };
+        const command: LayoutCommand = { type: "focusPane", paneId };
         if (validateCommand(doc, command) !== null) return null;
         return { command, commands: [command], nodeId: node.id, paneId, focusPaneId: paneId };
       }
-      case "remove-node":
-      case "close-node":
-      case "remove-pane":
-      case "remove-pipe": {
+      case "removeNode":
+      case "closeNode":
+      case "removePane":
+      case "removePipe": {
         const nodeId = action.nodeId ?? action.targetId ?? action.paneId ?? action.pipeId;
         if (!nodeId || !nodeInScope(doc, nodeId, scope)) return null;
         const node = doc.nodes[nodeId];
         if (!node) return null;
         let command: LayoutCommand;
         if (node.kind === "pane") {
-          command = { type: "remove-pane", paneId: node.id };
+          command = { type: "removePane", paneId: node.id };
         } else if (node.kind === "pipe") {
-          command = { type: "remove-pipe", pipeId: node.id };
+          command = { type: "removePipe", pipeId: node.id };
         } else {
-          command = { type: "remove-stack", stackId: node.id };
+          command = { type: "removeStack", stackId: node.id };
         }
         if (validateCommand(doc, command) !== null) return null;
         return { command, commands: [command], nodeId: node.id };

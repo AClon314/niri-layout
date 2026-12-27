@@ -122,7 +122,7 @@ export interface LayoutControlsHandle {
   /**
    * Unified activation primitive. `target` may be a Pipe or Pane; a Pipe
    * resolves to the active pane inside it (or its first pane). Defaults:
-   * `by: "api"`, `camera: "none"` (preserve scroll), DOM focus + `focus-pane` on.
+   * `by: "api"`, `camera: "none"` (preserve scroll), DOM focus + `focusPane` on.
    */
   activate(targetId: NodeId, options?: ActivateOptions): PaneId | null;
   /** Runtime infinite-canvas camera (world top-left at the viewport origin). */

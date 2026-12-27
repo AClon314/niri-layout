@@ -111,11 +111,11 @@ describe("collectLauncherItems", () => {
     items.find((item) => item.id === "pane-type:blank")!.execute();
     expect(added).toEqual(["blank"]);
     items.find((item) => item.id === "pane:p1")!.execute();
-    expect(commands).toContainEqual({ type: "focus-pane", paneId: "p1" });
+    expect(commands).toContainEqual({ type: "focusPane", paneId: "p1" });
     items.find((item) => item.id === "pipe:group")!.execute();
-    expect(commands).toContainEqual({ type: "focus-pane", paneId: "p1" });
+    expect(commands).toContainEqual({ type: "focusPane", paneId: "p1" });
     items.find((item) => item.id === "layer:main")!.execute();
-    expect(commands).toContainEqual({ type: "focus-layer", layerId: "main" });
+    expect(commands).toContainEqual({ type: "focusLayer", layerId: "main" });
   });
 });
 

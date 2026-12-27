@@ -199,7 +199,7 @@ test("window root strip stays visible and follows carrier stripPosition", async 
         ({ rootId, stripPosition }) => {
           const demo = window.__niriDemo;
           demo.history.apply({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId: rootId,
             patches: [{ trait: "stripPosition", value: stripPosition }],
           });
@@ -246,7 +246,7 @@ test("dragging blank root strip moves Layer.world; e/s/se resize one step each w
   await expect
     .poll(async () => (await layerInfo(page))!.layer.world)
     .toEqual({ x: startWorld.x + 70, y: startWorld.y - 40 });
-  await expect(page.locator("#status-command")).toContainText(`set-layer-world ${layer.id}`);
+  await expect(page.locator("#status-command")).toContainText(`setLayerWorld ${layer.id}`);
   let info = (await layerInfo(page))!;
   expect(info.entries).toBe(entriesStart + 1);
   expect(info.layer.window).toEqual(startWindow);
@@ -277,7 +277,7 @@ test("dragging blank root strip moves Layer.world; e/s/se resize one step each w
         width: before.layer.window!.width + dx,
         height: before.layer.window!.height + dy,
       });
-    await expect(page.locator("#status-command")).toContainText(`set-layer-window ${layer.id}`);
+    await expect(page.locator("#status-command")).toContainText(`setLayerWindow ${layer.id}`);
     const after = (await layerInfo(page))!;
     expect(after.entries).toBe(before.entries + 1);
     expect(after.layer.window!.state).toBeUndefined();
@@ -574,10 +574,10 @@ test("reload persists window layer world/size/minimized state and legacy floatin
     const demo = window.__niriDemo;
     demo.history.applyBatch(
       [
-        { type: "set-layer-name", layerId: id, name: "Floating graph" },
-        { type: "set-layer-world", layerId: id, world: { x: 123, y: 77 } },
-        { type: "set-layer-window", layerId: id, window: { width: 420, height: 310 } },
-        { type: "set-layer-window-state", layerId: id, state: "minimized" },
+        { type: "setLayerName", layerId: id, name: "Floating graph" },
+        { type: "setLayerWorld", layerId: id, world: { x: 123, y: 77 } },
+        { type: "setLayerWindow", layerId: id, window: { width: 420, height: 310 } },
+        { type: "setLayerWindowState", layerId: id, state: "minimized" },
       ],
       "window geometry",
     );

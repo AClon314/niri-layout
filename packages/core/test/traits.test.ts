@@ -229,7 +229,7 @@ describe("inherited pipe traits", () => {
     expect(fallbackB.y - (fallbackA.y + fallbackA.height)).toBe(7);
   });
 
-  test("insert-pipe inherits parent traits by default; explicit values and set-pipe-meta gap work", () => {
+  test("insertPipe inherits parent traits by default; explicit values and setPipeMeta gap work", () => {
     const doc = createLayout({
       layers: [
         {
@@ -254,7 +254,7 @@ describe("inherited pipe traits", () => {
       children: ["b"],
     };
     const inserted = applyCommand(doc, {
-      type: "insert-pipe",
+      type: "insertPipe",
       pipe: child,
       parentId: "root",
       panes: [{ kind: "pane", id: "b" }],
@@ -269,15 +269,15 @@ describe("inherited pipe traits", () => {
       newPaneType: "shell",
       autoCloseEmpty: true,
     });
-    const reset = applyCommand(inserted, { type: "set-pipe-traits", pipeId: "child", patches: [{ trait: "gap", value: null }] });
+    const reset = applyCommand(inserted, { type: "setPipeTraits", pipeId: "child", patches: [{ trait: "gap", value: null }] });
     expect(resolvePipeTraits(reset, "child").gap).toBeNull();
     expect((reset.nodes.child as Pipe).gap).toBeNull();
     expect(
-      validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "gap", value: -1 }] }),
-    ).toBe("set-pipe-traits: gap must be a non-negative finite number, CSS length, or null");
-    const withGap = applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "gap", value: 22 }] });
+      validateCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "gap", value: -1 }] }),
+    ).toBe("setPipeTraits: gap must be a non-negative finite number, CSS length, or null");
+    const withGap = applyCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "gap", value: 22 }] });
     expect(resolvePipeTraits(withGap, "root").gap).toBe(22);
-    expect(applyCommand(withGap, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "gap", value: 22 }] })).toBe(withGap);
+    expect(applyCommand(withGap, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "gap", value: 22 }] })).toBe(withGap);
   });
 
   test("explicit null reset writes null even when the inherited effective value matches", () => {
@@ -303,19 +303,19 @@ describe("inherited pipe traits", () => {
     });
     // Child inherits the default scroll flow, but an explicit null reset must
     // be stored so later parent overrides do not leak into the child.
-    const resetFlow = applyCommand(doc, { type: "set-pipe-traits", pipeId: "child", patches: [{ trait: "flow", value: null }] });
+    const resetFlow = applyCommand(doc, { type: "setPipeTraits", pipeId: "child", patches: [{ trait: "flow", value: null }] });
     expect((resetFlow.nodes.child as Pipe).flow).toBeNull();
-    const parentTabs = applyCommand(resetFlow, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "flow", value: "tabs" }] });
+    const parentTabs = applyCommand(resetFlow, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "flow", value: "tabs" }] });
     expect(resolvePipeTraits(parentTabs, "root").flow).toBe("tabs");
     expect(resolvePipeTraits(parentTabs, "child").flow).toBe("scroll");
     // Same for stripPosition / newPaneType explicit null resets.
-    const resetStrip = applyCommand(doc, { type: "set-pipe-traits", pipeId: "child", patches: [{ trait: "stripPosition", value: null }] });
+    const resetStrip = applyCommand(doc, { type: "setPipeTraits", pipeId: "child", patches: [{ trait: "stripPosition", value: null }] });
     expect((resetStrip.nodes.child as Pipe).stripPosition).toBeNull();
-    const parentTop = applyCommand(resetStrip, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "stripPosition", value: "top" }] });
+    const parentTop = applyCommand(resetStrip, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "stripPosition", value: "top" }] });
     expect(resolvePipeTraits(parentTop, "child").stripPosition).toBe("bottom");
-    const resetType = applyCommand(doc, { type: "set-pipe-traits", pipeId: "child", patches: [{ trait: "newPaneType", value: null }] });
+    const resetType = applyCommand(doc, { type: "setPipeTraits", pipeId: "child", patches: [{ trait: "newPaneType", value: null }] });
     expect((resetType.nodes.child as Pipe).newPaneType).toBeNull();
-    const parentGraph = applyCommand(resetType, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "newPaneType", value: "graph" }] });
+    const parentGraph = applyCommand(resetType, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "newPaneType", value: "graph" }] });
     expect(resolvePipeTraits(parentGraph, "child").newPaneType).toBe("shell");
   });
 
@@ -397,9 +397,9 @@ describe("inherited pipe traits", () => {
     });
     expect(planPaneInsertion(doc, { targetPipeId: "missing" })).toBeNull();
     expect(closePipeChildrenCommands(doc).map((cmd) => cmd.type)).toEqual([
-      "remove-pipe",
-      "remove-pipe",
-      "remove-pane",
+      "removePipe",
+      "removePipe",
+      "removePane",
     ]);
   });
 
@@ -489,14 +489,14 @@ describe("inherited pipe traits", () => {
     expect(validate({ ...doc, titleDoubleClick: "screen" }).errors).toContain(
       "titleDoubleClick: unknown field",
     );
-    const web = applyCommand(doc, { type: "set-title-double-click", mode: "web" });
+    const web = applyCommand(doc, { type: "setTitleDoubleClick", mode: "web" });
     expect((web.nodes.root as Pipe).titleDoubleClick).toBe("web");
-    expect(applyCommand(web, { type: "set-title-double-click", mode: "web" })).toBe(web);
-    const niri = applyCommand(web, { type: "set-title-double-click", mode: "niri" });
+    expect(applyCommand(web, { type: "setTitleDoubleClick", mode: "web" })).toBe(web);
+    const niri = applyCommand(web, { type: "setTitleDoubleClick", mode: "niri" });
     expect((niri.nodes.root as Pipe).titleDoubleClick).toBeUndefined();
-    expect(applyCommand(niri, { type: "set-title-double-click", mode: "niri" })).toBe(niri);
+    expect(applyCommand(niri, { type: "setTitleDoubleClick", mode: "niri" })).toBe(niri);
     const nested = applyCommand(niri, {
-      type: "set-title-double-click",
+      type: "setTitleDoubleClick",
       mode: "screen",
       pipeId: "override",
     });
@@ -505,13 +505,13 @@ describe("inherited pipe traits", () => {
     expect(resolveTitleDoubleClick(nested, "override")).toBe("screen");
     expect(
       validateCommand(doc, {
-        type: "set-title-double-click",
+        type: "setTitleDoubleClick",
         mode: "bogus" as unknown as "niri",
       }),
-    ).toBe('set-title-double-click: mode must be "niri" | "web" | "screen"');
+    ).toBe('setTitleDoubleClick: mode must be "niri" | "web" | "screen"');
     expect(
       validateCommand(doc, {
-        type: "set-title-double-click",
+        type: "setTitleDoubleClick",
         mode: "web",
         pipeId: "ghost",
       }),
@@ -561,7 +561,7 @@ describe("inherited pipe traits", () => {
     expect(geo.byId.get("override")!.resizeMode).toBe("push");
     expect(geo.byId.get("reset")!.resizeMode).toBe("push");
     const nested = applyCommand(doc, {
-      type: "set-resize-mode",
+      type: "setResizeMode",
       mode: "split",
       pipeId: "override",
     });
@@ -695,28 +695,28 @@ describe("defaultLength and minLength traits", () => {
 
   test("set-pipe-default-length / set-pipe-min-length commands, inherit flag, validation", () => {
     const doc = lengthDoc();
-    const withDefault = applyCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: "320px" }] });
+    const withDefault = applyCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "defaultLength", value: "320px" }] });
     expect((withDefault.nodes.root as Pipe).defaultLength).toBe("320px");
-    expect(applyCommand(withDefault, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: "320px" }] })).toBe(withDefault);
-    const withMin = applyCommand(withDefault, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", value: "140px" }] });
+    expect(applyCommand(withDefault, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "defaultLength", value: "320px" }] })).toBe(withDefault);
+    const withMin = applyCommand(withDefault, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "minLength", value: "140px" }] });
     expect((withMin.nodes.root as Pipe).minLength).toBe("140px");
     // explicit null resets defaultLength to schema auto / minLength to none
-    const resetDefault = applyCommand(withMin, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: null }] });
+    const resetDefault = applyCommand(withMin, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "defaultLength", value: null }] });
     expect((resetDefault.nodes.root as Pipe).defaultLength).toBeNull();
     expect(resolvePipeTraits(resetDefault, "root").defaultLength).toBe("50%");
-    const resetMin = applyCommand(resetDefault, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", value: null }] });
+    const resetMin = applyCommand(resetDefault, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "minLength", value: null }] });
     expect((resetMin.nodes.root as Pipe).minLength).toBeNull();
     // inherit flag deletes the explicit field entirely
-    const cleared = applyCommand(withMin, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", inherit: true }] });
+    const cleared = applyCommand(withMin, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "defaultLength", inherit: true }] });
     expect((cleared.nodes.root as Pipe).defaultLength).toBeUndefined();
-    const clearedMin = applyCommand(cleared, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", inherit: true }] });
+    const clearedMin = applyCommand(cleared, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "minLength", inherit: true }] });
     expect((clearedMin.nodes.root as Pipe).minLength).toBeUndefined();
-    expect(applyCommand(clearedMin, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", inherit: true }] })).toBe(clearedMin);
-    expect(validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "defaultLength", value: "bogus" }] })).toContain("defaultLength");
-    expect(validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "minLength", value: "none" }] })).toContain("minLength");
+    expect(applyCommand(clearedMin, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "minLength", inherit: true }] })).toBe(clearedMin);
+    expect(validateCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "defaultLength", value: "bogus" }] })).toContain("defaultLength");
+    expect(validateCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "minLength", value: "none" }] })).toContain("minLength");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "minLength", inherit: true, value: null } as never],
       }),
@@ -946,27 +946,27 @@ describe("all 16 inheritable pipe traits", () => {
         },
       }],
     });
-    expect(applyCommand(doc, { type: "set-single-tabs-bar", enabled: false })).toBe(doc);
-    const on = applyCommand(doc, { type: "set-single-tabs-bar", enabled: true });
+    expect(applyCommand(doc, { type: "setSingleTabsBar", enabled: false })).toBe(doc);
+    const on = applyCommand(doc, { type: "setSingleTabsBar", enabled: true });
     expect((on.nodes.root as Pipe).singleTabsBar).toBe(true);
     expect(resolveSingleTabsBar(on)).toBe(true);
-    expect(applyCommand(on, { type: "set-single-tabs-bar", enabled: true })).toBe(on);
+    expect(applyCommand(on, { type: "setSingleTabsBar", enabled: true })).toBe(on);
     expect(validateCommand(doc, {
-      type: "set-single-tabs-bar",
+      type: "setSingleTabsBar",
       enabled: "yes" as unknown as boolean,
     })).toContain("boolean");
-    const off = applyCommand(on, { type: "set-single-tabs-bar", enabled: false });
+    const off = applyCommand(on, { type: "setSingleTabsBar", enabled: false });
     expect((off.nodes.root as Pipe).singleTabsBar).toBeUndefined();
-    expect(applyCommand(off, { type: "set-single-tabs-bar", enabled: false })).toBe(off);
+    expect(applyCommand(off, { type: "setSingleTabsBar", enabled: false })).toBe(off);
 
-    const withDouble = applyCommand(doc, { type: "set-double-click-interval", interval: 320 });
+    const withDouble = applyCommand(doc, { type: "setDoubleClickInterval", interval: 320 });
     expect((withDouble.nodes.root as Pipe).doubleClickInterval).toBe(320);
     expect(resolveDoubleClickInterval(withDouble)).toBe(320);
-    expect(applyCommand(withDouble, { type: "set-double-click-interval", interval: 320 })).toBe(withDouble);
-    const resetDouble = applyCommand(withDouble, { type: "set-double-click-interval", interval: 200 });
+    expect(applyCommand(withDouble, { type: "setDoubleClickInterval", interval: 320 })).toBe(withDouble);
+    const resetDouble = applyCommand(withDouble, { type: "setDoubleClickInterval", interval: 200 });
     expect((resetDouble.nodes.root as Pipe).doubleClickInterval).toBeUndefined();
     const nestedDouble = applyCommand(resetDouble, {
-      type: "set-double-click-interval",
+      type: "setDoubleClickInterval",
       interval: 420,
       pipeId: "child",
     });
@@ -974,39 +974,39 @@ describe("all 16 inheritable pipe traits", () => {
     expect(resolveDoubleClickInterval(nestedDouble)).toBe(200);
     expect(resolveDoubleClickInterval(nestedDouble, "child")).toBe(420);
 
-    const withPress = applyCommand(doc, { type: "set-long-press-duration", duration: 750 });
+    const withPress = applyCommand(doc, { type: "setLongPressDuration", duration: 750 });
     expect((withPress.nodes.root as Pipe).longPressDuration).toBe(750);
     expect(resolveLongPressDuration(withPress)).toBe(750);
-    const resetPress = applyCommand(withPress, { type: "set-long-press-duration", duration: 500 });
+    const resetPress = applyCommand(withPress, { type: "setLongPressDuration", duration: 500 });
     expect((resetPress.nodes.root as Pipe).longPressDuration).toBeUndefined();
-    expect(validateCommand(doc, { type: "set-double-click-interval", interval: 0 })).toContain(
+    expect(validateCommand(doc, { type: "setDoubleClickInterval", interval: 0 })).toContain(
       "positive finite",
     );
-    expect(validateCommand(doc, { type: "set-long-press-duration", duration: -5 })).toContain(
+    expect(validateCommand(doc, { type: "setLongPressDuration", duration: -5 })).toContain(
       "positive finite",
     );
     const timingRoundtrip = repair(JSON.parse(serialize(withPress)) as unknown);
     expect((timingRoundtrip.nodes.root as Pipe).longPressDuration).toBe(750);
     expect(resolveDoubleClickInterval(timingRoundtrip)).toBe(200);
 
-    const pipMode = applyCommand(doc, { type: "set-drag-out-popout", popout: "pip" });
+    const pipMode = applyCommand(doc, { type: "setDragOutPopout", popout: "pip" });
     expect((pipMode.nodes.root as Pipe).dragOutPopout).toBe("pip");
     expect(resolveDragOutPopout(pipMode)).toBe("pip");
-    expect(applyCommand(pipMode, { type: "set-drag-out-popout", popout: "pip" })).toBe(pipMode);
-    const windowMode = applyCommand(pipMode, { type: "set-drag-out-popout", popout: "window" });
+    expect(applyCommand(pipMode, { type: "setDragOutPopout", popout: "pip" })).toBe(pipMode);
+    const windowMode = applyCommand(pipMode, { type: "setDragOutPopout", popout: "window" });
     expect(resolveDragOutPopout(windowMode)).toBe("window");
-    const noPopout = applyCommand(windowMode, { type: "set-drag-out-popout", popout: "none" });
+    const noPopout = applyCommand(windowMode, { type: "setDragOutPopout", popout: "none" });
     expect(resolveDragOutPopout(noPopout)).toBe("none");
-    const resetPopout = applyCommand(noPopout, { type: "set-drag-out-popout", popout: "auto" });
+    const resetPopout = applyCommand(noPopout, { type: "setDragOutPopout", popout: "auto" });
     expect((resetPopout.nodes.root as Pipe).dragOutPopout).toBeUndefined();
-    expect(validateCommand(doc, { type: "set-drag-out-popout", popout: "layer" as never })).toContain(
-      'set-drag-out-popout: popout must be "none" | "auto" | "pip" | "window" | "tab"',
+    expect(validateCommand(doc, { type: "setDragOutPopout", popout: "layer" as never })).toContain(
+      'setDragOutPopout: popout must be "none" | "auto" | "pip" | "window" | "tab"',
     );
 
-    const pointerMode = applyCommand(doc, { type: "set-drag-backend", mode: "pointer" });
+    const pointerMode = applyCommand(doc, { type: "setDragBackend", mode: "pointer" });
     expect(resolveDragBackend(pointerMode)).toBe("pointer");
     const nativeMode = applyCommand(doc, {
-      type: "set-drag-backend",
+      type: "setDragBackend",
       mode: "native",
       pipeId: "child",
     });
@@ -1014,7 +1014,7 @@ describe("all 16 inheritable pipe traits", () => {
     expect(resolveDragBackend(nativeMode)).toBe("auto");
     expect(resolveDragBackend(nativeMode, "child")).toBe("native");
     const resetBackend = applyCommand(nativeMode, {
-      type: "set-drag-backend",
+      type: "setDragBackend",
       mode: "auto",
       pipeId: "child",
     });
@@ -1022,12 +1022,12 @@ describe("all 16 inheritable pipe traits", () => {
 
     expect(
       applyCommand(doc, {
-        type: "set-input-priority",
+        type: "setInputPriority",
         inputPriority: DEFAULT_INPUT_PRIORITY,
       }),
     ).toBe(doc);
     const updated = applyCommand(doc, {
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: {
         shortcuts: ["layout", "host", "pane"],
         gestures: ["pane", "layout", "host"],
@@ -1038,17 +1038,17 @@ describe("all 16 inheritable pipe traits", () => {
       gestures: ["pane", "layout", "host"],
     });
     const defaulted = applyCommand(updated, {
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: DEFAULT_INPUT_PRIORITY,
     });
     expect((defaulted.nodes.root as Pipe).inputPriority).toBeUndefined();
     expect(validateCommand(doc, {
-      type: "set-input-priority",
+      type: "setInputPriority",
       inputPriority: { shortcuts: ["host", "host", "layout"], gestures: ["layout", "pane", "host"] } as never,
-    })).toContain("set-input-priority");
+    })).toContain("setInputPriority");
   });
 
-  test("set-single-tabs-bar trait gates geometry strips on every pipe", () => {
+  test("setSingleTabsBar trait gates geometry strips on every pipe", () => {
     const base = createLayout({
       layers: [{
         id: "L",
@@ -1073,7 +1073,7 @@ describe("all 16 inheritable pipe traits", () => {
     expect(normal.byId.get("root")!.stripHeight).toBeGreaterThan(0);
     expect(normal.byId.get("col")!.stripHeight).toBeGreaterThan(0);
     expect(resolvePipeTraits(base, "root").singleTabsBar).toBe(false);
-    const single = applyCommand(base, { type: "set-single-tabs-bar", enabled: true });
+    const single = applyCommand(base, { type: "setSingleTabsBar", enabled: true });
     const geo = computeGeometry(single, { scrollPadding: 0 });
     expect(geo.byId.get("root")!.stripHeight).toBeGreaterThan(0);
     expect(geo.byId.get("col")!.stripHeight).toBe(0);
@@ -1132,7 +1132,7 @@ describe("legacy globals are rejected at document level", () => {
     expect(validate(raw).errors).toContain("nodes.s.resizeMode: resizeMode is a pipe trait");
   });
 
-  test("set-pipe-traits supports all new traits with value, null reset and inherit", () => {
+  test("setPipeTraits supports all new traits with value, null reset and inherit", () => {
     const doc = createLayout({
       layers: [{
         id: "L",
@@ -1147,21 +1147,21 @@ describe("legacy globals are rejected at document level", () => {
       }],
     });
     const inherited = applyCommand(doc, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "resizeMode", value: "push" }],
     });
     expect((inherited.nodes.child as Pipe).resizeMode).toBe("push");
     expect(resolveResizeMode(inherited, "child")).toBe("push");
     const reset = applyCommand(inherited, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "resizeMode", value: null }],
     });
     expect((reset.nodes.child as Pipe).resizeMode).toBeNull();
     expect(resolveResizeMode(reset, "child")).toBe("push");
     const cleaved = applyCommand(reset, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "resizeMode", inherit: true }],
     });
@@ -1169,21 +1169,21 @@ describe("legacy globals are rejected at document level", () => {
     expect(resolveResizeMode(cleaved, "child")).toBe("split");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "dragBackend", value: "touch" as never }],
       }),
     ).toContain("dragBackend");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "inputPriority", value: { shortcuts: ["layout"], gestures: [] } as never }],
       }),
     ).toContain("inputPriority");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "resizeMode", inherit: true }],
       }),
@@ -1191,21 +1191,21 @@ describe("legacy globals are rejected at document level", () => {
   });
 });
 
-describe("reset-layout and set-pipe-traits", () => {
-  test("reset-layout replaces the whole document and is undoable/redoable", () => {
+describe("resetLayout and setPipeTraits", () => {
+  test("resetLayout replaces the whole document and is undoable/redoable", () => {
     const base = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
     const target = createLayout({
       inputPriority: { shortcuts: ["host", "layout", "pane"], gestures: ["pane", "host", "layout"] },
       layers: [{ id: "L2", root: { kind: "pipe", id: "root2", flowAxis: "y", label: "niri", children: [{ kind: "pane", id: "p1", title: "Reset pane" }] } }],
     });
-    expect(validateCommand(base, { type: "reset-layout", doc: target })).toBeNull();
-    expect(validateCommand(base, { type: "reset-layout", doc: { version: "bad" } as never })).toContain("reset-layout");
-    expect(applyCommand(base, { type: "reset-layout", doc: base })).toBe(base);
-    const reset = applyCommand(base, { type: "reset-layout", doc: target });
+    expect(validateCommand(base, { type: "resetLayout", doc: target })).toBeNull();
+    expect(validateCommand(base, { type: "resetLayout", doc: { version: "bad" } as never })).toContain("resetLayout");
+    expect(applyCommand(base, { type: "resetLayout", doc: base })).toBe(base);
+    const reset = applyCommand(base, { type: "resetLayout", doc: target });
     expect(reset).toBe(target);
-    expect(describeCommand({ type: "reset-layout", doc: target })).toBe("reset-layout");
+    expect(describeCommand({ type: "resetLayout", doc: target })).toBe("resetLayout");
     const history = createHistory(base);
-    expect(history.apply({ type: "reset-layout", doc: target }, "reset")).toBe(true);
+    expect(history.apply({ type: "resetLayout", doc: target }, "reset")).toBe(true);
     expect(history.doc).toBe(target);
     expect(history.entries).toHaveLength(1);
     expect(history.undo()).toBe(true);
@@ -1214,28 +1214,28 @@ describe("reset-layout and set-pipe-traits", () => {
     expect(history.doc).toBe(target);
   });
 
-  test("set-pipe-traits validates array/trait/inherit rules and applies multiple patches atomically", () => {
+  test("setPipeTraits validates array/trait/inherit rules and applies multiple patches atomically", () => {
     const doc = createLayout({ layers: [{ id: "L", root: { kind: "pipe", id: "root", flowAxis: "x", children: [] } }] });
-    expect(validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [] })).toBeNull();
+    expect(validateCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [] })).toBeNull();
     expect(
-      validateCommand(doc, { type: "set-pipe-traits", pipeId: "root", patches: [{ trait: "nope", value: 1 } as never] }),
+      validateCommand(doc, { type: "setPipeTraits", pipeId: "root", patches: [{ trait: "nope", value: 1 } as never] }),
     ).toContain("unknown trait");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "label", inherit: true } as never],
       }),
     ).toContain("cannot inherit");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "flow", value: "tabs" }, { trait: "flow", value: "scroll" }],
       }),
     ).toContain("duplicate trait");
     const next = applyCommand(doc, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [
         { trait: "label", value: "Work" },
@@ -1246,7 +1246,7 @@ describe("reset-layout and set-pipe-traits", () => {
     expect(next.nodes.root).toMatchObject({ label: "Work", color: "blue", gap: 12 });
     expect(
       applyCommand(next, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "gap", inherit: true }],
       }).nodes.root,

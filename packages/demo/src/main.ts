@@ -352,7 +352,7 @@ function effectiveDragBackend(): DragBackendKind {
 }
 
 function applyDragBackendButton(): void {
-  const button = dragBackendButton ?? actionButtons.get("drag-backend") ?? null;
+  const button = dragBackendButton ?? actionButtons.get("dragBackend") ?? null;
   if (!button) return;
   const preference = resolveDragBackend(history.doc);
   const effective = effectiveDragBackend();
@@ -387,8 +387,8 @@ function setDragBackendPreference(
 ): boolean {
   if (!isDocDragBackend(mode)) return false;
   if (resolveDragBackend(history.doc) === mode) return false;
-  const label = `drag-backend · ${mode}`;
-  if (!commit(label, [{ type: "set-drag-backend", mode }])) return false;
+  const label = `dragBackend · ${mode}`;
+  if (!commit(label, [{ type: "setDragBackend", mode }])) return false;
   if (options.notify !== false) {
     notify(
       t("demo.dragBackend.notification", { mode: dragBackendPreferenceLabel(mode) }),
@@ -421,7 +421,7 @@ const INTERACTION: InteractionConfig = {
     const paneId = info.isPipe ? firstPaneInSubtree(docNow, info.nodeId) : info.nodeId;
     if (!paneId) return false;
     const previousPaneId = activePaneIdOf(docNow);
-    commit(`focus-pane ${paneId}`, [{ type: "focus-pane", paneId }]);
+    commit(`focusPane ${paneId}`, [{ type: "focusPane", paneId }]);
     return openPopout(info.popout, previousPaneId);
   },
 };
@@ -518,14 +518,14 @@ function togglePrintPreview(): void {
 }
 
 function applyPresentationButton(): void {
-  const action = actionById.get("print-preview");
-  const button = actionButtons.get("print-preview");
+  const action = actionById.get("printPreview");
+  const button = actionButtons.get("printPreview");
   if (!action || !button) return;
   const active = presentationMode === "document";
   const label = actionLabel(action);
   button.textContent = label;
   button.title = actionHint(action);
-  button.setAttribute("aria-label", tx("demo.toolbar.actions.print-preview.ariaLabel", label));
+  button.setAttribute("aria-label", tx("demo.toolbar.actions.printPreview.ariaLabel", label));
   button.setAttribute("aria-pressed", String(active));
   button.classList.toggle("is-on", active);
 }
@@ -597,7 +597,7 @@ function refreshEmptyHint(): void {
   const emptyBody = emptyHintEl.querySelector("p");
   if (emptyTitle) emptyTitle.textContent = t("demo.app.emptyHint.title");
   if (!emptyBody) return;
-  const shortcut = currentShortcutText("add-pane");
+  const shortcut = currentShortcutText("addPane");
   emptyBody.textContent = shortcut
     ? t("demo.app.emptyHint.body", { shortcut })
     : t("demo.app.emptyHint.bodyNoShortcut");
@@ -766,7 +766,7 @@ function reattachDetachedLayers(doc: LayoutDoc): {
     if (layer.detached !== true || resolveLayerWindow(layer) !== null) continue;
     const applied = applyCommand(
       next,
-      { type: "set-layer-detached", layerId: layer.id, detached: false },
+      { type: "setLayerDetached", layerId: layer.id, detached: false },
       DEMO_BOUNDS,
     );
     if (applied !== next) {
@@ -846,7 +846,7 @@ function activePipeOf(doc: LayoutDoc): Pipe | null {
   return coreActivePipeOf(doc);
 }
 
-/** Node that `set-node-size` addresses: panes are always children of a pipe. */
+/** Node that `setNodeSize` addresses: panes are always children of a pipe. */
 function sizeTargetOf(doc: LayoutDoc): NodeId | null {
   return activePaneIdOf(doc);
 }
@@ -976,7 +976,7 @@ function onLayoutCommand(command: LayoutCommand): void {
   restoreFocusIfLost();
 }
 
-/** Multi-command batches coming from the renderer (e.g. linked move-elements). */
+/** Multi-command batches coming from the renderer (e.g. linked moveElements). */
 function onLayoutCommands(commands: readonly LayoutCommand[]): void {
   if (commands.length === 0) return;
   if (commands.length === 1) {
@@ -1152,7 +1152,7 @@ function closeWindowLayer(layerId: LayerId): boolean {
   const layer = getLayer(doc, layerId);
   if (!layer || resolveLayerWindow(layer) === null) return false;
   const label = `close-window ${layerId}`;
-  if (!commit(label, [{ type: "remove-layer", layerId }])) {
+  if (!commit(label, [{ type: "removeLayer", layerId }])) {
     notify(t("demo.notifications.windowActionFailed"), "warn");
     return false;
   }
@@ -1191,7 +1191,7 @@ function handleWindowLayerAction(
   if (action === "minimize") {
     if (
       !commit(`minimize-window ${layerId}`, [
-        { type: "set-layer-window-state", layerId, state: "minimized" },
+        { type: "setLayerWindowState", layerId, state: "minimized" },
       ])
     ) {
       notify(t("demo.notifications.windowActionFailed"), "warn");
@@ -1202,7 +1202,7 @@ function handleWindowLayerAction(
     const state = isLayerWindowMaximized(layer) ? "normal" : "maximized";
     if (
       !commit(`${state === "normal" ? "restore" : "maximize"}-window ${layerId}`, [
-        { type: "set-layer-window-state", layerId, state },
+        { type: "setLayerWindowState", layerId, state },
       ])
     ) {
       notify(t("demo.notifications.windowActionFailed"), "warn");
@@ -1246,7 +1246,7 @@ function insertNewPane(request: InsertPaneRequest = {}): string | null {
   const kind = request.kind ?? resolveNewPaneKind(doc, plan.traitPipeId);
   const pane = launchedPane(kind, request.options ?? {});
   const commands = insertionCommands(plan, pane);
-  const label = `insert-pane ${pane.id}`;
+  const label = `insertPane ${pane.id}`;
   const changed = commit(label, commands);
   return changed ? pane.id : null;
 }
@@ -1268,7 +1268,7 @@ function renamePipe(pipeId: NodeId): void {
   if (next === null) return;
   const label = next.trim();
   if (!label || label === pipe.label) return;
-  commit(`set-pipe-meta ${pipeId} ${label}`, [{ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: label }] }]);
+  commit(`setPipeMeta ${pipeId} ${label}`, [{ type: "setPipeTraits", pipeId: pipeId, patches: [{ trait: "label", value: label }] }]);
 }
 
 function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneLaunchOptions, "pipeId"> = {}): string | null {
@@ -1299,7 +1299,7 @@ function addPipeOfKind(kind: string | undefined = undefined, options: Omit<PaneL
     pane,
     pipe,
   );
-  const changed = commit(`insert-pipe ${pipe.id}`, commands);
+  const changed = commit(`insertPipe ${pipe.id}`, commands);
   return changed ? pipe.id : null;
 }
 
@@ -1323,13 +1323,13 @@ function jumpHistoryTo(target: number): void {
 }
 
 function closePane(): void {
-  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "close-pane" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "closePane" });
   if (plan.commands.length === 0) return;
   commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function closePipe(): void {
-  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "close-pipe" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "closePipe" });
   if (plan.commands.length === 0) {
     notify(t("demo.notifications.closePipeRoot"), "warn");
     return;
@@ -1338,7 +1338,7 @@ function closePipe(): void {
 }
 
 function togglePipeFlow(): void {
-  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "toggle-pipe-flow" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "togglePipeFlow" });
   if (plan.commands.length === 0) {
     notify(t("demo.notifications.selectPaneInPipe"), "warn");
     return;
@@ -1348,7 +1348,7 @@ function togglePipeFlow(): void {
 
 /** Persist a UI preference patch through the neutral history command. */
 function applyUiPatch(patch: Partial<UiPreferences>, label: string): boolean {
-  if (!history.apply({ type: "set-ui-preferences", patch }, label)) return false;
+  if (!history.apply({ type: "setUiPreferences", patch }, label)) return false;
   lastCommand = label;
   updateLayoutFromHistory();
   syncAppearanceFromDoc();
@@ -1360,7 +1360,7 @@ function applyUiPatch(patch: Partial<UiPreferences>, label: string): boolean {
 
 function setShellEditorMode(next: UiShellEditor): void {
   if (uiPreferences().shellEditor === next) return;
-  if (!applyUiPatch({ shellEditor: next }, `shell-editor · ${next}`)) return;
+  if (!applyUiPatch({ shellEditor: next }, `shellEditor · ${next}`)) return;
   notify(t("demo.notifications.shellEditor", { mode: next }), "info");
 }
 
@@ -1392,7 +1392,7 @@ function cycleDensity(): void {
 
 function setDragPreviewMode(next: UiDragPreview): void {
   if (uiPreferences().dragPreview === next) return;
-  applyUiPatch({ dragPreview: next }, `drag-preview · ${next}`);
+  applyUiPatch({ dragPreview: next }, `dragPreview · ${next}`);
 }
 
 function cycleDragPreview(): void {
@@ -1411,7 +1411,7 @@ function setFullPage(next: boolean): void {
 
 function cycleGroupMeta(): void {
   const plan = planLayoutAction(history.doc, handle.layout.geometry, {
-    type: "cycle-pipe-meta",
+    type: "cyclePipeMeta",
     presets: GROUP_PRESETS,
   });
   if (plan.commands.length === 0) {
@@ -1422,14 +1422,14 @@ function cycleGroupMeta(): void {
 }
 
 function cycleStripPosition(): void {
-  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "cycle-strip-position" });
+  const plan = planLayoutAction(history.doc, handle.layout.geometry, { type: "cycleStripPosition" });
   if (plan.commands.length === 0) return;
   commit(plan.label ?? describe(plan.commands[0]!), plan.commands);
 }
 
 function focusRelativeLayer(step: -1 | 1): void {
   const plan = planLayoutAction(history.doc, handle.layout.geometry, {
-    type: "focus-relative-layer",
+    type: "focusRelativeLayer",
     step,
   });
   if (!plan.targetLayerId) {
@@ -1448,7 +1448,7 @@ function setNodeSize(value: string): void {
   }
   const size: Size = value === "fit" ? "fit" : value === "fill" ? "fill" : Number(value);
   if (typeof size === "number" && !Number.isFinite(size)) return;
-  commit(`set-node-size ${target} ${String(size)}`, [{ type: "set-node-size", nodeId: target, size }]);
+  commit(`setNodeSize ${target} ${String(size)}`, [{ type: "setNodeSize", nodeId: target, size }]);
 }
 
 function undo(): void {
@@ -1475,7 +1475,7 @@ function resetDemo(): void {
     settingsOpen: handle.overlays.pipeSettings !== null,
     labels: metaLayerLabels(),
   });
-  history.apply({ type: "reset-layout", doc: seedDoc }, label);
+  history.apply({ type: "resetLayout", doc: seedDoc }, label);
   floatingLayoutOrigins.clear();
   updateLayoutFromHistory();
   syncAppearanceFromDoc();
@@ -1492,7 +1492,7 @@ function resetDemo(): void {
 /** Close all children of the active layer's root (root settings Close all / JS shell close_all). */
 function closeAllRoot(): void {
   const commands = closePipeChildrenCommands(history.doc);
-  if (commands.length > 0) commit("close-all", commands);
+  if (commands.length > 0) commit("closeAll", commands);
 }
 
 function addManyPanesOfKind(kind: PaneKind, count: number): void {
@@ -1506,9 +1506,9 @@ function addManyPanesOfKind(kind: PaneKind, count: number): void {
   for (let index = 0; index < amount; index += 1) {
     const pane = newPaneOfKind(kind);
     last = pane;
-    commands.push({ type: "insert-pane", pane, parentId: pipe.id, index: start + index });
+    commands.push({ type: "insertPane", pane, parentId: pipe.id, index: start + index });
   }
-  if (last) commands.push({ type: "focus-pane", paneId: last.id });
+  if (last) commands.push({ type: "focusPane", paneId: last.id });
   commit(`insert-${kind} ×${amount}`, commands);
 }
 
@@ -1653,13 +1653,13 @@ function toggleOverlay(): void {
   const open = isOverlayOpen(doc);
   if (open) closeSurface(LAYER_OVERLAY);
   const visibilityChanged = history.apply({
-    type: "set-layer-visible",
+    type: "setLayerVisible",
     layerId: LAYER_OVERLAY,
     visible: !open,
   });
   const focusTarget = open ? LAYER_WORKBENCH : LAYER_OVERLAY;
   const focusChanged = getLayer(history.doc, focusTarget)
-    ? history.apply({ type: "focus-layer", layerId: focusTarget })
+    ? history.apply({ type: "focusLayer", layerId: focusTarget })
     : false;
   if (visibilityChanged || focusChanged) {
     afterChange(open ? "overlay · hide" : "overlay · show");
@@ -1687,13 +1687,13 @@ function focusLayer(
     const pane = layer.activePaneId;
     const restored = history.applyBatch(
       [
-        { type: "set-layer-window-state", layerId, state: "normal" },
-        { type: "focus-layer", layerId },
+        { type: "setLayerWindowState", layerId, state: "normal" },
+        { type: "focusLayer", layerId },
       ],
-      `focus-layer ${layerId}`,
+      `focusLayer ${layerId}`,
     );
     if (!restored) return false;
-    lastCommand = `focus-layer ${layerId}`;
+    lastCommand = `focusLayer ${layerId}`;
     updateLayoutFromHistory();
     handle.controls.revealLayer(layerId);
     renderStatus();
@@ -1712,9 +1712,9 @@ function focusLayer(
     }
     return false;
   }
-  const focused = history.apply({ type: "focus-layer", layerId });
+  const focused = history.apply({ type: "focusLayer", layerId });
   if (focused) {
-    lastCommand = `focus-layer ${layerId}`;
+    lastCommand = `focusLayer ${layerId}`;
     scheduleSave();
   }
   updateLayoutFromHistory();
@@ -1745,7 +1745,7 @@ const closingAutoSurfaces = new Set<LayerId>();
 /**
  * Close a pop-out whose carrier was auto-removed by the same history batch.
  * Delete the record first so `surface.close()` -> `onClose` never restores the
- * branch; `set-layer-detached:false` dispatched during close is a no-op once
+ * branch; `setLayerDetached:false` dispatched during close is a no-op once
  * the carrier layer is gone.
  */
 function closeAutoClosedSurface(layerId: LayerId): void {
@@ -1767,7 +1767,7 @@ function closeAutoClosedSurface(layerId: LayerId): void {
 function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
   if (!handle || commands.length === 0) return;
   // Pre-simulate the whole batch so rejecting/no-op batches never acquire an
-  // auto-close removal; then append remove-layer for emptied auto-close carriers.
+  // auto-close removal; then append removeLayer for emptied auto-close carriers.
   const base = applyCommands(history.doc, commands, DEMO_BOUNDS);
   if (base.doc === history.doc) return;
   const finalCommands: LayoutCommand[] = [...commands];
@@ -1776,7 +1776,7 @@ function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
   for (const [layerId, record] of surfaces) {
     if (!record.popout) continue;
     if (!shouldAutoCloseCarrier(simulated, layerId)) continue;
-    const removeCommand: LayoutCommand = { type: "remove-layer", layerId };
+    const removeCommand: LayoutCommand = { type: "removeLayer", layerId };
     const removal = applyCommands(simulated, [removeCommand], DEMO_BOUNDS);
     if (removal.applied.length === 0) continue;
     simulated = removal.doc;
@@ -1796,7 +1796,7 @@ function applySurfaceCommands(commands: readonly LayoutCommand[]): void {
     if (getLayer(history.doc, layerId) === null) closeAutoClosedSurface(layerId);
   }
   for (const command of commands) {
-    if (command.type !== "set-layer-detached") continue;
+    if (command.type !== "setLayerDetached") continue;
     const record = surfaces.get(command.layerId);
     if (record) {
       record.detached = command.detached;
@@ -1858,7 +1858,7 @@ function rollbackPendingPopout(layerId: LayerId, record: SurfaceRecord): void {
   }
   const previousPaneId = record.previousActivePaneId;
   if (previousPaneId && history.doc.nodes[previousPaneId]?.kind === "pane") {
-    history.apply({ type: "focus-pane", paneId: previousPaneId });
+    history.apply({ type: "focusPane", paneId: previousPaneId });
   }
   lastCommand = `pop-out ${record.kind} rejected`;
   updateLayoutFromHistory();
@@ -1920,7 +1920,7 @@ function closeSurface(layerId: LayerId): void {
   if (!record) return;
   if (record.popout) {
     if (record.surface && !record.surface.closed) {
-      // surface.close() dispatches set-layer-detached:false and calls onClose,
+      // surface.close() dispatches setLayerDetached:false and calls onClose,
       // which runs restorePopoutRecord exactly once.
       record.surface.close();
     } else {
@@ -1983,8 +1983,8 @@ function planPopoutNodeMove(
   if (!node || !targetParent) return null;
   const moveCommand: LayoutCommand =
     node.kind === "pane"
-      ? { type: "move-pane", paneId: node.id, parentId: targetParent.id, index: targetIndex }
-      : { type: "move-pipe", pipeId: node.id, parentId: targetParent.id, index: targetIndex };
+      ? { type: "movePane", paneId: node.id, parentId: targetParent.id, index: targetIndex }
+      : { type: "movePipe", pipeId: node.id, parentId: targetParent.id, index: targetIndex };
   const moveCheck = applyCommands(doc, [moveCommand], DEMO_BOUNDS);
   if (moveCheck.applied.length === 0) return null;
   const commands: LayoutCommand[] = [moveCommand];
@@ -1992,28 +1992,28 @@ function planPopoutNodeMove(
     const sameAxis = targetParent.flowAxis === origin.sourceParentFlowAxis;
     if (sameAxis) {
       commands.push({
-        type: "set-node-size",
+        type: "setNodeSize",
         nodeId: node.id,
         size: origin.branchSize ?? null,
       });
       const cross = origin.branchCrossSize;
       if (typeof cross === "number" && Number.isFinite(cross)) {
         commands.push({
-          type: "resize-nodes",
+          type: "resizeNodes",
           sizes: [{ nodeId: node.id, crossSize: cross }],
         });
       }
     }
   }
   const focusPaneId = node.kind === "pane" ? node.id : firstPaneInSubtree(doc, node.id);
-  if (focusPaneId) commands.push({ type: "focus-pane", paneId: focusPaneId });
+  if (focusPaneId) commands.push({ type: "focusPane", paneId: focusPaneId });
   const targetLayer = layerOfNode(doc, targetParent.id);
   if (targetLayer && isLayerLive(targetLayer)) {
-    commands.push({ type: "focus-layer", layerId: targetLayer.id });
+    commands.push({ type: "focusLayer", layerId: targetLayer.id });
   }
   const afterMove = applyCommands(doc, commands, DEMO_BOUNDS).doc;
   if (shouldAutoCloseCarrier(afterMove, layerId)) {
-    const removeCommand: LayoutCommand = { type: "remove-layer", layerId };
+    const removeCommand: LayoutCommand = { type: "removeLayer", layerId };
     const removal = applyCommands(afterMove, [removeCommand], DEMO_BOUNDS);
     if (removal.applied.length > 0) commands.push(removeCommand);
   }
@@ -2024,7 +2024,7 @@ function commitPopoutMove(layerId: LayerId, plan: PopoutMovePlan): boolean {
   if (!history.applyBatch(plan.commands, plan.label)) return false;
   if (
     plan.commands.some(
-      (command) => command.type === "remove-layer" && command.layerId === layerId,
+      (command) => command.type === "removeLayer" && command.layerId === layerId,
     ) &&
     getLayer(history.doc, layerId) === null
   ) {
@@ -2204,7 +2204,7 @@ function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): bo
   }
   const commands: LayoutCommand[] = [
     ...plan.commands,
-    { type: "focus-layer", layerId: origin.sourceLayerId } as LayoutCommand,
+    { type: "focusLayer", layerId: origin.sourceLayerId } as LayoutCommand,
   ];
   if (!history.applyBatch(commands, `pop-out ${kind}`)) {
     notify(
@@ -2291,43 +2291,43 @@ function toggleInputExclusiveAction(): void {
   if (!handle) return;
   explicitInputExclusive = !explicitInputExclusive;
   applyInputExclusive();
-  lastCommand = `input-exclusive · ${explicitInputExclusive ? "on" : "off"}`;
+  lastCommand = `inputExclusive · ${explicitInputExclusive ? "on" : "off"}`;
   renderStatus();
 }
 
 const ACTIONS: readonly ToolbarAction[] = [
   {
-    id: "add-pane",
+    id: "addPane",
     label: "Pane +",
     hint: "Insert a pane next to the active one",
     category: "Layout",
-    defaultKeys: actionKeys("add-pane"),
+    defaultKeys: actionKeys("addPane"),
     run: addPane,
   },
   {
-    id: "add-pipe",
+    id: "addPipe",
     label: "Pipe +",
     hint: "Insert a new scrolling pipe with a pane",
     category: "Layout",
-    defaultKeys: actionKeys("add-pipe"),
+    defaultKeys: actionKeys("addPipe"),
     inKeys: false,
     run: addPipe,
   },
   {
-    id: "close-pane",
+    id: "closePane",
     label: "Pane −",
     hint: "Remove the active pane",
     category: "Layout",
-    defaultKeys: actionKeys("close-pane"),
+    defaultKeys: actionKeys("closePane"),
     run: closePane,
     enabled: () => activePaneIdOf(history.doc) !== null,
   },
   {
-    id: "close-pipe",
+    id: "closePipe",
     label: "Pipe −",
     hint: "Remove the pipe holding the active pane",
     category: "Layout",
-    defaultKeys: actionKeys("close-pipe"),
+    defaultKeys: actionKeys("closePipe"),
     run: closePipe,
     enabled: () => removablePipeOf(history.doc) !== null,
   },
@@ -2350,56 +2350,56 @@ const ACTIONS: readonly ToolbarAction[] = [
     enabled: () => history.canRedo,
   },
   {
-    id: "history-pane",
+    id: "historyPane",
     label: "Jump to history",
     hint: "Open the operation history in root settings",
     category: "Panes",
-    defaultKeys: actionKeys("history-pane"),
+    defaultKeys: actionKeys("historyPane"),
     run: () => openRootSettingsTab("history"),
   },
   {
-    id: "shell-pane",
+    id: "shellPane",
     label: "New tab",
     hint: "Insert a new tab (JS shell pane)",
     category: "Panes",
-    defaultKeys: actionKeys("shell-pane"),
+    defaultKeys: actionKeys("shellPane"),
     run: addShellPane,
   },
   { id: "reset", label: "Reset", hint: "Reset to the seed workbench", category: "Layout", defaultKeys: actionKeys("reset"),
     inKeys: false, run: resetDemo },
   {
-    id: "pipe-flow",
+    id: "pipeFlow",
     label: "Flow: scroll",
-    hint: "Toggle the active pipe between scroll and tabs (set-pipe-flow)",
+    hint: "Toggle the active pipe between scroll and tabs (setPipeFlow)",
     category: "Layout",
-    defaultKeys: actionKeys("pipe-flow"),
+    defaultKeys: actionKeys("pipeFlow"),
     run: togglePipeFlow,
     enabled: () => activePipeOf(history.doc) !== null,
   },
   {
-    id: "group-meta",
+    id: "groupMeta",
     label: "Group: —",
-    hint: "Randomly switch the active pipe's label + color (set-pipe-meta + OKLCH hue)",
+    hint: "Randomly switch the active pipe's label + color (setPipeMeta + OKLCH hue)",
     category: "Layout",
-    defaultKeys: actionKeys("group-meta"),
+    defaultKeys: actionKeys("groupMeta"),
     run: cycleGroupMeta,
     enabled: () => activePipeOf(history.doc) !== null,
   },
   {
-    id: "input-exclusive",
+    id: "inputExclusive",
     label: "Exclusive input",
     hint: "Toggle runtime exclusive input for the active pane",
     category: "Panes",
-    defaultKeys: actionKeys("input-exclusive"),
+    defaultKeys: actionKeys("inputExclusive"),
     run: toggleInputExclusiveAction,
     enabled: () => Boolean(handle),
   },
   {
-    id: "print-preview",
+    id: "printPreview",
     label: "Print preview",
     hint: "Toggle read-only document projection for preview and printing (runtime only)",
     category: "View",
-    defaultKeys: actionKeys("print-preview"),
+    defaultKeys: actionKeys("printPreview"),
     inKeys: false,
     run: togglePrintPreview,
     enabled: () => Boolean(handle),
@@ -2421,28 +2421,28 @@ const ACTIONS: readonly ToolbarAction[] = [
     run: () => openImportTab(),
   },
   {
-    id: "strip-cycle",
+    id: "stripCycle",
     label: "Strip",
     hint: "Cycle the active pipe's strip edge: bottom → top → left → right",
     category: "Layout",
-    defaultKeys: actionKeys("strip-cycle"),
+    defaultKeys: actionKeys("stripCycle"),
     run: cycleStripPosition,
     enabled: () => activePipeOf(history.doc) !== null,
   },
   {
-    id: "layer-prev",
+    id: "layerPrev",
     label: "Layer −",
     hint: "Focus the layer below (niri workspace up)",
     category: "View",
-    defaultKeys: actionKeys("layer-prev"),
+    defaultKeys: actionKeys("layerPrev"),
     run: () => focusRelativeLayer(-1),
   },
   {
-    id: "layer-next",
+    id: "layerNext",
     label: "Layer +",
     hint: "Focus the layer above (niri workspace down)",
     category: "View",
-    defaultKeys: actionKeys("layer-next"),
+    defaultKeys: actionKeys("layerNext"),
     run: () => focusRelativeLayer(1),
   },
   {
@@ -2471,11 +2471,11 @@ const ACTIONS: readonly ToolbarAction[] = [
     enabled: () => resolveDragOutPopout(history.doc) !== "none",
   },
   {
-    id: "toggle-floating",
+    id: "toggleFloating",
     label: "Float / dock",
     hint: "Float the active pane or pipe into a window layer, or dock the active window layer back into the layout (Alt+V)",
     category: "Layout",
-    defaultKeys: actionKeys("toggle-floating"),
+    defaultKeys: actionKeys("toggleFloating"),
     run: () => {
       toggleFloatingNode();
     },
@@ -2497,29 +2497,29 @@ const ACTIONS: readonly ToolbarAction[] = [
     run: cycleDensity,
   },
   {
-    id: "drag-preview",
+    id: "dragPreview",
     label: "Drag: title",
     hint: "Cycle drag preview: compact title chip ↔ whole pane/pipe DOM clone",
     category: "View",
-    defaultKeys: actionKeys("drag-preview"),
+    defaultKeys: actionKeys("dragPreview"),
     inKeys: false,
     run: cycleDragPreview,
   },
   {
-    id: "drag-backend",
+    id: "dragBackend",
     label: "Drag: Auto",
     hint: "Cycle drag backend preference: Auto → Pointer Events → native HTML5 Drag & Drop (inheritable Pipe trait, stored on pipe in layout JSON and undoable). Auto resolves by environment: Chromium mobile → Pointer Events (Chromium issue 363930156), other environments → native DnD.",
     category: "View",
-    defaultKeys: actionKeys("drag-backend"),
+    defaultKeys: actionKeys("dragBackend"),
     inKeys: false,
     run: cycleDragBackend,
   },
   {
-    id: "shell-editor",
+    id: "shellEditor",
     label: "Editor: CodeMirror",
     hint: "Toggle shell editor for new JS shells: CodeMirror 6 when available ↔ plain native textarea fallback",
     category: "View",
-    defaultKeys: actionKeys("shell-editor"),
+    defaultKeys: actionKeys("shellEditor"),
     inKeys: false,
     run: cycleShellEditor,
   },
@@ -2545,24 +2545,24 @@ const editorKey = (id: keyof typeof EDITOR_KEYBINDINGS): string[] => [...EDITOR_
 
 const EDITOR_SHORTCUTS: readonly ShortcutDefinition[] = [
   {
-    id: "cm-run",
+    id: "cmRun",
     title: "Run CodeMirror code",
     category: "CodeMirror",
-    defaultKeys: editorKey("cm-run"),
+    defaultKeys: editorKey("cmRun"),
     hint: "Run the JS shell code from the CodeMirror editor",
   },
   {
-    id: "cm-delete-line",
+    id: "cmDeleteLine",
     title: "Delete current line",
     category: "CodeMirror",
-    defaultKeys: editorKey("cm-delete-line"),
+    defaultKeys: editorKey("cmDeleteLine"),
     hint: "Delete the cursor's line including its newline in CodeMirror",
   },
   {
-    id: "cm-complete",
+    id: "cmComplete",
     title: "Show completions",
     category: "CodeMirror",
-    defaultKeys: editorKey("cm-complete"),
+    defaultKeys: editorKey("cmComplete"),
     hint: "Open the CodeMirror autocomplete list at the cursor",
   },
 ];
@@ -2641,8 +2641,8 @@ function actionLabel(action: ToolbarAction): string {
     }
     return tx(`demo.toolbar.actions.popout.modes.${mode}.label`, action.label);
   }
-  if (action.id === "print-preview" && presentationMode === "document") {
-    return tx("demo.toolbar.actions.print-preview.exitLabel", "Exit preview");
+  if (action.id === "printPreview" && presentationMode === "document") {
+    return tx("demo.toolbar.actions.printPreview.exitLabel", "Exit preview");
   }
   return tx(`demo.toolbar.actions.${action.id}.label`, action.label);
 }
@@ -2664,8 +2664,8 @@ function actionHint(action: ToolbarAction): string {
       mode: popoutKindLabel(mode),
     });
   }
-  if (action.id === "print-preview" && presentationMode === "document") {
-    return tx("demo.toolbar.actions.print-preview.exitHint", action.hint);
+  if (action.id === "printPreview" && presentationMode === "document") {
+    return tx("demo.toolbar.actions.printPreview.exitHint", action.hint);
   }
   return tx(`demo.toolbar.actions.${action.id}.hint`, action.hint);
 }
@@ -2754,7 +2754,7 @@ function buildToolbar(): void {
   help.setAttribute("aria-label", t("demo.app.helpButton.ariaLabel"));
   toolbarHost.append(help);
   helpButton = help;
-  flowButton = addButton("pipe-flow");
+  flowButton = addButton("pipeFlow");
 
   const sizeField = document.createElement("label");
   sizeField.className = "size-field";
@@ -2784,9 +2784,9 @@ function buildToolbar(): void {
 
   themeButton = addButton("theme");
   densityButton = addButton("density");
-  addButton("drag-preview");
-  dragBackendButton = addButton("drag-backend");
-  addButton("shell-editor");
+  addButton("dragPreview");
+  dragBackendButton = addButton("dragBackend");
+  addButton("shellEditor");
 
   useToolbarGroup("layout");
   addButton("undo");
@@ -2848,11 +2848,11 @@ function buildToolbar(): void {
   addButton("popout");
 
   useToolbarGroup("presentation");
-  addButton("print-preview");
+  addButton("printPreview");
 
-  dragPreviewButton = actionButtons.get("drag-preview") ?? null;
-  dragBackendButton = actionButtons.get("drag-backend") ?? null;
-  shellEditorButton = actionButtons.get("shell-editor") ?? null;
+  dragPreviewButton = actionButtons.get("dragPreview") ?? null;
+  dragBackendButton = actionButtons.get("dragBackend") ?? null;
+  shellEditorButton = actionButtons.get("shellEditor") ?? null;
   applyDragPreviewButton();
   applyDragBackendButton();
   applyShellEditorButton();
@@ -2909,7 +2909,7 @@ function setMetaLayerVisible(layerId: LayerId, visible: boolean, label: string):
   const layer = getLayer(doc, layerId);
   if (!layer) return false;
   if (isLayerVisible(layer) === visible) return false;
-  const command: LayoutCommand = { type: "set-layer-visible", layerId, visible };
+  const command: LayoutCommand = { type: "setLayerVisible", layerId, visible };
   if (validateCommand(doc, command) !== null) return false;
   if (!history.apply(command, label)) return false;
   updateLayoutFromHistory();
@@ -3113,7 +3113,7 @@ function renderStatus(): void {
   const activePipe = activePipeOf(doc);
   if (flowButton) {
     const flow = activePipe ? resolvePipeTraits(doc, activePipe.id).flow : "scroll";
-    flowButton.textContent = tx(`demo.toolbar.actions.pipe-flow.flow.${flow}`, `Flow: ${flow}`);
+    flowButton.textContent = tx(`demo.toolbar.actions.pipeFlow.flow.${flow}`, `Flow: ${flow}`);
     flowButton.classList.toggle("is-on", flow === "tabs");
     flowButton.disabled = activePipe === null;
   }
@@ -3659,7 +3659,7 @@ const demoHooks = createDemoPaneHooks({
   loadEditor: loadCodeMirrorEditor,
   shouldLoadEditor: () => uiPreferences().shellEditor === "auto",
   closePane: (paneId) => {
-    commit(`remove-pane ${paneId}`, [{ type: "remove-pane", paneId }]);
+    commit(`removePane ${paneId}`, [{ type: "removePane", paneId }]);
   },
   windowLayerAction: (action, layerId) => handleWindowLayerAction(action, layerId),
   paneTypeLabel: (kind) => tx(`demo.panes.kinds.${kind}.label`, kind),
@@ -3993,7 +3993,7 @@ function localizedShortcut(record: { id: string; title: string; category: string
 } {
   const action = actionById.get(record.id);
   if (!action) {
-    if (record.id.startsWith("cm-")) {
+    if (record.id.startsWith("cm")) {
       return {
         title: tx(`demo.shortcuts.editor.${record.id}.title`, record.title),
         category: tx("demo.shortcuts.categories.codeMirror", record.category),

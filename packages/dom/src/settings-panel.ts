@@ -158,7 +158,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
     mounted.cancelRestore?.();
     const paneId = `_settings:${tabId}`;
     if (!mounted.doc.nodes[paneId]) return;
-    const command: LayoutCommand = { type: "focus-pane", paneId };
+    const command: LayoutCommand = { type: "focusPane", paneId };
     if (validateCommand(mounted.doc, command) !== null) return;
     const nextDoc = applyCommand(mounted.doc, command);
     if (nextDoc === mounted.doc) return;
@@ -965,7 +965,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
               const currentIndex = rootNode.children.indexOf(paneId);
               if (currentIndex < 0 || currentIndex === targetIndex) continue;
               const command: LayoutCommand = {
-                type: "move-pane",
+                type: "movePane",
                 paneId,
                 parentId: "_settings",
                 index: targetIndex,
@@ -986,7 +986,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
             else state.paneSizes.set(key, size);
             const paneId = `_settings:${tabId}`;
             const command: LayoutCommand = {
-              type: "set-node-size",
+              type: "setNodeSize",
               nodeId: paneId,
               size: size === null ? "fit" : size,
             };

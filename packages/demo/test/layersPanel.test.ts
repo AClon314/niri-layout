@@ -191,7 +191,7 @@ describe("layers panel pure helpers", () => {
     expect(l2.canRemove).toBe(true);
 
     const detachedDoc = applyCommand(doc, {
-      type: "set-layer-detached",
+      type: "setLayerDetached",
       layerId: "overlay",
       detached: true,
     });
@@ -240,22 +240,22 @@ describe("layers panel pure helpers", () => {
     expect(opacityCommandValue(150)).toBeNull();
 
     expect(opacityCommand("l1", 100)).toEqual({
-      type: "set-layer-opacity",
+      type: "setLayerOpacity",
       layerId: "l1",
       opacity: null,
     });
     expect(opacityCommand("l1", 25)).toEqual({
-      type: "set-layer-opacity",
+      type: "setLayerOpacity",
       layerId: "l1",
       opacity: 0.25,
     });
     expect(renameCommand("l1", "  Main  ")).toEqual({
-      type: "set-layer-name",
+      type: "setLayerName",
       layerId: "l1",
       name: "Main",
     });
     expect(renameCommand("l1", "   ")).toEqual({
-      type: "set-layer-name",
+      type: "setLayerName",
       layerId: "l1",
       name: null,
     });
@@ -417,7 +417,7 @@ describe("layers panel pure helpers", () => {
 
     // Hidden source copy keeps visible:false and also doesn't steal active.
     const hiddenDoc = applyCommand(activeDoc, {
-      type: "set-layer-visible",
+      type: "setLayerVisible",
       layerId: "base",
       visible: false,
     });
@@ -426,7 +426,7 @@ describe("layers panel pure helpers", () => {
 
     // Detached source copy is a normal live copy (no orphan carrier flag).
     const detachedDoc = applyCommand(activeDoc, {
-      type: "set-layer-detached",
+      type: "setLayerDetached",
       layerId: "base",
       detached: true,
     });
@@ -466,26 +466,26 @@ describe("layers panel pure helpers", () => {
     const doc = sampleDoc();
     // Visual order: notes, overlay, base. Move notes to bottom (visual 2).
     const toBottom = moveLayerCommandForVisualTarget(doc, "notes", 2);
-    expect(toBottom).toEqual({ type: "move-layer", layerId: "notes", index: 0 });
+    expect(toBottom).toEqual({ type: "moveLayer", layerId: "notes", index: 0 });
     const movedBottom = applyCommand(doc, toBottom!);
     expect(movedBottom.layers.map((layer) => layer.id)).toEqual(["notes", "base", "overlay"]);
     expect(movedBottom.activeLayerId).toBe("base");
 
     // Move base to visual top (visual 0) → doc index 2.
     const toTop = moveLayerCommandForVisualTarget(doc, "base", 0);
-    expect(toTop).toEqual({ type: "move-layer", layerId: "base", index: 2 });
+    expect(toTop).toEqual({ type: "moveLayer", layerId: "base", index: 2 });
     const movedTop = applyCommand(doc, toTop!);
     expect(movedTop.layers.map((layer) => layer.id)).toEqual(["overlay", "notes", "base"]);
 
     expect(moveLayerCommandForVisualTarget(doc, "notes", 0)).toBeNull();
     expect(moveLayerCommandForVisualTarget(doc, "missing", 0)).toBeNull();
     expect(moveLayerVisualStep(doc, "overlay", -1)).toEqual({
-      type: "move-layer",
+      type: "moveLayer",
       layerId: "overlay",
       index: 2,
     });
     expect(moveLayerVisualStep(doc, "overlay", 1)).toEqual({
-      type: "move-layer",
+      type: "moveLayer",
       layerId: "overlay",
       index: 0,
     });
@@ -505,11 +505,11 @@ describe("layers panel pure helpers", () => {
         },
       ],
     });
-    const removeLast: LayoutCommand = { type: "remove-layer", layerId: "only" };
+    const removeLast: LayoutCommand = { type: "removeLayer", layerId: "only" };
     expect(validateCommand(single, removeLast)).not.toBeNull();
     expect(deleteLayerCommand(single, "only")).toBeNull();
     expect(deleteLayerCommand(doc, "overlay")).toEqual({
-      type: "remove-layer",
+      type: "removeLayer",
       layerId: "overlay",
     });
   });
@@ -650,8 +650,8 @@ describe("layers panel window layers and HUD frame helpers", () => {
   test("row states expose follow (pinned) and draggable (move-linked) states and duplicate preserves follow:false", () => {
     const base = windowDoc();
     const pinnedDoc = applyCommand(
-      applyCommand(base, { type: "set-layer-follow", layerId: "win-normal", follow: false }),
-      { type: "set-layer-detached", layerId: "win-max", detached: true },
+      applyCommand(base, { type: "setLayerFollow", layerId: "win-normal", follow: false }),
+      { type: "setLayerDetached", layerId: "win-max", detached: true },
     );
     const states = deriveLayerRowStates(pinnedDoc, "main", [
       "main",
@@ -782,7 +782,7 @@ describe("layers panel group/ungroup helpers", () => {
     expect(planGroupLayers(doc, ["missing"])).toBeNull();
 
     const detachedDoc = applyCommand(doc, {
-      type: "set-layer-detached",
+      type: "setLayerDetached",
       layerId: "overlay",
       detached: true,
     });
@@ -790,7 +790,7 @@ describe("layers panel group/ungroup helpers", () => {
 
     const cmd = planGroupLayers(doc, ["base", "notes"], "  My Folder  ");
     expect(cmd).toEqual({
-      type: "group-layers",
+      type: "groupLayers",
       layerIds: ["base", "notes"],
       groupLayerId: "group-1",
       stackId: "stack-1",
@@ -804,7 +804,7 @@ describe("layers panel group/ungroup helpers", () => {
     // Second group skips already-used group-1 / stack-1 ids.
     const cmd2 = planGroupLayers(grouped, ["overlay"]);
     expect(cmd2).toEqual({
-      type: "group-layers",
+      type: "groupLayers",
       layerIds: ["overlay"],
       groupLayerId: "group-2",
       stackId: "stack-2",
@@ -830,7 +830,7 @@ describe("layers panel group/ungroup helpers", () => {
     const grouped = applyCommand(doc, groupCmd);
 
     const ungroupCmd = planUngroupLayer(grouped, "group-1");
-    expect(ungroupCmd).toEqual({ type: "ungroup-layers", layerId: "group-1" });
+    expect(ungroupCmd).toEqual({ type: "ungroupLayers", layerId: "group-1" });
     expect(validateCommand(grouped, ungroupCmd!)).toBeNull();
 
     const restored = applyCommand(grouped, ungroupCmd!);
@@ -1010,12 +1010,12 @@ describe("layers panel hidden _ meta layers (Phase 4B-2)", () => {
     expect(resolveSelectedLayerId(broken, "_layers", 2, false)).toBe("overlay");
   });
 
-  test("move-layer visual target mapping preserves trailing hidden layers without skipping indices", () => {
+  test("moveLayer visual target mapping preserves trailing hidden layers without skipping indices", () => {
     const doc = metaDoc();
     // Visible visual order [status, toolbar, overlay, workbench].
     // Move status (top visible) one step down -> swap with toolbar.
     const down = moveLayerVisualStep(doc, "status", 1, false);
-    expect(down).toEqual({ type: "move-layer", layerId: "status", index: 2 });
+    expect(down).toEqual({ type: "moveLayer", layerId: "status", index: 2 });
     const movedDown = applyCommand(doc, down!);
     expect(movedDown.layers.map((layer) => layer.id)).toEqual([
       "workbench",
@@ -1034,7 +1034,7 @@ describe("layers panel hidden _ meta layers (Phase 4B-2)", () => {
 
     // Move workbench (bottom visible) to top visible -> placed before trailing hidden layers.
     const upTop = moveLayerCommandForVisualTarget(doc, "workbench", 0, false);
-    expect(upTop).toEqual({ type: "move-layer", layerId: "workbench", index: 3 });
+    expect(upTop).toEqual({ type: "moveLayer", layerId: "workbench", index: 3 });
     const movedTop = applyCommand(doc, upTop!);
     expect(movedTop.layers.map((layer) => layer.id)).toEqual([
       "overlay",
@@ -1048,7 +1048,7 @@ describe("layers panel hidden _ meta layers (Phase 4B-2)", () => {
 
     // Moving to visual bottom lands below all visible layers.
     const toBottom = moveLayerCommandForVisualTarget(doc, "status", 3, false);
-    expect(toBottom).toEqual({ type: "move-layer", layerId: "status", index: 0 });
+    expect(toBottom).toEqual({ type: "moveLayer", layerId: "status", index: 0 });
     expect(applyCommand(doc, toBottom!).layers.map((layer) => layer.id)).toEqual([
       "status",
       "workbench",
@@ -1060,7 +1060,7 @@ describe("layers panel hidden _ meta layers (Phase 4B-2)", () => {
 
     // Hidden rows remain in their relative position when showHidden is true.
     expect(moveLayerVisualStep(doc, "_settings", 1, true)).toEqual({
-      type: "move-layer",
+      type: "moveLayer",
       layerId: "_settings",
       index: 4,
     });
@@ -1153,7 +1153,7 @@ describe("global layers unified lazy tree and pane-style header", () => {
       ],
     });
     const docWithOverlay = applyCommand(doc, {
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "p2",
       stack: { kind: "stack", id: "overlay", label: "Overlay", items: [] },
     });

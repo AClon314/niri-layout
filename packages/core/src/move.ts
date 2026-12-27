@@ -2,9 +2,9 @@
  * Generalized spatial move planner (zero DOM, pure functions).
  *
  * Explicitly separates two distinct actions:
- * - `"pan-canvas"`: pans the runtime camera across the infinite canvas without
+ * - `"panCanvas"`: pans the runtime camera across the infinite canvas without
  *   emitting any document commands;
- * - `"move-elements"`: translates targeted layers (`Layer.world`) and/or
+ * - `"moveElements"`: translates targeted layers (`Layer.world`) and/or
  *   delegates targeted nodes to an optional host adapter, emitting undoable
  *   `LayoutCommand`s plus preview positions.
  */
@@ -29,7 +29,7 @@ import {
 } from "./canvas.ts";
 import type { LayoutCommand } from "./commands.ts";
 
-export type MoveActionKind = "pan-canvas" | "move-elements";
+export type MoveActionKind = "panCanvas" | "moveElements";
 
 export type MoveTarget =
   | { kind: "camera" }
@@ -82,14 +82,14 @@ export interface MovePlan {
 
 export type MoveRequest =
   | {
-      action: "pan-canvas";
+      action: "panCanvas";
       camera: CanvasCamera;
       bounds: CanvasBounds | null;
       viewport: { width: number; height: number };
       delta: MoveDelta;
     }
   | {
-      action: "move-elements";
+      action: "moveElements";
       targets: readonly MoveTarget[];
       delta: MoveDelta;
       options?: MoveElementsOptions;
@@ -156,7 +156,7 @@ export function planCanvasPan(
     viewport,
   );
   return {
-    action: "pan-canvas",
+    action: "panCanvas",
     camera: nextCamera,
     commands: [],
     layerPreviews: {},
@@ -169,7 +169,7 @@ export function planCanvasPan(
  *
  * - Layer targets translate each existing, non-detached, non-maximized layer
  *   (including explicitly targeted `follow: false` pinned layers), populating
- *   `layerPreviews[layerId]` and emitting `set-layer-world` when changed.
+ *   `layerPreviews[layerId]` and emitting `setLayerWorld` when changed.
  * - Node targets are deduplicated and automatically skipped when their owning
  *   layer is already being moved in the same plan (avoiding double-move), then
  *   recorded in `nodeTargets` and optionally translated via `options.nodeAdapter`.
@@ -213,7 +213,7 @@ export function planElementsMove(
     layerPreviews[layer.id] = nextWorld;
     if (nextWorld.x !== current.x || nextWorld.y !== current.y) {
       commands.push({
-        type: "set-layer-world",
+        type: "setLayerWorld",
         layerId: layer.id,
         world: nextWorld,
       });
@@ -244,7 +244,7 @@ export function planElementsMove(
   }
 
   return {
-    action: "move-elements",
+    action: "moveElements",
     camera: null,
     commands,
     layerPreviews,
@@ -254,7 +254,7 @@ export function planElementsMove(
 
 /** Dispatch a generalized move request to either canvas pan or element move. */
 export function planMove(doc: LayoutDoc, request: MoveRequest): MovePlan {
-  if (request.action === "pan-canvas") {
+  if (request.action === "panCanvas") {
     return planCanvasPan(
       request.camera,
       request.bounds,

@@ -57,7 +57,7 @@ test("Full niri fills the layout root and never lets content bleed over the stri
   await open(page);
   const rootRect = (await page.locator(".nl-root").boundingBox())!;
   await openSourceSettings(page);
-  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fill-niri"]`).click();
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fillNiri"]`).click();
   await page.waitForTimeout(300);
 
   await expect(page.locator(".nl-root")).toHaveClass(/is-fill-active/);
@@ -130,8 +130,8 @@ test("Full niri fills the layout root and never lets content bleed over the stri
   // Reopen settings from the fixed pipe and exit via the action toggle.
   await page.locator(SOURCE_LABEL).click();
   const settings = page.locator(SOURCE_SETTINGS);
-  await expect(settings.locator('[data-settings-action="fill-niri"]')).toHaveText("Exit full niri");
-  await settings.locator('[data-settings-action="fill-niri"]').click();
+  await expect(settings.locator('[data-settings-action="fillNiri"]')).toHaveText("Exit full niri");
+  await settings.locator('[data-settings-action="fillNiri"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
   expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill)).toBeNull();
 });
@@ -141,7 +141,7 @@ test("Web fill covers the browser viewport, distinct from Full niri", async ({ p
   const rootRect = (await page.locator(".nl-root").boundingBox())!;
   const viewport = page.viewportSize()!;
   await openSourceSettings(page);
-  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fill-web"]`).click();
+  await page.locator(`${SOURCE_SETTINGS} [data-settings-action="fillWeb"]`).click();
   await page.waitForTimeout(300);
 
   expect(await page.evaluate(() => window.__niriDemo.handle.overlays.fill?.mode)).toBe("web");
@@ -163,8 +163,8 @@ test("Web fill covers the browser viewport, distinct from Full niri", async ({ p
 
   await page.locator(SOURCE_LABEL).click();
   const settings = page.locator(SOURCE_SETTINGS);
-  await expect(settings.locator('[data-settings-action="fill-web"]')).toHaveText("Exit web fill");
-  await settings.locator('[data-settings-action="fill-web"]').click();
+  await expect(settings.locator('[data-settings-action="fillWeb"]')).toHaveText("Exit web fill");
+  await settings.locator('[data-settings-action="fillWeb"]').click();
   await expect(page.locator(".nl-root")).not.toHaveClass(/is-fill-active/);
 });
 
@@ -397,7 +397,7 @@ test("flow:tabs shows only the active tab, preserves hidden DOM, and the strip s
     content.dataset.marker = "keep-me";
   });
   await page.locator('.nl-pane[data-pane-id="source"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
-  const flowButton = page.locator('#actions button[data-action="pipe-flow"]');
+  const flowButton = page.locator('#actions button[data-action="pipeFlow"]');
   await expect(flowButton).toHaveText("Flow: scroll");
   await flowButton.click();
   await expect(flowButton).toHaveText("Flow: tabs");
@@ -586,7 +586,7 @@ test("full actions retarget to the nearest surviving parent DOM when the target 
   // without exiting fill.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "dissolve-pipe", pipeId: "pipe-source" });
+    demo.history.apply({ type: "dissolvePipe", pipeId: "pipe-source" });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(200);

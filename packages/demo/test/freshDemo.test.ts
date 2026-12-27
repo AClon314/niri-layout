@@ -362,7 +362,7 @@ describe("Fresh demo plugin", () => {
     clickFresh(editor, session, (hit) => hit.action === "toolbar:layers");
     expect(session.demo.getLayoutHandle().overlays.isLayersOpen()).toBe(true);
     expect(bufferContent(editor, session.bufferId)).toContain("Layers");
-    clickFresh(editor, session, (hit) => hit.action === "layers-close");
+    clickFresh(editor, session, (hit) => hit.action === "layersClose");
     expect(session.demo.getLayoutHandle().overlays.isLayersOpen()).toBe(false);
 
     clickFresh(editor, session, (hit) => hit.action === "toolbar:settings");
@@ -413,7 +413,7 @@ describe("Fresh demo plugin", () => {
     clickFresh(
       editor,
       session,
-      (hit) => hit.action === "settings-tab" && hit.meta?.tab === "preferences",
+      (hit) => hit.action === "settingsTab" && hit.meta?.tab === "preferences",
       { requireCjkByteOffset: true },
     );
     expect(session.demo.getLayoutHandle().overlays.getSettingsState().activeTab).toBe(

@@ -135,36 +135,36 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
 
   switch (item.op % 36) {
     case 0:
-      return { type: "insert-pane", pane: makePane(fresh("N")), parentId: pipeId, index };
+      return { type: "insertPane", pane: makePane(fresh("N")), parentId: pipeId, index };
     case 1:
       return {
-        type: "insert-pane",
+        type: "insertPane",
         pane: makePane(fresh("N")),
         parentId: pick(pipes, item.b) ?? pipeId,
         index,
       };
     case 2:
-      return { type: "remove-pane", paneId };
+      return { type: "removePane", paneId };
     case 3:
-      return { type: "move-pane", paneId, parentId: pipeId, index };
+      return { type: "movePane", paneId, parentId: pipeId, index };
     case 4:
       return {
-        type: "move-pane",
+        type: "movePane",
         paneId,
         parentId: pick(pipes, item.b) ?? pipeId,
         index,
       };
     case 5:
-      return { type: "focus-pane", paneId };
+      return { type: "focusPane", paneId };
     case 6:
-      return { type: "resize-node", nodeId: anyNodeId, size: item.b * 150 - 100 };
+      return { type: "resizeNode", nodeId: anyNodeId, size: item.b * 150 - 100 };
     case 7: {
       const size: number | "fit" | "fill" =
         item.c === 0 ? "fit" : item.c === 1 ? "fill" : item.c * 200;
-      return { type: "set-node-size", nodeId: anyNodeId, size };
+      return { type: "setNodeSize", nodeId: anyNodeId, size };
     }
     case 8:
-      return { type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "flow", value: item.flag ? "tabs" : "scroll" }] };
+      return { type: "setPipeTraits", pipeId: pipeId, patches: [{ trait: "flow", value: item.flag ? "tabs" : "scroll" }] };
     case 9: {
       const id = fresh("NP");
       const children: string[] = [];
@@ -186,7 +186,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       if (item.c % 3 === 0) pipe.label = "Inserted";
       if (item.c % 4 === 1) pipe.color = "orange";
       return {
-        type: "insert-pipe",
+        type: "insertPipe",
         pipe,
         parentId: pipeId,
         index,
@@ -194,23 +194,23 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       };
     }
     case 10:
-      return { type: "remove-pipe", pipeId };
+      return { type: "removePipe", pipeId };
     case 11:
-      return { type: "move-pipe", pipeId, parentId: pick(pipes, item.b) ?? "missing", index };
+      return { type: "movePipe", pipeId, parentId: pick(pipes, item.b) ?? "missing", index };
     case 12: {
       const patches: PipeTraitPatch[] = [
         { trait: "label", value: item.flag ? `L${item.b}` : null },
       ];
       if (item.c % 2 === 0) patches.push({ trait: "color", value: `c${item.c}` });
-      return { type: "set-pipe-traits", pipeId, patches };
+      return { type: "setPipeTraits", pipeId, patches };
     }
     case 13:
       return item.flag
-        ? { type: "set-pipe-traits", pipeId, patches: [{ trait: "label", value: null }] }
-        : { type: "set-pipe-traits", pipeId, patches: [{ trait: "color", value: item.c % 3 === 0 ? null : `C${item.c}` }] };
+        ? { type: "setPipeTraits", pipeId, patches: [{ trait: "label", value: null }] }
+        : { type: "setPipeTraits", pipeId, patches: [{ trait: "color", value: item.c % 3 === 0 ? null : `C${item.c}` }] };
     case 14:
       return {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [
           { trait: "gap", value: item.flag ? item.b * 4 : null },
@@ -219,7 +219,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       };
     case 15:
       return {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: item.flag ? "missing" : pipeId,
         patches: [{ trait: "maxLength", value: item.c % 3 === 0 ? null : `${(item.b + 1) * 10}%` }],
       };
@@ -232,12 +232,12 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
         [firstId]: makePane(firstId),
         [secondId]: makePane(secondId),
       };
-      // Focus may name a pane that lives in another layer: insert-layer must
+      // Focus may name a pane that lives in another layer: insertLayer must
       // reject it instead of trusting the command.
       const activePaneId =
         item.flag ? (pick(panes, item.c) ?? null) : item.c % 3 === 0 ? firstId : null;
       return {
-        type: "insert-layer",
+        type: "insertLayer",
         layer: {
           id: fresh("LY"),
           rootId,
@@ -262,30 +262,30 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       };
     }
     case 17:
-      return { type: "remove-layer", layerId: pick(layerIds, item.a) ?? "missing" };
+      return { type: "removeLayer", layerId: pick(layerIds, item.a) ?? "missing" };
     case 18:
-      return { type: "move-layer", layerId: pick(layerIds, item.a) ?? "missing", index };
+      return { type: "moveLayer", layerId: pick(layerIds, item.a) ?? "missing", index };
     case 19:
       return item.flag
         ? {
-            type: "set-layer-visible",
+            type: "setLayerVisible",
             layerId: pick(layerIds, item.a) ?? "missing",
             visible: item.c % 2 === 0,
           }
-        : { type: "focus-layer", layerId: pick(layerIds, item.a) ?? "missing" };
+        : { type: "focusLayer", layerId: pick(layerIds, item.a) ?? "missing" };
     case 20:
       return {
-        type: "set-layer-detached",
+        type: "setLayerDetached",
         layerId: pick(layerIds, item.a) ?? "missing",
         detached: item.flag,
       };
     case 21:
       return item.flag
-        ? { type: "set-pipe-traits", pipeId, patches: [{ trait: "flow", value: "tabs" }] }
-        : { type: "set-pipe-traits", pipeId: "no-such-pipe", patches: [{ trait: "flow", value: "tabs" }] };
+        ? { type: "setPipeTraits", pipeId, patches: [{ trait: "flow", value: "tabs" }] }
+        : { type: "setPipeTraits", pipeId: "no-such-pipe", patches: [{ trait: "flow", value: "tabs" }] };
     case 23:
       return {
-        type: "wrap-pane",
+        type: "wrapPane",
         paneId,
         pipe: {
           kind: "pipe",
@@ -303,7 +303,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       const firstId = pick(children, item.b) ?? anyNodeId;
       const secondId = pick(children, item.c) ?? anyNodeId;
       return {
-        type: "resize-pair",
+        type: "resizePair",
         firstId,
         firstSize: item.b * 150 - 100,
         secondId,
@@ -312,16 +312,16 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
     }
     case 25:
       return {
-        type: "set-resize-mode",
+        type: "setResizeMode",
         mode: item.flag ? "split" : "push",
       };
     case 26:
-      return { type: "dissolve-pipe", pipeId };
+      return { type: "dissolvePipe", pipeId };
     case 27: {
       const first = pick(panes, item.a) ?? paneId;
       const second = pick(panes, item.b) ?? first;
       return {
-        type: "group-panes",
+        type: "groupPanes",
         paneIds: [first, second],
         pipe: {
           kind: "pipe",
@@ -335,14 +335,14 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
     }
     case 28:
       return {
-        type: "set-title-double-click",
+        type: "setTitleDoubleClick",
         mode: item.flag ? "bogus" : item.c % 3 === 0 ? "web" : item.c % 3 === 1 ? "screen" : "niri",
       } as LayoutCommand;
     case 29:
-      return { type: "set-pipe-traits", pipeId: item.flag ? "missing" : pipeId, patches: [{ trait: "newPaneType", value: item.b % 3 === 0 ? null : item.c % 2 === 0 ? "graph" : "" }] };
+      return { type: "setPipeTraits", pipeId: item.flag ? "missing" : pipeId, patches: [{ trait: "newPaneType", value: item.b % 3 === 0 ? null : item.c % 2 === 0 ? "graph" : "" }] };
     case 30:
       return {
-        type: "set-layer-name",
+        type: "setLayerName",
         layerId: pick(layerIds, item.a) ?? "missing",
         name: item.flag ? null : item.c % 3 === 0 ? "  Named  " : `L${item.b}`,
       };
@@ -350,14 +350,14 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
       const opacity =
         item.c === 0 ? null : item.c === 1 ? 1 : item.c === 2 ? 0 : item.b / 11;
       return {
-        type: "set-layer-opacity",
+        type: "setLayerOpacity",
         layerId: pick(layerIds, item.a) ?? "missing",
         opacity,
       };
     }
     case 32:
       return {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: pick(layerIds, item.a) ?? "missing",
         pointerEvents: item.flag ? "auto" : "none",
       };
@@ -369,7 +369,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
             ? { x: 0, y: 0 }
             : { x: item.a * 13 - 20, y: item.b * -7 };
       return {
-        type: "set-layer-world",
+        type: "setLayerWorld",
         layerId: pick(layerIds, item.a) ?? "missing",
         world,
       };
@@ -388,7 +388,7 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
                   : {}),
             };
       return {
-        type: "set-layer-window",
+        type: "setLayerWindow",
         layerId: pick(layerIds, item.b) ?? "missing",
         window,
       };
@@ -401,14 +401,14 @@ function commandFor(doc: LayoutDoc, item: PlanItem, fresh: (prefix: string) => s
             ? "minimized"
             : "maximized";
       return {
-        type: "set-layer-window-state",
+        type: "setLayerWindowState",
         layerId: pick(layerIds, item.a) ?? "missing",
         state,
       };
     }
     default:
       return {
-        type: "focus-pane",
+        type: "focusPane",
         paneId: item.flag ? "missing" : (pick(panes, item.b) ?? "missing"),
       };
   }

@@ -187,7 +187,7 @@ describe("neighborPane", () => {
   });
 
   test("focusCommandFor wraps neighbourPane", () => {
-    expect(focusCommandFor(navGeometry, "a", "right")).toEqual({ type: "focus-pane", paneId: "c" });
+    expect(focusCommandFor(navGeometry, "a", "right")).toEqual({ type: "focusPane", paneId: "c" });
     expect(focusCommandFor(navGeometry, "a", "left")).toBeNull();
     expect(focusCommandFor(navGeometry, "unknown", "left")).toBeNull();
   });
@@ -197,34 +197,34 @@ describe("moveCommandFor", () => {
   const doc = navDoc();
 
   test("swaps with the neighbour along the owning pipe", () => {
-    expect(moveCommandFor(doc, "a", "down")).toEqual({ type: "move-pane", paneId: "a", parentId: "p1", index: 1 });
-    expect(moveCommandFor(doc, "b", "up")).toEqual({ type: "move-pane", paneId: "b", parentId: "p1", index: 0 });
+    expect(moveCommandFor(doc, "a", "down")).toEqual({ type: "movePane", paneId: "a", parentId: "p1", index: 1 });
+    expect(moveCommandFor(doc, "b", "up")).toEqual({ type: "movePane", paneId: "b", parentId: "p1", index: 0 });
     expect(moveCommandFor(doc, "a", "up")).toBeNull();
     expect(moveCommandFor(doc, "b", "down")).toBeNull();
-    expect(moveCommandFor(doc, "e", "down")).toEqual({ type: "move-pane", paneId: "e", parentId: "g1", index: 1 });
-    expect(moveCommandFor(doc, "f", "up")).toEqual({ type: "move-pane", paneId: "f", parentId: "g1", index: 0 });
+    expect(moveCommandFor(doc, "e", "down")).toEqual({ type: "movePane", paneId: "e", parentId: "g1", index: 1 });
+    expect(moveCommandFor(doc, "f", "up")).toEqual({ type: "movePane", paneId: "f", parentId: "g1", index: 0 });
   });
 
   test("joins the neighbouring pipe perpendicular to the ownership", () => {
-    expect(moveCommandFor(doc, "a", "right")).toEqual({ type: "move-pane", paneId: "a", parentId: "p2", index: 0 });
+    expect(moveCommandFor(doc, "a", "right")).toEqual({ type: "movePane", paneId: "a", parentId: "p2", index: 0 });
     expect(moveCommandFor(doc, "a", "left")).toBeNull();
-    expect(moveCommandFor(doc, "d", "right")).toEqual({ type: "move-pane", paneId: "d", parentId: "g1", index: 1 });
-    expect(moveCommandFor(doc, "f", "left")).toEqual({ type: "move-pane", paneId: "f", parentId: "p2", index: 1 });
-    expect(moveCommandFor(doc, "e", "left")).toEqual({ type: "move-pane", paneId: "e", parentId: "p2", index: 0 });
+    expect(moveCommandFor(doc, "d", "right")).toEqual({ type: "movePane", paneId: "d", parentId: "g1", index: 1 });
+    expect(moveCommandFor(doc, "f", "left")).toEqual({ type: "movePane", paneId: "f", parentId: "p2", index: 1 });
+    expect(moveCommandFor(doc, "e", "left")).toEqual({ type: "movePane", paneId: "e", parentId: "p2", index: 0 });
     expect(moveCommandFor(doc, "e", "right")).toBeNull();
   });
 
   test("reorders inside a horizontal pipe group and moves between nested groups", () => {
     const stack = stackDoc();
-    expect(moveCommandFor(stack, "e", "right")).toEqual({ type: "move-pane", paneId: "e", parentId: "g1", index: 1 });
-    expect(moveCommandFor(stack, "f", "left")).toEqual({ type: "move-pane", paneId: "f", parentId: "g1", index: 0 });
+    expect(moveCommandFor(stack, "e", "right")).toEqual({ type: "movePane", paneId: "e", parentId: "g1", index: 1 });
+    expect(moveCommandFor(stack, "f", "left")).toEqual({ type: "movePane", paneId: "f", parentId: "g1", index: 0 });
     expect(moveCommandFor(stack, "e", "left")).toBeNull();
     expect(moveCommandFor(stack, "f", "right")).toBeNull();
 
     // Vertical moves leave the horizontal group and join the neighbouring sibling pipe.
-    expect(moveCommandFor(stack, "e", "down")).toEqual({ type: "move-pane", paneId: "e", parentId: "g2", index: 0 });
-    expect(moveCommandFor(stack, "f", "down")).toEqual({ type: "move-pane", paneId: "f", parentId: "g2", index: 1 });
-    expect(moveCommandFor(stack, "g", "up")).toEqual({ type: "move-pane", paneId: "g", parentId: "g1", index: 0 });
+    expect(moveCommandFor(stack, "e", "down")).toEqual({ type: "movePane", paneId: "e", parentId: "g2", index: 0 });
+    expect(moveCommandFor(stack, "f", "down")).toEqual({ type: "movePane", paneId: "f", parentId: "g2", index: 1 });
+    expect(moveCommandFor(stack, "g", "up")).toEqual({ type: "movePane", paneId: "g", parentId: "g1", index: 0 });
     expect(moveCommandFor(stack, "e", "up")).toBeNull();
     expect(moveCommandFor(stack, "g", "down")).toBeNull();
   });
@@ -232,8 +232,8 @@ describe("moveCommandFor", () => {
   test("hops between pipes nested inside a flow-axis parent", () => {
     const nested = nestedNodesDoc();
     // p lives in inner (x); its parent outer is y, matching the move axis.
-    expect(moveCommandFor(nested, "p", "down")).toEqual({ type: "move-pane", paneId: "p", parentId: "sibling", index: 0 });
-    expect(moveCommandFor(nested, "s", "up")).toEqual({ type: "move-pane", paneId: "s", parentId: "inner", index: 0 });
+    expect(moveCommandFor(nested, "p", "down")).toEqual({ type: "movePane", paneId: "p", parentId: "sibling", index: 0 });
+    expect(moveCommandFor(nested, "s", "up")).toEqual({ type: "movePane", paneId: "s", parentId: "inner", index: 0 });
     expect(moveCommandFor(nested, "p", "up")).toBeNull();
   });
 
@@ -255,9 +255,9 @@ describe("movePipeCommandFor", () => {
   const doc = navDoc();
 
   test("moves along the parent flow axis", () => {
-    expect(movePipeCommandFor(doc, "p1", "right")).toEqual({ type: "move-pipe", pipeId: "p1", parentId: "root", index: 1 });
-    expect(movePipeCommandFor(doc, "p2", "left")).toEqual({ type: "move-pipe", pipeId: "p2", parentId: "root", index: 0 });
-    expect(movePipeCommandFor(doc, "g1", "left")).toEqual({ type: "move-pipe", pipeId: "g1", parentId: "root", index: 1 });
+    expect(movePipeCommandFor(doc, "p1", "right")).toEqual({ type: "movePipe", pipeId: "p1", parentId: "root", index: 1 });
+    expect(movePipeCommandFor(doc, "p2", "left")).toEqual({ type: "movePipe", pipeId: "p2", parentId: "root", index: 0 });
+    expect(movePipeCommandFor(doc, "g1", "left")).toEqual({ type: "movePipe", pipeId: "g1", parentId: "root", index: 1 });
   });
 
   test("returns null perpendicular, at edges, and for roots/panes", () => {
@@ -286,14 +286,14 @@ describe("resizeCommandFor", () => {
       }],
     });
 
-    expect(resizeCommandFor(doc, "col", 20)).toEqual({ type: "resize-node", nodeId: "col", size: 320 });
-    expect(resizeCommandFor(doc, "a", 20)).toEqual({ type: "resize-node", nodeId: "a", size: 220 });
+    expect(resizeCommandFor(doc, "col", 20)).toEqual({ type: "resizeNode", nodeId: "col", size: 320 });
+    expect(resizeCommandFor(doc, "a", 20)).toEqual({ type: "resizeNode", nodeId: "a", size: 220 });
     // "b" is a fit pane: without geometry its current extent is unknown, so the
     // command is refused instead of collapsing it to the bounds minimum.
     expect(resizeCommandFor(doc, "b", 20)).toBeNull();
-    expect(resizeCommandFor(doc, "g", 20)).toEqual({ type: "resize-node", nodeId: "g", size: 260 });
+    expect(resizeCommandFor(doc, "g", 20)).toEqual({ type: "resizeNode", nodeId: "g", size: 260 });
     // A pane with its own numeric size is resized directly.
-    expect(resizeCommandFor(doc, "c", 20)).toEqual({ type: "resize-node", nodeId: "c", size: 200 });
+    expect(resizeCommandFor(doc, "c", 20)).toEqual({ type: "resizeNode", nodeId: "c", size: 200 });
   });
 
   test("falls back to the default pipe extent for unsized pipes", () => {
@@ -308,9 +308,9 @@ describe("resizeCommandFor", () => {
         },
       }],
     });
-    expect(resizeCommandFor(doc, "col", 10)).toEqual({ type: "resize-node", nodeId: "col", size: 430 });
+    expect(resizeCommandFor(doc, "col", 10)).toEqual({ type: "resizeNode", nodeId: "col", size: 430 });
     // A numeric size is used as the base instead.
-    expect(resizeCommandFor(navDoc(), "p1", 10)).toEqual({ type: "resize-node", nodeId: "p1", size: 210 });
+    expect(resizeCommandFor(navDoc(), "p1", 10)).toEqual({ type: "resizeNode", nodeId: "p1", size: 210 });
   });
 
   test("returns null for roots, unknown nodes and non-finite deltas", () => {

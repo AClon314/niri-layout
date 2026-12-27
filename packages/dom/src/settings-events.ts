@@ -81,10 +81,10 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (!findNodePosition(docNow, childId)) return;
     const command: LayoutCommand =
       node.kind === "pane"
-        ? { type: "remove-pane", paneId: childId }
+        ? { type: "removePane", paneId: childId }
         : node.kind === "stack"
-          ? { type: "remove-stack", stackId: childId }
-          : { type: "remove-pipe", pipeId: childId };
+          ? { type: "removeStack", stackId: childId }
+          : { type: "removePipe", pipeId: childId };
     if (validateCommand(docNow, command) !== null) return;
     deps.onCommand(command);
   }
@@ -122,7 +122,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (field === "label") {
       const value = control.value.trim();
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "label", value: value.length > 0 ? value : null }],
       });
@@ -131,7 +131,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (field === "color") {
       const value = control.value.trim();
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "color", value: value.length > 0 ? value : null }],
       });
@@ -140,7 +140,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (field === "flowAxis") {
       if (control.value === "x" || control.value === "y") {
         emit({
-          type: "set-pipe-flow-axis",
+          type: "setPipeFlowAxis",
           pipeId,
           flowAxis: control.value,
         });
@@ -151,7 +151,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value === "") {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "flow", inherit: true }],
           });
@@ -160,7 +160,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       if (control.value === "scroll" || control.value === "tabs") {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && control.value === defaultPipeTraits().flow
@@ -174,13 +174,13 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (field === "resizeMode") {
       if (control.value === "") {
         if (!isRoot) {
-          emit({ type: "set-pipe-traits", pipeId, patches: [{ trait: "resizeMode", inherit: true }] });
+          emit({ type: "setPipeTraits", pipeId, patches: [{ trait: "resizeMode", inherit: true }] });
         }
         return;
       }
       if (control.value === "push" || control.value === "split") {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && control.value === defaultPipeTraits().resizeMode
@@ -195,7 +195,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value === "") {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "titleDoubleClick", inherit: true }],
           });
@@ -208,7 +208,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.value === "screen"
       ) {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && control.value === defaultPipeTraits().titleDoubleClick
@@ -223,7 +223,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value === "") {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "dragOutPopout", inherit: true }],
           });
@@ -238,7 +238,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.value === "tab"
       ) {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && control.value === defaultPipeTraits().dragOutPopout
@@ -253,7 +253,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value === "") {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "dragBackend", inherit: true }],
           });
@@ -266,7 +266,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.value === "native"
       ) {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && control.value === defaultPipeTraits().dragBackend
@@ -280,7 +280,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (field === "autoCloseEmpty") {
       if (!(control instanceof HTMLInputElement)) return;
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "autoCloseEmpty", value: control.checked }],
       });
@@ -290,7 +290,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value === "") {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "singleTabsBar", inherit: true }],
           });
@@ -300,7 +300,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value === "true" || control.value === "false") {
         const enabled = control.value === "true";
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && enabled === defaultPipeTraits().singleTabsBar
@@ -331,7 +331,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       const gesturesRaw = gesturesControl ? gesturesControl.value : control.value;
       if (!isRoot && shortcutsRaw === "" && gesturesRaw === "") {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait: "inputPriority", inherit: true }],
         });
@@ -344,7 +344,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       const next = { shortcuts, gestures };
       if (isInputPriority(next)) {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait: "inputPriority", value: next }],
         });
@@ -357,13 +357,13 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.setCustomValidity("");
         if (isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: field, value: null }],
           });
         } else {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: field, inherit: true }],
           });
@@ -385,7 +385,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       control.setCustomValidity("");
       state.detectorState.delete(`${pipeId}:${field}`);
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: field, value }],
       });
@@ -395,7 +395,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (control.value.length === 0) {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "newPaneType", inherit: true }],
           });
@@ -403,7 +403,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         return;
       }
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [
           isRoot && control.value === defaultPipeTraits().newPaneType
@@ -418,7 +418,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (value === "") {
         if (!isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "stripPosition", inherit: true }],
           });
@@ -427,7 +427,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       if (value === "bottom" || value === "top" || value === "left" || value === "right") {
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [
             isRoot && value === defaultPipeTraits().stripPosition
@@ -443,10 +443,10 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (raw.length === 0) {
         control.setCustomValidity("");
         if (isRoot) {
-          emit({ type: "set-pipe-traits", pipeId, patches: [{ trait: "gap", value: null }] });
+          emit({ type: "setPipeTraits", pipeId, patches: [{ trait: "gap", value: null }] });
         } else {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "gap", inherit: true }],
           });
@@ -461,7 +461,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
           return;
         }
         control.setCustomValidity("");
-        emit({ type: "set-pipe-traits", pipeId, patches: [{ trait: "gap", value: gap }] });
+        emit({ type: "setPipeTraits", pipeId, patches: [{ trait: "gap", value: gap }] });
         return;
       }
       if (!isGapValue(raw)) {
@@ -471,7 +471,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       control.setCustomValidity("");
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "gap", value: raw }],
       });
@@ -483,13 +483,13 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.setCustomValidity("");
         if (isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "maxLength", value: null }],
           });
         } else {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "maxLength", inherit: true }],
           });
@@ -499,7 +499,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (!isRoot && (value === "∞" || value === deps.t("dom.settings.fields.unlimited"))) {
         control.setCustomValidity("");
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait: "maxLength", value: null }],
         });
@@ -512,7 +512,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       control.setCustomValidity("");
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "maxLength", value }],
       });
@@ -524,13 +524,13 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.setCustomValidity("");
         if (isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "defaultLength", value: null }],
           });
         } else {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "defaultLength", inherit: true }],
           });
@@ -544,7 +544,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       control.setCustomValidity("");
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "defaultLength", value }],
       });
@@ -556,13 +556,13 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         control.setCustomValidity("");
         if (isRoot) {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "minLength", value: null }],
           });
         } else {
           emit({
-            type: "set-pipe-traits",
+            type: "setPipeTraits",
             pipeId,
             patches: [{ trait: "minLength", inherit: true }],
           });
@@ -572,7 +572,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (!isRoot && (value === "∞" || value === deps.t("dom.settings.fields.unlimited"))) {
         control.setCustomValidity("");
         emit({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait: "minLength", value: null }],
         });
@@ -585,7 +585,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       }
       control.setCustomValidity("");
       emit({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "minLength", value }],
       });
@@ -599,10 +599,10 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (!node) return false;
       const cmd: LayoutCommand =
         node.kind === "pane"
-          ? { type: "remove-pane", paneId: id }
+          ? { type: "removePane", paneId: id }
           : node.kind === "stack"
-            ? { type: "remove-stack", stackId: id }
-            : { type: "remove-pipe", pipeId: id };
+            ? { type: "removeStack", stackId: id }
+            : { type: "removePipe", pipeId: id };
       return validateCommand(doc, cmd) === null;
     });
     const allSet = new Set(all);
@@ -618,7 +618,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       selectAll.indeterminate = selected > 0 && selected < all.length;
     }
     const closeSelected = panel.querySelector<HTMLButtonElement>(
-      '[data-settings-action="close-selected"]',
+      '[data-settings-action="closeSelected"]',
     );
     if (closeSelected) closeSelected.disabled = selected === 0;
   }
@@ -684,7 +684,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       const action = layersAction.dataset.settingsLayersAction;
       const docNow = deps.getDoc();
       const targetId = layersAction.dataset.settingsLayersTarget;
-      if (action === "add-item" && targetId) {
+      if (action === "addItem" && targetId) {
         const plan = planAddStackItem(docNow, targetId, deps.t);
         if (!plan) return;
         state.layersTreeFor(pipeId).expandedIds.add(`node:${targetId}`);
@@ -692,14 +692,14 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         deps.render();
         return;
       }
-      if (action === "remove-stack" && targetId) {
-        const command: LayoutCommand = { type: "remove-stack", stackId: targetId };
+      if (action === "removeStack" && targetId) {
+        const command: LayoutCommand = { type: "removeStack", stackId: targetId };
         if (validateCommand(docNow, command) !== null) return;
         deps.onCommand(command);
         deps.render();
         return;
       }
-      if (action === "attach-stack" && targetId) {
+      if (action === "attachStack" && targetId) {
         const plan = planAttachOverlayStack(docNow, targetId, deps.t);
         if (!plan) return;
         const tree = state.layersTreeFor(pipeId);
@@ -709,7 +709,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         deps.render();
         return;
       }
-      if (action === "expand-overlay" && targetId) {
+      if (action === "expandOverlay" && targetId) {
         const tree = state.layersTreeFor(pipeId);
         tree.expandedIds.add(`node:${targetId}`);
         const paneId = layersAction.dataset.settingsLayersPane;
@@ -722,11 +722,11 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (!stackId || !itemId) return;
       const entry = stackItemOf(docNow, stackId, itemId);
       if (!entry) return;
-      if (action === "remove-item") {
+      if (action === "removeItem") {
         const node = docNow.nodes[entry.item.nodeId];
         if (node?.kind === "pane" && !resolvePaneCloseable(node)) return;
         const command: LayoutCommand = {
-          type: "remove-stack-item",
+          type: "removeStackItem",
           stackId,
           itemId,
         };
@@ -735,12 +735,12 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         deps.render();
         return;
       }
-      if (action === "move-up" || action === "move-down") {
+      if (action === "moveUp" || action === "moveDown") {
         const command = planMoveStackItem(
           docNow,
           stackId,
           itemId,
-          action === "move-up" ? 1 : -1,
+          action === "moveUp" ? 1 : -1,
         );
         if (!command) return;
         deps.onCommand(command);
@@ -748,36 +748,36 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         return;
       }
       let command: LayoutCommand | null = null;
-      if (action === "toggle-visible") {
+      if (action === "toggleVisible") {
         command = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { visible: !isStackItemVisible(entry.item) },
         };
-      } else if (action === "toggle-lock") {
+      } else if (action === "toggleLock") {
         const locked = resolveStackItemPointerEvents(entry.item) === "none";
         command = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { pointerEvents: locked ? "auto" : "none" },
         };
-      } else if (action === "toggle-follow") {
+      } else if (action === "toggleFollow") {
         command = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { follow: !resolveStackItemFollow(entry.item) },
         };
-      } else if (action === "opacity-down" || action === "opacity-up") {
+      } else if (action === "opacityDown" || action === "opacityUp") {
         const current = resolveStackItemOpacity(entry.item);
         const next = Math.max(
           0,
-          Math.min(1, Math.round((current + (action === "opacity-up" ? 0.1 : -0.1)) * 10) / 10),
+          Math.min(1, Math.round((current + (action === "opacityUp" ? 0.1 : -0.1)) * 10) / 10),
         );
         command = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { opacity: next >= 1 ? null : next },
@@ -794,7 +794,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (trait === "autoCloseEmpty") {
         event.preventDefault();
         deps.onCommand({
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait: "autoCloseEmpty", inherit: true }],
         });
@@ -867,7 +867,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       deps.actions.rename(pipeId);
       return;
     }
-    if (action === "add-pane") {
+    if (action === "addPane") {
       deps.actions.addPane(pipeId);
       return;
     }
@@ -875,15 +875,15 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       if (isRootPipe(currentDoc, pipeId) || !resolvePipeUngroupable(pipe)) return;
       state.activePipeId = null;
       state.selection.clear();
-      deps.onCommand({ type: "dissolve-pipe", pipeId });
+      deps.onCommand({ type: "dissolvePipe", pipeId });
       deps.render();
       return;
     }
-    if (action === "fill-niri") {
+    if (action === "fillNiri") {
       deps.actions.toggleFill(pipeId, "niri");
       return;
     }
-    if (action === "fill-web") {
+    if (action === "fillWeb") {
       deps.actions.toggleFill(pipeId, "web");
       return;
     }
@@ -895,16 +895,16 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       deps.actions.toggleExpand(pipeId);
       return;
     }
-    if (action === "center" || action === "center-follow") {
-      deps.actions.center(pipeId, action === "center-follow");
+    if (action === "center" || action === "centerFollow") {
+      deps.actions.center(pipeId, action === "centerFollow");
       return;
     }
-    if (action === "strip-cycle") {
+    if (action === "stripCycle") {
       const order = ["bottom", "top", "left", "right"] as const;
       const current = resolvePipeTraits(currentDoc, pipeId).stripPosition;
       const next = order[(order.indexOf(current) + 1) % order.length]!;
       deps.onCommand({
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [{ trait: "stripPosition", value: next }],
       });
@@ -920,13 +920,13 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
           ) ?? null
         : null;
     let targets: NodeId[] = [];
-    if (action === "close-selected") {
+    if (action === "closeSelected") {
       targets = descendantIdsOf(currentDoc, pipeId, state.showHidden).filter((id) =>
         state.selection.has(id),
       );
-    } else if (action === "close-others") {
+    } else if (action === "closeOthers") {
       targets = activeChild ? pipe.children.filter((id) => id !== activeChild) : [];
-    } else if (action === "close-all") {
+    } else if (action === "closeAll") {
       targets = [...pipe.children];
     }
     if (targets.length === 0) return;
@@ -974,10 +974,10 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
           if (!node) continue;
           const cmd: LayoutCommand =
             node.kind === "pane"
-              ? { type: "remove-pane", paneId: childId }
+              ? { type: "removePane", paneId: childId }
               : node.kind === "stack"
-                ? { type: "remove-stack", stackId: childId }
-                : { type: "remove-pipe", pipeId: childId };
+                ? { type: "removeStack", stackId: childId }
+                : { type: "removePipe", pipeId: childId };
           if (validateCommand(docNow, cmd) === null) state.selection.add(childId);
         }
       }

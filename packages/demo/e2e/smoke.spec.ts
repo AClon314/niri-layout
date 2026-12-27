@@ -146,7 +146,7 @@ test("group strip: chip focuses a child without hiding siblings, + inserts into 
     .click();
   await expect(page.locator(".nl-pane.is-active")).toHaveAttribute("data-pane-id", "editor-model");
   await expect.poll(async () => (await snapshot(page)).activePane["workbench"]).toBe("editor-model");
-  await expect(page.locator("#status-command")).toContainText("focus-pane");
+  await expect(page.locator("#status-command")).toContainText("focusPane");
   await expect(page.locator('.nl-pane[data-pane-id="editor-inspect"]')).toHaveCount(1);
   await expect(page.locator('.nl-pane[data-pane-id="editor-tests"]')).toHaveCount(1);
 
@@ -169,7 +169,7 @@ test("group strip: chip focuses a child without hiding siblings, + inserts into 
   await expect(
     page.locator('.nl-pipe[data-node-id="docs"] > .nl-pipe-strip .nl-pipe-strip-tab'),
   ).toHaveCount(3);
-  await expect(page.locator("#status-command")).toContainText("insert-pane");
+  await expect(page.locator("#status-command")).toContainText("insertPane");
   await expect(page.locator("#status-panes")).toHaveText("25");
 });
 
@@ -190,9 +190,9 @@ test("keyboard: Alt focus, Alt+Shift move into the next pipe and Alt+=/Minus res
   const moved = await snapshot(page);
   expect(moved.children["pipe-graph"]).toBeUndefined();
   expect(moved.children.root).toContain("symbols");
-  await expect(page.locator("#status-command")).toContainText("move-pane");
+  await expect(page.locator("#status-command")).toContainText("movePane");
 
-  // size select → set-node-size on the active pane (a fixed height here).
+  // size select → setNodeSize on the active pane (a fixed height here).
   await page.locator("#size-select").selectOption("420");
   await expect.poll(async () => (await snapshot(page)).sizes["graph"]).toBe(420);
   await expect.poll(() => height(page, "graph")).toBeCloseTo(420, 0);
@@ -201,14 +201,14 @@ test("keyboard: Alt focus, Alt+Shift move into the next pipe and Alt+=/Minus res
   await page.keyboard.press("Alt+Equal");
   await expect.poll(async () => (await snapshot(page)).sizes["graph"]).toBe(460);
   await expect.poll(() => height(page, "graph")).toBeCloseTo(460, 0);
-  await expect(page.locator("#status-command")).toContainText("resize-node");
+  await expect(page.locator("#status-command")).toContainText("resizeNode");
 });
 
-test("panel: flow toggle (set-pipe-flow) switches between scroll and tabs", async ({ page }) => {
+test("panel: flow toggle (setPipeFlow) switches between scroll and tabs", async ({ page }) => {
   await page.goto("/");
   await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
 
-  const flowButton = page.locator('#actions button[data-action="pipe-flow"]');
+  const flowButton = page.locator('#actions button[data-action="pipeFlow"]');
   await expect(flowButton).toHaveText("Flow: scroll");
   const scrolled = await height(page, "graph");
   await expect(page.locator('.nl-pane[data-pane-id="symbols"]')).toBeVisible();
@@ -236,7 +236,7 @@ test("panel: flow toggle (set-pipe-flow) switches between scroll and tabs", asyn
   expect((await snapshot(page)).flow["pipe-graph"]).toBe("scroll");
 });
 
-test("group label/colour control cycles set-pipe-meta on the active pipe", async ({ page }) => {
+test("group label/colour control cycles setPipeMeta on the active pipe", async ({ page }) => {
   await page.goto("/");
   await page.locator('.nl-pane[data-pane-id="graph"] .nl-pane-body').click({ position: { x: 20, y: 20 } });
 
@@ -255,7 +255,7 @@ test("group label/colour control cycles set-pipe-meta on the active pipe", async
   await expect(
     page.locator('.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label'),
   ).toHaveText("Editors");
-  await expect(page.locator("#status-command")).toContainText("set-pipe-meta");
+  await expect(page.locator("#status-command")).toContainText("setPipeMeta");
 
   await page.keyboard.press("Alt+Shift+r");
   await expect.poll(async () => (await snapshot(page)).meta["pipe-graph"]).toEqual({
@@ -318,7 +318,7 @@ test("legacy in-layout layer pop-out is rejected and only one popout action rema
     const demo = window.__niriDemo;
     const before = demo.doc();
     const applied = demo.history.apply({
-      type: "set-drag-out-popout",
+      type: "setDragOutPopout",
       popout: "layer",
     } as never);
     return { applied, same: demo.doc() === before };

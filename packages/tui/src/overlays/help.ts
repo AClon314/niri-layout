@@ -178,7 +178,7 @@ export function renderHelpOverlay(
   hitMap.add({
     kind: "overlay",
     rect: { x: 0, y: 0, width: cols, height: rows },
-    action: "help-backdrop",
+    action: "helpBackdrop",
     meta: { overlay: "help" },
   });
   grid.fill(box, " ", { fg: theme.fg, bg: theme.overlayBg });
@@ -203,7 +203,7 @@ export function renderHelpOverlay(
   hitMap.add({
     kind: "overlay",
     rect: closeRect,
-    action: "help-close",
+    action: "helpClose",
     meta: { overlay: "help" },
   });
   const scroll = Math.max(0, Math.min(metrics.maxScroll, Math.floor(state.scrollTop)));

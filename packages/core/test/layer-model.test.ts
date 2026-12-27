@@ -585,46 +585,46 @@ describe("layer schema validation / repair / serialization", () => {
 });
 
 describe("layer commands", () => {
-  test("set-layer-name trims, clears, validates, is a no-op/same-ref and undoable", () => {
+  test("setLayerName trims, clears, validates, is a no-op/same-ref and undoable", () => {
     const doc = threeLayerDoc();
     expect(
-      validateCommand(doc, { type: "set-layer-name", layerId: "missing", name: "x" }),
+      validateCommand(doc, { type: "setLayerName", layerId: "missing", name: "x" }),
     ).toContain("unknown layer");
     expect(
       validateCommand(doc, {
-        type: "set-layer-name",
+        type: "setLayerName",
         layerId: "l0",
         name: 7 as unknown as string,
       }),
     ).toContain("name must be a string or null");
 
     const named = applyCommand(doc, {
-      type: "set-layer-name",
+      type: "setLayerName",
       layerId: "l0",
       name: "  Main Layer  ",
     });
     expect(named.layers[0]!.name).toBe("Main Layer");
     expect(
-      applyCommand(named, { type: "set-layer-name", layerId: "l0", name: "Main Layer" }),
+      applyCommand(named, { type: "setLayerName", layerId: "l0", name: "Main Layer" }),
     ).toBe(named);
     expect(
-      applyCommand(named, { type: "set-layer-name", layerId: "l0", name: "  Main Layer " }),
+      applyCommand(named, { type: "setLayerName", layerId: "l0", name: "  Main Layer " }),
     ).toBe(named);
 
-    const cleared = applyCommand(named, { type: "set-layer-name", layerId: "l0", name: null });
+    const cleared = applyCommand(named, { type: "setLayerName", layerId: "l0", name: null });
     expect("name" in cleared.layers[0]!).toBe(false);
-    expect(applyCommand(cleared, { type: "set-layer-name", layerId: "l0", name: null })).toBe(cleared);
-    expect(applyCommand(cleared, { type: "set-layer-name", layerId: "l0", name: "   " })).toBe(cleared);
+    expect(applyCommand(cleared, { type: "setLayerName", layerId: "l0", name: null })).toBe(cleared);
+    expect(applyCommand(cleared, { type: "setLayerName", layerId: "l0", name: "   " })).toBe(cleared);
 
-    expect(describeCommand({ type: "set-layer-name", layerId: "l0", name: "Main" })).toBe(
-      "set-layer-name l0 Main",
+    expect(describeCommand({ type: "setLayerName", layerId: "l0", name: "Main" })).toBe(
+      "setLayerName l0 Main",
     );
-    expect(describeCommand({ type: "set-layer-name", layerId: "l0", name: null })).toBe(
-      "set-layer-name l0 default",
+    expect(describeCommand({ type: "setLayerName", layerId: "l0", name: null })).toBe(
+      "setLayerName l0 default",
     );
 
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-layer-name", layerId: "l0", name: "A" })).toBe(true);
+    expect(history.apply({ type: "setLayerName", layerId: "l0", name: "A" })).toBe(true);
     expect(history.doc.layers[0]!.name).toBe("A");
     expect(history.undo()).toBe(true);
     expect(history.doc).toBe(doc);
@@ -632,56 +632,56 @@ describe("layer commands", () => {
     expect(history.doc.layers[0]!.name).toBe("A");
   });
 
-  test("set-layer-opacity validates 0..1/null, clears 1, and no-ops same value", () => {
+  test("setLayerOpacity validates 0..1/null, clears 1, and no-ops same value", () => {
     const doc = threeLayerDoc();
     for (const bad of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(
-        validateCommand(doc, { type: "set-layer-opacity", layerId: "l0", opacity: bad }),
+        validateCommand(doc, { type: "setLayerOpacity", layerId: "l0", opacity: bad }),
       ).toContain("opacity must be a finite number between 0 and 1");
-      expect(applyCommand(doc, { type: "set-layer-opacity", layerId: "l0", opacity: bad })).toBe(doc);
+      expect(applyCommand(doc, { type: "setLayerOpacity", layerId: "l0", opacity: bad })).toBe(doc);
     }
     expect(
-      validateCommand(doc, { type: "set-layer-opacity", layerId: "missing", opacity: 0.5 }),
+      validateCommand(doc, { type: "setLayerOpacity", layerId: "missing", opacity: 0.5 }),
     ).toContain("unknown layer");
 
-    const zero = applyCommand(doc, { type: "set-layer-opacity", layerId: "l0", opacity: 0 });
+    const zero = applyCommand(doc, { type: "setLayerOpacity", layerId: "l0", opacity: 0 });
     expect(zero.layers[0]!.opacity).toBe(0);
-    expect(applyCommand(zero, { type: "set-layer-opacity", layerId: "l0", opacity: 0 })).toBe(zero);
-    const half = applyCommand(zero, { type: "set-layer-opacity", layerId: "l0", opacity: 0.5 });
+    expect(applyCommand(zero, { type: "setLayerOpacity", layerId: "l0", opacity: 0 })).toBe(zero);
+    const half = applyCommand(zero, { type: "setLayerOpacity", layerId: "l0", opacity: 0.5 });
     expect(half.layers[0]!.opacity).toBe(0.5);
-    expect(applyCommand(half, { type: "set-layer-opacity", layerId: "l0", opacity: 0.5 })).toBe(half);
+    expect(applyCommand(half, { type: "setLayerOpacity", layerId: "l0", opacity: 0.5 })).toBe(half);
 
-    const cleared = applyCommand(half, { type: "set-layer-opacity", layerId: "l0", opacity: 1 });
+    const cleared = applyCommand(half, { type: "setLayerOpacity", layerId: "l0", opacity: 1 });
     expect("opacity" in cleared.layers[0]!).toBe(false);
-    expect(applyCommand(cleared, { type: "set-layer-opacity", layerId: "l0", opacity: 1 })).toBe(cleared);
-    expect(applyCommand(cleared, { type: "set-layer-opacity", layerId: "l0", opacity: null })).toBe(cleared);
+    expect(applyCommand(cleared, { type: "setLayerOpacity", layerId: "l0", opacity: 1 })).toBe(cleared);
+    expect(applyCommand(cleared, { type: "setLayerOpacity", layerId: "l0", opacity: null })).toBe(cleared);
     expect(
-      describeCommand({ type: "set-layer-opacity", layerId: "l0", opacity: null }),
-    ).toBe("set-layer-opacity l0 default");
+      describeCommand({ type: "setLayerOpacity", layerId: "l0", opacity: null }),
+    ).toBe("setLayerOpacity l0 default");
     expect(
-      describeCommand({ type: "set-layer-opacity", layerId: "l0", opacity: 0.25 }),
-    ).toBe("set-layer-opacity l0 0.25");
+      describeCommand({ type: "setLayerOpacity", layerId: "l0", opacity: 0.25 }),
+    ).toBe("setLayerOpacity l0 0.25");
 
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-layer-opacity", layerId: "l1", opacity: 0.25 })).toBe(true);
+    expect(history.apply({ type: "setLayerOpacity", layerId: "l1", opacity: 0.25 })).toBe(true);
     expect(history.undo()).toBe(true);
     expect(history.doc).toBe(doc);
     expect(history.redo()).toBe(true);
     expect(history.doc.layers[1]!.opacity).toBe(0.25);
   });
 
-  test("set-layer-pointer-events locks layers, falls back active, and protects the last interactive layer", () => {
+  test("setLayerPointerEvents locks layers, falls back active, and protects the last interactive layer", () => {
     const doc = threeLayerDoc();
     expect(
       validateCommand(doc, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l0",
         pointerEvents: "visible" as unknown as "none",
       }),
     ).toContain('pointerEvents must be "auto" | "none"');
     expect(
       validateCommand(doc, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "missing",
         pointerEvents: "none",
       }),
@@ -689,38 +689,38 @@ describe("layer commands", () => {
 
     // Locking the active top layer falls back to the topmost interactive layer.
     const lockTop = applyCommand(doc, {
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "l2",
       pointerEvents: "none",
     });
     expect(lockTop.layers[2]!.pointerEvents).toBe("none");
     expect(lockTop.activeLayerId).toBe("l1");
     expect(
-      validateCommand(lockTop, { type: "focus-layer", layerId: "l2" }),
+      validateCommand(lockTop, { type: "focusLayer", layerId: "l2" }),
     ).toContain('not interactive (pointerEvents: "none")');
-    expect(applyCommand(lockTop, { type: "focus-layer", layerId: "l2" })).toBe(lockTop);
+    expect(applyCommand(lockTop, { type: "focusLayer", layerId: "l2" })).toBe(lockTop);
     expect(
       validateCommand(lockTop, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l2",
         pointerEvents: "none",
       }),
     ).toBeNull();
     expect(
       applyCommand(lockTop, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l2",
         pointerEvents: "none",
       }),
     ).toBe(lockTop);
 
     // Focus-pane on a pointer-through layer only updates that layer's own focus.
-    const focusThrough = applyCommand(lockTop, { type: "focus-pane", paneId: "p2" });
+    const focusThrough = applyCommand(lockTop, { type: "focusPane", paneId: "p2" });
     expect(focusThrough.layers[2]!.activePaneId).toBe("p2");
     expect(focusThrough.activeLayerId).toBe("l1");
 
     const lockNext = applyCommand(lockTop, {
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "l1",
       pointerEvents: "none",
     });
@@ -729,31 +729,31 @@ describe("layer commands", () => {
     // The last interactive live layer cannot be locked, hidden, detached or removed.
     expect(
       validateCommand(lockNext, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l0",
         pointerEvents: "none",
       }),
     ).toContain("no interactive live layer");
     expect(
       applyCommand(lockNext, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l0",
         pointerEvents: "none",
       }),
     ).toBe(lockNext);
     expect(
-      validateCommand(lockNext, { type: "set-layer-visible", layerId: "l0", visible: false }),
+      validateCommand(lockNext, { type: "setLayerVisible", layerId: "l0", visible: false }),
     ).toContain("no interactive live layer");
     expect(
-      validateCommand(lockNext, { type: "set-layer-detached", layerId: "l0", detached: true }),
+      validateCommand(lockNext, { type: "setLayerDetached", layerId: "l0", detached: true }),
     ).toContain("no interactive live layer");
     expect(
-      validateCommand(lockNext, { type: "remove-layer", layerId: "l0" }),
+      validateCommand(lockNext, { type: "removeLayer", layerId: "l0" }),
     ).toContain("no interactive live layer");
 
     // Unlocking does not steal focus; unlocking hidden/detached still cannot be active.
     const unlockThrough = applyCommand(lockNext, {
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "l1",
       pointerEvents: "auto",
     });
@@ -761,38 +761,38 @@ describe("layer commands", () => {
     expect(unlockThrough.activeLayerId).toBe("l0");
     expect(
       applyCommand(unlockThrough, {
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l1",
         pointerEvents: "auto",
       }),
     ).toBe(unlockThrough);
 
-    const hidden = applyCommand(doc, { type: "set-layer-visible", layerId: "l0", visible: false });
+    const hidden = applyCommand(doc, { type: "setLayerVisible", layerId: "l0", visible: false });
     const unlockedHidden = applyCommand(hidden, {
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "l0",
       pointerEvents: "auto",
     });
     expect(unlockedHidden.activeLayerId).toBe("l2");
-    const detached = applyCommand(doc, { type: "set-layer-detached", layerId: "l1", detached: true });
+    const detached = applyCommand(doc, { type: "setLayerDetached", layerId: "l1", detached: true });
     const unlockedDetached = applyCommand(detached, {
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "l1",
       pointerEvents: "auto",
     });
     expect(unlockedDetached.activeLayerId).toBe("l2");
     expect(
       describeCommand({
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l0",
         pointerEvents: "none",
       }),
-    ).toBe("set-layer-pointer-events l0 none");
+    ).toBe("setLayerPointerEvents l0 none");
 
     const history = createHistory(doc);
     expect(
       history.apply({
-        type: "set-layer-pointer-events",
+        type: "setLayerPointerEvents",
         layerId: "l2",
         pointerEvents: "none",
       }),
@@ -805,7 +805,7 @@ describe("layer commands", () => {
     expect(history.doc.layers[2]!.pointerEvents).toBe("none");
   });
 
-  test("set-layer-world validates finite x/y, clears null/(0,0), and no-ops identical values", () => {
+  test("setLayerWorld validates finite x/y, clears null/(0,0), and no-ops identical values", () => {
     const doc = threeLayerDoc();
     for (const bad of [
       { x: Number.NaN, y: 0 },
@@ -818,53 +818,53 @@ describe("layer commands", () => {
       if (bad === null) continue; // null is valid clear
       expect(
         validateCommand(doc, {
-          type: "set-layer-world",
+          type: "setLayerWorld",
           layerId: "l0",
           world: bad as unknown as LayerWorld,
         }),
       ).toContain("world must be a plain object");
     }
     expect(
-      validateCommand(doc, { type: "set-layer-world", layerId: "missing", world: null }),
+      validateCommand(doc, { type: "setLayerWorld", layerId: "missing", world: null }),
     ).toContain("unknown layer");
     const polluted = JSON.parse('{"x":1,"y":2,"__proto__":{"p":1}}') as LayerWorld;
     expect(
-      validateCommand(doc, { type: "set-layer-world", layerId: "l0", world: polluted }),
+      validateCommand(doc, { type: "setLayerWorld", layerId: "l0", world: polluted }),
     ).toContain("world must be a plain object");
 
     const moved = applyCommand(doc, {
-      type: "set-layer-world",
+      type: "setLayerWorld",
       layerId: "l0",
       world: { x: -40, y: 25 },
     });
     expect(moved.layers[0]!.world).toEqual({ x: -40, y: 25 });
     expect(
       applyCommand(moved, {
-        type: "set-layer-world",
+        type: "setLayerWorld",
         layerId: "l0",
         world: { x: -40, y: 25 },
       }),
     ).toBe(moved);
     const cleared = applyCommand(moved, {
-      type: "set-layer-world",
+      type: "setLayerWorld",
       layerId: "l0",
       world: { x: 0, y: 0 },
     });
     expect("world" in cleared.layers[0]!).toBe(false);
     expect(
-      applyCommand(cleared, { type: "set-layer-world", layerId: "l0", world: { x: 0, y: 0 } }),
+      applyCommand(cleared, { type: "setLayerWorld", layerId: "l0", world: { x: 0, y: 0 } }),
     ).toBe(cleared);
-    expect(applyCommand(cleared, { type: "set-layer-world", layerId: "l0", world: null })).toBe(cleared);
+    expect(applyCommand(cleared, { type: "setLayerWorld", layerId: "l0", world: null })).toBe(cleared);
     expect(
-      describeCommand({ type: "set-layer-world", layerId: "l0", world: null }),
-    ).toBe("set-layer-world l0 default");
+      describeCommand({ type: "setLayerWorld", layerId: "l0", world: null }),
+    ).toBe("setLayerWorld l0 default");
     expect(
-      describeCommand({ type: "set-layer-world", layerId: "l0", world: { x: 1, y: -2 } }),
-    ).toBe("set-layer-world l0 1,-2");
+      describeCommand({ type: "setLayerWorld", layerId: "l0", world: { x: 1, y: -2 } }),
+    ).toBe("setLayerWorld l0 1,-2");
 
     const history = createHistory(doc);
     expect(
-      history.apply({ type: "set-layer-world", layerId: "l1", world: { x: 8, y: -3 } }),
+      history.apply({ type: "setLayerWorld", layerId: "l1", world: { x: 8, y: -3 } }),
     ).toBe(true);
     expect(history.undo()).toBe(true);
     expect(history.doc).toBe(doc);
@@ -872,17 +872,17 @@ describe("layer commands", () => {
     expect(history.doc.layers[1]!.world).toEqual({ x: 8, y: -3 });
   });
 
-  test("insert-layer validates/canonicalizes new fields and hidden/through inserts do not steal active", () => {
+  test("insertLayer validates/canonicalizes new fields and hidden/through inserts do not steal active", () => {
     const doc = threeLayerDoc();
     const nodes = {
       "new-root": { kind: "pipe" as const, id: "new-root", flowAxis: "x" as const, children: ["np"] },
       np: { kind: "pane" as const, id: "np" },
     };
     const invalid: LayoutCommand[] = [
-      { type: "insert-layer", layer: { id: "N", rootId: "new-root", activePaneId: null, name: "  " }, nodes },
-      { type: "insert-layer", layer: { id: "N", rootId: "new-root", activePaneId: null, opacity: 2 }, nodes },
-      { type: "insert-layer", layer: { id: "N", rootId: "new-root", activePaneId: null, pointerEvents: "no" as unknown as "none" }, nodes },
-      { type: "insert-layer", layer: { id: "N", rootId: "new-root", activePaneId: null, world: { x: 1, y: 2, extra: 3 } as unknown as LayerWorld }, nodes },
+      { type: "insertLayer", layer: { id: "N", rootId: "new-root", activePaneId: null, name: "  " }, nodes },
+      { type: "insertLayer", layer: { id: "N", rootId: "new-root", activePaneId: null, opacity: 2 }, nodes },
+      { type: "insertLayer", layer: { id: "N", rootId: "new-root", activePaneId: null, pointerEvents: "no" as unknown as "none" }, nodes },
+      { type: "insertLayer", layer: { id: "N", rootId: "new-root", activePaneId: null, world: { x: 1, y: 2, extra: 3 } as unknown as LayerWorld }, nodes },
     ];
     for (const command of invalid) {
       expect(validateCommand(doc, command)).not.toBeNull();
@@ -890,7 +890,7 @@ describe("layer commands", () => {
     }
 
     const inserted = applyCommand(doc, {
-      type: "insert-layer",
+      type: "insertLayer",
       layer: {
         id: "new",
         rootId: "new-root",
@@ -910,7 +910,7 @@ describe("layer commands", () => {
     expect(inserted.activeLayerId).toBe("new");
 
     const hidden = applyCommand(doc, {
-      type: "insert-layer",
+      type: "insertLayer",
       layer: {
         id: "hidden",
         rootId: "hidden-root",
@@ -932,7 +932,7 @@ describe("layer commands", () => {
     expect(hidden.layers[3]!.name).toBe("Hidden");
 
     const through = applyCommand(doc, {
-      type: "insert-layer",
+      type: "insertLayer",
       layer: {
         id: "through",
         rootId: "through-root",
@@ -1006,17 +1006,17 @@ describe("layer view / branch integration", () => {
   test("branch payloads never include layer-only fields; interactive helpers keep fallbacks safe", () => {
     const doc = threeLayerDoc();
     const named = applyCommand(doc, {
-      type: "set-layer-name",
+      type: "setLayerName",
       layerId: "l2",
       name: "Named Layer",
     });
     const withFields = applyCommand(
       applyCommand(named, {
-        type: "set-layer-opacity",
+        type: "setLayerOpacity",
         layerId: "l2",
         opacity: 0.5,
       }),
-      { type: "set-layer-world", layerId: "l2", world: { x: 4, y: 8 } },
+      { type: "setLayerWorld", layerId: "l2", world: { x: 4, y: 8 } },
     );
     const payload = serializeBranch(withFields, "r2");
     expect(payload).not.toBeNull();
@@ -1073,15 +1073,15 @@ describe("layer view / branch integration", () => {
     expect(win.world).not.toBe(doc.layers[1]!.world);
 
     expect(
-      validateCommand(doc, { type: "focus-layer", layerId: "min" }),
+      validateCommand(doc, { type: "focusLayer", layerId: "min" }),
     ).toContain("minimized");
-    expect(applyCommand(doc, { type: "focus-layer", layerId: "min" })).toBe(doc);
-    const focused = applyCommand(doc, { type: "focus-pane", paneId: "p2" });
+    expect(applyCommand(doc, { type: "focusLayer", layerId: "min" })).toBe(doc);
+    const focused = applyCommand(doc, { type: "focusPane", paneId: "p2" });
     expect(focused.activeLayerId).toBe("win");
     expect(focused.layers.find((layer) => layer.id === "win")!.activePaneId).toBe("p2");
     expect(focused.layers.find((layer) => layer.id === "min")!.activePaneId).toBe("pn");
     // Focusing a pane inside a minimized window only updates its layer focus.
-    const focusedMin = applyCommand(focused, { type: "focus-pane", paneId: "pn2" });
+    const focusedMin = applyCommand(focused, { type: "focusPane", paneId: "pn2" });
     expect(focusedMin.activeLayerId).toBe("win");
     expect(focusedMin.layers.find((layer) => layer.id === "min")!.activePaneId).toBe("pn2");
   });

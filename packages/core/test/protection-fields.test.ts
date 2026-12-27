@@ -214,53 +214,53 @@ describe("floatable/popoutable protection fields", () => {
     const doc = protectedDoc();
     // Reorder inside protected pipe is allowed.
     expect(
-      validateCommand(doc, { type: "move-pane", paneId: "c", parentId: "p3", index: 1 }),
+      validateCommand(doc, { type: "movePane", paneId: "c", parentId: "p3", index: 1 }),
     ).toBeNull();
     expect(
-      validateCommand(doc, { type: "resize-node", nodeId: "c", size: 120 }),
+      validateCommand(doc, { type: "resizeNode", nodeId: "c", size: 120 }),
     ).toBeNull();
     expect(
       validateCommand(doc, {
-        type: "resize-nodes",
+        type: "resizeNodes",
         sizes: [{ nodeId: "c", size: 100 }, { nodeId: "c2", size: 140 }],
       }),
     ).toBeNull();
     expect(
       validateCommand(doc, {
-        type: "resize-pair",
+        type: "resizePair",
         firstId: "c",
         firstSize: 120,
         secondId: "c2",
         secondSize: 160,
       }),
     ).toBeNull();
-    expect(validateCommand(doc, { type: "set-node-size", nodeId: "c", size: "fill" })).toBeNull();
+    expect(validateCommand(doc, { type: "setNodeSize", nodeId: "c", size: "fill" })).toBeNull();
 
     // Moving out / wrapping / grouping out is blocked.
-    expect(validateCommand(doc, { type: "move-pane", paneId: "c", parentId: "root" })).toBe(
-      "move-pane: source pipe does not allow moving children out",
+    expect(validateCommand(doc, { type: "movePane", paneId: "c", parentId: "root" })).toBe(
+      "movePane: source pipe does not allow moving children out",
     );
     expect(
       validateCommand(doc, {
-        type: "wrap-pane",
+        type: "wrapPane",
         paneId: "c",
         pipe: createPipe({ id: "wrap", flowAxis: "x" }),
         parentId: "root",
       }),
-    ).toBe("wrap-pane: source pipe does not allow moving children out");
+    ).toBe("wrapPane: source pipe does not allow moving children out");
     expect(
       validateCommand(doc, {
-        type: "group-panes",
+        type: "groupPanes",
         paneIds: ["c", "plain"],
         pipe: createPipe({ id: "grp", flowAxis: "y" }),
         parentId: "root",
       }),
-    ).toBe("group-panes: source pipe does not allow moving children out");
-    expect(validateCommand(doc, { type: "remove-pipe", pipeId: "p3" })).toBe(
-      "remove-pipe: pipe is not ungroupable",
+    ).toBe("groupPanes: source pipe does not allow moving children out");
+    expect(validateCommand(doc, { type: "removePipe", pipeId: "p3" })).toBe(
+      "removePipe: pipe is not ungroupable",
     );
-    expect(validateCommand(doc, { type: "dissolve-pipe", pipeId: "p3" })).toBe(
-      "dissolve-pipe: pipe is not ungroupable",
+    expect(validateCommand(doc, { type: "dissolvePipe", pipeId: "p3" })).toBe(
+      "dissolvePipe: pipe is not ungroupable",
     );
 
     // Nested child under a protected ancestor cannot move out, but can reorder.
@@ -290,17 +290,17 @@ describe("floatable/popoutable protection fields", () => {
       ],
     });
     expect(
-      validateCommand(nested, { type: "move-pane", paneId: "leaf", parentId: "root" }),
-    ).toBe("move-pane: source pipe does not allow moving children out");
+      validateCommand(nested, { type: "movePane", paneId: "leaf", parentId: "root" }),
+    ).toBe("movePane: source pipe does not allow moving children out");
     expect(
-      validateCommand(nested, { type: "move-pipe", pipeId: "inner", parentId: "root" }),
-    ).toBe("move-pipe: source pipe does not allow moving children out");
+      validateCommand(nested, { type: "movePipe", pipeId: "inner", parentId: "root" }),
+    ).toBe("movePipe: source pipe does not allow moving children out");
     expect(
-      validateCommand(nested, { type: "move-pane", paneId: "leaf", parentId: "inner", index: 0 }),
+      validateCommand(nested, { type: "movePane", paneId: "leaf", parentId: "inner", index: 0 }),
     ).toBeNull();
   });
 
-  test("remove-stack/remove-stack-item block non-closeable panes (and protected pipes)", () => {
+  test("removeStack/removeStackItem block non-closeable panes (and protected pipes)", () => {
     const doc = createLayout({
       layers: [
         {
@@ -341,24 +341,24 @@ describe("floatable/popoutable protection fields", () => {
       ],
     });
     expect(validate(doc).ok).toBe(true);
-    expect(validateCommand(doc, { type: "remove-stack", stackId: "s1" })).toBe(
-      "remove-stack: stack contains a non-closeable pane",
+    expect(validateCommand(doc, { type: "removeStack", stackId: "s1" })).toBe(
+      "removeStack: stack contains a non-closeable pane",
     );
-    expect(validateCommand(doc, { type: "remove-stack-item", stackId: "s1", itemId: "i1" })).toBe(
-      "remove-stack-item: item contains a non-closeable pane",
+    expect(validateCommand(doc, { type: "removeStackItem", stackId: "s1", itemId: "i1" })).toBe(
+      "removeStackItem: item contains a non-closeable pane",
     );
-    expect(validateCommand(doc, { type: "remove-stack-item", stackId: "s1", itemId: "i2" })).toBeNull();
-    expect(validateCommand(doc, { type: "remove-stack", stackId: "s2" })).toBe(
-      "remove-stack: stack contains a protected pipe",
+    expect(validateCommand(doc, { type: "removeStackItem", stackId: "s1", itemId: "i2" })).toBeNull();
+    expect(validateCommand(doc, { type: "removeStack", stackId: "s2" })).toBe(
+      "removeStack: stack contains a protected pipe",
     );
-    expect(validateCommand(doc, { type: "remove-stack-item", stackId: "s2", itemId: "i4" })).toBe(
-      "remove-stack-item: item contains a protected pipe",
+    expect(validateCommand(doc, { type: "removeStackItem", stackId: "s2", itemId: "i4" })).toBe(
+      "removeStackItem: item contains a protected pipe",
     );
     // Applying rejected commands keeps the same doc reference.
-    expect(applyCommand(doc, { type: "remove-stack", stackId: "s1" })).toBe(doc);
+    expect(applyCommand(doc, { type: "removeStack", stackId: "s1" })).toBe(doc);
   });
 
-  test("set-pipe-traits toggles floatable/popoutable canonically", () => {
+  test("setPipeTraits toggles floatable/popoutable canonically", () => {
     const doc = createLayout({
       layers: [
         {
@@ -368,7 +368,7 @@ describe("floatable/popoutable protection fields", () => {
       ],
     });
     const locked = applyCommand(doc, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [
         { trait: "floatable", value: false },
@@ -378,13 +378,13 @@ describe("floatable/popoutable protection fields", () => {
     expect((locked.nodes.root as Pipe).floatable).toBe(false);
     expect((locked.nodes.root as Pipe).popoutable).toBe(false);
     const unchanged = applyCommand(locked, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [{ trait: "floatable", value: false }],
     });
     expect(unchanged).toBe(locked);
     const cleared = applyCommand(locked, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [
         { trait: "floatable", value: null },

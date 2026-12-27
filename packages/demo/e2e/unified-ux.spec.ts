@@ -191,7 +191,7 @@ test("pipe-scoped layers tab exists in root and nested settings, is protected, a
   await expect(stackRow).toHaveCount(1);
   await nestedLayers
     .locator(
-      `[data-settings-layers-action="add-item"][data-settings-layers-target="${stackId}"]`,
+      `[data-settings-layers-action="addItem"][data-settings-layers-target="${stackId}"]`,
     )
     .click();
   await expect
@@ -207,7 +207,7 @@ test("pipe-scoped layers tab exists in root and nested settings, is protected, a
     return node.items[0]!.id;
   }, stackId);
   const toggleVisible = nestedLayers.locator(
-    `[data-settings-layers-action="toggle-visible"][data-settings-layers-stack="${stackId}"][data-settings-layers-item="${itemId}"]`,
+    `[data-settings-layers-action="toggleVisible"][data-settings-layers-stack="${stackId}"][data-settings-layers-item="${itemId}"]`,
   );
   await expect(toggleVisible).toHaveCount(1);
   await toggleVisible.click();
@@ -250,7 +250,7 @@ test("lazy tree pagination shows Load more for >60 items in settings tabs and gl
     const commands = [];
     for (let index = 0; index < 65; index += 1) {
       commands.push({
-        type: "insert-pane" as const,
+        type: "insertPane" as const,
         pane: { kind: "pane" as const, id: `bulk-${index}`, title: `Bulk ${index}` },
         parentId: "root",
       });
@@ -383,6 +383,78 @@ test("flowAxis radio switches x/y on root and nested pipes without inherit and i
       }),
     )
     .toBe("x");
+});
+
+test("vertical root pipe keeps its strip visible at every stripPosition and can switch back to x", async ({
+  page,
+}) => {
+  await open(page);
+  const rootSettings = await openRootSettings(page);
+  await rootSettings.locator('[data-settings-embed-tab="fields"]').click();
+  const rootForm = rootSettings.locator(".nl-pipe-settings-form");
+  await rootForm
+    .locator('input[type="radio"][data-settings-field="flowAxis"][value="y"]')
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes.root as { flowAxis?: string };
+        return node.flowAxis;
+      }),
+    )
+    .toBe("y");
+  await page.keyboard.press("Escape");
+  await expect(rootSettings).toHaveCount(0);
+
+  const rootPipe = page.locator('.nl-pipe[data-node-id="root"]');
+  const rootStrip = rootPipe.locator(":scope > .nl-pipe-strip");
+  for (const pos of ["bottom", "top", "left", "right"] as const) {
+    await page.evaluate((stripPosition) => {
+      const demo = window.__niriDemo;
+      demo.history.apply({
+        type: "setPipeTraits",
+        pipeId: "root",
+        patches: [{ trait: "stripPosition", value: stripPosition }],
+      });
+      demo.handle.layout.update(demo.doc());
+    }, pos);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const root = window.__niriDemo.handle.layout.geometry.byId.get("root")!;
+          return root.stripRect !== null;
+        }),
+      )
+      .toBe(true);
+    await expect(rootPipe).toHaveAttribute("data-strip-position", pos);
+    await expect(rootStrip).toBeVisible();
+    const box = (await rootStrip.boundingBox())!;
+    expect(box.width).toBeGreaterThan(0);
+    expect(box.height).toBeGreaterThan(0);
+    await expect(rootStrip.locator(".nl-pipe-strip-label")).toBeVisible();
+  }
+
+  // The visible root strip still opens root settings while vertical; switch
+  // flowAxis back to x through the radio.
+  await rootStrip.locator(".nl-pipe-strip-label").click();
+  const reopened = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
+  await expect(reopened).toBeVisible();
+  await reopened.locator('[data-settings-embed-tab="fields"]').click();
+  const reopenedForm = reopened.locator(".nl-pipe-settings-form");
+  await reopenedForm
+    .locator('input[type="radio"][data-settings-field="flowAxis"][value="x"]')
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes.root as { flowAxis?: string };
+        return node.flowAxis;
+      }),
+    )
+    .toBe("x");
+  await page.keyboard.press("Escape");
+  await expect(reopened).toHaveCount(0);
+  await expect(rootStrip).toBeVisible();
 });
 
 test("UI chrome uses special-character icons while GitHub keeps the only SVG", async ({

@@ -176,7 +176,7 @@ function insertBranch(
   } = {},
 ): LayoutCommand {
   return {
-    type: "insert-branch",
+    type: "insertBranch",
     parentId: overrides.parentId ?? "p1",
     index: overrides.index ?? 0,
     rootId: overrides.rootId ?? "branch",
@@ -577,16 +577,16 @@ describe("branch remap and import plan", () => {
     expect(plan.rootId).toBe("import-pipe-1");
     expect(plan.focusPaneId).toBe("import-pane-1");
     expect(plan.commands.map((command) => command.type)).toEqual([
-      "insert-branch",
-      "focus-pane",
+      "insertBranch",
+      "focusPane",
     ]);
     const insert = plan.commands[0]!;
-    expect(insert.type).toBe("insert-branch");
-    if (insert.type !== "insert-branch") return;
+    expect(insert.type).toBe("insertBranch");
+    if (insert.type !== "insertBranch") return;
     expect(insert.parentId).toBe("other");
     expect(insert.index).toBe(0);
     expect(validateCommand(target, insert)).toBeNull();
-    expect(describeCommand(insert)).toContain("insert-branch");
+    expect(describeCommand(insert)).toContain("insertBranch");
     expect(isHistoryNeutralCommand(insert)).toBe(false);
 
     const history = createHistory(target);
@@ -641,8 +641,8 @@ describe("branch remap and import plan", () => {
     expect(panePlan.rootId).toBe("import-pane-1");
     expect(panePlan.focusPaneId).toBe(panePlan.rootId);
     expect(panePlan.commands.map((command) => command.type)).toEqual([
-      "insert-branch",
-      "focus-pane",
+      "insertBranch",
+      "focusPane",
     ]);
     const paneHistory = createHistory(target);
     expect(paneHistory.applyBatch(panePlan.commands)).toBe(true);
@@ -677,9 +677,9 @@ describe("branch remap and import plan", () => {
     expect(emptyPlan).not.toBeNull();
     if (!emptyPlan) return;
     expect(emptyPlan.focusPaneId).toBeNull();
-    expect(emptyPlan.commands.map((command) => command.type)).toEqual(["insert-branch"]);
+    expect(emptyPlan.commands.map((command) => command.type)).toEqual(["insertBranch"]);
     const emptyInsert = emptyPlan.commands[0]!;
-    if (emptyInsert.type !== "insert-branch") return;
+    if (emptyInsert.type !== "insertBranch") return;
     expect(emptyInsert.index).toBe((target.nodes.p2 as Pipe).children.length);
     expect(validateCommand(target, emptyInsert)).toBeNull();
 
@@ -687,13 +687,13 @@ describe("branch remap and import plan", () => {
     expect(lowPlan).not.toBeNull();
     if (lowPlan) {
       const lowInsert = lowPlan.commands[0]!;
-      expect(lowInsert.type === "insert-branch" ? lowInsert.index : -1).toBe(0);
+      expect(lowInsert.type === "insertBranch" ? lowInsert.index : -1).toBe(0);
     }
     const defaultPlan = planBranchImport(target, emptyPayload, { parentId: "p2" });
     expect(defaultPlan).not.toBeNull();
     if (defaultPlan) {
       const defaultInsert = defaultPlan.commands[0]!;
-      expect(defaultInsert.type === "insert-branch" ? defaultInsert.index : -1).toBe(1);
+      expect(defaultInsert.type === "insertBranch" ? defaultInsert.index : -1).toBe(1);
     }
 
     expect(planBranchImport(target, branchPayload("a"), { parentId: "a" })).toBeNull();
@@ -703,7 +703,7 @@ describe("branch remap and import plan", () => {
   });
 });
 
-describe("insert-branch command", () => {
+describe("insertBranch command", () => {
   test("validates and inserts at index boundaries", () => {
     const doc = targetDoc();
     const start = insertBranch({ index: 0 });
@@ -793,7 +793,7 @@ describe("insert-branch command", () => {
     for (const [label, command] of cases) {
       const reason = validateCommand(doc, command);
       expect(reason, label).not.toBeNull();
-      if (reason) expect(reason, label).toContain("insert-branch");
+      if (reason) expect(reason, label).toContain("insertBranch");
       expect(applyCommand(doc, command), label).toBe(doc);
     }
 
@@ -802,7 +802,7 @@ describe("insert-branch command", () => {
     expect(applyCommand(once, insertBranch({ index: 0 }))).toBe(once);
   });
 
-  test("insert-branch participates in undo/redo history with exact ids", () => {
+  test("insertBranch participates in undo/redo history with exact ids", () => {
     const doc = targetDoc();
     const command = insertBranch({ index: 1 });
     expect(isHistoryNeutralCommand(command)).toBe(false);

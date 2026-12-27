@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * Demo infinite-canvas integration: world-space layer frames, live canvas
  * bounds, real Alt+middle panning/clamping in four directions, camera
- * fit/reveal/focus-layer reveal, inputExclusive/document guards and pan
+ * fit/reveal/focusLayer reveal, inputExclusive/document guards and pan
  * lifecycle cleanup.
  */
 
@@ -152,12 +152,12 @@ test("canvas stage: bounds = live layer frames; Alt+middle pans/clamps 4 ways, f
 
   // Move the hidden overlay far right/down: hidden frames stay out of bounds.
   await applyCommands(page, [
-    { type: "set-layer-world", layerId: "overlay", world: { x: 1800, y: 800 } },
+    { type: "setLayerWorld", layerId: "overlay", world: { x: 1800, y: 800 } },
   ]);
   expect(await getCanvasBounds(page)).toEqual(initial.bounds);
 
   // Show it: bounds become the union of both live frames (including its world origin).
-  await applyCommands(page, [{ type: "set-layer-visible", layerId: "overlay", visible: true }]);
+  await applyCommands(page, [{ type: "setLayerVisible", layerId: "overlay", visible: true }]);
   const vw = initial.viewport.width;
   const vh = initial.viewport.height;
   const bothBounds = { left: 0, top: 0, right: 1800 + vw, bottom: 800 + vh };
@@ -179,9 +179,9 @@ test("canvas stage: bounds = live layer frames; Alt+middle pans/clamps 4 ways, f
   expect(await getCanvasBounds(page)).toEqual(unionAfterShow);
 
   // Detached layers are excluded from canvas bounds too.
-  await applyCommands(page, [{ type: "set-layer-detached", layerId: "overlay", detached: true }]);
+  await applyCommands(page, [{ type: "setLayerDetached", layerId: "overlay", detached: true }]);
   expect(await getCanvasBounds(page)).toEqual(initial.bounds);
-  await applyCommands(page, [{ type: "set-layer-detached", layerId: "overlay", detached: false }]);
+  await applyCommands(page, [{ type: "setLayerDetached", layerId: "overlay", detached: false }]);
   expect(await getCanvasBounds(page)).toEqual(bothBounds);
 
   // Real Alt+middle pan: content follows the cursor, camera + canvas transform move.
@@ -281,7 +281,7 @@ test("canvas stage: bounds = live layer frames; Alt+middle pans/clamps 4 ways, f
   expect(await getCamera(page)).toEqual({ x: 900, y: 400 });
 
   // focusLayer reveals the newly focused layer (workbench pulled back from off-screen).
-  await applyCommands(page, [{ type: "focus-layer", layerId: "overlay" }]);
+  await applyCommands(page, [{ type: "focusLayer", layerId: "overlay" }]);
   await page.evaluate(() => window.__niriDemo.handle.controls.setCamera({ x: 1800, y: 800 }));
   expect(await page.evaluate(() => window.__niriDemo.runAction("layers"))).toBe(true);
   await expect(page.locator("#layers")).toBeVisible();
@@ -356,7 +356,7 @@ test("canvas pan guards: inputExclusive/document block pan, Escape/pointerup cle
   );
 });
 
-test("layers panel follow pinning and linked move-elements via Alt+middle with single undo", async ({
+test("layers panel follow pinning and linked moveElements via Alt+middle with single undo", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -367,10 +367,10 @@ test("layers panel follow pinning and linked move-elements via Alt+middle with s
   await page.keyboard.press("Alt+Shift+L");
   await expect(page.locator("#layers")).toBeVisible();
   await applyCommands(page, [
-    { type: "set-layer-visible", layerId: "overlay", visible: true },
-    { type: "set-layer-window", layerId: "overlay", window: { width: 340, height: 220 } },
-    { type: "set-layer-world", layerId: "overlay", world: { x: 80, y: 60 } },
-    { type: "focus-layer", layerId: "workbench" },
+    { type: "setLayerVisible", layerId: "overlay", visible: true },
+    { type: "setLayerWindow", layerId: "overlay", window: { width: 340, height: 220 } },
+    { type: "setLayerWorld", layerId: "overlay", world: { x: 80, y: 60 } },
+    { type: "focusLayer", layerId: "workbench" },
   ]);
 
   const overlayRow = page.locator('#layer-list .layer-row[data-layer-id="overlay"]');
@@ -380,7 +380,7 @@ test("layers panel follow pinning and linked move-elements via Alt+middle with s
 
   // 1. Toggle follow off on overlay -> pins it to viewport during Alt+middle camera pan.
   await expect(workbenchLayer).toHaveAttribute("data-layer-follow", "true");
-  await overlayRow.locator('[data-layer-action="toggle-follow"]').click();
+  await overlayRow.locator('[data-layer-action="toggleFollow"]').click();
   await expect(overlayRow).toHaveAttribute("data-layer-follow", "false");
   await expect(overlayRow).toHaveClass(/is-pinned/);
   await expect(overlayLayer).toHaveAttribute("data-layer-follow", "false");
@@ -446,14 +446,14 @@ test("layers panel follow pinning and linked move-elements via Alt+middle with s
     ),
   ).toBeUndefined();
 
-  // 2. Pin overlay again and link both workbench + overlay as draggable -> Alt+middle runs move-elements.
-  await overlayRow.locator('[data-layer-action="toggle-follow"]').click();
+  // 2. Pin overlay again and link both workbench + overlay as draggable -> Alt+middle runs moveElements.
+  await overlayRow.locator('[data-layer-action="toggleFollow"]').click();
   await expect(overlayLayer).toHaveAttribute("data-layer-follow", "false");
-  await workbenchRow.locator('[data-layer-action="toggle-draggable"]').click();
-  await overlayRow.locator('[data-layer-action="toggle-draggable"]').click();
+  await workbenchRow.locator('[data-layer-action="toggleDraggable"]').click();
+  await overlayRow.locator('[data-layer-action="toggleDraggable"]').click();
   await expect(workbenchRow).toHaveAttribute("data-draggable", "true");
   await expect(overlayRow).toHaveAttribute("data-draggable", "true");
-  await expect(page.locator('#layers [data-panel-action="clear-draggable"]')).toBeVisible();
+  await expect(page.locator('#layers [data-panel-action="clearDraggable"]')).toBeVisible();
 
   const beforeMove = await page.evaluate(() => {
     const demo = window.__niriDemo;
@@ -523,11 +523,11 @@ test("layers panel follow pinning and linked move-elements via Alt+middle with s
       overlayWorld: beforeMove.overlayWorld,
     });
 
-  // Clicking clear-draggable clears linked layers and restores Alt+middle pan-canvas.
-  await page.locator('#layers [data-panel-action="clear-draggable"]').click();
+  // Clicking clearDraggable clears linked layers and restores Alt+middle panCanvas.
+  await page.locator('#layers [data-panel-action="clearDraggable"]').click();
   await expect(workbenchRow).toHaveAttribute("data-draggable", "false");
   await expect(overlayRow).toHaveAttribute("data-draggable", "false");
-  await expect(page.locator('#layers [data-panel-action="clear-draggable"]')).toBeHidden();
+  await expect(page.locator('#layers [data-panel-action="clearDraggable"]')).toBeHidden();
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.getMoveLinkedLayers())).toEqual(
     [],
   );

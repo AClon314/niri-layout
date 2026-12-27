@@ -43,7 +43,7 @@ export function windowLayerPlacement(
   };
 }
 
-/** Map a branch-detach plan's `<insert-layer>` command to a window layer. */
+/** Map a branch-detach plan's `<insertLayer>` command to a window layer. */
 export function withWindowLayerPlacement(
   commands: readonly LayoutCommand[],
   bounds: WindowLayerBounds,
@@ -51,7 +51,7 @@ export function withWindowLayerPlacement(
 ): LayoutCommand[] {
   const placement = windowLayerPlacement(bounds, camera);
   return commands.map((command): LayoutCommand => {
-    if (command.type !== "insert-layer") return command;
+    if (command.type !== "insertLayer") return command;
     return {
       ...command,
       layer: {

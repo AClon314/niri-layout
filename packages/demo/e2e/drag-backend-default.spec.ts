@@ -30,12 +30,12 @@ async function openPage(context: BrowserContext): Promise<Page> {
 }
 
 async function buttonTitle(page: Page): Promise<string> {
-  return (await page.locator('#actions button[data-action="drag-backend"]').getAttribute("title")) ?? "";
+  return (await page.locator('#actions button[data-action="dragBackend"]').getAttribute("title")) ?? "";
 }
 
 async function buttonAria(page: Page): Promise<string> {
   return (
-    (await page.locator('#actions button[data-action="drag-backend"]').getAttribute("aria-label")) ?? ""
+    (await page.locator('#actions button[data-action="dragBackend"]').getAttribute("aria-label")) ?? ""
   );
 }
 
@@ -69,7 +69,7 @@ test("desktop Chrome defaults to auto → native and marks draggable sources", a
   const context = await newContext(browser, DESKTOP_CHROME_USER_AGENT);
   try {
     const page = await openPage(context);
-    const button = page.locator('#actions button[data-action="drag-backend"]');
+    const button = page.locator('#actions button[data-action="dragBackend"]');
 
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
     await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -103,7 +103,7 @@ test("Android Chrome defaults to auto → pointer and shows Chromium issue + bug
   const context = await newContext(browser, ANDROID_CHROME_USER_AGENT);
   try {
     const page = await openPage(context);
-    const button = page.locator('#actions button[data-action="drag-backend"]');
+    const button = page.locator('#actions button[data-action="dragBackend"]');
 
     await expect(button).toHaveText("Drag: Auto (Pointer)");
     await expect(button).toHaveAttribute("aria-pressed", "false");
@@ -150,7 +150,7 @@ test("Android Firefox defaults to auto → native without the Chromium-mobile no
   const context = await newContext(browser, ANDROID_FIREFOX_USER_AGENT);
   try {
     const page = await openPage(context);
-    const button = page.locator('#actions button[data-action="drag-backend"]');
+    const button = page.locator('#actions button[data-action="dragBackend"]');
 
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
     await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -179,7 +179,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
   const context = await newContext(browser, DESKTOP_CHROME_USER_AGENT);
   try {
     const page = await openPage(context);
-    const button = page.locator('#actions button[data-action="drag-backend"]');
+    const button = page.locator('#actions button[data-action="dragBackend"]');
 
     // auto (environment default native)
     await expect(button).toHaveText("Drag: Auto (Native DnD)");
@@ -195,7 +195,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await expect(button).toHaveAttribute("aria-label", /Drag engine: Pointer/);
     await expect(button).toHaveAttribute("data-drag-backend", "pointer");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-    await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
+    await expect(page.locator("#status-command")).toContainText("dragBackend · pointer");
     await expect(page.locator("#chip")).toContainText("Drag engine: Pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackend())).toBe("pointer");
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("pointer");
@@ -248,7 +248,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await expect(button).toHaveAttribute("aria-label", /Drag engine: Native DnD/);
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    await expect(page.locator("#status-command")).toContainText("drag-backend · native");
+    await expect(page.locator("#status-command")).toContainText("dragBackend · native");
     expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
     expect(await page.evaluate(() => JSON.parse(window.__niriDemo.layoutJson()).nodes.root.dragBackend)).toBe(
       "native",
@@ -263,7 +263,7 @@ test("toolbar cycles auto → pointer → native → auto, writes doc/JSON, is u
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(button).toHaveAttribute("data-drag-backend", "native");
     await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-    await expect(page.locator("#status-command")).toContainText("drag-backend · auto");
+    await expect(page.locator("#status-command")).toContainText("dragBackend · auto");
     expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBeUndefined();
     expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("auto");
     expect(await page.evaluate(() => window.__niriDemo.layoutJson())).not.toContain("dragBackend");
@@ -290,7 +290,7 @@ test("Android Chrome explicit native overrides pointer default, persists across 
   const context = await newContext(browser, ANDROID_CHROME_USER_AGENT);
   try {
     const page = await openPage(context);
-    const button = page.locator('#actions button[data-action="drag-backend"]');
+    const button = page.locator('#actions button[data-action="dragBackend"]');
 
     // auto → pointer (explicit pointer also resolves pointer)
     await button.click();
@@ -364,8 +364,8 @@ test("tabs keep independent dragBackend doc fields and never use localStorage st
   try {
     const page = await openPage(context);
     const second = await openPage(context);
-    const mainButton = page.locator('#actions button[data-action="drag-backend"]');
-    const secondButton = second.locator('#actions button[data-action="drag-backend"]');
+    const mainButton = page.locator('#actions button[data-action="dragBackend"]');
+    const secondButton = second.locator('#actions button[data-action="dragBackend"]');
 
     // Both start from their own auto (desktop native) doc.
     await expect(mainButton).toHaveText("Drag: Auto (Native DnD)");

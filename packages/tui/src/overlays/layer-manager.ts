@@ -278,7 +278,7 @@ export interface TuiLayerScopeButton {
 
 /**
  * Buttons for one pipe-scoped layers row. Shared by the TUI settings layers
- * tab (and available to other hosts) so both scopes offer add-item and
+ * tab (and available to other hosts) so both scopes offer addItem and
  * attach-overlay controls.
  */
 export function buildScopedLayerButtons(
@@ -310,42 +310,42 @@ export function buildScopedLayerButtons(
       buttons.push(
         {
           label: visible ? "●" : "○",
-          action: "settings-layer-eye",
+          action: "settingsLayerEye",
           meta: rowMeta,
         },
         {
           label: locked ? "🔒" : "·",
-          action: "settings-layer-lock",
+          action: "settingsLayerLock",
           meta: rowMeta,
         },
         {
           label: follow ? "⚓" : "↕",
-          action: "settings-layer-follow",
+          action: "settingsLayerFollow",
           meta: rowMeta,
         },
         {
           label: "←",
-          action: "settings-layer-opacity-dec",
+          action: "settingsLayerOpacityDec",
           meta: rowMeta,
         },
         {
           label: "→",
-          action: "settings-layer-opacity-inc",
+          action: "settingsLayerOpacityInc",
           meta: rowMeta,
         },
         {
           label: "↑",
-          action: "settings-layer-reorder-up",
+          action: "settingsLayerReorderUp",
           meta: rowMeta,
         },
         {
           label: "↓",
-          action: "settings-layer-reorder-down",
+          action: "settingsLayerReorderDown",
           meta: rowMeta,
         },
         {
           label: "×",
-          action: "settings-layer-remove",
+          action: "settingsLayerRemove",
           meta: rowMeta,
           disabled: !row.closeable,
         },
@@ -357,12 +357,12 @@ export function buildScopedLayerButtons(
     buttons.push(
       {
         label: "+",
-        action: "settings-layer-add-item",
+        action: "settingsLayerAddItem",
         meta: { ...rowMeta, stackId: row.id },
       },
       {
         label: "×",
-        action: "settings-layer-remove-stack",
+        action: "settingsLayerRemoveStack",
         meta: { ...rowMeta, stackId: row.id },
       },
     );
@@ -373,19 +373,19 @@ export function buildScopedLayerButtons(
     if (pane?.kind === "pane" && !pane.stackId) {
       buttons.push({
         label: "⊞",
-        action: "settings-layer-attach-overlay",
+        action: "settingsLayerAttachOverlay",
         meta: { ...rowMeta, paneId: row.id, nodeId: row.id },
       });
     }
     buttons.push({
       label: "Open",
-      action: "settings-node-focus",
+      action: "settingsNodeFocus",
       meta: { nodeId: row.id, paneId: row.id },
     });
     if (row.closeable) {
       buttons.push({
         label: "×",
-        action: "settings-layer-remove",
+        action: "settingsLayerRemove",
         meta: { ...rowMeta, treeKind: "pane" },
         disabled: !row.closeable,
       });
@@ -396,25 +396,25 @@ export function buildScopedLayerButtons(
     if (!isRootPipe(doc, row.id)) {
       buttons.push({
         label: "⚙",
-        action: "settings-node-open-pipe",
+        action: "settingsNodeOpenPipe",
         meta: { pipeId: row.id },
       });
       buttons.push({
         label: "Open",
-        action: "settings-node-focus",
+        action: "settingsNodeFocus",
         meta: { nodeId: row.id, pipeId: row.id },
       });
       if (!row.ungroupable) {
         buttons.push({
           label: "×",
-          action: "settings-layer-remove",
+          action: "settingsLayerRemove",
           meta: { ...rowMeta, treeKind: "pipe", nodeId: row.id },
           disabled: true,
         });
       } else {
         buttons.push({
           label: "×",
-          action: "settings-layer-remove",
+          action: "settingsLayerRemove",
           meta: { ...rowMeta, treeKind: "pipe", nodeId: row.id },
         });
       }

@@ -472,14 +472,14 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const doc = requireDoc();
         const info = findPane(doc, target);
         if (!info) return null;
-        dispatch([{ type: "focus-pane", paneId: info.id }]);
+        dispatch([{ type: "focusPane", paneId: info.id }]);
         return { ...(refreshPane(info.id, info) ?? info), active: true };
       },
       close(target) {
         const doc = requireDoc();
         const info = filterPanes(doc, target)[0];
         if (!info) return null;
-        dispatch([{ type: "remove-pane", paneId: info.id }]);
+        dispatch([{ type: "removePane", paneId: info.id }]);
         return info;
       },
       add(kind, options = {}) {
@@ -519,7 +519,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         if (!info) return null;
         const paneId = firstPaneInSubtree(doc, info.id);
         if (!paneId) return null;
-        dispatch([{ type: "focus-pane", paneId }]);
+        dispatch([{ type: "focusPane", paneId }]);
         return { ...(refreshPipe(info.id, info) ?? info), active: true };
       },
       close(target) {
@@ -527,7 +527,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const info = filterPipes(doc, target)[0];
         if (!info) return null;
         if (info.root) fail("root_pipe", "shell.errors.rootPipe", { action: "close" }, { action: "close", pipeId: info.id });
-        dispatch([{ type: "remove-pipe", pipeId: info.id }]);
+        dispatch([{ type: "removePipe", pipeId: info.id }]);
         return info;
       },
       ungroup(target) {
@@ -535,7 +535,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const info = filterPipes(doc, target)[0];
         if (!info) return null;
         if (info.root) fail("root_pipe", "shell.errors.rootPipe", { action: "ungroup" }, { action: "ungroup", pipeId: info.id });
-        dispatch([{ type: "dissolve-pipe", pipeId: info.id }]);
+        dispatch([{ type: "dissolvePipe", pipeId: info.id }]);
         return info;
       },
       add(kind, options = {}) {
@@ -590,10 +590,10 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         }
         const commands: LayoutCommand[] = [];
         if (traitPatches.length > 0) {
-          commands.push({ type: "set-pipe-traits", pipeId: info.id, patches: traitPatches });
+          commands.push({ type: "setPipeTraits", pipeId: info.id, patches: traitPatches });
         }
         if (patch.size !== undefined) {
-          commands.push({ type: "set-node-size", nodeId: info.id, size: patch.size });
+          commands.push({ type: "setNodeSize", nodeId: info.id, size: patch.size });
         }
         if (commands.length > 0) dispatch(commands);
         return refreshPipe(info.id, info);
@@ -613,8 +613,8 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         for (const childId of info.children) {
           const child = doc.nodes[childId];
           if (!child) continue;
-          if (child.kind === "pane") commands.push({ type: "remove-pane", paneId: child.id });
-          else commands.push({ type: "remove-pipe", pipeId: child.id });
+          if (child.kind === "pane") commands.push({ type: "removePane", paneId: child.id });
+          else commands.push({ type: "removePipe", pipeId: child.id });
         }
         if (commands.length > 0) dispatch(commands);
         return refreshPipe(info.id, info);
@@ -638,7 +638,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         const info = findLayer(doc, target);
         if (!info) return null;
         if (!info.interactive) return info;
-        dispatch([{ type: "focus-layer", layerId: info.id }]);
+        dispatch([{ type: "focusLayer", layerId: info.id }]);
         return refreshLayer(info.id, { ...info, active: true });
       },
       set(target, patch) {
@@ -647,10 +647,10 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
         if (!info) return null;
         const commands: LayoutCommand[] = [];
         if (patch.visible !== undefined && patch.visible !== info.visible) {
-          commands.push({ type: "set-layer-visible", layerId: info.id, visible: patch.visible });
+          commands.push({ type: "setLayerVisible", layerId: info.id, visible: patch.visible });
         }
         if (patch.index !== undefined) {
-          commands.push({ type: "move-layer", layerId: info.id, index: patch.index });
+          commands.push({ type: "moveLayer", layerId: info.id, index: patch.index });
         }
         const nextName =
           patch.name === undefined
@@ -659,7 +659,7 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
               ? undefined
               : patch.name.trim() || undefined;
         if (patch.name !== undefined && nextName !== info.name) {
-          commands.push({ type: "set-layer-name", layerId: info.id, name: patch.name });
+          commands.push({ type: "setLayerName", layerId: info.id, name: patch.name });
         }
         const nextOpacity =
           patch.opacity === undefined
@@ -668,21 +668,21 @@ export function createNiriShellApi(host?: ShellHost, i18n?: ShellI18n): NiriShel
               ? 1
               : patch.opacity;
         if (patch.opacity !== undefined && nextOpacity !== info.opacity) {
-          commands.push({ type: "set-layer-opacity", layerId: info.id, opacity: patch.opacity });
+          commands.push({ type: "setLayerOpacity", layerId: info.id, opacity: patch.opacity });
         }
         if (
           patch.pointerEvents !== undefined &&
           patch.pointerEvents !== info.pointerEvents
         ) {
           commands.push({
-            type: "set-layer-pointer-events",
+            type: "setLayerPointerEvents",
             layerId: info.id,
             pointerEvents: patch.pointerEvents,
           });
         }
         if (patch.follow !== undefined && patch.follow !== info.follow) {
           commands.push({
-            type: "set-layer-follow",
+            type: "setLayerFollow",
             layerId: info.id,
             follow: patch.follow,
           });

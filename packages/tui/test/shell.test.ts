@@ -116,7 +116,7 @@ describe("@niri-layout/tui/shell — launcher", () => {
     expect(text).toContain("Launcher");
     expect(text).toContain("theme");
     expect(text).toContain("[Launcher]");
-    const itemHit = hitMap.all().find((hit) => hit.action === "launcher-item");
+    const itemHit = hitMap.all().find((hit) => hit.action === "launcherItem");
     expect(itemHit).toBeDefined();
     const clicked = controller.handleEvent({
       type: "pointer",

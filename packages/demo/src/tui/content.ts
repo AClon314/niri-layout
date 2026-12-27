@@ -331,7 +331,7 @@ const DIAG_ROWS: readonly { sev: "ERR" | "WARN" | "INFO"; text: string; loc: str
   { sev: "INFO", text: "Prefer size: fit for content-sized panes", loc: "layoutDoc.ts:77" },
   { sev: "WARN", text: "Group 'Docs' has a single pane", loc: "seed.ts:31" },
   { sev: "ERR", text: "Property 'columns' does not exist on type 'LayoutDoc'", loc: "view.ts:9" },
-  { sev: "INFO", text: "focus-pane is excluded from the undo stack", loc: "history.ts:64" },
+  { sev: "INFO", text: "focusPane is excluded from the undo stack", loc: "history.ts:64" },
 ];
 
 function diagLines(
@@ -365,14 +365,14 @@ function diagLines(
 const LOG_ROWS: readonly { time: string; level: string; text: string; tone: "info" | "ok" | "warn" | "err" | "dbg" }[] = [
   { time: "09:12:04.218", level: "dbg", text: "frame batch flush · 3 invalidations coalesced", tone: "dbg" },
   { time: "09:12:04.402", level: "info", text: "pointer down · header=pane graph", tone: "info" },
-  { time: "09:12:04.611", level: "ok", text: "drag committed · move-pane → pipe-source #1", tone: "ok" },
+  { time: "09:12:04.611", level: "ok", text: "drag committed · movePane → pipe-source #1", tone: "ok" },
   { time: "09:12:04.877", level: "info", text: "resize preview · pipe-graph 360 → 404", tone: "info" },
   { time: "09:12:05.103", level: "warn", text: "edge scroll clamped at maxScrollLeft", tone: "warn" },
   { time: "09:12:05.486", level: "dbg", text: "ResizeObserver batch · 2 entries", tone: "dbg" },
   { time: "09:12:05.921", level: "ok", text: "doc persisted · 1.9 kB", tone: "ok" },
-  { time: "09:12:06.140", level: "info", text: "focus-pane · source (keyboard)", tone: "info" },
+  { time: "09:12:06.140", level: "info", text: "focusPane · source (keyboard)", tone: "info" },
   { time: "09:12:06.502", level: "err", text: "pointercancel · gesture rolled back", tone: "err" },
-  { time: "09:12:06.780", level: "ok", text: "undo · set-pipe-flow pipe-graph tabs", tone: "ok" },
+  { time: "09:12:06.780", level: "ok", text: "undo · setPipeFlow pipe-graph tabs", tone: "ok" },
 ];
 
 function logLines(

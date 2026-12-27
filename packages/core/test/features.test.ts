@@ -130,7 +130,8 @@ describe("multi-layer geometry", () => {
     const top = geometry.layerById.get("top")!;
     expect(top.overflowX).toBe(false);
     expect(top.overflowY).toBe(false);
-    expect(top.contentHeight).toBe(580);
+    // Vertical root still shows its strip (20px headerSize), reducing content.
+    expect(top.contentHeight).toBe(560);
     const bottom = geometry.layerById.get("bottom")!;
     expect(bottom.contentWidth).toBe(780);
   });

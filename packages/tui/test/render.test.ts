@@ -455,12 +455,12 @@ describe("layout rendering — stacks and overlays", () => {
     });
     const withOverlay = applyCommands(initial, [
       {
-        type: "insert-stack",
+        type: "insertStack",
         parentId: "host",
         stack: createStack("overlay", []),
       },
       {
-        type: "insert-stack-item",
+        type: "insertStackItem",
         stackId: "overlay",
         item: { id: "ov-item", nodeId: "ov-node", name: "Overlay" },
         nodes: { "ov-node": createPane({ id: "ov-node", title: "OverlayPane" }) },
@@ -939,7 +939,7 @@ describe("renderLayoutIntoRect sub-layout helper", () => {
           hit.rect.y + hit.rect.height <= rect.y + rect.height,
       ),
     ).toBe(true);
-    const tabHits = hits.filter((hit) => hit.action === "settings-tab");
+    const tabHits = hits.filter((hit) => hit.action === "settingsTab");
     expect(tabHits.map((hit) => hit.meta?.tab)).toEqual(["tabs", "fields"]);
     expect(tabHits.every((hit) => hit.meta?.scope === "settings" && hit.meta?.subDoc === true)).toBe(true);
     expect(hits.some((hit) => hit.kind === "pane-body" && hit.paneId === "_settings:tabs")).toBe(true);

@@ -42,8 +42,8 @@ function installWindow(storage: MemoryStorage): void {
 }
 
 const DEFINITIONS: readonly ShortcutDefinition[] = [
-  { id: "add-pane", title: "Add pane", category: "Panes", defaultKeys: ["Alt+T"] },
-  { id: "close-pane", title: "Close pane", category: "Panes", defaultKeys: ["Alt+Q"] },
+  { id: "addPane", title: "Add pane", category: "Panes", defaultKeys: ["Alt+T"] },
+  { id: "closePane", title: "Close pane", category: "Panes", defaultKeys: ["Alt+Q"] },
   { id: "copy", title: "Copy", category: "Json", defaultKeys: [] },
   { id: "help", title: "Help", category: "Help", defaultKeys: ["F1"] },
 ];
@@ -70,27 +70,27 @@ describe("demo shortcut manager import/export", () => {
   test("exportKeys returns the full effective map in definition order with copies", () => {
     const manager = createShortcutManager(DEFINITIONS);
     expect(manager.exportKeys()).toEqual({
-      "add-pane": ["Alt+T"],
-      "close-pane": ["Alt+Q"],
+      "addPane": ["Alt+T"],
+      "closePane": ["Alt+Q"],
       copy: [],
       help: ["F1"],
     });
-    expect(Object.keys(manager.exportKeys())).toEqual(["add-pane", "close-pane", "copy", "help"]);
+    expect(Object.keys(manager.exportKeys())).toEqual(["addPane", "closePane", "copy", "help"]);
 
     const exported = manager.exportKeys();
-    exported["add-pane"]!.push("Mod+K");
-    expect(manager.exportKeys()["add-pane"]).toEqual(["Alt+T"]);
+    exported["addPane"]!.push("Mod+K");
+    expect(manager.exportKeys()["addPane"]).toEqual(["Alt+T"]);
 
-    manager.setKeys("add-pane", ["Mod+Alt+N"]);
+    manager.setKeys("addPane", ["Mod+Alt+N"]);
     manager.setKeys("help", []);
     expect(manager.exportKeys()).toEqual({
-      "add-pane": ["Mod+Alt+N"],
-      "close-pane": ["Alt+Q"],
+      "addPane": ["Mod+Alt+N"],
+      "closePane": ["Alt+Q"],
       copy: [],
       help: [],
     });
     expect(manager.exportOverrides()).toEqual({
-      "add-pane": ["Mod+Alt+N"],
+      "addPane": ["Mod+Alt+N"],
       help: [],
     });
   });
@@ -104,8 +104,8 @@ describe("demo shortcut manager import/export", () => {
     storage.writes.length = 0;
 
     manager.replaceAll({
-      "add-pane": ["ctrl+shift+x", 7, null],
-      "close-pane": [],
+      "addPane": ["ctrl+shift+x", 7, null],
+      "closePane": [],
       help: "not-an-array",
       unknown: ["Mod+Z"],
     });
@@ -113,29 +113,29 @@ describe("demo shortcut manager import/export", () => {
     expect(emits).toBe(1);
     expect(storage.writes).toEqual([`set:${STORAGE_KEY}`]);
     expect(manager.exportKeys()).toEqual({
-      "add-pane": ["Mod+Shift+X"],
-      "close-pane": [],
+      "addPane": ["Mod+Shift+X"],
+      "closePane": [],
       copy: [],
       help: ["F1"],
     });
     expect(JSON.parse(storage.values.get(STORAGE_KEY)!)).toEqual({
-      "add-pane": ["Mod+Shift+X"],
-      "close-pane": [],
+      "addPane": ["Mod+Shift+X"],
+      "closePane": [],
     });
 
     // Missing known ids reset to defaults; the import still saves/emits once.
     storage.writes.length = 0;
-    manager.replaceAll({ "add-pane": ["alt+k"] });
+    manager.replaceAll({ "addPane": ["alt+k"] });
     expect(emits).toBe(2);
     expect(storage.writes).toEqual([`set:${STORAGE_KEY}`]);
     expect(manager.exportKeys()).toEqual({
-      "add-pane": ["Alt+K"],
-      "close-pane": ["Alt+Q"],
+      "addPane": ["Alt+K"],
+      "closePane": ["Alt+Q"],
       copy: [],
       help: ["F1"],
     });
     expect(JSON.parse(storage.values.get(STORAGE_KEY)!)).toEqual({
-      "add-pane": ["Alt+K"],
+      "addPane": ["Alt+K"],
     });
 
     // Resetting every action back to default removes the overrides key.
@@ -151,16 +151,16 @@ describe("demo shortcut manager import/export", () => {
     installWindow(storage);
     const first = createShortcutManager(DEFINITIONS);
     first.replaceAll({
-      "add-pane": ["mod+alt+n"],
-      "close-pane": [],
+      "addPane": ["mod+alt+n"],
+      "closePane": [],
       help: ["alt+h"],
       copy: [],
     });
 
     const second = createShortcutManager(DEFINITIONS);
     expect(second.exportKeys()).toEqual({
-      "add-pane": ["Mod+Alt+N"],
-      "close-pane": [],
+      "addPane": ["Mod+Alt+N"],
+      "closePane": [],
       copy: [],
       help: ["Alt+H"],
     });
@@ -168,12 +168,12 @@ describe("demo shortcut manager import/export", () => {
     // Unknown stored ids and non-array values are ignored on load.
     storage.values.set(
       STORAGE_KEY,
-      JSON.stringify({ "add-pane": "Alt+T", help: ["shift+F1"], ghost: ["Alt+G"] }),
+      JSON.stringify({ "addPane": "Alt+T", help: ["shift+F1"], ghost: ["Alt+G"] }),
     );
     const third = createShortcutManager(DEFINITIONS);
     expect(third.exportKeys()).toEqual({
-      "add-pane": ["Alt+T"],
-      "close-pane": ["Alt+Q"],
+      "addPane": ["Alt+T"],
+      "closePane": ["Alt+Q"],
       copy: [],
       help: ["Shift+F1"],
     });
@@ -187,14 +187,14 @@ describe("demo shortcut manager import/export", () => {
     manager.onChange(() => changes.push(changes.length + 1));
     storage.writes.length = 0;
 
-    manager.setKeys("add-pane", ["Alt+Q"]);
-    expect(manager.exportKeys()["add-pane"]).toEqual(["Alt+Q"]);
-    expect(manager.conflicts()).toEqual([{ combo: "Alt+Q", actionIds: ["add-pane", "close-pane"] }]);
+    manager.setKeys("addPane", ["Alt+Q"]);
+    expect(manager.exportKeys()["addPane"]).toEqual(["Alt+Q"]);
+    expect(manager.conflicts()).toEqual([{ combo: "Alt+Q", actionIds: ["addPane", "closePane"] }]);
     expect(storage.writes).toEqual([`set:${STORAGE_KEY}`]);
     expect(changes).toEqual([1]);
 
-    manager.reset("add-pane");
-    expect(manager.exportKeys()["add-pane"]).toEqual(["Alt+T"]);
+    manager.reset("addPane");
+    expect(manager.exportKeys()["addPane"]).toEqual(["Alt+T"]);
     expect(manager.conflicts()).toEqual([]);
     expect(changes).toEqual([1, 2]);
 
@@ -206,11 +206,11 @@ describe("demo shortcut manager import/export", () => {
       altKey: true,
       shiftKey: false,
     } as KeyboardEvent;
-    expect(manager.match(event)).toBe("close-pane");
+    expect(manager.match(event)).toBe("closePane");
   });
 
   test("parseShortcutSettings accepts only plain objects", () => {
-    const value = { "add-pane": ["Alt+T"] };
+    const value = { "addPane": ["Alt+T"] };
     expect(parseShortcutSettings(value)).toBe(value);
     expect(parseShortcutSettings(Object.create(null))).toEqual({});
     expect(parseShortcutSettings(null)).toBeNull();

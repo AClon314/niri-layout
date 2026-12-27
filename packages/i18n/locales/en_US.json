@@ -590,22 +590,22 @@
         "help": "Help"
       },
       "actions": {
-        "add-pane": {
+        "addPane": {
           "label": "Pane +",
           "hint": "Add a pane next to the active one",
           "category": "Layout"
         },
-        "add-pipe": {
+        "addPipe": {
           "label": "Group +",
           "hint": "Create a new group with a pane",
           "category": "Layout"
         },
-        "close-pane": {
+        "closePane": {
           "label": "Pane −",
           "hint": "Close the active pane",
           "category": "Layout"
         },
-        "close-pipe": {
+        "closePipe": {
           "label": "Group −",
           "hint": "Close the active group",
           "category": "Layout"
@@ -620,12 +620,12 @@
           "hint": "Redo (Alt+Shift+Z)",
           "category": "History"
         },
-        "history-pane": {
+        "historyPane": {
           "label": "History",
           "hint": "Open operation history",
           "category": "Panes"
         },
-        "shell-pane": {
+        "shellPane": {
           "label": "New shell",
           "hint": "Open a new JS shell pane",
           "category": "Panes"
@@ -635,7 +635,7 @@
           "hint": "Reset to the default layout",
           "category": "Layout"
         },
-        "pipe-flow": {
+        "pipeFlow": {
           "label": "Flow: scroll",
           "hint": "Switch between scrolling panes and single-tab view",
           "category": "Layout",
@@ -644,7 +644,7 @@
             "tabs": "Flow: tabs"
           }
         },
-        "group-meta": {
+        "groupMeta": {
           "label": "Group: —",
           "hint": "Pick a new label and color for this group",
           "category": "Layout"
@@ -706,12 +706,12 @@
           "hint": "Switch density: Auto → Compact → Standard → Touch",
           "category": "View"
         },
-        "drag-preview": {
+        "dragPreview": {
           "label": "Preview: Title only",
           "hint": "Switch drag preview: title chip ↔ full pane",
           "category": "View"
         },
-        "drag-backend": {
+        "dragBackend": {
           "label": "Drag: Auto",
           "hint": "Switch drag engine: Auto → Pointer → Native DnD",
           "category": "View"
@@ -726,32 +726,32 @@
           "hint": "Show shortcuts and gesture guide (F1)",
           "category": "Help"
         },
-        "strip-cycle": {
+        "stripCycle": {
           "label": "Tabs bar",
           "hint": "Move the tabs bar: bottom → top → left → right",
           "category": "Layout"
         },
-        "layer-prev": {
+        "layerPrev": {
           "label": "Layer down",
           "hint": "Switch to the layer below",
           "category": "View"
         },
-        "layer-next": {
+        "layerNext": {
           "label": "Layer up",
           "hint": "Switch to the layer above",
           "category": "View"
         },
-        "shell-editor": {
+        "shellEditor": {
           "label": "Editor: CodeMirror",
           "hint": "Switch editor for new shells: CodeMirror ↔ plain text",
           "category": "View"
         },
-        "input-exclusive": {
+        "inputExclusive": {
           "label": "Exclusive input",
           "hint": "Pause layout shortcuts and send all input directly to the active pane",
           "category": "Panes"
         },
-        "print-preview": {
+        "printPreview": {
           "label": "Print preview",
           "hint": "Switch to a read-only layout ready for printing",
           "exitLabel": "Exit preview",
@@ -759,7 +759,7 @@
           "ariaLabel": "Toggle print preview",
           "category": "View"
         },
-        "toggle-floating": {
+        "toggleFloating": {
           "label": "Float / dock",
           "hint": "Float the active pane as a window, or dock it back into the layout (Alt+V)",
           "category": "Layout"
@@ -997,15 +997,15 @@
         "codeMirror": "CodeMirror"
       },
       "editor": {
-        "cm-run": {
+        "cmRun": {
           "title": "Run code",
           "hint": "Run code in the active JS shell"
         },
-        "cm-delete-line": {
+        "cmDeleteLine": {
           "title": "Delete line",
           "hint": "Delete the current line in the editor"
         },
-        "cm-complete": {
+        "cmComplete": {
           "title": "Autocomplete",
           "hint": "Show completions at the cursor"
         }

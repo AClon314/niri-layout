@@ -60,7 +60,7 @@ describe("window layer placement helpers", () => {
     );
   });
 
-  test("maps only insert-layer commands into window layers and deep-copies values", () => {
+  test("maps only insertLayer commands into window layers and deep-copies values", () => {
     const plan = planBranchDetach(sampleDoc(), "p", {
       layerId: "win",
       rootId: "win-root",
@@ -69,15 +69,15 @@ describe("window layer placement helpers", () => {
     const bounds = { x: 10, y: 20, width: 320, height: 240 };
     const camera = { x: 30, y: 40 };
     const commands = withWindowLayerPlacement(plan.commands, bounds, camera);
-    const insert = commands.find((command) => command.type === "insert-layer");
-    expect(insert?.type).toBe("insert-layer");
-    if (insert?.type === "insert-layer") {
+    const insert = commands.find((command) => command.type === "insertLayer");
+    expect(insert?.type).toBe("insertLayer");
+    if (insert?.type === "insertLayer") {
       expect(insert.layer.window).toEqual({ width: 320, height: 240 });
       expect(insert.layer.world).toEqual({ x: 40, y: 60 });
       expect(insert.layer.detached).toBeUndefined();
     }
-    expect(commands.filter((command) => command.type !== "insert-layer")).toEqual(
-      plan.commands.filter((command) => command.type !== "insert-layer"),
+    expect(commands.filter((command) => command.type !== "insertLayer")).toEqual(
+      plan.commands.filter((command) => command.type !== "insertLayer"),
     );
     // Pure input is untouched.
     expect(getLayer(sampleDoc(), "win")).toBeNull();

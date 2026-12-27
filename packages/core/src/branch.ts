@@ -96,7 +96,7 @@ export interface BranchImportTarget {
 }
 
 export interface BranchImportPlan {
-  /** `insert-branch` followed by `focus-pane` when the branch has a pane. */
+  /** `insertBranch` followed by `focusPane` when the branch has a pane. */
   commands: LayoutCommand[];
   rootId: NodeId;
   focusPaneId: PaneId | null;
@@ -201,7 +201,7 @@ export function serializeBranch(doc: LayoutDoc, nodeId: NodeId): BranchPayload |
  * with `id` matching its map key, valid field values, children referencing
  * existing nodes exactly once, no cycles, and no extra/unreachable nodes.
  * Defaults: max 2000 nodes, depth 128 (root = 1). Used by both payload parsing
- * and the `insert-branch` command.
+ * and the `insertBranch` command.
  */
 export function validateBranchNodes(
   rawNodes: unknown,
@@ -649,8 +649,8 @@ function clampBranchIndex(index: number | undefined, length: number): number {
  *
  * Returns `null` when `target.parentId` is not an existing pipe or the payload
  * is invalid. `target.index` is truncated/clamped to `0..children.length`
- * (omitted/non-finite appends). Uses only commands: `[insert-branch]` plus a
- * `focus-pane` command for `focusPaneId` when the branch contains a pane.
+ * (omitted/non-finite appends). Uses only commands: `[insertBranch]` plus a
+ * `focusPane` command for `focusPaneId` when the branch contains a pane.
  */
 export function planBranchImport(
   doc: LayoutDoc,
@@ -669,7 +669,7 @@ export function planBranchImport(
   });
   const commands: LayoutCommand[] = [
     {
-      type: "insert-branch",
+      type: "insertBranch",
       parentId: parent.id,
       index,
       rootId: remapped.rootId,
@@ -677,7 +677,7 @@ export function planBranchImport(
     },
   ];
   if (remapped.focusPaneId !== null) {
-    commands.push({ type: "focus-pane", paneId: remapped.focusPaneId });
+    commands.push({ type: "focusPane", paneId: remapped.focusPaneId });
   }
   return {
     commands,

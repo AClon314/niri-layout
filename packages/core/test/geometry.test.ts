@@ -574,12 +574,15 @@ describe("sizing modes", () => {
 });
 
 describe("pipe group strips", () => {
-  test("pipeHasStrip: multi-child non-root pipes + horizontal root always show tabs", () => {
+  test("pipeHasStrip: multi-child non-root pipes + every root pipe always show tabs", () => {
     const root = { kind: "pipe" as const, id: "r", flowAxis: "x" as const, children: ["a", "b"], label: "R" };
     expect(pipeHasStrip(root, true)).toBe(true);
     expect(pipeHasStrip({ ...root, children: ["a"] }, true)).toBe(true);
     expect(pipeHasStrip({ ...root, children: [] }, true)).toBe(true);
-    expect(pipeHasStrip({ ...root, flowAxis: "y" }, true)).toBe(false);
+    // Vertical roots keep their strip too (0/1/many children).
+    expect(pipeHasStrip({ ...root, flowAxis: "y" }, true)).toBe(true);
+    expect(pipeHasStrip({ ...root, flowAxis: "y", children: ["a"] }, true)).toBe(true);
+    expect(pipeHasStrip({ ...root, flowAxis: "y", children: [] }, true)).toBe(true);
     const single = { kind: "pipe" as const, id: "s", flowAxis: "y" as const, children: ["a"] };
     // A singleton pipe is a plain column: no tabs; label/colour do not force one.
     expect(pipeHasStrip(single, false)).toBe(false);
@@ -1063,35 +1066,53 @@ describe("window layer geometry", () => {
     }
   });
 
-  test("normal full-canvas vertical root keeps no strip and uses viewport size", () => {
-    const doc = createLayout({
-      layers: [
-        {
-          id: "L",
-          root: {
-            kind: "pipe",
-            id: "root",
-            flowAxis: "y",
-            stripPosition: "bottom",
-            children: [{ kind: "pane", id: "a" }],
-          },
-        },
-      ],
-    });
-    const geometry = computeGeometry(doc, OPTIONS);
-    const layer = geometry.layerById.get("L")!;
-    expect(layer.frame).toEqual({ x: 0, y: 0, width: 1000, height: 700 });
-    const root = layer.root;
-    expect(root).toMatchObject({
-      x: 10,
-      y: 10,
-      width: 980,
-      height: 680,
-      stripHeight: 0,
-      stripWidth: 0,
-      stripPosition: "bottom",
-      stripRect: null,
-    });
-    expect(root.inner).toEqual({ x: 10, y: 10, width: 980, height: 680 });
+  test("vertical full-canvas root keeps its strip at every stripPosition (0/1 child)", () => {
+    const expected: Record<
+      "bottom" | "top" | "left" | "right",
+      { inner: { x: number; y: number; width: number; height: number }; stripRect: { x: number; y: number; width: number; height: number } }
+    > = {
+      bottom: {
+        inner: { x: 10, y: 10, width: 980, height: 660 },
+        stripRect: { x: 10, y: 670, width: 980, height: 20 },
+      },
+      top: {
+        inner: { x: 10, y: 30, width: 980, height: 660 },
+        stripRect: { x: 10, y: 10, width: 980, height: 20 },
+      },
+      left: {
+        inner: { x: 30, y: 10, width: 960, height: 680 },
+        stripRect: { x: 10, y: 10, width: 20, height: 680 },
+      },
+      right: {
+        inner: { x: 10, y: 10, width: 960, height: 680 },
+        stripRect: { x: 970, y: 10, width: 20, height: 680 },
+      },
+    };
+    for (const pos of ["bottom", "top", "left", "right"] as const) {
+      for (const children of [[{ kind: "pane" as const, id: "a" }], []]) {
+        const doc = createLayout({
+          layers: [
+            {
+              id: "L",
+              root: {
+                kind: "pipe",
+                id: "root",
+                flowAxis: "y",
+                stripPosition: pos,
+                children,
+              },
+            },
+          ],
+        });
+        const geometry = computeGeometry(doc, OPTIONS);
+        const layer = geometry.layerById.get("L")!;
+        expect(layer.frame).toEqual({ x: 0, y: 0, width: 1000, height: 700 });
+        const root = layer.root;
+        expect(root.stripPosition).toBe(pos);
+        expect(root.stripRect).toEqual(expected[pos].stripRect);
+        expect(root.inner).toEqual(expected[pos].inner);
+        expect(root.stripHeight + root.stripWidth).toBe(20);
+      }
+    }
   });
 });

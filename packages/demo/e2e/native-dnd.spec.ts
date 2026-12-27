@@ -271,7 +271,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   context,
 }) => {
   await open(page);
-  const button = page.locator('#actions button[data-action="drag-backend"]');
+  const button = page.locator('#actions button[data-action="dragBackend"]');
   await expect(button).toBeVisible();
   await expect(button).toHaveText("Drag: Auto (Pointer)");
   await expect(button).toHaveAttribute("aria-pressed", "false");
@@ -294,7 +294,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(button).toHaveAttribute("aria-label", /Drag engine: Pointer/);
   await expect(button).toHaveAttribute("data-drag-backend", "pointer");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-  await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
+  await expect(page.locator("#status-command")).toContainText("dragBackend · pointer");
   await expect(page.locator("#chip")).toContainText("Drag engine: Pointer");
   expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
   expect(await page.evaluate(() => window.__niriDemo.dragBackendPreference())).toBe("pointer");
@@ -330,7 +330,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(button).toHaveAttribute("aria-label", /Drag engine: Native DnD/);
   await expect(button).toHaveAttribute("data-drag-backend", "native");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
-  await expect(page.locator("#status-command")).toContainText("drag-backend · native");
+  await expect(page.locator("#status-command")).toContainText("dragBackend · native");
   await expect(page.locator("#chip")).toContainText("Drag engine: Native DnD");
   expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.dragBackend)).toBe("native");
@@ -383,7 +383,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect(button).toHaveText("Drag: Pointer");
   await expect(button).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
-  await expect(page.locator("#status-command")).toContainText("drag-backend · pointer");
+  await expect(page.locator("#status-command")).toContainText("dragBackend · pointer");
   expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("pointer");
   expect(await page.evaluate((key) => localStorage.getItem(key), LEGACY_KEY)).toBeNull();
   await expect(page.locator(".nl-pane-header").first()).not.toHaveAttribute("draggable", "true");
@@ -402,7 +402,7 @@ test("toolbar cycles drag backend preference, writes doc/JSON, syncs locale/popo
   await expect
     .poll(async () => (await snapshot(page)).children["pipe-source"])
     .toContain("graph");
-  await expect(page.locator("#status-command")).toContainText("move-pane");
+  await expect(page.locator("#status-command")).toContainText("movePane");
   await page.locator('#actions button[data-action="undo"]').click();
   await expect
     .poll(async () => (await snapshot(page)).children["pipe-graph"])
@@ -470,7 +470,7 @@ test("native backend drags same-window pane with setDragImage label ghost, drop 
   expect(after.children["pipe-graph"]).toBeUndefined();
   expect(after.children.root).toContain("symbols");
   expect(after.children["pipe-source"]).toContain("source");
-  await expect(page.locator("#status-command")).toContainText("move-pane");
+  await expect(page.locator("#status-command")).toContainText("movePane");
   expect(await page.evaluate(() => window.__niriDemo.history.entries.length)).toBe(entriesBefore + 1);
 
   await page.locator('#actions button[data-action="undo"]').click();
@@ -526,7 +526,7 @@ test("native mouse drag out to toolbar/status shows popout cue and opens a popou
   await expect(hint).toHaveCount(0);
   await expect(page.locator(".nl-dnd-shield")).toHaveCount(0);
   await expect(page.locator("#layout")).not.toHaveClass(/is-detaching-popout/);
-  await expect(page.locator("#status-command")).toContainText("set-layer-detached popout true");
+  await expect(page.locator("#status-command")).toContainText("setLayerDetached popout true");
 
   const after = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -542,7 +542,7 @@ test("native mouse drag out to toolbar/status shows popout cue and opens a popou
       entries: window.__niriDemo.history.entries.length,
     };
   });
-  // Branch moved into the pop-out carrier; no second fallback wrap-pane ran.
+  // Branch moved into the pop-out carrier; no second fallback wrapPane ran.
   expect(after.detached).toBe(true);
   expect(after.rootChildren).not.toContain("pipe-graph");
   expect(after.carrierChildren).toContain("pipe-graph");
@@ -675,7 +675,7 @@ test("native drag out falls back to in-layout wrap when the popout surface fails
   await expect(page.locator(".nl-popout-hint")).toHaveCount(1);
   await page.mouse.up();
   await expect(page.locator(".nl-popout-hint")).toHaveCount(0);
-  await expect(page.locator("#status-command")).toContainText("wrap-pane");
+  await expect(page.locator("#status-command")).toContainText("wrapPane");
   await expect.poll(() => page.evaluate(() => window.__niriDemo.surface())).toBe("none");
   const after = await page.evaluate(() => {
     const doc = window.__niriDemo.doc();
@@ -708,7 +708,7 @@ test("native drag preview follows doc.ui dragPreview element clone and cleans tr
   await switchToNative(page);
 
   // Explicit element mode via the shared UI preference (history-neutral).
-  await page.evaluate(() => window.__niriDemo.runAction("drag-preview"));
+  await page.evaluate(() => window.__niriDemo.runAction("dragPreview"));
   await expect
     .poll(() => page.evaluate(() => window.__niriDemo.doc().ui?.dragPreview ?? "label"))
     .toBe("element");
@@ -763,7 +763,7 @@ test("native drag preview follows doc.ui dragPreview element clone and cleans tr
   await expect(page.locator(".nl-dnd-shield")).toHaveCount(0);
 
   // Switching back applies to the very next native dragstart (not cached at init).
-  await page.evaluate(() => window.__niriDemo.runAction("drag-preview"));
+  await page.evaluate(() => window.__niriDemo.runAction("dragPreview"));
   await expect
     .poll(() => page.evaluate(() => window.__niriDemo.doc().ui?.dragPreview ?? "label"))
     .toBe("label");
@@ -793,7 +793,7 @@ test("synthetic native drop across two windows copies a nested branch with trait
   await switchToNative(targetPage);
   await expect(targetPage.locator("#layout")).toHaveAttribute("data-drag-backend", "native");
   await expect(
-    targetPage.locator('#actions button[data-action="drag-backend"]'),
+    targetPage.locator('#actions button[data-action="dragBackend"]'),
   ).toHaveText("Drag: Native DnD");
   expect(await targetPage.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
   expect(await page.evaluate(() => (window.__niriDemo.doc().nodes.root as any).dragBackend)).toBe("native");
@@ -803,7 +803,7 @@ test("synthetic native drop across two windows copies a nested branch with trait
   const changed = await page.evaluate(() => {
     const demo = window.__niriDemo;
     const ok = demo.history.apply({
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "pipe-graph",
       patches: [
         { trait: "label", value: "Exported Group" },
@@ -1022,8 +1022,8 @@ test("dragBackend stays an independent doc field per tab and syncs popout and wi
   const second = await context.newPage();
   await open(second);
 
-  const mainButton = page.locator('#actions button[data-action="drag-backend"]');
-  const secondButton = second.locator('#actions button[data-action="drag-backend"]');
+  const mainButton = page.locator('#actions button[data-action="dragBackend"]');
+  const secondButton = second.locator('#actions button[data-action="dragBackend"]');
 
   // Each tab owns its own doc: switching tab 1 to native does not touch tab 2.
   await expect(secondButton).toHaveText("Drag: Auto (Pointer)");
@@ -1177,7 +1177,7 @@ test("native drop into a pop-out window avoids main-document import id collision
   // Detach pipe-graph (not pipe-source where import-pane-1 lives) into a pop-out.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "focus-pane", paneId: "graph" });
+    demo.history.apply({ type: "focusPane", paneId: "graph" });
     demo.handle.layout.update(demo.history.doc);
   });
   await setPopoutMode(page, "window");
@@ -1218,9 +1218,9 @@ test("native drop from a pop-out window moves the top branch back into the main 
   // Give the active top branch numeric flow size + crossSize and focus graph.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "focus-pane", paneId: "graph" });
+    demo.history.apply({ type: "focusPane", paneId: "graph" });
     demo.history.apply({
-      type: "resize-nodes",
+      type: "resizeNodes",
       sizes: [{ nodeId: "pipe-graph", crossSize: 320 }],
     });
     demo.handle.layout.update(demo.history.doc);
@@ -1322,7 +1322,7 @@ test("native drop from a pop-out window moves the top branch back into the main 
   expect(afterDrop.activeLayerId).toBe("workbench");
   expect(afterDrop.activePaneId).toBe("graph");
   expect(afterDrop.entries).toBe(beforeDrop.entries + 1);
-  expect(afterDrop.status).toContain("move-pipe");
+  expect(afterDrop.status).toContain("movePipe");
   expect(await page.locator("#layout").getAttribute("data-drag-backend")).toBe("native");
 
   // Undo/redo are a single history step for the whole move + auto-close batch.
@@ -1362,7 +1362,7 @@ test("autoCloseEmpty false keeps an emptied pop-out window open; default true cl
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "pipe-graph",
       patches: [{ trait: "autoCloseEmpty", value: false }],
     });

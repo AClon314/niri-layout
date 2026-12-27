@@ -1838,7 +1838,7 @@ export function resolveLongPressDuration(doc: LayoutDoc, pipeId?: NodeId): numbe
   );
 }
 
-/** Resolved new-pane paneType for a target pipe (default `"shell"`). */
+/** Resolved newPane paneType for a target pipe (default `"shell"`). */
 export function resolveNewPaneType(doc: LayoutDoc, pipeId: NodeId): string {
   return resolvePipeTraits(doc, pipeId).newPaneType;
 }

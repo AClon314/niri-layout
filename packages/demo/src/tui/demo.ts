@@ -151,21 +151,21 @@ interface ActionMeta {
 }
 
 const ACTION_META: readonly ActionMeta[] = [
-  { id: "add-pane", labelKey: "demo.toolbar.actions.add-pane.label", fallbackLabel: "Add pane", groupKey: "demo.toolbar.actions.add-pane.category", fallbackGroup: "Layout" },
-  { id: "add-pipe", labelKey: "demo.toolbar.actions.add-pipe.label", fallbackLabel: "Add group", groupKey: "demo.toolbar.actions.add-pipe.category", fallbackGroup: "Layout" },
-  { id: "close-pane", labelKey: "demo.toolbar.actions.close-pane.label", fallbackLabel: "Close pane", groupKey: "demo.toolbar.actions.close-pane.category", fallbackGroup: "Layout" },
-  { id: "close-pipe", labelKey: "demo.toolbar.actions.close-pipe.label", fallbackLabel: "Close group", groupKey: "demo.toolbar.actions.close-pipe.category", fallbackGroup: "Layout" },
+  { id: "addPane", labelKey: "demo.toolbar.actions.addPane.label", fallbackLabel: "Add pane", groupKey: "demo.toolbar.actions.addPane.category", fallbackGroup: "Layout" },
+  { id: "addPipe", labelKey: "demo.toolbar.actions.addPipe.label", fallbackLabel: "Add group", groupKey: "demo.toolbar.actions.addPipe.category", fallbackGroup: "Layout" },
+  { id: "closePane", labelKey: "demo.toolbar.actions.closePane.label", fallbackLabel: "Close pane", groupKey: "demo.toolbar.actions.closePane.category", fallbackGroup: "Layout" },
+  { id: "closePipe", labelKey: "demo.toolbar.actions.closePipe.label", fallbackLabel: "Close group", groupKey: "demo.toolbar.actions.closePipe.category", fallbackGroup: "Layout" },
   { id: "undo", labelKey: "demo.toolbar.actions.undo.label", fallbackLabel: "Undo", groupKey: "demo.toolbar.actions.undo.category", fallbackGroup: "History" },
   { id: "redo", labelKey: "demo.toolbar.actions.redo.label", fallbackLabel: "Redo", groupKey: "demo.toolbar.actions.redo.category", fallbackGroup: "History" },
-  { id: "shell-pane", labelKey: "demo.toolbar.actions.shell-pane.label", fallbackLabel: "New shell", groupKey: "demo.toolbar.actions.shell-pane.category", fallbackGroup: "Panes" },
-  { id: "history-pane", labelKey: "demo.toolbar.actions.history-pane.label", fallbackLabel: "History", groupKey: "demo.toolbar.actions.history-pane.category", fallbackGroup: "Panes" },
-  { id: "pipe-flow", labelKey: "demo.toolbar.actions.pipe-flow.label", fallbackLabel: "Flow", groupKey: "demo.toolbar.actions.pipe-flow.category", fallbackGroup: "Layout" },
-  { id: "group-meta", labelKey: "demo.toolbar.actions.group-meta.label", fallbackLabel: "Group meta", groupKey: "demo.toolbar.actions.group-meta.category", fallbackGroup: "Layout" },
-  { id: "strip-cycle", labelKey: "demo.toolbar.actions.strip-cycle.label", fallbackLabel: "Tabs bar", groupKey: "demo.toolbar.actions.strip-cycle.category", fallbackGroup: "Layout" },
-  { id: "toggle-floating", labelKey: "demo.toolbar.actions.toggle-floating.label", fallbackLabel: "Float / dock", groupKey: "demo.toolbar.actions.toggle-floating.category", fallbackGroup: "Layout" },
-  { id: "input-exclusive", labelKey: "demo.toolbar.actions.input-exclusive.label", fallbackLabel: "Exclusive input", groupKey: "demo.toolbar.actions.input-exclusive.category", fallbackGroup: "Panes" },
-  { id: "layer-prev", labelKey: "demo.toolbar.actions.layer-prev.label", fallbackLabel: "Layer down", groupKey: "demo.toolbar.actions.layer-prev.category", fallbackGroup: "View" },
-  { id: "layer-next", labelKey: "demo.toolbar.actions.layer-next.label", fallbackLabel: "Layer up", groupKey: "demo.toolbar.actions.layer-next.category", fallbackGroup: "View" },
+  { id: "shellPane", labelKey: "demo.toolbar.actions.shellPane.label", fallbackLabel: "New shell", groupKey: "demo.toolbar.actions.shellPane.category", fallbackGroup: "Panes" },
+  { id: "historyPane", labelKey: "demo.toolbar.actions.historyPane.label", fallbackLabel: "History", groupKey: "demo.toolbar.actions.historyPane.category", fallbackGroup: "Panes" },
+  { id: "pipeFlow", labelKey: "demo.toolbar.actions.pipeFlow.label", fallbackLabel: "Flow", groupKey: "demo.toolbar.actions.pipeFlow.category", fallbackGroup: "Layout" },
+  { id: "groupMeta", labelKey: "demo.toolbar.actions.groupMeta.label", fallbackLabel: "Group meta", groupKey: "demo.toolbar.actions.groupMeta.category", fallbackGroup: "Layout" },
+  { id: "stripCycle", labelKey: "demo.toolbar.actions.stripCycle.label", fallbackLabel: "Tabs bar", groupKey: "demo.toolbar.actions.stripCycle.category", fallbackGroup: "Layout" },
+  { id: "toggleFloating", labelKey: "demo.toolbar.actions.toggleFloating.label", fallbackLabel: "Float / dock", groupKey: "demo.toolbar.actions.toggleFloating.category", fallbackGroup: "Layout" },
+  { id: "inputExclusive", labelKey: "demo.toolbar.actions.inputExclusive.label", fallbackLabel: "Exclusive input", groupKey: "demo.toolbar.actions.inputExclusive.category", fallbackGroup: "Panes" },
+  { id: "layerPrev", labelKey: "demo.toolbar.actions.layerPrev.label", fallbackLabel: "Layer down", groupKey: "demo.toolbar.actions.layerPrev.category", fallbackGroup: "View" },
+  { id: "layerNext", labelKey: "demo.toolbar.actions.layerNext.label", fallbackLabel: "Layer up", groupKey: "demo.toolbar.actions.layerNext.category", fallbackGroup: "View" },
   { id: "overlay", labelKey: "demo.toolbar.actions.overlay.label", fallbackLabel: "Overlay", groupKey: "demo.toolbar.actions.overlay.category", fallbackGroup: "View" },
   { id: "layers", labelKey: "demo.toolbar.actions.layers.label", fallbackLabel: "Layers", groupKey: "demo.toolbar.actions.layers.category", fallbackGroup: "View" },
   { id: "settings", fallbackLabel: "Settings", fallbackGroup: "View" },
@@ -176,7 +176,7 @@ const ACTION_META: readonly ActionMeta[] = [
   { id: "density", labelKey: "demo.toolbar.actions.density.label", fallbackLabel: "Density", groupKey: "demo.toolbar.actions.density.category", fallbackGroup: "View" },
   { id: "locale", fallbackLabel: "Language", fallbackGroup: "View" },
   { id: "pick", fallbackLabel: "Pick / drop", fallbackGroup: "Layout" },
-  { id: "fit-camera", fallbackLabel: "Fit camera", fallbackGroup: "View" },
+  { id: "fitCamera", fallbackLabel: "Fit camera", fallbackGroup: "View" },
   { id: "reset", labelKey: "demo.toolbar.actions.reset.label", fallbackLabel: "Reset", groupKey: "demo.toolbar.actions.reset.category", fallbackGroup: "Layout" },
   { id: "help", labelKey: "demo.toolbar.actions.help.label", fallbackLabel: "Help", groupKey: "demo.toolbar.actions.help.category", fallbackGroup: "Help" },
   { id: "quit", fallbackLabel: "Quit", fallbackGroup: "Help" },
@@ -350,7 +350,7 @@ function reattachDetachedLayers(doc: LayoutDoc): LayoutDoc {
     if (layer.detached !== true || resolveLayerWindow(layer) !== null) continue;
     const applied = applyCommand(
       next,
-      { type: "set-layer-detached", layerId: layer.id, detached: false },
+      { type: "setLayerDetached", layerId: layer.id, detached: false },
       { minPipeSize: 200, defaultPipeSize: 420 },
     );
     if (applied !== next) next = applied;
@@ -370,7 +370,7 @@ function parkMetaLayers(doc: LayoutDoc): LayoutDoc {
   return changed ? { ...doc, layers } : doc;
 }
 
-const LAYER_STATE_COMMAND = ["set-layer-", "wi", "ndow-state"].join("") as Extract<
+const LAYER_STATE_COMMAND = "setLayerWindowState" as Extract<
   LayoutCommand,
   { layerId: LayerId; state: "normal" | "minimized" | "maximized" }
 >["type"];
@@ -534,7 +534,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
   ): readonly LayoutCommand[] => {
     let changed = false;
     const out = commands.map((command) => {
-      if (command.type !== "insert-layer" || META_LAYER_IDS.has(command.layer.id)) return command;
+      if (command.type !== "insertLayer" || META_LAYER_IDS.has(command.layer.id)) return command;
       const world = resolveLayerWorld(command.layer);
       if (world.x > -50000 && world.y > -50000) return command;
       const stage = resolveTuiStage(cleanDoc, {
@@ -581,7 +581,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
   };
 
   const applyUiPatch = (patch: Partial<NonNullable<LayoutDoc["ui"]>>, label: string): boolean => {
-    const command: LayoutCommand = { type: "set-ui-preferences", patch };
+    const command: LayoutCommand = { type: "setUiPreferences", patch };
     if (validateCommand(history.doc, command) !== null) return false;
     const changed = history.apply(command, label);
     if (!changed) return false;
@@ -618,7 +618,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
     if (request.title !== undefined) pane = { ...pane, title: request.title };
     if (request.size !== undefined) pane = { ...pane, size: request.size };
     const commands = insertionCommands(plan, pane);
-    const changed = applyCommands(commands, `insert-pane ${pane.id}`);
+    const changed = applyCommands(commands, `insertPane ${pane.id}`);
     return changed ? pane.id : null;
   };
 
@@ -669,13 +669,13 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
       index: rootBranchInsertIndex(doc, root.id),
     };
     const commands = insertionCommands(plan, pane, pipe);
-    const changed = applyCommands(commands, `insert-pipe ${pipe.id}`);
+    const changed = applyCommands(commands, `insertPipe ${pipe.id}`);
     return changed ? pipe.id : null;
   };
 
   const closeAllRoot = (): void => {
     const commands = closePipeChildrenCommands(history.doc);
-    if (commands.length > 0) applyCommands(commands, "close-all");
+    if (commands.length > 0) applyCommands(commands, "closeAll");
   };
 
   const shellHost: ShellHost = {
@@ -1024,7 +1024,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
   const closeFloatingLayer = (layerId: LayerId): boolean => {
     const layer = getLayer(history.doc, layerId);
     if (!layer || resolveLayerWindow(layer) === null) return false;
-    const changed = applyCommands([{ type: "remove-layer", layerId }], `close-float ${layerId}`);
+    const changed = applyCommands([{ type: "removeLayer", layerId }], `close-float ${layerId}`);
     if (!changed) return false;
     floatingOrigins.delete(layerId);
     return true;
@@ -1082,7 +1082,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
       layersOpen: layout?.overlays.isLayersOpen() ?? false,
       settingsOpen: false,
     });
-    const changed = history.apply({ type: "reset-layout", doc: prepared }, `reset-layout ${scenarioId}`);
+    const changed = history.apply({ type: "resetLayout", doc: prepared }, `resetLayout ${scenarioId}`);
     if (!changed) return false;
     floatingOrigins.clear();
     shellControllers.clear();
@@ -1184,40 +1184,40 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
 
   function runActionInternal(actionId: string): boolean {
     switch (actionId) {
-      case "add-pane":
+      case "addPane":
         return insertNewPane() !== null;
-      case "add-pipe":
+      case "addPipe":
         return addPipeOfKind() !== null;
-      case "close-pane":
-        return planAndApply({ type: "close-pane" });
-      case "close-pipe":
-        return planAndApply({ type: "close-pipe" });
+      case "closePane":
+        return planAndApply({ type: "closePane" });
+      case "closePipe":
+        return planAndApply({ type: "closePipe" });
       case "undo":
         return undoRedo(false);
       case "redo":
         return undoRedo(true);
-      case "shell-pane":
+      case "shellPane":
         return insertNewPane({ kind: "shell" }) !== null;
-      case "history-pane":
+      case "historyPane":
         return openRootSettings("history");
-      case "pipe-flow":
-        return planAndApply({ type: "toggle-pipe-flow" });
-      case "group-meta":
-        return planAndApply({ type: "cycle-pipe-meta", presets: GROUP_PRESETS });
-      case "strip-cycle":
-        return planAndApply({ type: "cycle-strip-position" });
-      case "toggle-floating":
+      case "pipeFlow":
+        return planAndApply({ type: "togglePipeFlow" });
+      case "groupMeta":
+        return planAndApply({ type: "cyclePipeMeta", presets: GROUP_PRESETS });
+      case "stripCycle":
+        return planAndApply({ type: "cycleStripPosition" });
+      case "toggleFloating":
         return toggleFloatingNode();
-      case "input-exclusive": {
+      case "inputExclusive": {
         if (!layout) return false;
         layout.controls.toggleInputExclusive();
         return true;
       }
-      case "layer-prev":
-      case "layer-next": {
+      case "layerPrev":
+      case "layerNext": {
         const plan = planLayoutAction(history.doc, actionGeometry(), {
-          type: "focus-relative-layer",
-          step: actionId === "layer-next" ? 1 : -1,
+          type: "focusRelativeLayer",
+          step: actionId === "layerNext" ? 1 : -1,
         });
         if (plan.commands.length === 0) return false;
         const changed = applyCommands(plan.commands, plan.label);
@@ -1233,10 +1233,10 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
         const open = isLayerVisible(layer);
         const targetLayer = open ? LAYER_WORKBENCH : LAYER_OVERLAY;
         const commands: LayoutCommand[] = [
-          { type: "set-layer-visible", layerId: LAYER_OVERLAY, visible: !open },
+          { type: "setLayerVisible", layerId: LAYER_OVERLAY, visible: !open },
         ];
         if (getLayer(doc, targetLayer)) {
-          commands.push({ type: "focus-layer", layerId: targetLayer });
+          commands.push({ type: "focusLayer", layerId: targetLayer });
         }
         const changed = applyCommands(commands, open ? "overlay-hide" : "overlay-show");
         if (changed && getLayer(history.doc, targetLayer)) {
@@ -1307,7 +1307,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
         layout.controls.pickNode(current === active ? null : active);
         return true;
       }
-      case "fit-camera":
+      case "fitCamera":
         if (!layout) return false;
         layout.controls.fitCamera();
         return true;
@@ -1369,8 +1369,8 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
     grid.fill(rect, " ", { fg: theme.fg, bg: theme.stripBg });
     const items: Array<{ actionId: string; label: string }> = [
       { actionId: "scenario", label: `[Scenario: ${scenarioId}]` },
-      { actionId: "add-pane", label: "[+Pane]" },
-      { actionId: "toggle-floating", label: "[Float]" },
+      { actionId: "addPane", label: "[+Pane]" },
+      { actionId: "toggleFloating", label: "[Float]" },
       { actionId: "layers", label: "[Layers]" },
       { actionId: "settings", label: "[Settings]" },
       { actionId: "launcher", label: "[Launcher]" },
@@ -1389,7 +1389,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
       const out = text.length > available ? text.slice(0, Math.max(0, available)) : text;
       if (width <= 0) break;
       const color =
-        item.actionId === "scenario" || item.actionId === "add-pane"
+        item.actionId === "scenario" || item.actionId === "addPane"
           ? theme.accent
           : item.actionId === "help"
             ? theme.danger
@@ -1510,7 +1510,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
       toggleFloatingNode(nodeId);
     },
     onOpenShell: () => {
-      runActionInternal("shell-pane");
+      runActionInternal("shellPane");
     },
     onDispatch: (commands: readonly LayoutCommand[]): LayoutDoc | undefined => {
       if (commands.length === 0) return undefined;
@@ -1623,7 +1623,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
     if (!launcherRenderedOpen) render();
     const last = layout?.getLastRender();
     const hit = last?.hitMap.hitTest(event.col, event.row) ?? null;
-    const isItem = hit?.action === "launcher-item";
+    const isItem = hit?.action === "launcherItem";
     const handled = launcher.handleEvent(event);
     if (isItem && (event.kind === "click" || event.kind === "up")) {
       setLauncherOpen(false);

@@ -203,7 +203,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
     if (bringBack) {
       const current = handle.layout.doc.layers.find((item) => item.id === options.layerId);
       if (current?.detached) {
-        options.dispatch({ type: "set-layer-detached", layerId: options.layerId, detached: false });
+        options.dispatch({ type: "setLayerDetached", layerId: options.layerId, detached: false });
       }
     }
     options.onClose?.();
@@ -241,7 +241,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
           return;
         }
         // Detach only once the PiP window really exists.
-        options.dispatch({ type: "set-layer-detached", layerId: options.layerId, detached: true });
+        options.dispatch({ type: "setLayerDetached", layerId: options.layerId, detached: true });
         popupWindow = pipWin;
         const pipDoc = pipWin.document;
         if (options.copyStyles !== false) copyDocumentStyles(doc, pipDoc);
@@ -417,7 +417,7 @@ export function openSurface(handle: LayoutHandle, options: SurfaceOptions): Surf
   popoutPageHide = () => cleanup(false);
   doc.defaultView?.addEventListener?.("pagehide", popoutPageHide);
 
-  options.dispatch({ type: "set-layer-detached", layerId: options.layerId, detached: true });
+  options.dispatch({ type: "setLayerDetached", layerId: options.layerId, detached: true });
   return {
     kind: options.kind,
     layerId: options.layerId,

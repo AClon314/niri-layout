@@ -395,7 +395,7 @@ export function renderLayersOverlay(
   hitMap.add({
     kind: "overlay",
     rect: { x: 0, y: 0, width: cols, height: rows },
-    action: "layers-backdrop",
+    action: "layersBackdrop",
     meta: { overlay: "layers" },
   });
   grid.fill(box, " ", { fg: theme.fg, bg: theme.overlayBg });
@@ -426,7 +426,7 @@ export function renderLayersOverlay(
       width: Math.max(1, closeRect.x - (box.x + 1)),
       height: 1,
     },
-    action: "layers-drag-title",
+    action: "layersDragTitle",
     meta: { overlay: "layers" },
   });
   const alignedClose: TuiRect = { ...closeRect, y: headerY };
@@ -438,7 +438,7 @@ export function renderLayersOverlay(
   hitMap.add({
     kind: "overlay",
     rect: alignedClose,
-    action: "layers-close",
+    action: "layersClose",
     meta: { overlay: "layers" },
   });
   if (box.width > 2) {
@@ -463,7 +463,7 @@ export function renderLayersOverlay(
   hitMap.add({
     kind: "overlay",
     rect: { x: box.x + 2, y: searchY, width: Math.max(1, box.width - 4), height: 1 },
-    action: "layers-search-edit",
+    action: "layersSearchEdit",
     meta: { overlay: "layers" },
   });
 
@@ -493,19 +493,19 @@ export function renderLayersOverlay(
     hitMap.add({
       kind: "overlay",
       rect: minusRect,
-      action: "layers-opacity-minus",
+      action: "layersOpacityMinus",
       meta: { rowId: selectedRow.rowId, layerId: selectedRow.layerId, nodeId: selectedRow.nodeId },
     });
     hitMap.add({
       kind: "overlay",
       rect: valueRect,
-      action: "layers-opacity-reset",
+      action: "layersOpacityReset",
       meta: { rowId: selectedRow.rowId, layerId: selectedRow.layerId, nodeId: selectedRow.nodeId },
     });
     hitMap.add({
       kind: "overlay",
       rect: plusRect,
-      action: "layers-opacity-plus",
+      action: "layersOpacityPlus",
       meta: { rowId: selectedRow.rowId, layerId: selectedRow.layerId, nodeId: selectedRow.nodeId },
     });
   }
@@ -556,8 +556,8 @@ export function renderLayersOverlay(
         if (row.hasChildren) {
           const toggleAction =
             row.treeKind === "stack" && row.stackId
-              ? "layers-toggle-group"
-              : "layers-toggle-node";
+              ? "layersToggleGroup"
+              : "layersToggleNode";
           const toggleMeta = {
             ...rowMeta,
             ...(row.treeKind === "stack" && row.stackId ? { stackId: row.stackId } : {}),
@@ -607,10 +607,10 @@ export function renderLayersOverlay(
         let rightX = contentRight;
 
         if (isLayerRow || isStackItemRow) {
-          addControl(row.visible ? "●" : "○", "layers-eye");
-          addControl(row.locked ? "🔒" : "·", "layers-lock");
-          addControl(row.follow ? "⚓" : "↕", "layers-follow");
-          if (isLayerRow) addControl(row.linked ? "[M]" : "[ ]", "layers-draggable");
+          addControl(row.visible ? "●" : "○", "layersEye");
+          addControl(row.locked ? "🔒" : "·", "layersLock");
+          addControl(row.follow ? "⚓" : "↕", "layersFollow");
+          if (isLayerRow) addControl(row.linked ? "[M]" : "[ ]", "layersDraggable");
           // Extra separation between control cluster and name.
           x += 1;
 
@@ -630,19 +630,19 @@ export function renderLayersOverlay(
             hitMap.add({
               kind: "overlay",
               rect: { x: minusX, y, width: 1, height: 1 },
-              action: "layers-opacity-minus",
+              action: "layersOpacityMinus",
               meta: rowMeta,
             });
             hitMap.add({
               kind: "overlay",
               rect: { x: valueX, y, width: 4, height: 1 },
-              action: "layers-opacity-reset",
+              action: "layersOpacityReset",
               meta: rowMeta,
             });
             hitMap.add({
               kind: "overlay",
               rect: { x: plusX, y, width: 1, height: 1 },
-              action: "layers-opacity-plus",
+              action: "layersOpacityPlus",
               meta: rowMeta,
             });
           } else {
@@ -665,13 +665,13 @@ export function renderLayersOverlay(
           if (row.treeKind === "pipe") {
             actions.push({
               text: "[⚙]",
-              action: "layers-open-pipe-settings",
+              action: "layersOpenPipeSettings",
               meta: { ...rowMeta, pipeId: row.nodeId },
             });
           }
           actions.push({
             text: "[Open]",
-            action: "layers-open-node",
+            action: "layersOpenNode",
             meta: {
               ...rowMeta,
               ...(row.paneId ? { paneId: row.paneId } : {}),
@@ -680,7 +680,7 @@ export function renderLayersOverlay(
           const disabledClose = row.closeable === false;
           actions.push({
             text: "[×]",
-            action: disabledClose ? "layers-close-node-disabled" : "layers-close-node",
+            action: disabledClose ? "layersCloseNodeDisabled" : "layersCloseNode",
             meta: { ...rowMeta, closeable: !disabledClose },
           });
           const actionWidths = actions.map((action) =>
@@ -753,7 +753,7 @@ export function renderLayersOverlay(
             width: Math.max(1, nameAreaWidth),
             height: 1,
           },
-          action: "layers-select",
+          action: "layersSelect",
           meta: rowMeta,
         });
       }
@@ -777,7 +777,7 @@ export function renderLayersOverlay(
         : [];
   const canGroup = groupCandidates.length > 0 &&
     validateCommand(doc, {
-      type: "group-layers",
+      type: "groupLayers",
       layerIds: groupCandidates,
       groupLayerId: `${groupCandidates[0]}-grp-preview`,
       stackId: `${groupCandidates[0]}-stack-preview`,
@@ -785,12 +785,12 @@ export function renderLayersOverlay(
   const canUngroup = Boolean(
     selectedLayerRow &&
       getStack(doc, selectedLayerRow.rootId) &&
-      validateCommand(doc, { type: "ungroup-layers", layerId: selectedLayerRow.id }) === null,
+      validateCommand(doc, { type: "ungroupLayers", layerId: selectedLayerRow.id }) === null,
   );
   const canDelete = Boolean(
     selectedLayerRow &&
       !selectedLayerRow.detached &&
-      validateCommand(doc, { type: "remove-layer", layerId: selectedLayerRow.id }) === null,
+      validateCommand(doc, { type: "removeLayer", layerId: selectedLayerRow.id }) === null,
   );
   const canDuplicate = Boolean(selectedLayerRow && !selectedLayerRow.detached);
   const layerIndex = selectedLayerRow ? doc.layers.indexOf(selectedLayerRow) : -1;
@@ -798,14 +798,14 @@ export function renderLayersOverlay(
   const canMoveDown = Boolean(selectedLayerRow && layerIndex > 0);
 
   const footerButtons: Array<{ label: string; action: string; enabled: boolean }> = [
-    { label: tr("demo.layers.new", "New"), action: "layers-new", enabled: true },
-    { label: tr("demo.layers.duplicate", "Dup"), action: "layers-duplicate", enabled: canDuplicate },
-    { label: tr("demo.layers.delete", "Del"), action: "layers-delete", enabled: canDelete },
-    { label: "Up", action: "layers-move-up", enabled: canMoveUp },
-    { label: "Down", action: "layers-move-down", enabled: canMoveDown },
-    { label: tr("demo.layers.group", "Group"), action: "layers-group", enabled: canGroup },
-    { label: tr("demo.layers.ungroup", "Ungroup"), action: "layers-ungroup", enabled: canUngroup },
-    { label: tr("demo.layers.fit", "Fit"), action: "layers-fit", enabled: doc.layers.some(isLayerLive) },
+    { label: tr("demo.layers.new", "New"), action: "layersNew", enabled: true },
+    { label: tr("demo.layers.duplicate", "Dup"), action: "layersDuplicate", enabled: canDuplicate },
+    { label: tr("demo.layers.delete", "Del"), action: "layersDelete", enabled: canDelete },
+    { label: "Up", action: "layersMoveUp", enabled: canMoveUp },
+    { label: "Down", action: "layersMoveDown", enabled: canMoveDown },
+    { label: tr("demo.layers.group", "Group"), action: "layersGroup", enabled: canGroup },
+    { label: tr("demo.layers.ungroup", "Ungroup"), action: "layersUngroup", enabled: canUngroup },
+    { label: tr("demo.layers.fit", "Fit"), action: "layersFit", enabled: doc.layers.some(isLayerLive) },
   ];
   let fx = contentLeft;
   for (const button of footerButtons) {
@@ -849,7 +849,7 @@ export function renderLayersOverlay(
     hitMap.add({
       kind: "overlay",
       rect: { x: mx, y: metaY, width: showWidth, height: 1 },
-      action: "layers-toggle-show-hidden",
+      action: "layersToggleShowHidden",
       meta: { overlay: "layers" },
     });
     mx += showWidth + 2;
@@ -864,7 +864,7 @@ export function renderLayersOverlay(
     hitMap.add({
       kind: "overlay",
       rect: { x: mx, y: metaY, width: syncWidth, height: 1 },
-      action: "layers-toggle-sync-hidden",
+      action: "layersToggleSyncHidden",
       meta: { overlay: "layers" },
     });
     mx += syncWidth + 2;
@@ -880,7 +880,7 @@ export function renderLayersOverlay(
     hitMap.add({
       kind: "overlay",
       rect: { x: mx, y: metaY, width: Math.max(1, moreWidth), height: 1 },
-      action: "layers-load-more",
+      action: "layersLoadMore",
       meta: { overlay: "layers" },
     });
   }
@@ -922,7 +922,7 @@ export function nextLayerInsertionIndex(doc: Pick<LayoutDoc, "layers">): number 
 export function planNewLayerCommand(
   doc: LayoutDoc,
   viewport: { width: number; height: number } = { width: 1280, height: 720 },
-): Extract<LayoutCommand, { type: "insert-layer" }> | null {
+): Extract<LayoutCommand, { type: "insertLayer" }> | null {
   const usedExtra: string[] = [];
   const layerId = uniqueId(doc, "layer", usedExtra);
   usedExtra.push(layerId);
@@ -949,8 +949,8 @@ export function planNewLayerCommand(
   });
   const layer: Layer = { id: layerId, rootId, activePaneId: null };
   if (world.x !== 0 || world.y !== 0) layer.world = world;
-  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
-    type: "insert-layer",
+  const command: Extract<LayoutCommand, { type: "insertLayer" }> = {
+    type: "insertLayer",
     layer,
     nodes: { [rootId]: root },
     index: nextLayerInsertionIndex(doc),
@@ -961,7 +961,7 @@ export function planNewLayerCommand(
 export function planDuplicateLayerCommand(
   doc: LayoutDoc,
   sourceLayerId: LayerId,
-): Extract<LayoutCommand, { type: "insert-layer" }> | null {
+): Extract<LayoutCommand, { type: "insertLayer" }> | null {
   const source = doc.layers.find((layer) => layer.id === sourceLayerId);
   if (!source) return null;
   const sourceRoot = doc.nodes[source.rootId];
@@ -1052,8 +1052,8 @@ export function planDuplicateLayerCommand(
   const sourceWindow = resolveLayerWindow(source);
   if (sourceWindow) nextLayer.window = { ...sourceWindow };
   const sourceIndex = doc.layers.findIndex((layer) => layer.id === sourceLayerId);
-  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
-    type: "insert-layer",
+  const command: Extract<LayoutCommand, { type: "insertLayer" }> = {
+    type: "insertLayer",
     layer: nextLayer,
     nodes,
     index: sourceIndex + 1,
@@ -1081,14 +1081,14 @@ export function groupCandidateLayers(
 export function planGroupCommand(
   doc: LayoutDoc,
   layerIds: readonly LayerId[],
-): Extract<LayoutCommand, { type: "group-layers" }> | null {
+): Extract<LayoutCommand, { type: "groupLayers" }> | null {
   if (layerIds.length === 0) return null;
   const extra: string[] = [];
   const groupLayerId = uniqueId(doc, "group", extra);
   extra.push(groupLayerId);
   const stackId = uniqueId(doc, "stack", extra);
-  const command: Extract<LayoutCommand, { type: "group-layers" }> = {
-    type: "group-layers",
+  const command: Extract<LayoutCommand, { type: "groupLayers" }> = {
+    type: "groupLayers",
     layerIds: [...layerIds],
     groupLayerId,
     stackId,
@@ -1099,9 +1099,9 @@ export function planGroupCommand(
 export function planUngroupCommand(
   doc: LayoutDoc,
   layerId: LayerId,
-): Extract<LayoutCommand, { type: "ungroup-layers" }> | null {
-  const command: Extract<LayoutCommand, { type: "ungroup-layers" }> = {
-    type: "ungroup-layers",
+): Extract<LayoutCommand, { type: "ungroupLayers" }> | null {
+  const command: Extract<LayoutCommand, { type: "ungroupLayers" }> = {
+    type: "ungroupLayers",
     layerId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -1110,9 +1110,9 @@ export function planUngroupCommand(
 export function planDeleteLayerCommand(
   doc: LayoutDoc,
   layerId: LayerId,
-): Extract<LayoutCommand, { type: "remove-layer" }> | null {
-  const command: Extract<LayoutCommand, { type: "remove-layer" }> = {
-    type: "remove-layer",
+): Extract<LayoutCommand, { type: "removeLayer" }> | null {
+  const command: Extract<LayoutCommand, { type: "removeLayer" }> = {
+    type: "removeLayer",
     layerId,
   };
   return validateCommand(doc, command) === null ? command : null;
@@ -1123,7 +1123,7 @@ export function moveLayerVisualStep(
   layerId: LayerId,
   step: -1 | 1,
   showHidden: boolean,
-): Extract<LayoutCommand, { type: "move-layer" }> | null {
+): Extract<LayoutCommand, { type: "moveLayer" }> | null {
   const visual = [...doc.layers]
     .reverse()
     .filter((layer) => showHidden || !isHiddenId(layer.id));
@@ -1143,8 +1143,8 @@ export function moveLayerVisualStep(
     index = anchorIndex < 0 ? -1 : anchorIndex + 1;
   }
   if (index < 0) return null;
-  const command: Extract<LayoutCommand, { type: "move-layer" }> = {
-    type: "move-layer",
+  const command: Extract<LayoutCommand, { type: "moveLayer" }> = {
+    type: "moveLayer",
     layerId,
     index,
   };

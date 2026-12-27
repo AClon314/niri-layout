@@ -21,9 +21,10 @@
  * A pipe with more than one child is a visible tab group and reserves
  * `headerSize` at its bottom for the **group strip**. A singleton non-root
  * pipe (one child) behaves as a plain column/pane: no strip, no tabs chrome.
- * A horizontal root pipe is special: it always shows a strip (its settings tab
- * + child tabs / launch affordance) even with a single child. Children are
- * laid out inside the remaining box.
+ * Every root pipe always shows a strip (its settings tab + child tabs /
+ * launch affordance) regardless of `flowAxis` or child count, so switching a
+ * root to vertical never hides the strip. Children are laid out inside the
+ * remaining box.
  */
 import {
   DEFAULT_CROSS_SIZE,
@@ -417,16 +418,16 @@ export function computeGeometry(
  * - A non-root pipe shows the strip only when it has more than one child: a
  *   singleton pipe is just a column/pane (its `pipeName`/colour stay stored
  *   for when another child joins).
- * - A horizontal root pipe (the layer's scrolling column strip) always shows
- *   its tab bar — even with 1 or 0 children — because its settings tab + `+`
- *   are the entry point for launching other pipes/panes. A vertical root pipe
- *   behaves like a plain stack (no strip).
+ * - Every root pipe (the layer's root strip) always shows its tab bar — even
+ *   with 1 or 0 children and regardless of `flowAxis` — because its settings
+ *   tab + `+` are the entry point for launching other pipes/panes (switching a
+ *   root to vertical must never hide the strip and lock the user out).
  */
 export function pipeHasStrip(pipe: Pipe, isRoot: boolean, singleTabsBar = false): boolean {
   // Global single-tabs-bar mode: the layer root keeps the one settings/tabs
   // strip (even on a vertical root), and nested group pipes hide theirs.
   if (singleTabsBar) return isRoot;
-  if (isRoot) return pipe.flowAxis === "x";
+  if (isRoot) return true;
   return pipe.children.length > 1;
 }
 

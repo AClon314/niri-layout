@@ -318,7 +318,7 @@ describe("TUI demo localization and preferences", () => {
     demo.destroy();
   });
 
-  test("theme and density switches use history-neutral set-ui-preferences", () => {
+  test("theme and density switches use history-neutral setUiPreferences", () => {
     const demo = createDemo({ cols: 140, rows: 40 });
     expect(demo.getHistory().canUndo).toBe(false);
     demo.getLayoutHandle().controls.setTheme("warm");
@@ -334,7 +334,7 @@ describe("TUI demo localization and preferences", () => {
     expect(text).toContain("density=compact");
     expect(text).toContain("█");
 
-    demo.runAction("add-pane");
+    demo.runAction("addPane");
     expect(demo.getHistory().canUndo).toBe(true);
     demo.runAction("undo");
     expect(demo.getDoc().ui?.theme).toBe("warm");
@@ -347,18 +347,18 @@ describe("TUI demo localization and preferences", () => {
     demo.getLayoutHandle().controls.setTheme("auto");
     demo.getLayoutHandle().controls.setDensity("auto");
     demo.runAction("settings");
-    clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "preferences");
+    clickHit(demo, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "preferences");
     const text = frameText(demo);
     expect(text).toContain("Auto (day)");
     expect(text).toContain("Auto (default)");
     expect(text).toContain("Auto (en_US)");
 
     const beforePanes = countPaneType(demo, "code");
-    demo.runAction("add-pane");
+    demo.runAction("addPane");
     const afterAdd = Object.keys(demo.getDoc().nodes).length;
     expect(afterAdd).toBeGreaterThan(0);
     demo.render();
-    clickHit(demo, (hit) => hit.action === "settings-reset-defaults");
+    clickHit(demo, (hit) => hit.action === "settingsResetDefaults");
     expect(demo.getDoc().ui?.theme ?? "auto").toBe("auto");
     expect(demo.getDoc().ui?.density ?? "auto").toBe("auto");
     expect(countPaneType(demo, "code")).toBeLessThanOrEqual(beforePanes + 1);
@@ -370,7 +370,7 @@ describe("TUI demo localization and preferences", () => {
 describe("TUI window layers, settings and layers panels", () => {
   test("floats, minimizes to dock HUD, restores, maximizes, restores and closes window layers", () => {
     const demo = createDemo({ cols: 120, rows: 36 });
-    expect(demo.runAction("toggle-floating")).toBe(true);
+    expect(demo.runAction("toggleFloating")).toBe(true);
     const floatLayer = demo.getDoc().layers.find((layer) => resolveLayerWindow(layer) !== null);
     expect(floatLayer).toBeDefined();
     const layerId = floatLayer!.id;
@@ -416,7 +416,7 @@ describe("TUI window layers, settings and layers panels", () => {
     expect(demo.getDoc().nodes.graph).toBeDefined();
     expect(demo.getDoc().activeLayerId).toBe("workbench");
 
-    expect(demo.runAction("toggle-floating")).toBe(true);
+    expect(demo.runAction("toggleFloating")).toBe(true);
     const second = demo.getDoc().layers.find((layer) => resolveLayerWindow(layer) !== null)!;
     clickHit(
       demo,
@@ -459,37 +459,37 @@ describe("TUI window layers, settings and layers panels", () => {
     expect(text).toContain("⚙ niri · Settings");
     expect(text).toContain("AlphaPane");
     expect(text).not.toContain("SecretPane");
-    clickHit(demo, (hit) => hit.action === "settings-toggle-hidden");
+    clickHit(demo, (hit) => hit.action === "settingsToggleHidden");
     text = frameText(demo);
     expect(text).toContain("SecretPane");
 
-    clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "preferences");
+    clickHit(demo, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "preferences");
     text = frameText(demo);
     expect(text).toContain("Edge drag resize");
     clickHit(
       demo,
       (hit) =>
-        hit.action === "settings-trait" &&
+        hit.action === "settingsTrait" &&
         hit.meta?.trait === "resizeMode" &&
         hit.meta?.pipeId === "root",
     );
     expect((demo.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBe("split");
 
-    clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "history");
+    clickHit(demo, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "history");
     expect(frameText(demo)).toContain("Undo");
-    clickHit(demo, (hit) => hit.action === "settings-history-undo");
+    clickHit(demo, (hit) => hit.action === "settingsHistoryUndo");
     expect((demo.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBeUndefined();
-    clickHit(demo, (hit) => hit.action === "settings-history-redo");
+    clickHit(demo, (hit) => hit.action === "settingsHistoryRedo");
     expect((demo.getDoc().nodes.root as { resizeMode?: string }).resizeMode).toBe("split");
 
-    clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "keys");
+    clickHit(demo, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "keys");
     text = frameText(demo);
     expect(text).toContain("Alt+V");
     expect(text).toContain("Alt+P");
-    clickHit(demo, (hit) => hit.action === "settings-modifier");
+    clickHit(demo, (hit) => hit.action === "settingsModifier");
     expect(demo.getLayoutHandle().controls.getModifierKey()).toBe("Control");
 
-    clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "import");
+    clickHit(demo, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "import");
     text = frameText(demo);
     expect(text).toContain("Export JSON");
 
@@ -507,27 +507,27 @@ describe("TUI window layers, settings and layers panels", () => {
     expect(text).toContain("Show hidden (_)");
     expect(text).toContain("Sync _ state");
 
-    clickHit(demo, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "toolbar");
+    clickHit(demo, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "toolbar");
     expect(demo.getDoc().layers.find((layer) => layer.id === "toolbar")?.visible).toBe(false);
     let lines = linesOf(demo.render());
     expect(lines[0]).not.toContain("[Scenario:");
     expect(lines[0]).not.toContain("[+Pane]");
 
-    clickHit(demo, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "toolbar");
+    clickHit(demo, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "toolbar");
     expect(demo.getDoc().layers.find((layer) => layer.id === "toolbar")?.visible).toBeUndefined();
     lines = linesOf(demo.render());
     expect(lines[0]).toContain("[Scenario:");
 
-    clickHit(demo, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "status");
+    clickHit(demo, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "status");
     expect(demo.getDoc().layers.find((layer) => layer.id === "status")?.visible).toBe(false);
     lines = linesOf(demo.render());
     expect(lines.join("\n")).not.toContain("cam (");
 
-    clickHit(demo, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "status");
+    clickHit(demo, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "status");
     lines = linesOf(demo.render());
     expect(lines.join("\n")).toContain("cam (");
 
-    clickHit(demo, (hit) => hit.action === "layers-toggle-show-hidden");
+    clickHit(demo, (hit) => hit.action === "layersToggleShowHidden");
     expect(demo.getLayoutHandle().overlays.getLayersState().showHidden).toBe(true);
     demo.render();
     expect(
@@ -535,21 +535,21 @@ describe("TUI window layers, settings and layers panels", () => {
         .getLayoutHandle()
         .getLastRender()
         ?.hitMap.all()
-        .some((hit) => hit.action === "layers-select" && hit.meta?.rowId === "_layers"),
+        .some((hit) => hit.action === "layersSelect" && hit.meta?.rowId === "_layers"),
     ).toBe(true);
 
     expect(demo.getHistory().syncHidden).toBe(false);
-    clickHit(demo, (hit) => hit.action === "layers-toggle-sync-hidden");
+    clickHit(demo, (hit) => hit.action === "layersToggleSyncHidden");
     expect(demo.getHistory().syncHidden).toBe(true);
 
-    clickHit(demo, (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "workbench");
+    clickHit(demo, (hit) => hit.action === "layersFollow" && hit.meta?.rowId === "workbench");
     expect(demo.getDoc().layers.find((layer) => layer.id === "workbench")?.follow).toBe(false);
-    clickHit(demo, (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "workbench");
+    clickHit(demo, (hit) => hit.action === "layersFollow" && hit.meta?.rowId === "workbench");
     expect(demo.getDoc().layers.find((layer) => layer.id === "workbench")?.follow).toBeUndefined();
 
-    clickHit(demo, (hit) => hit.action === "layers-draggable" && hit.meta?.rowId === "workbench");
+    clickHit(demo, (hit) => hit.action === "layersDraggable" && hit.meta?.rowId === "workbench");
     expect(demo.getLayoutHandle().controls.getMoveLinkedLayers()).toContain("workbench");
-    clickHit(demo, (hit) => hit.action === "layers-draggable" && hit.meta?.rowId === "workbench");
+    clickHit(demo, (hit) => hit.action === "layersDraggable" && hit.meta?.rowId === "workbench");
     expect(demo.getLayoutHandle().controls.getMoveLinkedLayers()).not.toContain("workbench");
     demo.destroy();
   });
@@ -559,7 +559,7 @@ describe("TUI interactive shell, launcher and click-only mode", () => {
   test("interactive JS shell pane executes niri.pane.add('code')", async () => {
     const demo = createDemo({ cols: 140, rows: 40 });
     const before = countPaneType(demo, "code");
-    expect(demo.runAction("shell-pane")).toBe(true);
+    expect(demo.runAction("shellPane")).toBe(true);
     const activeLayer = demo.getDoc().layers.find((layer) => layer.id === demo.getDoc().activeLayerId);
     const activePane = activeLayer?.activePaneId ? demo.getDoc().nodes[activeLayer.activePaneId] : null;
     expect(activePane?.kind === "pane" ? activePane.paneType : null).toBe("shell");
@@ -648,19 +648,19 @@ describe("TUI interactive shell, launcher and click-only mode", () => {
 describe("TUI export/import, storage, actions and CLI", () => {
   test("JSON export/import roundtrips layout with modifierKey, shortcuts and syncHidden rules", () => {
     const demo = createDemo({ cols: 120, rows: 36 });
-    demo.runAction("add-pane");
+    demo.runAction("addPane");
 
     demo.runAction("settings");
-    clickHit(demo, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "keys");
-    clickHit(demo, (hit) => hit.action === "settings-modifier");
-    clickHit(demo, (hit) => hit.action === "settings-shortcut-rebind" && hit.meta?.id === "add-pane");
+    clickHit(demo, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "keys");
+    clickHit(demo, (hit) => hit.action === "settingsModifier");
+    clickHit(demo, (hit) => hit.action === "settingsShortcutRebind" && hit.meta?.id === "addPane");
     demo.dispatchEvent({ type: "key", key: "k", alt: true });
     demo.dispatchEvent({ type: "key", key: "Escape" });
 
     const exported = demo.exportJson();
     const parsed = JSON.parse(exported) as Record<string, unknown>;
     expect(parsed.modifierKey).toBe("Control");
-    expect((parsed.shortcuts as Record<string, string[]>)["add-pane"]).toEqual(["Alt+K"]);
+    expect((parsed.shortcuts as Record<string, string[]>)["addPane"]).toEqual(["Alt+K"]);
     expect((parsed.layers as Array<{ id: string }>).some((layer) => layer.id.startsWith("_"))).toBe(false);
 
     const fresh = createDemo({ cols: 120, rows: 36 });
@@ -668,12 +668,12 @@ describe("TUI export/import, storage, actions and CLI", () => {
     expect(imported.ok).toBe(true);
     expect(fresh.getDoc().nodes.graph).toBeDefined();
     expect(fresh.exportJson()).toContain('"modifierKey":"Control"');
-    expect(JSON.parse(fresh.exportJson()).shortcuts["add-pane"]).toEqual(["Alt+K"]);
+    expect(JSON.parse(fresh.exportJson()).shortcuts["addPane"]).toEqual(["Alt+K"]);
     expect(validate(fresh.getDoc()).ok).toBe(true);
 
     // syncHidden true keeps `_` layers in export.
     fresh.runAction("layers");
-    clickHit(fresh, (hit) => hit.action === "layers-toggle-sync-hidden");
+    clickHit(fresh, (hit) => hit.action === "layersToggleSyncHidden");
     const withHidden = JSON.parse(fresh.exportJson()) as { layers: Array<{ id: string }> };
     expect(withHidden.layers.some((layer) => layer.id === "_layers")).toBe(true);
 
@@ -695,10 +695,10 @@ describe("TUI export/import, storage, actions and CLI", () => {
       },
     };
     const demo = createDemo({ cols: 120, rows: 36, storage });
-    demo.runAction("add-pane");
+    demo.runAction("addPane");
     demo.getLayoutHandle().controls.setTheme("warm");
     demo.runAction("layers");
-    clickHit(demo, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "toolbar");
+    clickHit(demo, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "toolbar");
     expect(saves).toBeGreaterThan(0);
     expect(saved).not.toBeNull();
     const nodeIds = Object.keys(demo.getDoc().nodes).sort();
@@ -723,19 +723,19 @@ describe("TUI export/import, storage, actions and CLI", () => {
         quits += 1;
       },
     });
-    expect(demo.runAction("add-pipe")).toBe(true);
-    expect(demo.runAction("pipe-flow")).toBe(true);
-    expect(demo.runAction("group-meta")).toBe(true);
-    expect(demo.runAction("strip-cycle")).toBe(true);
+    expect(demo.runAction("addPipe")).toBe(true);
+    expect(demo.runAction("pipeFlow")).toBe(true);
+    expect(demo.runAction("groupMeta")).toBe(true);
+    expect(demo.runAction("stripCycle")).toBe(true);
     expect(demo.runAction("overlay")).toBe(true);
-    expect(demo.runAction("layer-prev")).toBe(true);
-    expect(demo.runAction("layer-next")).toBe(true);
-    expect(demo.runAction("fit-camera")).toBe(true);
-    expect(demo.runAction("input-exclusive")).toBe(true);
+    expect(demo.runAction("layerPrev")).toBe(true);
+    expect(demo.runAction("layerNext")).toBe(true);
+    expect(demo.runAction("fitCamera")).toBe(true);
+    expect(demo.runAction("inputExclusive")).toBe(true);
     expect(demo.getLayoutHandle().controls.getInputExclusive()).toBe(true);
     let text = frameText(demo);
     expect(text).toContain("EXCLUSIVE");
-    expect(demo.runAction("input-exclusive")).toBe(true);
+    expect(demo.runAction("inputExclusive")).toBe(true);
     expect(demo.getLayoutHandle().controls.getInputExclusive()).toBe(false);
 
     expect(demo.runAction("pick")).toBe(true);

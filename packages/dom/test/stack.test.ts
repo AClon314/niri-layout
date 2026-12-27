@@ -461,7 +461,7 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
       });
 
       layoutDoc = applyCommand(layoutDoc, {
-        type: "group-layers",
+        type: "groupLayers",
         layerIds: ["base", "hud", "ghost"],
         groupLayerId: "group-1",
         stackId: "stack-1",
@@ -469,7 +469,7 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
       });
       // Give the group layer a world offset to test camera - groupWorld math.
       layoutDoc = applyCommand(layoutDoc, {
-        type: "set-layer-world",
+        type: "setLayerWorld",
         layerId: "group-1",
         world: { x: 50, y: 30 },
       });
@@ -526,7 +526,7 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
       // Hide base item: its DOM stays mounted with hidden classes & inert, never unmounted!
       const basePaneBefore = handle.dom.getPaneElement("p-base");
       const hiddenDoc = applyCommand(layoutDoc, {
-        type: "set-stack-item",
+        type: "setStackItem",
         stackId: "stack-1",
         itemId: "base",
         patch: { visible: false },
@@ -540,7 +540,7 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
 
       // Minimize window item: stays mounted with is-layer-minimized + inert.
       const minimizedDoc = applyCommand(hiddenDoc, {
-        type: "set-stack-item",
+        type: "setStackItem",
         stackId: "stack-1",
         itemId: "hud",
         patch: { window: { width: 260, height: 140, state: "minimized" } },
@@ -553,7 +553,7 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
 
       // Reorder items in stack: DOM elements are reordered in-place without recreating.
       const reorderedDoc = applyCommand(minimizedDoc, {
-        type: "move-stack-item",
+        type: "moveStackItem",
         stackId: "stack-1",
         itemId: "base",
         index: 2,
@@ -705,7 +705,7 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
 
       // Switching follow back to true clears transform and removes unused scroll listener.
       const unpinnedDoc = applyCommand(doc, {
-        type: "set-stack-item",
+        type: "setStackItem",
         stackId: "nested-stack",
         itemId: "ns-pin",
         patch: { follow: true },
@@ -769,26 +769,26 @@ describe("DOM StackNode rendering & nested scroll-following", () => {
       });
 
       layoutDoc = applyCommand(layoutDoc, {
-        type: "group-layers",
+        type: "groupLayers",
         layerIds: ["inner-a", "inner-hud"],
         groupLayerId: "inner-group",
         stackId: "inner-stack",
         name: "Inner Group",
       });
       layoutDoc = applyCommand(layoutDoc, {
-        type: "set-layer-world",
+        type: "setLayerWorld",
         layerId: "inner-group",
         world: { x: 30, y: 40 },
       });
       layoutDoc = applyCommand(layoutDoc, {
-        type: "group-layers",
+        type: "groupLayers",
         layerIds: ["outer-bg", "inner-group"],
         groupLayerId: "outer-group",
         stackId: "outer-stack",
         name: "Outer Group",
       });
       layoutDoc = applyCommand(layoutDoc, {
-        type: "set-layer-world",
+        type: "setLayerWorld",
         layerId: "outer-group",
         world: { x: 100, y: 50 },
       });

@@ -600,7 +600,7 @@ describe("native external drop origin and host hook", () => {
       expect(seenOrigin).toBeNull();
       expect(
         h.emitted.some(
-          (command) => (command as { type?: string }).type === "insert-branch",
+          (command) => (command as { type?: string }).type === "insertBranch",
         ),
       ).toBe(true);
       interactions.destroy();
@@ -619,7 +619,7 @@ describe("native external drop origin and host hook", () => {
         });
         expect(
           h2.emitted.some(
-            (command) => (command as { type?: string }).type === "insert-branch",
+            (command) => (command as { type?: string }).type === "insertBranch",
           ),
         ).toBe(true);
         interactions2.destroy();

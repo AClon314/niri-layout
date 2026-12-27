@@ -160,7 +160,7 @@ export type PipeTraitPatch =
       inherit: true;
     };
 
-/** Patch fields accepted by `set-stack-item`. */
+/** Patch fields accepted by `setStackItem`. */
 export interface StackItemPatch {
   name?: string | null;
   visible?: boolean;
@@ -172,10 +172,10 @@ export interface StackItemPatch {
 }
 
 export type LayoutCommand =
-  | { type: "insert-pane"; pane: Pane; parentId: NodeId; index?: number }
-  | { type: "remove-pane"; paneId: PaneId }
+  | { type: "insertPane"; pane: Pane; parentId: NodeId; index?: number }
+  | { type: "removePane"; paneId: PaneId }
   | {
-      type: "move-pane";
+      type: "movePane";
       paneId: PaneId;
       parentId: NodeId;
       index?: number;
@@ -183,7 +183,7 @@ export type LayoutCommand =
       keepSourcePipe?: boolean;
     }
   | {
-      type: "wrap-pane";
+      type: "wrapPane";
       paneId: PaneId;
       pipe: Pipe;
       parentId: NodeId;
@@ -192,7 +192,7 @@ export type LayoutCommand =
       paneSize?: Size;
     }
   | {
-      type: "group-panes";
+      type: "groupPanes";
       paneIds: PaneId[];
       pipe: Pipe;
       parentId: NodeId;
@@ -205,100 +205,100 @@ export type LayoutCommand =
        */
       paneSizes?: Record<PaneId, Size>;
     }
-  | { type: "focus-pane"; paneId: PaneId }
-  | { type: "resize-node"; nodeId: NodeId; size: number }
+  | { type: "focusPane"; paneId: PaneId }
+  | { type: "resizeNode"; nodeId: NodeId; size: number }
   | {
-      type: "resize-nodes";
+      type: "resizeNodes";
       sizes: Array<{ nodeId: NodeId; size?: number; crossSize?: number }>;
     }
   | {
-      type: "resize-pair";
+      type: "resizePair";
       firstId: NodeId;
       firstSize: number;
       secondId: NodeId;
       secondSize: number;
     }
-  | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
-  | { type: "set-pane-closeable"; paneId: PaneId; closeable: boolean }
-  | { type: "set-pipe-traits"; pipeId: PipeId; patches: readonly PipeTraitPatch[] }
-  | { type: "set-pipe-flow-axis"; pipeId: PipeId; flowAxis: Axis }
-  | { type: "set-resize-mode"; mode: ResizeMode; pipeId?: PipeId }
-  | { type: "set-title-double-click"; mode: TitleDoubleClickAction; pipeId?: PipeId }
-  | { type: "set-drag-out-popout"; popout: DragOutPopoutAction; pipeId?: PipeId }
-  | { type: "set-drag-backend"; mode: DocDragBackend; pipeId?: PipeId }
-  | { type: "set-single-tabs-bar"; enabled: boolean; pipeId?: PipeId }
-  | { type: "set-double-click-interval"; interval: number; pipeId?: PipeId }
-  | { type: "set-long-press-duration"; duration: number; pipeId?: PipeId }
-  | { type: "set-input-priority"; inputPriority: InputPriority; pipeId?: PipeId }
-  | { type: "set-ui-preferences"; patch: Partial<UiPreferences> }
-  | { type: "reset-layout"; doc: LayoutDoc }
-  | { type: "insert-pipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
+  | { type: "setNodeSize"; nodeId: NodeId; size: Size | null }
+  | { type: "setPaneCloseable"; paneId: PaneId; closeable: boolean }
+  | { type: "setPipeTraits"; pipeId: PipeId; patches: readonly PipeTraitPatch[] }
+  | { type: "setPipeFlowAxis"; pipeId: PipeId; flowAxis: Axis }
+  | { type: "setResizeMode"; mode: ResizeMode; pipeId?: PipeId }
+  | { type: "setTitleDoubleClick"; mode: TitleDoubleClickAction; pipeId?: PipeId }
+  | { type: "setDragOutPopout"; popout: DragOutPopoutAction; pipeId?: PipeId }
+  | { type: "setDragBackend"; mode: DocDragBackend; pipeId?: PipeId }
+  | { type: "setSingleTabsBar"; enabled: boolean; pipeId?: PipeId }
+  | { type: "setDoubleClickInterval"; interval: number; pipeId?: PipeId }
+  | { type: "setLongPressDuration"; duration: number; pipeId?: PipeId }
+  | { type: "setInputPriority"; inputPriority: InputPriority; pipeId?: PipeId }
+  | { type: "setUiPreferences"; patch: Partial<UiPreferences> }
+  | { type: "resetLayout"; doc: LayoutDoc }
+  | { type: "insertPipe"; pipe: Pipe; parentId: NodeId; index?: number; panes?: Pane[] }
   | {
-      type: "insert-branch";
+      type: "insertBranch";
       parentId: NodeId;
       /** Required insertion slot: finite integer in `0..parent.children.length`. */
       index: number;
       rootId: NodeId;
       nodes: Record<NodeId, LayoutNode>;
     }
-  | { type: "remove-pipe"; pipeId: PipeId }
-  | { type: "dissolve-pipe"; pipeId: PipeId }
+  | { type: "removePipe"; pipeId: PipeId }
+  | { type: "dissolvePipe"; pipeId: PipeId }
   | {
-      type: "move-pipe";
+      type: "movePipe";
       pipeId: PipeId;
       parentId: NodeId;
       index?: number;
       /** Keep a source pipe alive even if it becomes a singleton (no auto-ungroup). */
       keepSourcePipe?: boolean;
     }
-  | { type: "insert-layer"; layer: Layer; nodes: Record<NodeId, LayoutNode>; index?: number }
-  | { type: "remove-layer"; layerId: LayerId }
-  | { type: "move-layer"; layerId: LayerId; index: number }
-  | { type: "focus-layer"; layerId: LayerId }
-  | { type: "set-layer-visible"; layerId: LayerId; visible: boolean }
-  | { type: "set-layer-detached"; layerId: LayerId; detached: boolean }
-  | { type: "set-layer-name"; layerId: LayerId; name: string | null }
-  | { type: "set-layer-opacity"; layerId: LayerId; opacity: number | null }
+  | { type: "insertLayer"; layer: Layer; nodes: Record<NodeId, LayoutNode>; index?: number }
+  | { type: "removeLayer"; layerId: LayerId }
+  | { type: "moveLayer"; layerId: LayerId; index: number }
+  | { type: "focusLayer"; layerId: LayerId }
+  | { type: "setLayerVisible"; layerId: LayerId; visible: boolean }
+  | { type: "setLayerDetached"; layerId: LayerId; detached: boolean }
+  | { type: "setLayerName"; layerId: LayerId; name: string | null }
+  | { type: "setLayerOpacity"; layerId: LayerId; opacity: number | null }
   | {
-      type: "set-layer-pointer-events";
+      type: "setLayerPointerEvents";
       layerId: LayerId;
       pointerEvents: LayerPointerEvents;
     }
-  | { type: "set-layer-world"; layerId: LayerId; world: LayerWorld | null }
-  | { type: "set-layer-window"; layerId: LayerId; window: LayerWindow | null }
+  | { type: "setLayerWorld"; layerId: LayerId; world: LayerWorld | null }
+  | { type: "setLayerWindow"; layerId: LayerId; window: LayerWindow | null }
   | {
-      type: "set-layer-window-state";
+      type: "setLayerWindowState";
       layerId: LayerId;
       state: "normal" | "minimized" | "maximized";
     }
-  | { type: "set-layer-follow"; layerId: LayerId; follow: boolean }
+  | { type: "setLayerFollow"; layerId: LayerId; follow: boolean }
   | {
-      type: "group-layers";
+      type: "groupLayers";
       layerIds: LayerId[];
       groupLayerId: LayerId;
       stackId: NodeId;
       name?: string;
     }
-  | { type: "ungroup-layers"; layerId: LayerId }
+  | { type: "ungroupLayers"; layerId: LayerId }
   | {
-      type: "insert-stack";
+      type: "insertStack";
       parentId: NodeId;
       stack: StackNode;
       nodes?: Record<NodeId, LayoutNode>;
       index?: number;
     }
-  | { type: "remove-stack"; stackId: NodeId }
+  | { type: "removeStack"; stackId: NodeId }
   | {
-      type: "insert-stack-item";
+      type: "insertStackItem";
       stackId: NodeId;
       item: StackItem;
       nodes?: Record<NodeId, LayoutNode>;
       index?: number;
     }
-  | { type: "remove-stack-item"; stackId: NodeId; itemId: LayerId }
-  | { type: "move-stack-item"; stackId: NodeId; itemId: LayerId; index: number }
+  | { type: "removeStackItem"; stackId: NodeId; itemId: LayerId }
+  | { type: "moveStackItem"; stackId: NodeId; itemId: LayerId; index: number }
   | {
-      type: "set-stack-item";
+      type: "setStackItem";
       stackId: NodeId;
       itemId: LayerId;
       patch: StackItemPatch;
@@ -413,7 +413,7 @@ export function isRuntimeCommand(command: unknown): command is LayoutRuntimeComm
 
 /** Focus-only commands: they can be excluded from undo history. */
 export function isFocusCommand(command: LayoutCommand): boolean {
-  return command.type === "focus-pane" || command.type === "focus-layer";
+  return command.type === "focusPane" || command.type === "focusLayer";
 }
 
 /**
@@ -421,7 +421,7 @@ export function isFocusCommand(command: LayoutCommand): boolean {
  * step, clearing redo, or being replayed by undo/redo (UI preferences).
  */
 export function isHistoryNeutralCommand(command: LayoutCommand): boolean {
-  return command.type === "set-ui-preferences";
+  return command.type === "setUiPreferences";
 }
 
 function isNodeInHiddenScope(doc: LayoutDoc, nodeId: NodeId | null | undefined): boolean {
@@ -453,48 +453,48 @@ function isHiddenStackItem(doc: LayoutDoc, stackId: NodeId, itemId: LayerId): bo
 /**
  * True when `command` exclusively targets `_`-prefixed layer(s), stack item(s),
  * or node(s) (including nodes residing inside a `_`-prefixed layer/pipe/stack).
- * Always returns `false` for `reset-layout`, global document settings, or any
+ * Always returns `false` for `resetLayout`, global document settings, or any
  * command affecting non-hidden entities.
  */
 export function isHiddenCommand(doc: LayoutDoc, command: LayoutCommand): boolean {
   switch (command.type) {
-    case "reset-layout":
-    case "set-ui-preferences":
+    case "resetLayout":
+    case "setUiPreferences":
       return false;
-    case "set-resize-mode":
-    case "set-title-double-click":
-    case "set-drag-out-popout":
-    case "set-drag-backend":
-    case "set-single-tabs-bar":
-    case "set-double-click-interval":
-    case "set-long-press-duration":
-    case "set-input-priority": {
+    case "setResizeMode":
+    case "setTitleDoubleClick":
+    case "setDragOutPopout":
+    case "setDragBackend":
+    case "setSingleTabsBar":
+    case "setDoubleClickInterval":
+    case "setLongPressDuration":
+    case "setInputPriority": {
       const targetId = command.pipeId ?? activeRootPipeId(doc);
       return targetId ? isNodeInHiddenScope(doc, targetId) : false;
     }
 
-    case "insert-layer":
+    case "insertLayer":
       return isHiddenId(command.layer?.id);
-    case "remove-layer":
-    case "move-layer":
-    case "focus-layer":
-    case "set-layer-visible":
-    case "set-layer-detached":
-    case "set-layer-name":
-    case "set-layer-opacity":
-    case "set-layer-pointer-events":
-    case "set-layer-world":
-    case "set-layer-window":
-    case "set-layer-window-state":
-    case "set-layer-follow":
+    case "removeLayer":
+    case "moveLayer":
+    case "focusLayer":
+    case "setLayerVisible":
+    case "setLayerDetached":
+    case "setLayerName":
+    case "setLayerOpacity":
+    case "setLayerPointerEvents":
+    case "setLayerWorld":
+    case "setLayerWindow":
+    case "setLayerWindowState":
+    case "setLayerFollow":
       return isHiddenId(command.layerId);
-    case "group-layers":
+    case "groupLayers":
       return (
         isHiddenId(command.groupLayerId) &&
         command.layerIds.length > 0 &&
         command.layerIds.every((id) => isHiddenId(id))
       );
-    case "ungroup-layers": {
+    case "ungroupLayers": {
       if (!isHiddenId(command.layerId)) return false;
       const layer = getLayer(doc, command.layerId);
       const root = layer ? getStack(doc, layer.rootId) : null;
@@ -502,67 +502,67 @@ export function isHiddenCommand(doc: LayoutDoc, command: LayoutCommand): boolean
       return root.items.every((item) => isHiddenId(item.id));
     }
 
-    case "insert-stack":
+    case "insertStack":
       return isHiddenId(command.stack?.id) || isNodeInHiddenScope(doc, command.parentId);
-    case "remove-stack":
+    case "removeStack":
       return isNodeInHiddenScope(doc, command.stackId);
-    case "insert-stack-item":
+    case "insertStackItem":
       return (
         isHiddenId(command.item?.id) ||
         isHiddenId(command.item?.nodeId) ||
         isNodeInHiddenScope(doc, command.stackId)
       );
-    case "remove-stack-item":
-    case "move-stack-item":
-    case "set-stack-item":
+    case "removeStackItem":
+    case "moveStackItem":
+    case "setStackItem":
       return isHiddenStackItem(doc, command.stackId, command.itemId);
 
-    case "insert-pane":
+    case "insertPane":
       return isHiddenId(command.pane?.id) || isNodeInHiddenScope(doc, command.parentId);
-    case "remove-pane":
-    case "focus-pane":
-    case "set-pane-closeable":
+    case "removePane":
+    case "focusPane":
+    case "setPaneCloseable":
       return isNodeInHiddenScope(doc, command.paneId);
-    case "move-pane":
+    case "movePane":
       return (
         isNodeInHiddenScope(doc, command.paneId) &&
         (isNodeInHiddenScope(doc, command.parentId) ||
           (isHiddenId(command.paneId) && parentPipeOf(doc, command.paneId)?.id === command.parentId))
       );
-    case "wrap-pane":
+    case "wrapPane":
       return isNodeInHiddenScope(doc, command.paneId) && isNodeInHiddenScope(doc, command.parentId);
-    case "group-panes":
+    case "groupPanes":
       return (
         command.paneIds.length > 0 &&
         command.paneIds.every((id) => isNodeInHiddenScope(doc, id)) &&
         isNodeInHiddenScope(doc, command.parentId)
       );
-    case "resize-node":
-    case "set-node-size":
+    case "resizeNode":
+    case "setNodeSize":
       return isNodeInHiddenScope(doc, command.nodeId);
-    case "resize-nodes":
+    case "resizeNodes":
       return (
         command.sizes.length > 0 &&
         command.sizes.every((entry) => isNodeInHiddenScope(doc, entry.nodeId))
       );
-    case "resize-pair":
+    case "resizePair":
       return isNodeInHiddenScope(doc, command.firstId) && isNodeInHiddenScope(doc, command.secondId);
-    case "set-pipe-traits":
-    case "set-pipe-flow-axis":
-    case "remove-pipe":
+    case "setPipeTraits":
+    case "setPipeFlowAxis":
+    case "removePipe":
       return isNodeInHiddenScope(doc, command.pipeId);
-    case "dissolve-pipe": {
+    case "dissolvePipe": {
       if (!isNodeInHiddenScope(doc, command.pipeId)) return false;
       const parent = parentPipeOf(doc, command.pipeId);
       if (isNodeInHiddenScope(doc, parent?.id)) return true;
       const pipe = getPipe(doc, command.pipeId);
       return pipe ? pipe.children.every((childId) => isHiddenId(childId)) : false;
     }
-    case "insert-pipe":
+    case "insertPipe":
       return isHiddenId(command.pipe?.id) || isNodeInHiddenScope(doc, command.parentId);
-    case "insert-branch":
+    case "insertBranch":
       return isHiddenId(command.rootId) || isNodeInHiddenScope(doc, command.parentId);
-    case "move-pipe":
+    case "movePipe":
       return (
         isNodeInHiddenScope(doc, command.pipeId) &&
         (isNodeInHiddenScope(doc, command.parentId) ||
@@ -595,109 +595,109 @@ function clampIndex(index: number | undefined, length: number): number {
  */
 export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string | null {
   switch (command.type) {
-    case "insert-pane": {
-      if (!command.pane?.id) return "insert-pane: pane.id is required";
-      if (doc.nodes[command.pane.id]) return `insert-pane: node ${command.pane.id} already exists`;
+    case "insertPane": {
+      if (!command.pane?.id) return "insertPane: pane.id is required";
+      if (doc.nodes[command.pane.id]) return `insertPane: node ${command.pane.id} already exists`;
       const parent = getNode(doc, command.parentId);
-      if (!parent) return `insert-pane: unknown parent ${command.parentId}`;
-      if (parent.kind !== "pipe") return "insert-pane: parent must be a pipe";
+      if (!parent) return `insertPane: unknown parent ${command.parentId}`;
+      if (parent.kind !== "pipe") return "insertPane: parent must be a pipe";
       return null;
     }
-    case "remove-pane": {
+    case "removePane": {
       if (!isPlacedPane(doc, command.paneId)) {
-        return `remove-pane: unknown or detached pane ${command.paneId}`;
+        return `removePane: unknown or detached pane ${command.paneId}`;
       }
       for (const id of collectSubtreePaneIds(doc.nodes, command.paneId)) {
         const desc = getPane(doc, id);
         if (desc && !resolvePaneCloseable(desc)) {
-          return "remove-pane: pane is not closeable";
+          return "removePane: pane is not closeable";
         }
       }
       return null;
     }
-    case "move-pane": {
+    case "movePane": {
       if (!isPlacedPane(doc, command.paneId)) {
-        return `move-pane: unknown or detached pane ${command.paneId}`;
+        return `movePane: unknown or detached pane ${command.paneId}`;
       }
       const parent = getNode(doc, command.parentId);
-      if (!parent) return `move-pane: unknown parent ${command.parentId}`;
-      if (parent.kind !== "pipe") return "move-pane: parent must be a pipe";
+      if (!parent) return `movePane: unknown parent ${command.parentId}`;
+      if (parent.kind !== "pipe") return "movePane: parent must be a pipe";
       if (command.parentId === command.paneId || isAncestor(doc, command.paneId, command.parentId)) {
-        return "move-pane: cannot move a node into itself";
+        return "movePane: cannot move a node into itself";
       }
       const sourceParent = parentPipeOf(doc, command.paneId);
       if (
         hasProtectedAncestorPipe(doc, command.paneId) &&
         command.parentId !== sourceParent?.id
       ) {
-        return "move-pane: source pipe does not allow moving children out";
+        return "movePane: source pipe does not allow moving children out";
       }
       if (command.keepSourcePipe !== undefined && typeof command.keepSourcePipe !== "boolean") {
-        return "move-pane: keepSourcePipe must be boolean";
+        return "movePane: keepSourcePipe must be boolean";
       }
       return null;
     }
-    case "wrap-pane": {
+    case "wrapPane": {
       if (!isPlacedPane(doc, command.paneId)) {
-        return `wrap-pane: unknown or detached pane ${command.paneId}`;
+        return `wrapPane: unknown or detached pane ${command.paneId}`;
       }
       if (hasProtectedAncestorPipe(doc, command.paneId)) {
-        return "wrap-pane: source pipe does not allow moving children out";
+        return "wrapPane: source pipe does not allow moving children out";
       }
       const parent = getNode(doc, command.parentId);
-      if (!parent) return `wrap-pane: unknown parent ${command.parentId}`;
-      if (parent.kind !== "pipe") return "wrap-pane: parent must be a pipe";
+      if (!parent) return `wrapPane: unknown parent ${command.parentId}`;
+      if (parent.kind !== "pipe") return "wrapPane: parent must be a pipe";
       const template = command.pipe;
       if (!template || template.kind !== "pipe" || typeof template.id !== "string" || template.id.length === 0) {
-        return "wrap-pane: pipe.id is required";
+        return "wrapPane: pipe.id is required";
       }
       if (template.id === command.paneId || doc.nodes[template.id]) {
-        return `wrap-pane: node ${template.id} already exists`;
+        return `wrapPane: node ${template.id} already exists`;
       }
       if (template.flowAxis !== "x" && template.flowAxis !== "y") {
-        return 'wrap-pane: pipe.flowAxis must be "x" | "y"';
+        return 'wrapPane: pipe.flowAxis must be "x" | "y"';
       }
       if (command.index !== undefined && !Number.isFinite(command.index)) {
-        return "wrap-pane: index must be finite";
+        return "wrapPane: index must be finite";
       }
       if (template.label !== undefined && typeof template.label !== "string") {
-        return "wrap-pane: label must be a string";
+        return "wrapPane: label must be a string";
       }
       if (template.color !== undefined && typeof template.color !== "string") {
-        return "wrap-pane: color must be a string";
+        return "wrapPane: color must be a string";
       }
       if (command.paneSize !== undefined && !isValidCommandSize(command.paneSize)) {
-        return 'wrap-pane: paneSize must be a number | "fit" | "fill"';
+        return 'wrapPane: paneSize must be a number | "fit" | "fill"';
       }
       return null;
     }
-    case "group-panes": {
+    case "groupPanes": {
       if (!Array.isArray(command.paneIds) || command.paneIds.length < 2) {
-        return "group-panes: paneIds must contain at least two panes";
+        return "groupPanes: paneIds must contain at least two panes";
       }
       const seen = new Set<PaneId>();
       for (const paneId of command.paneIds) {
         if (typeof paneId !== "string" || paneId.length === 0) {
-          return "group-panes: paneIds must be non-empty strings";
+          return "groupPanes: paneIds must be non-empty strings";
         }
-        if (seen.has(paneId)) return `group-panes: duplicate pane ${paneId}`;
+        if (seen.has(paneId)) return `groupPanes: duplicate pane ${paneId}`;
         seen.add(paneId);
         if (!isPlacedPane(doc, paneId)) {
-          return `group-panes: unknown or detached pane ${paneId}`;
+          return `groupPanes: unknown or detached pane ${paneId}`;
         }
         if (hasProtectedAncestorPipe(doc, paneId)) {
-          return "group-panes: source pipe does not allow moving children out";
+          return "groupPanes: source pipe does not allow moving children out";
         }
       }
       const parent = getNode(doc, command.parentId);
-      if (!parent) return `group-panes: unknown parent ${command.parentId}`;
-      if (parent.kind !== "pipe") return "group-panes: parent must be a pipe";
-      if (seen.has(command.parentId)) return "group-panes: parent cannot be a grouped pane";
+      if (!parent) return `groupPanes: unknown parent ${command.parentId}`;
+      if (parent.kind !== "pipe") return "groupPanes: parent must be a pipe";
+      if (seen.has(command.parentId)) return "groupPanes: parent cannot be a grouped pane";
       if (
         command.anchorPaneId !== undefined &&
         (typeof command.anchorPaneId !== "string" || !seen.has(command.anchorPaneId))
       ) {
-        return "group-panes: anchorPaneId must be one of paneIds";
+        return "groupPanes: anchorPaneId must be one of paneIds";
       }
       if (command.paneSizes !== undefined) {
         if (
@@ -705,14 +705,14 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
           command.paneSizes === null ||
           Array.isArray(command.paneSizes)
         ) {
-          return "group-panes: paneSizes must be an object";
+          return "groupPanes: paneSizes must be an object";
         }
         for (const [paneId, size] of Object.entries(command.paneSizes)) {
           if (!seen.has(paneId)) {
-            return `group-panes: paneSizes key ${paneId} is not in paneIds`;
+            return `groupPanes: paneSizes key ${paneId} is not in paneIds`;
           }
           if (!isValidCommandSize(size)) {
-            return `group-panes: paneSizes.${paneId} must be a number | "fit" | "fill"`;
+            return `groupPanes: paneSizes.${paneId} must be a number | "fit" | "fill"`;
           }
         }
       }
@@ -723,39 +723,39 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         typeof template.id !== "string" ||
         template.id.length === 0
       ) {
-        return "group-panes: pipe.id is required";
+        return "groupPanes: pipe.id is required";
       }
       if (seen.has(template.id) || doc.nodes[template.id]) {
-        return `group-panes: node ${template.id} already exists`;
+        return `groupPanes: node ${template.id} already exists`;
       }
       if (template.flowAxis !== "x" && template.flowAxis !== "y") {
-        return 'group-panes: pipe.flowAxis must be "x" | "y"';
+        return 'groupPanes: pipe.flowAxis must be "x" | "y"';
       }
       if (command.index !== undefined && !Number.isFinite(command.index)) {
-        return "group-panes: index must be finite";
+        return "groupPanes: index must be finite";
       }
       if (template.label !== undefined && typeof template.label !== "string") {
-        return "group-panes: label must be a string";
+        return "groupPanes: label must be a string";
       }
       if (template.color !== undefined && typeof template.color !== "string") {
-        return "group-panes: color must be a string";
+        return "groupPanes: color must be a string";
       }
       return null;
     }
-    case "focus-pane":
+    case "focusPane":
       return doc.nodes[command.paneId]?.kind === "pane"
         ? null
-        : `focus-pane: unknown pane ${command.paneId}`;
-    case "resize-node": {
-      if (!doc.nodes[command.nodeId]) return `resize-node: unknown node ${command.nodeId}`;
+        : `focusPane: unknown pane ${command.paneId}`;
+    case "resizeNode": {
+      if (!doc.nodes[command.nodeId]) return `resizeNode: unknown node ${command.nodeId}`;
       if (!parentPipeOf(doc, command.nodeId)) {
-        return `resize-node: ${command.nodeId} is not sized by a parent pipe`;
+        return `resizeNode: ${command.nodeId} is not sized by a parent pipe`;
       }
-      if (!Number.isFinite(command.size)) return "resize-node: size must be finite";
+      if (!Number.isFinite(command.size)) return "resizeNode: size must be finite";
       return null;
     }
-    case "resize-nodes": {
-      if (!Array.isArray(command.sizes)) return "resize-nodes: sizes must be an array";
+    case "resizeNodes": {
+      if (!Array.isArray(command.sizes)) return "resizeNodes: sizes must be an array";
       const seen = new Set<NodeId>();
       for (const entry of command.sizes) {
         if (
@@ -764,42 +764,42 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
           typeof entry.nodeId !== "string" ||
           !doc.nodes[entry.nodeId]
         ) {
-          return `resize-nodes: unknown node ${typeof entry?.nodeId === "string" ? entry.nodeId : ""}`;
+          return `resizeNodes: unknown node ${typeof entry?.nodeId === "string" ? entry.nodeId : ""}`;
         }
-        if (seen.has(entry.nodeId)) return `resize-nodes: duplicate node ${entry.nodeId}`;
+        if (seen.has(entry.nodeId)) return `resizeNodes: duplicate node ${entry.nodeId}`;
         seen.add(entry.nodeId);
         if (!parentPipeOf(doc, entry.nodeId)) {
-          return `resize-nodes: ${entry.nodeId} is not sized by a parent pipe`;
+          return `resizeNodes: ${entry.nodeId} is not sized by a parent pipe`;
         }
         if (entry.size === undefined && entry.crossSize === undefined) {
-          return "resize-nodes: size must be finite";
+          return "resizeNodes: size must be finite";
         }
         if (entry.size !== undefined && !Number.isFinite(entry.size)) {
-          return "resize-nodes: size must be finite";
+          return "resizeNodes: size must be finite";
         }
         if (entry.crossSize !== undefined && !Number.isFinite(entry.crossSize)) {
-          return "resize-nodes: crossSize must be finite";
+          return "resizeNodes: crossSize must be finite";
         }
       }
       return null;
     }
-    case "resize-pair": {
-      if (!doc.nodes[command.firstId]) return `resize-pair: unknown node ${command.firstId}`;
-      if (!doc.nodes[command.secondId]) return `resize-pair: unknown node ${command.secondId}`;
-      if (command.firstId === command.secondId) return "resize-pair: nodes must be distinct";
+    case "resizePair": {
+      if (!doc.nodes[command.firstId]) return `resizePair: unknown node ${command.firstId}`;
+      if (!doc.nodes[command.secondId]) return `resizePair: unknown node ${command.secondId}`;
+      if (command.firstId === command.secondId) return "resizePair: nodes must be distinct";
       const firstParent = parentPipeOf(doc, command.firstId);
       const secondParent = parentPipeOf(doc, command.secondId);
-      if (!firstParent) return `resize-pair: ${command.firstId} is not sized by a parent pipe`;
-      if (!secondParent) return `resize-pair: ${command.secondId} is not sized by a parent pipe`;
-      if (firstParent !== secondParent) return "resize-pair: nodes must share a parent pipe";
-      if (!Number.isFinite(command.firstSize)) return "resize-pair: firstSize must be finite";
-      if (!Number.isFinite(command.secondSize)) return "resize-pair: secondSize must be finite";
+      if (!firstParent) return `resizePair: ${command.firstId} is not sized by a parent pipe`;
+      if (!secondParent) return `resizePair: ${command.secondId} is not sized by a parent pipe`;
+      if (firstParent !== secondParent) return "resizePair: nodes must share a parent pipe";
+      if (!Number.isFinite(command.firstSize)) return "resizePair: firstSize must be finite";
+      if (!Number.isFinite(command.secondSize)) return "resizePair: secondSize must be finite";
       return null;
     }
-    case "set-node-size": {
-      if (!doc.nodes[command.nodeId]) return `set-node-size: unknown node ${command.nodeId}`;
+    case "setNodeSize": {
+      if (!doc.nodes[command.nodeId]) return `setNodeSize: unknown node ${command.nodeId}`;
       if (!parentPipeOf(doc, command.nodeId)) {
-        return "set-node-size: the root pipe is sized by the layer viewport";
+        return "setNodeSize: the root pipe is sized by the layer viewport";
       }
       if (
         command.size !== null &&
@@ -807,25 +807,25 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         command.size !== "fill" &&
         (typeof command.size !== "number" || !Number.isFinite(command.size))
       ) {
-        return 'set-node-size: size must be a finite number | "fit" | "fill" | null';
+        return 'setNodeSize: size must be a finite number | "fit" | "fill" | null';
       }
       return null;
     }
-    case "set-pane-closeable": {
+    case "setPaneCloseable": {
       if (!getPane(doc, command.paneId)) {
-        return `set-pane-closeable: unknown pane ${command.paneId}`;
+        return `setPaneCloseable: unknown pane ${command.paneId}`;
       }
       if (typeof command.closeable !== "boolean") {
-        return "set-pane-closeable: closeable must be boolean";
+        return "setPaneCloseable: closeable must be boolean";
       }
       return null;
     }
-    case "set-pipe-traits": {
+    case "setPipeTraits": {
       if (!getPipe(doc, command.pipeId)) {
-        return `set-pipe-traits: unknown pipe ${command.pipeId}`;
+        return `setPipeTraits: unknown pipe ${command.pipeId}`;
       }
       if (!Array.isArray(command.patches)) {
-        return "set-pipe-traits: patches must be an array";
+        return "setPipeTraits: patches must be an array";
       }
       const allowed = new Set([
         "label",
@@ -872,22 +872,22 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       for (const rawPatch of command.patches) {
         const patch = rawPatch as Record<string, unknown> | null | undefined;
         if (!patch || typeof patch !== "object" || typeof patch.trait !== "string") {
-          return "set-pipe-traits: patch must contain a trait";
+          return "setPipeTraits: patch must contain a trait";
         }
         const trait = patch.trait as string;
-        if (!allowed.has(trait)) return `set-pipe-traits: unknown trait ${trait}`;
-        if (seen.has(trait)) return `set-pipe-traits: duplicate trait ${trait}`;
+        if (!allowed.has(trait)) return `setPipeTraits: unknown trait ${trait}`;
+        if (seen.has(trait)) return `setPipeTraits: duplicate trait ${trait}`;
         seen.add(trait);
         if ("inherit" in patch) {
-          if (patch.inherit !== true) return "set-pipe-traits: inherit must be true";
-          if (!inheritable.has(trait)) return `set-pipe-traits: ${trait} cannot inherit`;
+          if (patch.inherit !== true) return "setPipeTraits: inherit must be true";
+          if (!inheritable.has(trait)) return `setPipeTraits: ${trait} cannot inherit`;
           if ("value" in patch) {
-            return "set-pipe-traits: inherit cannot be combined with value";
+            return "setPipeTraits: inherit cannot be combined with value";
           }
           continue;
         }
         if (!("value" in patch)) {
-          return "set-pipe-traits: patch must contain value or inherit";
+          return "setPipeTraits: patch must contain value or inherit";
         }
         const value = patch.value;
         let error: string | null = null;
@@ -896,43 +896,43 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
             error =
               value === null || typeof value === "string"
                 ? null
-                : "set-pipe-traits: label must be a string or null";
+                : "setPipeTraits: label must be a string or null";
             break;
           case "color":
             error =
               value === null || typeof value === "string"
                 ? null
-                : "set-pipe-traits: color must be a string or null";
+                : "setPipeTraits: color must be a string or null";
             break;
           case "ungroupable":
             error =
               value === null || typeof value === "boolean"
                 ? null
-                : "set-pipe-traits: ungroupable must be boolean or null";
+                : "setPipeTraits: ungroupable must be boolean or null";
             break;
           case "floatable":
             error =
               value === null || typeof value === "boolean"
                 ? null
-                : "set-pipe-traits: floatable must be boolean or null";
+                : "setPipeTraits: floatable must be boolean or null";
             break;
           case "popoutable":
             error =
               value === null || typeof value === "boolean"
                 ? null
-                : "set-pipe-traits: popoutable must be boolean or null";
+                : "setPipeTraits: popoutable must be boolean or null";
             break;
           case "flow":
             error =
               value === null || value === "scroll" || value === "tabs"
                 ? null
-                : 'set-pipe-traits: flow must be "scroll" | "tabs" | null';
+                : 'setPipeTraits: flow must be "scroll" | "tabs" | null';
             break;
           case "gap":
             error =
               value === null || isGapValue(value)
                 ? null
-                : "set-pipe-traits: gap must be a non-negative finite number, CSS length, or null";
+                : "setPipeTraits: gap must be a non-negative finite number, CSS length, or null";
             break;
           case "stripPosition":
             error =
@@ -942,118 +942,118 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
               value === "left" ||
               value === "right"
                 ? null
-                : 'set-pipe-traits: stripPosition must be "bottom" | "top" | "left" | "right" | null';
+                : 'setPipeTraits: stripPosition must be "bottom" | "top" | "left" | "right" | null';
             break;
           case "maxLength":
             error =
               value === null || isMaxLengthValue(value)
                 ? null
-                : 'set-pipe-traits: maxLength must be a CSS length (e.g. "100%" | "100cqmin") or null (unlimited)';
+                : 'setPipeTraits: maxLength must be a CSS length (e.g. "100%" | "100cqmin") or null (unlimited)';
             break;
           case "defaultLength":
             error =
               value === null || isDefaultLengthValue(value)
                 ? null
-                : 'set-pipe-traits: defaultLength must be a CSS length | "fit" | "fill" | null';
+                : 'setPipeTraits: defaultLength must be a CSS length | "fit" | "fill" | null';
             break;
           case "minLength":
             error =
               value === null || isMaxLengthValue(value)
                 ? null
-                : "set-pipe-traits: minLength must be a CSS length or null (no minimum)";
+                : "setPipeTraits: minLength must be a CSS length or null (no minimum)";
             break;
           case "newPaneType":
             error =
               value === null || (typeof value === "string" && value.length > 0)
                 ? null
-                : "set-pipe-traits: newPaneType must be a non-empty string or null";
+                : "setPipeTraits: newPaneType must be a non-empty string or null";
             break;
           case "autoCloseEmpty":
             error =
               value === null || typeof value === "boolean"
                 ? null
-                : "set-pipe-traits: autoCloseEmpty must be boolean or null";
+                : "setPipeTraits: autoCloseEmpty must be boolean or null";
             break;
           case "resizeMode":
             error =
               value === null || value === "push" || value === "split"
                 ? null
-                : 'set-pipe-traits: resizeMode must be "push" | "split" | null';
+                : 'setPipeTraits: resizeMode must be "push" | "split" | null';
             break;
           case "titleDoubleClick":
             error =
               value === null || value === "niri" || value === "web" || value === "screen"
                 ? null
-                : 'set-pipe-traits: titleDoubleClick must be "niri" | "web" | "screen" | null';
+                : 'setPipeTraits: titleDoubleClick must be "niri" | "web" | "screen" | null';
             break;
           case "singleTabsBar":
             error =
               value === null || typeof value === "boolean"
                 ? null
-                : "set-pipe-traits: singleTabsBar must be boolean or null";
+                : "setPipeTraits: singleTabsBar must be boolean or null";
             break;
           case "doubleClickInterval":
             error =
               value === null ||
               (typeof value === "number" && Number.isFinite(value) && value > 0)
                 ? null
-                : "set-pipe-traits: doubleClickInterval must be a positive finite number or null";
+                : "setPipeTraits: doubleClickInterval must be a positive finite number or null";
             break;
           case "longPressDuration":
             error =
               value === null ||
               (typeof value === "number" && Number.isFinite(value) && value > 0)
                 ? null
-                : "set-pipe-traits: longPressDuration must be a positive finite number or null";
+                : "setPipeTraits: longPressDuration must be a positive finite number or null";
             break;
           case "dragOutPopout":
             error =
               value === null || isDragOutPopoutAction(value)
                 ? null
-                : 'set-pipe-traits: dragOutPopout must be "none" | "auto" | "pip" | "window" | "tab" | null';
+                : 'setPipeTraits: dragOutPopout must be "none" | "auto" | "pip" | "window" | "tab" | null';
             break;
           case "dragBackend":
             error =
               value === null || isDocDragBackend(value)
                 ? null
-                : 'set-pipe-traits: dragBackend must be "auto" | "pointer" | "native" | null';
+                : 'setPipeTraits: dragBackend must be "auto" | "pointer" | "native" | null';
             break;
           case "inputPriority":
             error =
               value === null || isInputPriority(value)
                 ? null
-                : 'set-pipe-traits: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane" or null';
+                : 'setPipeTraits: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane" or null';
             break;
         }
         if (error) return error;
       }
       return null;
     }
-    case "set-pipe-flow-axis": {
+    case "setPipeFlowAxis": {
       const pipe = getPipe(doc, command.pipeId);
-      if (!pipe) return `set-pipe-flow-axis: unknown pipe ${command.pipeId}`;
+      if (!pipe) return `setPipeFlowAxis: unknown pipe ${command.pipeId}`;
       if (command.flowAxis !== "x" && command.flowAxis !== "y") {
-        return 'set-pipe-flow-axis: flowAxis must be "x" | "y"';
+        return 'setPipeFlowAxis: flowAxis must be "x" | "y"';
       }
       return null;
     }
-    case "set-resize-mode":
+    case "setResizeMode":
       if (command.mode !== "push" && command.mode !== "split") {
-        return 'set-resize-mode: mode must be "push" | "split"';
+        return 'setResizeMode: mode must be "push" | "split"';
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-resize-mode: unknown pipe ${command.pipeId}`;
+        return `setResizeMode: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-title-double-click":
+    case "setTitleDoubleClick":
       if (command.mode !== "niri" && command.mode !== "web" && command.mode !== "screen") {
-        return 'set-title-double-click: mode must be "niri" | "web" | "screen"';
+        return 'setTitleDoubleClick: mode must be "niri" | "web" | "screen"';
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-title-double-click: unknown pipe ${command.pipeId}`;
+        return `setTitleDoubleClick: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-drag-out-popout":
+    case "setDragOutPopout":
       if (
         command.popout !== "none" &&
         command.popout !== "auto" &&
@@ -1061,29 +1061,29 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         command.popout !== "window" &&
         command.popout !== "tab"
       ) {
-        return 'set-drag-out-popout: popout must be "none" | "auto" | "pip" | "window" | "tab"';
+        return 'setDragOutPopout: popout must be "none" | "auto" | "pip" | "window" | "tab"';
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-drag-out-popout: unknown pipe ${command.pipeId}`;
+        return `setDragOutPopout: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-drag-backend":
+    case "setDragBackend":
       if (command.mode !== "auto" && command.mode !== "pointer" && command.mode !== "native") {
-        return 'set-drag-backend: mode must be "auto" | "pointer" | "native"';
+        return 'setDragBackend: mode must be "auto" | "pointer" | "native"';
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-drag-backend: unknown pipe ${command.pipeId}`;
+        return `setDragBackend: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-single-tabs-bar":
+    case "setSingleTabsBar":
       if (typeof command.enabled !== "boolean") {
-        return "set-single-tabs-bar: enabled must be boolean";
+        return "setSingleTabsBar: enabled must be boolean";
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-single-tabs-bar: unknown pipe ${command.pipeId}`;
+        return `setSingleTabsBar: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-double-click-interval":
+    case "setDoubleClickInterval":
       if (
         !(
           typeof command.interval === "number" &&
@@ -1091,13 +1091,13 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
           command.interval > 0
         )
       ) {
-        return "set-double-click-interval: interval must be a positive finite number";
+        return "setDoubleClickInterval: interval must be a positive finite number";
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-double-click-interval: unknown pipe ${command.pipeId}`;
+        return `setDoubleClickInterval: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-long-press-duration":
+    case "setLongPressDuration":
       if (
         !(
           typeof command.duration === "number" &&
@@ -1105,283 +1105,283 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
           command.duration > 0
         )
       ) {
-        return "set-long-press-duration: duration must be a positive finite number";
+        return "setLongPressDuration: duration must be a positive finite number";
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-long-press-duration: unknown pipe ${command.pipeId}`;
+        return `setLongPressDuration: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-input-priority":
+    case "setInputPriority":
       if (!isInputPriority(command.inputPriority)) {
-        return 'set-input-priority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
+        return 'setInputPriority: inputPriority must contain shortcut and gesture orders of "layout" | "host" | "pane"';
       }
       if (command.pipeId !== undefined && !getPipe(doc, command.pipeId)) {
-        return `set-input-priority: unknown pipe ${command.pipeId}`;
+        return `setInputPriority: unknown pipe ${command.pipeId}`;
       }
       return null;
-    case "set-ui-preferences": {
+    case "setUiPreferences": {
       const patch = command.patch as unknown;
       if (typeof patch !== "object" || patch === null || Array.isArray(patch)) {
-        return "set-ui-preferences: patch must be an object";
+        return "setUiPreferences: patch must be an object";
       }
       for (const key of Object.keys(patch as Record<string, unknown>)) {
-        if (!isUiPreferenceKey(key)) return `set-ui-preferences: unknown key ${key}`;
+        if (!isUiPreferenceKey(key)) return `setUiPreferences: unknown key ${key}`;
         const value = (patch as Record<string, unknown>)[key];
         if (value === undefined) {
-          return `set-ui-preferences: ${key} must not be undefined`;
+          return `setUiPreferences: ${key} must not be undefined`;
         }
         if (!isUiPreferenceValue(key, value)) {
-          return `set-ui-preferences: ${key} ${uiPreferenceValidationError(key, value)}`;
+          return `setUiPreferences: ${key} ${uiPreferenceValidationError(key, value)}`;
         }
       }
       return null;
     }
-    case "reset-layout": {
+    case "resetLayout": {
       if (!command.doc || typeof command.doc !== "object") {
-        return "reset-layout: doc must be a valid LayoutDoc";
+        return "resetLayout: doc must be a valid LayoutDoc";
       }
       const result = validate(command.doc);
-      return result.ok ? null : `reset-layout: invalid doc (${result.errors[0] ?? "unknown error"})`;
+      return result.ok ? null : `resetLayout: invalid doc (${result.errors[0] ?? "unknown error"})`;
     }
-    case "insert-pipe": {
-      if (!command.pipe?.id) return "insert-pipe: pipe.id is required";
-      if (doc.nodes[command.pipe.id]) return `insert-pipe: node ${command.pipe.id} already exists`;
+    case "insertPipe": {
+      if (!command.pipe?.id) return "insertPipe: pipe.id is required";
+      if (doc.nodes[command.pipe.id]) return `insertPipe: node ${command.pipe.id} already exists`;
       const parent = getPipe(doc, command.parentId);
-      if (!parent) return `insert-pipe: parent ${command.parentId} is not a pipe`;
+      if (!parent) return `insertPipe: parent ${command.parentId} is not a pipe`;
       const incoming = new Set<NodeId>();
       for (const pane of command.panes ?? []) {
-        if (!pane?.id) return "insert-pipe: pane.id is required";
-        if (doc.nodes[pane.id]) return `insert-pipe: pane ${pane.id} already exists`;
-        if (pane.id === command.pipe.id) return `insert-pipe: pane ${pane.id} conflicts with pipe id`;
-        if (incoming.has(pane.id)) return `insert-pipe: duplicate pane ${pane.id}`;
+        if (!pane?.id) return "insertPipe: pane.id is required";
+        if (doc.nodes[pane.id]) return `insertPipe: pane ${pane.id} already exists`;
+        if (pane.id === command.pipe.id) return `insertPipe: pane ${pane.id} conflicts with pipe id`;
+        if (incoming.has(pane.id)) return `insertPipe: duplicate pane ${pane.id}`;
         incoming.add(pane.id);
       }
       for (const childId of command.pipe.children) {
         if (!incoming.delete(childId)) {
-          if (command.panes?.some((pane) => pane.id === childId)) return `insert-pipe: duplicate child ${childId}`;
-          return `insert-pipe: child ${childId} is not provided in panes`;
+          if (command.panes?.some((pane) => pane.id === childId)) return `insertPipe: duplicate child ${childId}`;
+          return `insertPipe: child ${childId} is not provided in panes`;
         }
       }
-      if (incoming.size) return `insert-pipe: pane ${incoming.values().next().value} is not listed in children`;
+      if (incoming.size) return `insertPipe: pane ${incoming.values().next().value} is not listed in children`;
       return null;
     }
-    case "insert-branch": {
+    case "insertBranch": {
       if (typeof command.parentId !== "string" || command.parentId.length === 0) {
-        return "insert-branch: parentId is required";
+        return "insertBranch: parentId is required";
       }
       const parent = getPipe(doc, command.parentId);
-      if (!parent) return `insert-branch: parent ${command.parentId} is not a pipe`;
+      if (!parent) return `insertBranch: parent ${command.parentId} is not a pipe`;
       if (
         typeof command.index !== "number" ||
         !Number.isFinite(command.index) ||
         !Number.isInteger(command.index)
       ) {
-        return "insert-branch: index must be a finite integer";
+        return "insertBranch: index must be a finite integer";
       }
       if (command.index < 0 || command.index > parent.children.length) {
-        return `insert-branch: index ${command.index} is out of range (0..${parent.children.length})`;
+        return `insertBranch: index ${command.index} is out of range (0..${parent.children.length})`;
       }
       if (typeof command.rootId !== "string" || command.rootId.length === 0) {
-        return "insert-branch: rootId is required";
+        return "insertBranch: rootId is required";
       }
       if (typeof command.nodes !== "object" || command.nodes === null || Array.isArray(command.nodes)) {
-        return "insert-branch: nodes must be an object";
+        return "insertBranch: nodes must be an object";
       }
       const branch = validateBranchNodes(command.nodes, command.rootId);
-      if (!branch.ok) return `insert-branch: ${branch.error}`;
+      if (!branch.ok) return `insertBranch: ${branch.error}`;
       for (const id of Object.keys(branch.nodes)) {
         if (Object.prototype.hasOwnProperty.call(doc.nodes, id)) {
-          return `insert-branch: node ${id} already exists`;
+          return `insertBranch: node ${id} already exists`;
         }
       }
       return null;
     }
-    case "remove-pipe": {
+    case "removePipe": {
       const pipe = getPipe(doc, command.pipeId);
-      if (!pipe) return `remove-pipe: unknown pipe ${command.pipeId}`;
-      if (!parentPipeOf(doc, command.pipeId)) return "remove-pipe: the root pipe belongs to its layer";
-      if (!resolvePipeUngroupable(pipe)) return "remove-pipe: pipe is not ungroupable";
+      if (!pipe) return `removePipe: unknown pipe ${command.pipeId}`;
+      if (!parentPipeOf(doc, command.pipeId)) return "removePipe: the root pipe belongs to its layer";
+      if (!resolvePipeUngroupable(pipe)) return "removePipe: pipe is not ungroupable";
       for (const paneId of collectSubtreePaneIds(doc.nodes, command.pipeId)) {
         const desc = getPane(doc, paneId);
         if (desc && !resolvePaneCloseable(desc)) {
-          return "remove-pipe: pipe contains a non-closeable pane";
+          return "removePipe: pipe contains a non-closeable pane";
         }
       }
       return null;
     }
-    case "dissolve-pipe": {
+    case "dissolvePipe": {
       const pipe = getPipe(doc, command.pipeId);
-      if (!pipe) return `dissolve-pipe: unknown pipe ${command.pipeId}`;
-      if (!parentPipeOf(doc, command.pipeId)) return "dissolve-pipe: the root pipe belongs to its layer";
-      if (!resolvePipeUngroupable(pipe)) return "dissolve-pipe: pipe is not ungroupable";
+      if (!pipe) return `dissolvePipe: unknown pipe ${command.pipeId}`;
+      if (!parentPipeOf(doc, command.pipeId)) return "dissolvePipe: the root pipe belongs to its layer";
+      if (!resolvePipeUngroupable(pipe)) return "dissolvePipe: pipe is not ungroupable";
       return null;
     }
-    case "move-pipe": {
-      if (!getPipe(doc, command.pipeId)) return `move-pipe: unknown pipe ${command.pipeId}`;
+    case "movePipe": {
+      if (!getPipe(doc, command.pipeId)) return `movePipe: unknown pipe ${command.pipeId}`;
       const sourceParent = parentPipeOf(doc, command.pipeId);
-      if (!sourceParent) return "move-pipe: the root pipe belongs to its layer";
+      if (!sourceParent) return "movePipe: the root pipe belongs to its layer";
       const parent = getPipe(doc, command.parentId);
-      if (!parent) return `move-pipe: parent ${command.parentId} is not a pipe`;
+      if (!parent) return `movePipe: parent ${command.parentId} is not a pipe`;
       if (isAncestor(doc, command.pipeId, command.parentId) || command.pipeId === command.parentId) {
-        return "move-pipe: cannot move a pipe into itself";
+        return "movePipe: cannot move a pipe into itself";
       }
       if (
         hasProtectedAncestorPipe(doc, command.pipeId) &&
         command.parentId !== sourceParent.id
       ) {
-        return "move-pipe: source pipe does not allow moving children out";
+        return "movePipe: source pipe does not allow moving children out";
       }
       if (command.keepSourcePipe !== undefined && typeof command.keepSourcePipe !== "boolean") {
-        return "move-pipe: keepSourcePipe must be boolean";
+        return "movePipe: keepSourcePipe must be boolean";
       }
       return null;
     }
-    case "insert-layer": {
-      if (!command.layer?.id) return "insert-layer: layer.id is required";
+    case "insertLayer": {
+      if (!command.layer?.id) return "insertLayer: layer.id is required";
       if (doc.layers.some((layer) => layer.id === command.layer.id)) {
-        return `insert-layer: duplicate layer ${command.layer.id}`;
+        return `insertLayer: duplicate layer ${command.layer.id}`;
       }
       if (command.layer.visible !== undefined && typeof command.layer.visible !== "boolean") {
-        return "insert-layer: visible must be boolean";
+        return "insertLayer: visible must be boolean";
       }
       if (command.layer.detached !== undefined && typeof command.layer.detached !== "boolean") {
-        return "insert-layer: detached must be boolean";
+        return "insertLayer: detached must be boolean";
       }
       if (command.layer.name !== undefined && !isLayerName(command.layer.name)) {
-        return "insert-layer: name must be a non-empty trimmed string";
+        return "insertLayer: name must be a non-empty trimmed string";
       }
       if (command.layer.opacity !== undefined && !isLayerOpacity(command.layer.opacity)) {
-        return "insert-layer: opacity must be a finite number between 0 and 1";
+        return "insertLayer: opacity must be a finite number between 0 and 1";
       }
       if (
         command.layer.pointerEvents !== undefined &&
         !isLayerPointerEvents(command.layer.pointerEvents)
       ) {
-        return 'insert-layer: pointerEvents must be "auto" | "none"';
+        return 'insertLayer: pointerEvents must be "auto" | "none"';
       }
       if (command.layer.world !== undefined && !isLayerWorld(command.layer.world)) {
-        return "insert-layer: world must be a plain object { x, y } with finite numbers";
+        return "insertLayer: world must be a plain object { x, y } with finite numbers";
       }
       if (command.layer.window !== undefined && !isLayerWindow(command.layer.window)) {
-        return 'insert-layer: window must be a plain object { width, height, state?: "minimized" | "maximized" }';
+        return 'insertLayer: window must be a plain object { width, height, state?: "minimized" | "maximized" }';
       }
       if (command.layer.follow !== undefined && !isLayerFollow(command.layer.follow)) {
-        return "insert-layer: follow must be boolean";
+        return "insertLayer: follow must be boolean";
       }
       if (command.index !== undefined && !Number.isFinite(command.index)) {
-        return "insert-layer: index must be finite";
+        return "insertLayer: index must be finite";
       }
       const root = command.nodes?.[command.layer.rootId];
       if (!root || (root.kind !== "pipe" && root.kind !== "stack")) {
-        return "insert-layer: layer.rootId must reference a pipe or stack";
+        return "insertLayer: layer.rootId must reference a pipe or stack";
       }
       for (const id of Object.keys(command.nodes)) {
-        if (doc.nodes[id]) return `insert-layer: node ${id} already exists`;
+        if (doc.nodes[id]) return `insertLayer: node ${id} already exists`;
       }
       // The layer's active pane must live inside its own subtree.
       const active = command.layer.activePaneId;
       if (active !== null && active !== undefined) {
         if (!collectSubtreePaneIds(command.nodes, command.layer.rootId).includes(active)) {
-          return "insert-layer: activePaneId must belong to the new layer";
+          return "insertLayer: activePaneId must belong to the new layer";
         }
       }
       return null;
     }
-    case "remove-layer": {
+    case "removeLayer": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `remove-layer: unknown layer ${command.layerId}`;
-      if (doc.layers.length <= 1) return "remove-layer: at least one layer is required";
+      if (!layer) return `removeLayer: unknown layer ${command.layerId}`;
+      if (doc.layers.length <= 1) return "removeLayer: at least one layer is required";
       const remaining = doc.layers.filter((item) => item.id !== command.layerId);
       if (!remaining.some(isLayerInteractive)) {
-        return "remove-layer: would leave no interactive live layer";
+        return "removeLayer: would leave no interactive live layer";
       }
       return null;
     }
-    case "move-layer":
-      if (!getLayer(doc, command.layerId)) return `move-layer: unknown layer ${command.layerId}`;
-      if (!Number.isFinite(command.index)) return "move-layer: index must be finite";
+    case "moveLayer":
+      if (!getLayer(doc, command.layerId)) return `moveLayer: unknown layer ${command.layerId}`;
+      if (!Number.isFinite(command.index)) return "moveLayer: index must be finite";
       return null;
-    case "focus-layer": {
+    case "focusLayer": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `focus-layer: unknown layer ${command.layerId}`;
+      if (!layer) return `focusLayer: unknown layer ${command.layerId}`;
       if (!isLayerLive(layer)) {
-        return `focus-layer: layer ${command.layerId} is hidden or detached or minimized`;
+        return `focusLayer: layer ${command.layerId} is hidden or detached or minimized`;
       }
       if (!isLayerInteractive(layer)) {
-        return `focus-layer: layer ${command.layerId} is not interactive (pointerEvents: "none")`;
+        return `focusLayer: layer ${command.layerId} is not interactive (pointerEvents: "none")`;
       }
       return null;
     }
-    case "set-layer-visible": {
+    case "setLayerVisible": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-visible: unknown layer ${command.layerId}`;
-      if (typeof command.visible !== "boolean") return "set-layer-visible: visible must be boolean";
+      if (!layer) return `setLayerVisible: unknown layer ${command.layerId}`;
+      if (typeof command.visible !== "boolean") return "setLayerVisible: visible must be boolean";
       if (
         !command.visible &&
         isLayerInteractive(layer) &&
         !doc.layers.some((item) => item.id !== layer.id && isLayerInteractive(item))
       ) {
-        return "set-layer-visible: would leave no interactive live layer";
+        return "setLayerVisible: would leave no interactive live layer";
       }
       return null;
     }
-    case "set-layer-detached": {
+    case "setLayerDetached": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-detached: unknown layer ${command.layerId}`;
-      if (typeof command.detached !== "boolean") return "set-layer-detached: detached must be boolean";
+      if (!layer) return `setLayerDetached: unknown layer ${command.layerId}`;
+      if (typeof command.detached !== "boolean") return "setLayerDetached: detached must be boolean";
       if (
         command.detached &&
         isLayerInteractive(layer) &&
         !doc.layers.some((item) => item.id !== layer.id && isLayerInteractive(item))
       ) {
-        return "set-layer-detached: would leave no interactive live layer";
+        return "setLayerDetached: would leave no interactive live layer";
       }
       return null;
     }
-    case "set-layer-name": {
+    case "setLayerName": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-name: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerName: unknown layer ${command.layerId}`;
       if (command.name !== null && typeof command.name !== "string") {
-        return "set-layer-name: name must be a string or null";
+        return "setLayerName: name must be a string or null";
       }
       return null;
     }
-    case "set-layer-opacity": {
+    case "setLayerOpacity": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-opacity: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerOpacity: unknown layer ${command.layerId}`;
       if (command.opacity !== null && !isLayerOpacity(command.opacity)) {
-        return "set-layer-opacity: opacity must be a finite number between 0 and 1 or null";
+        return "setLayerOpacity: opacity must be a finite number between 0 and 1 or null";
       }
       return null;
     }
-    case "set-layer-pointer-events": {
+    case "setLayerPointerEvents": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-pointer-events: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerPointerEvents: unknown layer ${command.layerId}`;
       if (!isLayerPointerEvents(command.pointerEvents)) {
-        return 'set-layer-pointer-events: pointerEvents must be "auto" | "none"';
+        return 'setLayerPointerEvents: pointerEvents must be "auto" | "none"';
       }
       if (
         command.pointerEvents === "none" &&
         isLayerInteractive(layer) &&
         !doc.layers.some((item) => item.id !== layer.id && isLayerInteractive(item))
       ) {
-        return "set-layer-pointer-events: would leave no interactive live layer";
+        return "setLayerPointerEvents: would leave no interactive live layer";
       }
       return null;
     }
-    case "set-layer-world": {
+    case "setLayerWorld": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-world: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerWorld: unknown layer ${command.layerId}`;
       if (command.world !== null && !isLayerWorld(command.world)) {
-        return "set-layer-world: world must be a plain object { x, y } with finite numbers or null";
+        return "setLayerWorld: world must be a plain object { x, y } with finite numbers or null";
       }
       return null;
     }
-    case "set-layer-window": {
+    case "setLayerWindow": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-window: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerWindow: unknown layer ${command.layerId}`;
       if (command.window !== null && !isLayerWindow(command.window)) {
-        return 'set-layer-window: window must be a plain object { width, height, state?: "minimized" | "maximized" } or null';
+        return 'setLayerWindow: window must be a plain object { width, height, state?: "minimized" | "maximized" } or null';
       }
       const nextWindow =
         command.window === null
@@ -1400,22 +1400,22 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         item.id === layer.id ? candidate : item,
       );
       if (!resultingLayers.some(isLayerInteractive)) {
-        return "set-layer-window: would leave no interactive live layer";
+        return "setLayerWindow: would leave no interactive live layer";
       }
       return null;
     }
-    case "set-layer-window-state": {
+    case "setLayerWindowState": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-window-state: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerWindowState: unknown layer ${command.layerId}`;
       if (
         command.state !== "normal" &&
         command.state !== "minimized" &&
         command.state !== "maximized"
       ) {
-        return 'set-layer-window-state: state must be "normal" | "minimized" | "maximized"';
+        return 'setLayerWindowState: state must be "normal" | "minimized" | "maximized"';
       }
       if (!isLayerWindow(layer.window)) {
-        return `set-layer-window-state: layer ${command.layerId} has no window`;
+        return `setLayerWindowState: layer ${command.layerId} has no window`;
       }
       const base = layer.window;
       const nextWindow: LayerWindow =
@@ -1427,74 +1427,74 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         item.id === layer.id ? candidate : item,
       );
       if (!resultingLayers.some(isLayerInteractive)) {
-        return "set-layer-window-state: would leave no interactive live layer";
+        return "setLayerWindowState: would leave no interactive live layer";
       }
       return null;
     }
-    case "set-layer-follow": {
+    case "setLayerFollow": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `set-layer-follow: unknown layer ${command.layerId}`;
+      if (!layer) return `setLayerFollow: unknown layer ${command.layerId}`;
       if (!isLayerFollow(command.follow)) {
-        return "set-layer-follow: follow must be boolean";
+        return "setLayerFollow: follow must be boolean";
       }
       return null;
     }
-    case "group-layers": {
+    case "groupLayers": {
       if (!Array.isArray(command.layerIds) || command.layerIds.length < 1) {
-        return "group-layers: layerIds must contain at least one layer";
+        return "groupLayers: layerIds must contain at least one layer";
       }
       if (typeof command.groupLayerId !== "string" || command.groupLayerId.length === 0) {
-        return "group-layers: groupLayerId is required";
+        return "groupLayers: groupLayerId is required";
       }
       if (DANGEROUS_OBJECT_KEYS.has(command.groupLayerId)) {
-        return "group-layers: forbidden groupLayerId";
+        return "groupLayers: forbidden groupLayerId";
       }
       if (doc.layers.some((layer) => layer.id === command.groupLayerId)) {
-        return `group-layers: layer ${command.groupLayerId} already exists`;
+        return `groupLayers: layer ${command.groupLayerId} already exists`;
       }
       if (typeof command.stackId !== "string" || command.stackId.length === 0) {
-        return "group-layers: stackId is required";
+        return "groupLayers: stackId is required";
       }
       if (DANGEROUS_OBJECT_KEYS.has(command.stackId)) {
-        return "group-layers: forbidden stackId";
+        return "groupLayers: forbidden stackId";
       }
       if (doc.nodes[command.stackId]) {
-        return `group-layers: node ${command.stackId} already exists`;
+        return `groupLayers: node ${command.stackId} already exists`;
       }
       if (command.name !== undefined && !isLayerName(command.name)) {
-        return "group-layers: name must be a non-empty trimmed string";
+        return "groupLayers: name must be a non-empty trimmed string";
       }
       const seen = new Set<LayerId>();
       for (const layerId of command.layerIds) {
         if (typeof layerId !== "string" || layerId.length === 0) {
-          return "group-layers: layerIds must be non-empty strings";
+          return "groupLayers: layerIds must be non-empty strings";
         }
-        if (seen.has(layerId)) return `group-layers: duplicate layer ${layerId}`;
+        if (seen.has(layerId)) return `groupLayers: duplicate layer ${layerId}`;
         seen.add(layerId);
         const layer = getLayer(doc, layerId);
-        if (!layer) return `group-layers: unknown layer ${layerId}`;
+        if (!layer) return `groupLayers: unknown layer ${layerId}`;
         if (layer.detached === true) {
-          return `group-layers: cannot group detached layer ${layerId}`;
+          return `groupLayers: cannot group detached layer ${layerId}`;
         }
       }
       return null;
     }
-    case "ungroup-layers": {
+    case "ungroupLayers": {
       const layer = getLayer(doc, command.layerId);
-      if (!layer) return `ungroup-layers: unknown layer ${command.layerId}`;
+      if (!layer) return `ungroupLayers: unknown layer ${command.layerId}`;
       const root = getStack(doc, layer.rootId);
-      if (!root) return `ungroup-layers: layer ${command.layerId} is not a layer group`;
+      if (!root) return `ungroupLayers: layer ${command.layerId} is not a layer group`;
       const otherIds = new Set(
         doc.layers.filter((item) => item.id !== layer.id).map((item) => item.id),
       );
       const promoted: Layer[] = [];
       for (const item of root.items) {
         if (otherIds.has(item.id)) {
-          return `ungroup-layers: item id ${item.id} collides with an existing layer`;
+          return `ungroupLayers: item id ${item.id} collides with an existing layer`;
         }
         const itemNode = doc.nodes[item.nodeId];
         if (!itemNode || (itemNode.kind !== "pipe" && itemNode.kind !== "stack")) {
-          return `ungroup-layers: item ${item.id} root ${item.nodeId} must be a pipe or stack`;
+          return `ungroupLayers: item ${item.id} root ${item.nodeId} must be a pipe or stack`;
         }
         promoted.push(
           sanitizeLayerAttributes(
@@ -1507,54 +1507,54 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         entry.id === layer.id ? promoted : [entry],
       );
       if (remaining.length === 0 || !remaining.some(isLayerInteractive)) {
-        return "ungroup-layers: would leave no interactive live layer";
+        return "ungroupLayers: would leave no interactive live layer";
       }
       return null;
     }
-    case "insert-stack": {
+    case "insertStack": {
       const parent = getNode(doc, command.parentId);
-      if (!parent) return `insert-stack: unknown parent ${command.parentId}`;
+      if (!parent) return `insertStack: unknown parent ${command.parentId}`;
       if (parent.kind === "pipe") {
         if (command.index !== undefined && !Number.isFinite(command.index)) {
-          return "insert-stack: index must be finite";
+          return "insertStack: index must be finite";
         }
       } else if (parent.kind === "pane") {
         if (parent.stackId !== undefined) {
-          return `insert-stack: pane ${parent.id} already has stack ${parent.stackId}`;
+          return `insertStack: pane ${parent.id} already has stack ${parent.stackId}`;
         }
       } else {
-        return "insert-stack: parent must be a pipe or pane";
+        return "insertStack: parent must be a pipe or pane";
       }
       if (!isPlainObject(command.stack) || command.stack.kind !== "stack") {
-        return "insert-stack: stack must be a StackNode";
+        return "insertStack: stack must be a StackNode";
       }
       const stackId = command.stack.id;
       if (typeof stackId !== "string" || stackId.length === 0) {
-        return "insert-stack: stack.id is required";
+        return "insertStack: stack.id is required";
       }
-      if (DANGEROUS_OBJECT_KEYS.has(stackId)) return "insert-stack: forbidden stack.id";
-      if (doc.nodes[stackId]) return `insert-stack: node ${stackId} already exists`;
+      if (DANGEROUS_OBJECT_KEYS.has(stackId)) return "insertStack: forbidden stack.id";
+      if (doc.nodes[stackId]) return `insertStack: node ${stackId} already exists`;
       const combined: Record<NodeId, unknown> = {};
       if (command.nodes !== undefined) {
-        if (!isPlainObject(command.nodes)) return "insert-stack: nodes must be an object";
+        if (!isPlainObject(command.nodes)) return "insertStack: nodes must be an object";
         for (const [id, node] of Object.entries(command.nodes)) {
           if (DANGEROUS_OBJECT_KEYS.has(id) || id.length === 0) {
-            return `insert-stack: invalid node id ${id}`;
+            return `insertStack: invalid node id ${id}`;
           }
           if (id === stackId || doc.nodes[id]) {
-            return `insert-stack: node ${id} already exists`;
+            return `insertStack: node ${id} already exists`;
           }
           combined[id] = node;
         }
       }
       combined[stackId] = command.stack;
-      return validateIncomingSubtree(combined, stackId, "insert-stack");
+      return validateIncomingSubtree(combined, stackId, "insertStack");
     }
-    case "remove-stack": {
+    case "removeStack": {
       const stack = getStack(doc, command.stackId);
-      if (!stack) return `remove-stack: unknown stack ${command.stackId}`;
+      if (!stack) return `removeStack: unknown stack ${command.stackId}`;
       if (doc.layers.some((layer) => layer.rootId === command.stackId)) {
-        return "remove-stack: a layer root stack belongs to its layer";
+        return "removeStack: a layer root stack belongs to its layer";
       }
       const pos = findNodePosition(doc, command.stackId);
       const parent = pos ? getNode(doc, pos.parentId) : null;
@@ -1562,38 +1562,38 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         !parent ||
         (parent.kind !== "pipe" && !(parent.kind === "pane" && parent.stackId === command.stackId))
       ) {
-        return `remove-stack: stack ${command.stackId} is not owned by a pipe or pane`;
+        return `removeStack: stack ${command.stackId} is not owned by a pipe or pane`;
       }
       for (const paneId of collectSubtreePaneIds(doc.nodes, command.stackId)) {
         const pane = getPane(doc, paneId);
         if (pane && !resolvePaneCloseable(pane)) {
-          return "remove-stack: stack contains a non-closeable pane";
+          return "removeStack: stack contains a non-closeable pane";
         }
       }
       for (const id of collectSubtreeIds(doc.nodes, command.stackId)) {
         if (id === command.stackId) continue;
         const node = doc.nodes[id];
         if (node?.kind === "pipe" && !resolvePipeUngroupable(node)) {
-          return "remove-stack: stack contains a protected pipe";
+          return "removeStack: stack contains a protected pipe";
         }
       }
       return null;
     }
-    case "insert-stack-item": {
+    case "insertStackItem": {
       const stack = getStack(doc, command.stackId);
-      if (!stack) return `insert-stack-item: unknown stack ${command.stackId}`;
+      if (!stack) return `insertStackItem: unknown stack ${command.stackId}`;
       if (command.index !== undefined && !Number.isFinite(command.index)) {
-        return "insert-stack-item: index must be finite";
+        return "insertStackItem: index must be finite";
       }
-      if (!isPlainObject(command.item)) return "insert-stack-item: item must be an object";
+      if (!isPlainObject(command.item)) return "insertStackItem: item must be an object";
       const incoming: Record<NodeId, unknown> = {};
       if (command.nodes !== undefined) {
-        if (!isPlainObject(command.nodes)) return "insert-stack-item: nodes must be an object";
+        if (!isPlainObject(command.nodes)) return "insertStackItem: nodes must be an object";
         for (const [id, node] of Object.entries(command.nodes)) {
           if (DANGEROUS_OBJECT_KEYS.has(id) || id.length === 0) {
-            return `insert-stack-item: invalid node id ${id}`;
+            return `insertStackItem: invalid node id ${id}`;
           }
-          if (doc.nodes[id]) return `insert-stack-item: node ${id} already exists`;
+          if (doc.nodes[id]) return `insertStackItem: node ${id} already exists`;
           incoming[id] = node;
         }
       }
@@ -1604,50 +1604,50 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         itemErrors,
         { nodes: incoming },
       );
-      if (itemErrors.length > 0) return `insert-stack-item: ${itemErrors[0]}`;
-      if (!itemId || !nodeId) return "insert-stack-item: item.id and item.nodeId are required";
+      if (itemErrors.length > 0) return `insertStackItem: ${itemErrors[0]}`;
+      if (!itemId || !nodeId) return "insertStackItem: item.id and item.nodeId are required";
       if (stack.items.some((entry) => entry.id === itemId)) {
-        return `insert-stack-item: duplicate item ${itemId}`;
+        return `insertStackItem: duplicate item ${itemId}`;
       }
-      return validateIncomingSubtree(incoming, nodeId, "insert-stack-item");
+      return validateIncomingSubtree(incoming, nodeId, "insertStackItem");
     }
-    case "remove-stack-item": {
+    case "removeStackItem": {
       const stack = getStack(doc, command.stackId);
-      if (!stack) return `remove-stack-item: unknown stack ${command.stackId}`;
+      if (!stack) return `removeStackItem: unknown stack ${command.stackId}`;
       const item = stack.items.find((entry) => entry.id === command.itemId);
       if (!item) {
-        return `remove-stack-item: unknown item ${command.itemId}`;
+        return `removeStackItem: unknown item ${command.itemId}`;
       }
       for (const paneId of collectSubtreePaneIds(doc.nodes, item.nodeId)) {
         const pane = getPane(doc, paneId);
         if (pane && !resolvePaneCloseable(pane)) {
-          return "remove-stack-item: item contains a non-closeable pane";
+          return "removeStackItem: item contains a non-closeable pane";
         }
       }
       for (const id of collectSubtreeIds(doc.nodes, item.nodeId)) {
         const node = doc.nodes[id];
         if (node?.kind === "pipe" && !resolvePipeUngroupable(node)) {
-          return "remove-stack-item: item contains a protected pipe";
+          return "removeStackItem: item contains a protected pipe";
         }
       }
       return null;
     }
-    case "move-stack-item": {
+    case "moveStackItem": {
       const stack = getStack(doc, command.stackId);
-      if (!stack) return `move-stack-item: unknown stack ${command.stackId}`;
+      if (!stack) return `moveStackItem: unknown stack ${command.stackId}`;
       if (!stack.items.some((entry) => entry.id === command.itemId)) {
-        return `move-stack-item: unknown item ${command.itemId}`;
+        return `moveStackItem: unknown item ${command.itemId}`;
       }
-      if (!Number.isFinite(command.index)) return "move-stack-item: index must be finite";
+      if (!Number.isFinite(command.index)) return "moveStackItem: index must be finite";
       return null;
     }
-    case "set-stack-item": {
+    case "setStackItem": {
       const stack = getStack(doc, command.stackId);
-      if (!stack) return `set-stack-item: unknown stack ${command.stackId}`;
+      if (!stack) return `setStackItem: unknown stack ${command.stackId}`;
       if (!stack.items.some((entry) => entry.id === command.itemId)) {
-        return `set-stack-item: unknown item ${command.itemId}`;
+        return `setStackItem: unknown item ${command.itemId}`;
       }
-      if (!isPlainObject(command.patch)) return "set-stack-item: patch must be an object";
+      if (!isPlainObject(command.patch)) return "setStackItem: patch must be an object";
       const allowed = new Set([
         "name",
         "visible",
@@ -1659,43 +1659,43 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       ]);
       for (const [key, value] of Object.entries(command.patch)) {
         if (DANGEROUS_OBJECT_KEYS.has(key) || !allowed.has(key)) {
-          return `set-stack-item: unknown patch field ${key}`;
+          return `setStackItem: unknown patch field ${key}`;
         }
         if (value === undefined) continue;
         switch (key) {
           case "name":
             if (value !== null && typeof value !== "string") {
-              return "set-stack-item: name must be a string or null";
+              return "setStackItem: name must be a string or null";
             }
             break;
           case "visible":
             if (typeof value !== "boolean") {
-              return "set-stack-item: visible must be boolean";
+              return "setStackItem: visible must be boolean";
             }
             break;
           case "opacity":
             if (value !== null && !isLayerOpacity(value)) {
-              return "set-stack-item: opacity must be a finite number between 0 and 1 or null";
+              return "setStackItem: opacity must be a finite number between 0 and 1 or null";
             }
             break;
           case "pointerEvents":
             if (!isLayerPointerEvents(value)) {
-              return 'set-stack-item: pointerEvents must be "auto" | "none"';
+              return 'setStackItem: pointerEvents must be "auto" | "none"';
             }
             break;
           case "follow":
             if (!isLayerFollow(value)) {
-              return "set-stack-item: follow must be boolean";
+              return "setStackItem: follow must be boolean";
             }
             break;
           case "world":
             if (value !== null && !isLayerWorld(value)) {
-              return "set-stack-item: world must be a plain object { x, y } with finite numbers or null";
+              return "setStackItem: world must be a plain object { x, y } with finite numbers or null";
             }
             break;
           case "window":
             if (value !== null && !isLayerWindow(value)) {
-              return 'set-stack-item: window must be a plain object { width, height, state?: "minimized" | "maximized" } or null';
+              return 'setStackItem: window must be a plain object { width, height, state?: "minimized" | "maximized" } or null';
             }
             break;
         }
@@ -1712,22 +1712,22 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
 /** Human-readable one-line description used by host status/history labels. */
 export function describeCommand(command: LayoutCommand): string {
   switch (command.type) {
-    case "insert-pane":
-      return `insert-pane ${command.pane.id} → ${command.parentId}`;
-    case "remove-pane":
-      return `remove-pane ${command.paneId}`;
-    case "move-pane":
-      return `move-pane ${command.paneId} → ${command.parentId}`;
-    case "wrap-pane":
-      return `wrap-pane ${command.paneId} → ${command.pipe.id}`;
-    case "group-panes":
-      return `group-panes ${command.paneIds.join("+")} → ${command.pipe.id}`;
-    case "focus-pane":
-      return `focus-pane ${command.paneId}`;
-    case "resize-node":
-      return `resize-node ${command.nodeId} ${Math.round(command.size)}px`;
-    case "resize-nodes":
-      return `resize-nodes ${command.sizes
+    case "insertPane":
+      return `insertPane ${command.pane.id} → ${command.parentId}`;
+    case "removePane":
+      return `removePane ${command.paneId}`;
+    case "movePane":
+      return `movePane ${command.paneId} → ${command.parentId}`;
+    case "wrapPane":
+      return `wrapPane ${command.paneId} → ${command.pipe.id}`;
+    case "groupPanes":
+      return `groupPanes ${command.paneIds.join("+")} → ${command.pipe.id}`;
+    case "focusPane":
+      return `focusPane ${command.paneId}`;
+    case "resizeNode":
+      return `resizeNode ${command.nodeId} ${Math.round(command.size)}px`;
+    case "resizeNodes":
+      return `resizeNodes ${command.sizes
         .map((entry) => {
           const parts: string[] = [];
           if (entry.size !== undefined) parts.push(`${Math.round(entry.size)}px`);
@@ -1735,105 +1735,105 @@ export function describeCommand(command: LayoutCommand): string {
           return `${entry.nodeId}:${parts.join("/")}`;
         })
         .join(" ")}`;
-    case "resize-pair":
-      return `resize-pair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
-    case "set-node-size":
-      return `set-node-size ${command.nodeId} ${command.size === null ? "default" : String(command.size)}`;
-    case "set-pane-closeable":
-      return `set-pane-closeable ${command.paneId} ${command.closeable}`;
-    case "set-pipe-traits": {
+    case "resizePair":
+      return `resizePair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
+    case "setNodeSize":
+      return `setNodeSize ${command.nodeId} ${command.size === null ? "default" : String(command.size)}`;
+    case "setPaneCloseable":
+      return `setPaneCloseable ${command.paneId} ${command.closeable}`;
+    case "setPipeTraits": {
       const parts = command.patches.map((patch) =>
         "inherit" in patch ? `${patch.trait}=inherit` : `${patch.trait}=${String(patch.value)}`,
       );
-      return `set-pipe-traits ${command.pipeId} ${parts.join(" ")}`;
+      return `setPipeTraits ${command.pipeId} ${parts.join(" ")}`;
     }
-    case "set-pipe-flow-axis":
-      return `set-pipe-flow-axis ${command.pipeId} ${command.flowAxis}`;
-    case "set-resize-mode":
-      return `set-resize-mode ${command.mode}`;
-    case "set-title-double-click":
-      return `set-title-double-click ${command.mode}`;
-    case "set-drag-out-popout":
-      return `set-drag-out-popout ${command.popout}`;
-    case "set-drag-backend":
-      return `set-drag-backend ${command.mode}`;
-    case "set-single-tabs-bar":
-      return `set-single-tabs-bar ${command.enabled ? "on" : "off"}`;
-    case "set-double-click-interval":
-      return `set-double-click-interval ${Math.round(command.interval)}ms`;
-    case "set-long-press-duration":
-      return `set-long-press-duration ${Math.round(command.duration)}ms`;
-    case "set-input-priority":
-      return `set-input-priority shortcuts=${command.inputPriority.shortcuts.join(">")} gestures=${command.inputPriority.gestures.join(">")}`;
-    case "set-ui-preferences": {
+    case "setPipeFlowAxis":
+      return `setPipeFlowAxis ${command.pipeId} ${command.flowAxis}`;
+    case "setResizeMode":
+      return `setResizeMode ${command.mode}`;
+    case "setTitleDoubleClick":
+      return `setTitleDoubleClick ${command.mode}`;
+    case "setDragOutPopout":
+      return `setDragOutPopout ${command.popout}`;
+    case "setDragBackend":
+      return `setDragBackend ${command.mode}`;
+    case "setSingleTabsBar":
+      return `setSingleTabsBar ${command.enabled ? "on" : "off"}`;
+    case "setDoubleClickInterval":
+      return `setDoubleClickInterval ${Math.round(command.interval)}ms`;
+    case "setLongPressDuration":
+      return `setLongPressDuration ${Math.round(command.duration)}ms`;
+    case "setInputPriority":
+      return `setInputPriority shortcuts=${command.inputPriority.shortcuts.join(">")} gestures=${command.inputPriority.gestures.join(">")}`;
+    case "setUiPreferences": {
       const patch = command.patch ?? {};
       const parts = UI_PREFERENCE_KEYS.flatMap((key) =>
         patch[key] === undefined ? [] : [`${key}=${String(patch[key])}`],
       );
-      return parts.length > 0 ? `set-ui-preferences ${parts.join(" ")}` : "set-ui-preferences";
+      return parts.length > 0 ? `setUiPreferences ${parts.join(" ")}` : "setUiPreferences";
     }
-    case "reset-layout":
-      return "reset-layout";
-    case "insert-pipe":
-      return `insert-pipe ${command.pipe.id}@${command.index ?? "end"}`;
-    case "insert-branch":
-      return `insert-branch ${command.rootId} → ${command.parentId}@${command.index}`;
-    case "remove-pipe":
-      return `remove-pipe ${command.pipeId}`;
-    case "dissolve-pipe":
-      return `dissolve-pipe ${command.pipeId}`;
-    case "move-pipe":
-      return `move-pipe ${command.pipeId} → ${command.parentId}`;
-    case "insert-layer":
-      return `insert-layer ${command.layer.id}`;
-    case "remove-layer":
-      return `remove-layer ${command.layerId}`;
-    case "move-layer":
-      return `move-layer ${command.layerId}@${command.index}`;
-    case "focus-layer":
-      return `focus-layer ${command.layerId}`;
-    case "set-layer-visible":
-      return `set-layer-visible ${command.layerId} ${command.visible}`;
-    case "set-layer-detached":
-      return `set-layer-detached ${command.layerId} ${command.detached}`;
-    case "set-layer-name":
-      return `set-layer-name ${command.layerId} ${command.name === null ? "default" : command.name}`;
-    case "set-layer-opacity":
-      return `set-layer-opacity ${command.layerId} ${command.opacity === null ? "default" : String(command.opacity)}`;
-    case "set-layer-pointer-events":
-      return `set-layer-pointer-events ${command.layerId} ${command.pointerEvents}`;
-    case "set-layer-world":
-      return `set-layer-world ${command.layerId} ${
+    case "resetLayout":
+      return "resetLayout";
+    case "insertPipe":
+      return `insertPipe ${command.pipe.id}@${command.index ?? "end"}`;
+    case "insertBranch":
+      return `insertBranch ${command.rootId} → ${command.parentId}@${command.index}`;
+    case "removePipe":
+      return `removePipe ${command.pipeId}`;
+    case "dissolvePipe":
+      return `dissolvePipe ${command.pipeId}`;
+    case "movePipe":
+      return `movePipe ${command.pipeId} → ${command.parentId}`;
+    case "insertLayer":
+      return `insertLayer ${command.layer.id}`;
+    case "removeLayer":
+      return `removeLayer ${command.layerId}`;
+    case "moveLayer":
+      return `moveLayer ${command.layerId}@${command.index}`;
+    case "focusLayer":
+      return `focusLayer ${command.layerId}`;
+    case "setLayerVisible":
+      return `setLayerVisible ${command.layerId} ${command.visible}`;
+    case "setLayerDetached":
+      return `setLayerDetached ${command.layerId} ${command.detached}`;
+    case "setLayerName":
+      return `setLayerName ${command.layerId} ${command.name === null ? "default" : command.name}`;
+    case "setLayerOpacity":
+      return `setLayerOpacity ${command.layerId} ${command.opacity === null ? "default" : String(command.opacity)}`;
+    case "setLayerPointerEvents":
+      return `setLayerPointerEvents ${command.layerId} ${command.pointerEvents}`;
+    case "setLayerWorld":
+      return `setLayerWorld ${command.layerId} ${
         command.world === null ? "default" : `${command.world.x},${command.world.y}`
       }`;
-    case "set-layer-window":
-      return `set-layer-window ${command.layerId} ${
+    case "setLayerWindow":
+      return `setLayerWindow ${command.layerId} ${
         command.window === null
           ? "default"
           : `${command.window.width}x${command.window.height}${
               command.window.state === undefined ? "" : ` ${command.window.state}`
             }`
       }`;
-    case "set-layer-window-state":
-      return `set-layer-window-state ${command.layerId} ${command.state}`;
-    case "set-layer-follow":
-      return `set-layer-follow ${command.layerId} ${command.follow}`;
-    case "group-layers":
-      return `group-layers ${command.layerIds.join("+")} → ${command.groupLayerId}`;
-    case "ungroup-layers":
-      return `ungroup-layers ${command.layerId}`;
-    case "insert-stack":
-      return `insert-stack ${command.stack.id} → ${command.parentId}`;
-    case "remove-stack":
-      return `remove-stack ${command.stackId}`;
-    case "insert-stack-item":
-      return `insert-stack-item ${command.item.id} → ${command.stackId}@${command.index ?? "end"}`;
-    case "remove-stack-item":
-      return `remove-stack-item ${command.stackId}/${command.itemId}`;
-    case "move-stack-item":
-      return `move-stack-item ${command.stackId}/${command.itemId}@${command.index}`;
-    case "set-stack-item":
-      return `set-stack-item ${command.stackId}/${command.itemId}`;
+    case "setLayerWindowState":
+      return `setLayerWindowState ${command.layerId} ${command.state}`;
+    case "setLayerFollow":
+      return `setLayerFollow ${command.layerId} ${command.follow}`;
+    case "groupLayers":
+      return `groupLayers ${command.layerIds.join("+")} → ${command.groupLayerId}`;
+    case "ungroupLayers":
+      return `ungroupLayers ${command.layerId}`;
+    case "insertStack":
+      return `insertStack ${command.stack.id} → ${command.parentId}`;
+    case "removeStack":
+      return `removeStack ${command.stackId}`;
+    case "insertStackItem":
+      return `insertStackItem ${command.item.id} → ${command.stackId}@${command.index ?? "end"}`;
+    case "removeStackItem":
+      return `removeStackItem ${command.stackId}/${command.itemId}`;
+    case "moveStackItem":
+      return `moveStackItem ${command.stackId}/${command.itemId}@${command.index}`;
+    case "setStackItem":
+      return `setStackItem ${command.stackId}/${command.itemId}`;
   }
 }
 
@@ -1860,11 +1860,11 @@ function applyCommandInternal(
   bounds: CommandBounds,
 ): LayoutDoc {
   switch (command.type) {
-    case "insert-pane":
+    case "insertPane":
       return insertPane(doc, command.pane, command.parentId, command.index);
-    case "remove-pane":
+    case "removePane":
       return removePane(doc, command.paneId, bounds);
-    case "move-pane":
+    case "movePane":
       return movePane(
         doc,
         command.paneId,
@@ -1873,7 +1873,7 @@ function applyCommandInternal(
         bounds,
         command.keepSourcePipe === true,
       );
-    case "wrap-pane":
+    case "wrapPane":
       return wrapPane(
         doc,
         command.paneId,
@@ -1883,7 +1883,7 @@ function applyCommandInternal(
         bounds,
         command.paneSize,
       );
-    case "group-panes":
+    case "groupPanes":
       return groupPanes(
         doc,
         command.paneIds,
@@ -1894,15 +1894,15 @@ function applyCommandInternal(
         command.anchorPaneId,
         command.paneSizes,
       );
-    case "focus-pane":
+    case "focusPane":
       return focusPane(doc, command.paneId);
-    case "resize-node": {
+    case "resizeNode": {
       const node = doc.nodes[command.nodeId];
       const parent = parentPipeOf(doc, command.nodeId);
       if (!node || !parent) return doc;
       return setNodeSize(doc, command.nodeId, clampNodeSize(node, parent.flowAxis, command.size, bounds));
     }
-    case "resize-nodes": {
+    case "resizeNodes": {
       let next = doc;
       for (const entry of command.sizes) {
         const node = next.nodes[entry.nodeId];
@@ -1927,7 +1927,7 @@ function applyCommandInternal(
       }
       return next;
     }
-    case "resize-pair": {
+    case "resizePair": {
       const firstNode = doc.nodes[command.firstId];
       const secondNode = doc.nodes[command.secondId];
       const parent = parentPipeOf(doc, command.firstId);
@@ -1944,28 +1944,28 @@ function applyCommandInternal(
         clampNodeSize(secondNode, axis, command.secondSize, bounds),
       );
     }
-    case "set-node-size":
+    case "setNodeSize":
       return setNodeSize(doc, command.nodeId, command.size);
-    case "set-pane-closeable":
+    case "setPaneCloseable":
       return setPaneCloseable(doc, command.paneId, command.closeable);
-    case "set-pipe-traits": {
+    case "setPipeTraits": {
       let next = doc;
       for (const patch of command.patches) next = setPipeTrait(next, command.pipeId, patch);
       return next;
     }
-    case "set-pipe-flow-axis":
+    case "setPipeFlowAxis":
       return setPipeFlowAxis(doc, command.pipeId, command.flowAxis);
-    case "set-resize-mode":
+    case "setResizeMode":
       return setResizeMode(doc, command.mode, command.pipeId);
-    case "set-title-double-click":
+    case "setTitleDoubleClick":
       return setTitleDoubleClick(doc, command.mode, command.pipeId);
-    case "set-drag-out-popout":
+    case "setDragOutPopout":
       return setDragOutPopout(doc, command.popout, command.pipeId);
-    case "set-drag-backend":
+    case "setDragBackend":
       return setDragBackend(doc, command.mode, command.pipeId);
-    case "set-single-tabs-bar":
+    case "setSingleTabsBar":
       return setSingleTabsBar(doc, command.enabled, command.pipeId);
-    case "set-double-click-interval":
+    case "setDoubleClickInterval":
       return setDurationGlobal(
         doc,
         "doubleClickInterval",
@@ -1973,7 +1973,7 @@ function applyCommandInternal(
         DEFAULT_DOUBLE_CLICK_INTERVAL,
         command.pipeId,
       );
-    case "set-long-press-duration":
+    case "setLongPressDuration":
       return setDurationGlobal(
         doc,
         "longPressDuration",
@@ -1981,21 +1981,21 @@ function applyCommandInternal(
         DEFAULT_LONG_PRESS_DURATION,
         command.pipeId,
       );
-    case "set-input-priority":
+    case "setInputPriority":
       return setInputPriority(doc, command.inputPriority, command.pipeId);
-    case "set-ui-preferences":
+    case "setUiPreferences":
       return setUiPreferences(doc, command.patch);
-    case "reset-layout":
+    case "resetLayout":
       return command.doc === doc ? doc : command.doc;
-    case "insert-pipe":
+    case "insertPipe":
       return insertPipe(doc, command.pipe, command.parentId, command.index, command.panes ?? []);
-    case "insert-branch":
+    case "insertBranch":
       return insertBranch(doc, command);
-    case "remove-pipe":
+    case "removePipe":
       return removePipe(doc, command.pipeId, bounds);
-    case "dissolve-pipe":
+    case "dissolvePipe":
       return dissolvePipe(doc, command.pipeId, bounds);
-    case "move-pipe":
+    case "movePipe":
       return movePipe(
         doc,
         command.pipeId,
@@ -2004,47 +2004,47 @@ function applyCommandInternal(
         bounds,
         command.keepSourcePipe === true,
       );
-    case "insert-layer":
+    case "insertLayer":
       return insertLayer(doc, command.layer, command.nodes, command.index);
-    case "remove-layer":
+    case "removeLayer":
       return removeLayer(doc, command.layerId);
-    case "move-layer":
+    case "moveLayer":
       return moveLayer(doc, command.layerId, command.index);
-    case "focus-layer":
+    case "focusLayer":
       return focusLayer(doc, command.layerId);
-    case "set-layer-visible":
+    case "setLayerVisible":
       return setLayerVisible(doc, command.layerId, command.visible);
-    case "set-layer-detached":
+    case "setLayerDetached":
       return setLayerDetached(doc, command.layerId, command.detached);
-    case "set-layer-name":
+    case "setLayerName":
       return setLayerName(doc, command.layerId, command.name);
-    case "set-layer-opacity":
+    case "setLayerOpacity":
       return setLayerOpacity(doc, command.layerId, command.opacity);
-    case "set-layer-pointer-events":
+    case "setLayerPointerEvents":
       return setLayerPointerEvents(doc, command.layerId, command.pointerEvents);
-    case "set-layer-world":
+    case "setLayerWorld":
       return setLayerWorld(doc, command.layerId, command.world);
-    case "set-layer-window":
+    case "setLayerWindow":
       return setLayerWindow(doc, command.layerId, command.window);
-    case "set-layer-window-state":
+    case "setLayerWindowState":
       return setLayerWindowState(doc, command.layerId, command.state);
-    case "set-layer-follow":
+    case "setLayerFollow":
       return setLayerFollow(doc, command.layerId, command.follow);
-    case "group-layers":
+    case "groupLayers":
       return groupLayers(doc, command);
-    case "ungroup-layers":
+    case "ungroupLayers":
       return ungroupLayers(doc, command.layerId);
-    case "insert-stack":
+    case "insertStack":
       return insertStack(doc, command);
-    case "remove-stack":
+    case "removeStack":
       return removeStack(doc, command.stackId, bounds);
-    case "insert-stack-item":
+    case "insertStackItem":
       return insertStackItem(doc, command);
-    case "remove-stack-item":
+    case "removeStackItem":
       return removeStackItem(doc, command.stackId, command.itemId);
-    case "move-stack-item":
+    case "moveStackItem":
       return moveStackItem(doc, command.stackId, command.itemId, command.index);
-    case "set-stack-item":
+    case "setStackItem":
       return setStackItem(doc, command.stackId, command.itemId, command.patch);
     default:
       return doc;
@@ -2192,7 +2192,7 @@ function promotePipeIntoParent(
  * Unified post-mutation cleanup (empty prune + singleton ungroup):
  * - non-root pipes with 0 children are pruned (unless keepEmptyPipes);
  * - non-root pipes left with exactly 1 child are ungrouped into their parent
- *   using the same primitive/size rule as `dissolve-pipe`.
+ *   using the same primitive/size rule as `dissolvePipe`.
  * Root pipes are never collapsed. Processing touched ids in a queue also
  * cascades when an emptied child reduces its parent to a singleton.
  */
@@ -2944,7 +2944,7 @@ function insertPipe(
 
 function insertBranch(
   doc: LayoutDoc,
-  command: Extract<LayoutCommand, { type: "insert-branch" }>,
+  command: Extract<LayoutCommand, { type: "insertBranch" }>,
 ): LayoutDoc {
   const parent = getPipe(doc, command.parentId);
   if (!parent) return doc;
@@ -3354,7 +3354,7 @@ function validateIncomingSubtree(
 
 function groupLayers(
   doc: LayoutDoc,
-  command: Extract<LayoutCommand, { type: "group-layers" }>,
+  command: Extract<LayoutCommand, { type: "groupLayers" }>,
 ): LayoutDoc {
   const groupedSet = new Set<LayerId>(command.layerIds);
   const groupedLayers: Layer[] = [];
@@ -3525,7 +3525,7 @@ function ungroupLayers(doc: LayoutDoc, layerId: LayerId): LayoutDoc {
 
 function insertStack(
   doc: LayoutDoc,
-  command: Extract<LayoutCommand, { type: "insert-stack" }>,
+  command: Extract<LayoutCommand, { type: "insertStack" }>,
 ): LayoutDoc {
   const parent = getNode(doc, command.parentId);
   if (!parent || (parent.kind !== "pipe" && parent.kind !== "pane")) return doc;
@@ -3581,7 +3581,7 @@ function removeStack(doc: LayoutDoc, stackId: NodeId, bounds: CommandBounds): La
 
 function insertStackItem(
   doc: LayoutDoc,
-  command: Extract<LayoutCommand, { type: "insert-stack-item" }>,
+  command: Extract<LayoutCommand, { type: "insertStackItem" }>,
 ): LayoutDoc {
   const stack = getStack(doc, command.stackId);
   if (!stack) return doc;

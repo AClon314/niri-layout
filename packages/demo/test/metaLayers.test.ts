@@ -53,10 +53,10 @@ describe("demo meta & chrome layers (Phase 4)", () => {
     expect((withMeta.nodes["_settings:tabs"] as Pane).closeable).toBe(false);
 
     // Protected panes cannot be removed.
-    expect(validateCommand(withMeta, { type: "remove-pane", paneId: "_settings:tabs" })).toContain(
+    expect(validateCommand(withMeta, { type: "removePane", paneId: "_settings:tabs" })).toContain(
       "not closeable",
     );
-    expect(validateCommand(withMeta, { type: "remove-pane", paneId: "toolbar-pane" })).toContain(
+    expect(validateCommand(withMeta, { type: "removePane", paneId: "toolbar-pane" })).toContain(
       "not closeable",
     );
 
@@ -80,7 +80,7 @@ describe("demo meta & chrome layers (Phase 4)", () => {
     const history = createHistory(withMeta);
     expect(history.syncHidden).toBe(false);
     const showLayersCmd = {
-      type: "set-layer-visible" as const,
+      type: "setLayerVisible" as const,
       layerId: META_LAYERS_LAYER_ID,
       visible: true,
     };
@@ -93,7 +93,7 @@ describe("demo meta & chrome layers (Phase 4)", () => {
     history.setSyncHidden(true);
     expect(
       history.apply({
-        type: "set-layer-opacity",
+        type: "setLayerOpacity",
         layerId: META_LAYERS_LAYER_ID,
         opacity: 0.6,
       }),
@@ -104,7 +104,7 @@ describe("demo meta & chrome layers (Phase 4)", () => {
 
     // Applying a non-hidden command on toolbar works normally.
     const hideToolbar = applyCommand(withMeta, {
-      type: "set-layer-visible",
+      type: "setLayerVisible",
       layerId: DEMO_TOOLBAR_LAYER_ID,
       visible: false,
     });

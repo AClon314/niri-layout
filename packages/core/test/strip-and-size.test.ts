@@ -141,17 +141,17 @@ describe("stripPosition geometry", () => {
     expect(resolvePipeTraits(doc, "inherit").stripPosition).toBe("top");
     expect(resolvePipeTraits(doc, "reset").stripPosition).toBe("bottom");
     expect(
-      validateCommand(doc, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "nope" as "left" }] }),
+      validateCommand(doc, { type: "setPipeTraits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "nope" as "left" }] }),
     ).toContain("stripPosition");
     expect(
-      applyCommand(doc, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "top" }] }),
+      applyCommand(doc, { type: "setPipeTraits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "top" }] }),
     ).toBe(doc);
-    const updated = applyCommand(doc, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "right" }] });
+    const updated = applyCommand(doc, { type: "setPipeTraits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "right" }] });
     expect(resolvePipeTraits(updated, "inherit").stripPosition).toBe("right");
-    const reset = applyCommand(updated, { type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: null }] });
+    const reset = applyCommand(updated, { type: "setPipeTraits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: null }] });
     expect(resolvePipeTraits(reset, "inherit").stripPosition).toBe("bottom");
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-pipe-traits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "left" }] })).toBe(true);
+    expect(history.apply({ type: "setPipeTraits", pipeId: "inherit", patches: [{ trait: "stripPosition", value: "left" }] })).toBe(true);
     expect(resolvePipeTraits(history.doc, "inherit").stripPosition).toBe("left");
     expect(history.undo()).toBe(true);
     expect(resolvePipeTraits(history.doc, "inherit").stripPosition).toBe("top");
@@ -195,7 +195,7 @@ describe("stripPosition geometry", () => {
 });
 
 describe("size preservation across axis changes", () => {
-  test("group-panes inherits the anchor target pane's slot width and clears cross-axis child sizes", () => {
+  test("groupPanes inherits the anchor target pane's slot width and clears cross-axis child sizes", () => {
     const doc = createLayout({
       layers: [
         {
@@ -213,7 +213,7 @@ describe("size preservation across axis changes", () => {
       ],
     });
     const next = applyCommand(doc, {
-      type: "group-panes",
+      type: "groupPanes",
       paneIds: ["b", "a"],
       pipe: { kind: "pipe", id: "stack", flowAxis: "y", children: [] },
       parentId: "root",
@@ -244,7 +244,7 @@ describe("size preservation across axis changes", () => {
       ],
     });
     const nextY = applyCommand(docY, {
-      type: "group-panes",
+      type: "groupPanes",
       paneIds: ["a", "b"],
       pipe: { kind: "pipe", id: "stack", flowAxis: "y", children: [] },
       parentId: "root",
@@ -255,7 +255,7 @@ describe("size preservation across axis changes", () => {
     expect((nextY.nodes.b as Pane).size).toBe(120);
   });
 
-  test("group-panes collapsing a parent inherits the replaced pipe's slot size", () => {
+  test("groupPanes collapsing a parent inherits the replaced pipe's slot size", () => {
     const doc = createLayout({
       layers: [
         {
@@ -279,7 +279,7 @@ describe("size preservation across axis changes", () => {
       ],
     });
     const next = applyCommand(doc, {
-      type: "group-panes",
+      type: "groupPanes",
       paneIds: ["a", "b"],
       pipe: { kind: "pipe", id: "new", flowAxis: "x", children: [] },
       parentId: "col",
@@ -290,7 +290,7 @@ describe("size preservation across axis changes", () => {
     expect((next.nodes.new as Pipe).size).toBe(320);
   });
 
-  test("wrap-pane keeps the source column slot width and pane cross-axis metadata", () => {
+  test("wrapPane keeps the source column slot width and pane cross-axis metadata", () => {
     const doc = createLayout({
       layers: [
         {
@@ -317,7 +317,7 @@ describe("size preservation across axis changes", () => {
       ],
     });
     const next = applyCommand(doc, {
-      type: "wrap-pane",
+      type: "wrapPane",
       paneId: "a",
       pipe: { kind: "pipe", id: "wrapped", flowAxis: "y", children: [] },
       parentId: "root",
@@ -332,7 +332,7 @@ describe("size preservation across axis changes", () => {
     expect((next.nodes.a as Pane).size).toBe(120);
   });
 
-  test("dissolve-pipe propagates width across axes, same-axis keeps child sizes", () => {
+  test("dissolvePipe propagates width across axes, same-axis keeps child sizes", () => {
     const doc = createLayout({
       layers: [
         {
@@ -357,7 +357,7 @@ describe("size preservation across axis changes", () => {
         },
       ],
     });
-    const next = applyCommand(doc, { type: "dissolve-pipe", pipeId: "col" });
+    const next = applyCommand(doc, { type: "dissolvePipe", pipeId: "col" });
     expect((next.nodes.a as Pane).size).toBe(460);
     expect((next.nodes.b as Pane).size).toBe(460);
     const geo = computeGeometry(next, opts);
@@ -388,7 +388,7 @@ describe("size preservation across axis changes", () => {
         },
       ],
     });
-    const same = applyCommand(sameAxisDoc, { type: "dissolve-pipe", pipeId: "row" });
+    const same = applyCommand(sameAxisDoc, { type: "dissolvePipe", pipeId: "row" });
     expect((same.nodes.a as Pane).size).toBe(180);
     expect((same.nodes.b as Pane).size).toBe(220);
   });
@@ -409,13 +409,13 @@ describe("size preservation across axis changes", () => {
         },
       ],
     });
-    const next = applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "root", index: 1 });
+    const next = applyCommand(doc, { type: "movePane", paneId: "a", parentId: "root", index: 1 });
     expect(next.nodes.grp).toBeUndefined();
     expect((next.nodes.root as Pipe).children).toEqual(["b", "a"]);
     expect((next.nodes.b as Pane).size).toBe(460);
     expect((next.nodes.root as Pipe).children.map((id) => next.nodes[id]?.kind)).toEqual(["pane", "pane"]);
     const history = createHistory(doc);
-    expect(history.apply({ type: "move-pane", paneId: "a", parentId: "root", index: 1 })).toBe(true);
+    expect(history.apply({ type: "movePane", paneId: "a", parentId: "root", index: 1 })).toBe(true);
     expect(history.undo()).toBe(true);
     expect((history.doc.nodes.grp as Pipe).children).toEqual(["a", "b"]);
   });
@@ -451,7 +451,7 @@ describe("size preservation across axis changes", () => {
       ],
     });
     const moved = applyCommand(doc, {
-      type: "move-pane",
+      type: "movePane",
       paneId: "a",
       parentId: "col",
       index: 1,
@@ -459,7 +459,7 @@ describe("size preservation across axis changes", () => {
     expect((moved.nodes.a as Pane).size).toBeUndefined();
     // Moving a pipe across axes clears the pipe's parent-axis size token.
     const movedPipe = applyCommand(doc, {
-      type: "move-pipe",
+      type: "movePipe",
       pipeId: "col",
       parentId: "col2",
       index: 1,
@@ -533,7 +533,7 @@ test("scrollPadding reserves inner inset on every pipe while preserving fit and 
 });
 
 
-test("group-panes paneSizes and wrap-pane paneSize materialize implicit flow-axis lengths", () => {
+test("groupPanes paneSizes and wrapPane paneSize materialize implicit flow-axis lengths", () => {
   const doc = createLayout({
     layers: [
       {
@@ -552,7 +552,7 @@ test("group-panes paneSizes and wrap-pane paneSize materialize implicit flow-axi
     ],
   });
   const grouped = applyCommand(doc, {
-    type: "group-panes",
+    type: "groupPanes",
     paneIds: ["a", "b"],
     pipe: { kind: "pipe", id: "row", flowAxis: "x", children: [] },
     parentId: "root",
@@ -568,7 +568,7 @@ test("group-panes paneSizes and wrap-pane paneSize materialize implicit flow-axi
   expect(geo.byId.get("b")!.width).toBe(480);
 
   const wrapped = applyCommand(doc, {
-    type: "wrap-pane",
+    type: "wrapPane",
     paneId: "a",
     pipe: { kind: "pipe", id: "solo", flowAxis: "x", children: [] },
     parentId: "root",
@@ -581,31 +581,31 @@ test("group-panes paneSizes and wrap-pane paneSize materialize implicit flow-axi
   ).toBe(360);
 
   const badGroup: LayoutCommand = {
-    type: "group-panes",
+    type: "groupPanes",
     paneIds: ["a", "b"],
     pipe: { kind: "pipe", id: "row2", flowAxis: "x", children: [] },
     parentId: "root",
     paneSizes: { z: 100 },
   };
-  expect(validateCommand(doc, badGroup)).toBe("group-panes: paneSizes key z is not in paneIds");
+  expect(validateCommand(doc, badGroup)).toBe("groupPanes: paneSizes key z is not in paneIds");
   const badGroupValue: LayoutCommand = {
-    type: "group-panes",
+    type: "groupPanes",
     paneIds: ["a", "b"],
     pipe: { kind: "pipe", id: "row3", flowAxis: "x", children: [] },
     parentId: "root",
     paneSizes: { a: -5 },
   };
   expect(validateCommand(doc, badGroupValue)).toBe(
-    'group-panes: paneSizes.a must be a number | "fit" | "fill"',
+    'groupPanes: paneSizes.a must be a number | "fit" | "fill"',
   );
   const badWrap: LayoutCommand = {
-    type: "wrap-pane",
+    type: "wrapPane",
     paneId: "a",
     pipe: { kind: "pipe", id: "solo2", flowAxis: "x", children: [] },
     parentId: "root",
     paneSize: Number.NaN,
   };
   expect(validateCommand(doc, badWrap)).toBe(
-    'wrap-pane: paneSize must be a number | "fit" | "fill"',
+    'wrapPane: paneSize must be a number | "fit" | "fill"',
   );
 });

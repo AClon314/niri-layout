@@ -100,14 +100,14 @@ describe("buildSettingsLayoutDoc", () => {
     // Internal reorder within the same protected pipe is allowed.
     expect(
       validateCommand(doc, {
-        type: "move-pane",
+        type: "movePane",
         paneId: "_settings:fields",
         parentId: "_settings",
         index: 0,
       }),
     ).toBeNull();
     const reordered = applyCommand(doc, {
-      type: "move-pane",
+      type: "movePane",
       paneId: "_settings:fields",
       parentId: "_settings",
       index: 0,
@@ -122,14 +122,14 @@ describe("buildSettingsLayoutDoc", () => {
     expect(resolveNodePopoutable(doc, "_settings:tabs")).toBe(false);
 
     // Removing a protected pane or pipe is rejected.
-    expect(validateCommand(doc, { type: "remove-pane", paneId: "_settings:tabs" })).toBe(
-      "remove-pane: pane is not closeable",
+    expect(validateCommand(doc, { type: "removePane", paneId: "_settings:tabs" })).toBe(
+      "removePane: pane is not closeable",
     );
-    expect(validateCommand(doc, { type: "remove-pipe", pipeId: "_settings" })).toBe(
-      "remove-pipe: the root pipe belongs to its layer",
+    expect(validateCommand(doc, { type: "removePipe", pipeId: "_settings" })).toBe(
+      "removePipe: the root pipe belongs to its layer",
     );
-    expect(validateCommand(doc, { type: "dissolve-pipe", pipeId: "_settings" })).toBe(
-      "dissolve-pipe: the root pipe belongs to its layer",
+    expect(validateCommand(doc, { type: "dissolvePipe", pipeId: "_settings" })).toBe(
+      "dissolvePipe: the root pipe belongs to its layer",
     );
 
     // Add an external layer/pipe and verify escaping the protected pipe fails.
@@ -148,31 +148,31 @@ describe("buildSettingsLayoutDoc", () => {
     expect(validate(withExternal).ok).toBe(true);
     expect(
       validateCommand(withExternal, {
-        type: "move-pane",
+        type: "movePane",
         paneId: "_settings:tabs",
         parentId: "ext",
       }),
-    ).toBe("move-pane: source pipe does not allow moving children out");
+    ).toBe("movePane: source pipe does not allow moving children out");
     expect(applyCommand(withExternal, {
-      type: "move-pane",
+      type: "movePane",
       paneId: "_settings:tabs",
       parentId: "ext",
     })).toBe(withExternal);
     expect(
       validateCommand(withExternal, {
-        type: "wrap-pane",
+        type: "wrapPane",
         paneId: "_settings:tabs",
         pipe: createPipe({ id: "wrap", flowAxis: "y" }),
         parentId: "ext",
       }),
-    ).toBe("wrap-pane: source pipe does not allow moving children out");
+    ).toBe("wrapPane: source pipe does not allow moving children out");
     expect(
       validateCommand(withExternal, {
-        type: "group-panes",
+        type: "groupPanes",
         paneIds: ["_settings:tabs", "ep"],
         pipe: createPipe({ id: "grp", flowAxis: "y" }),
         parentId: "ext",
       }),
-    ).toBe("group-panes: source pipe does not allow moving children out");
+    ).toBe("groupPanes: source pipe does not allow moving children out");
   });
 });

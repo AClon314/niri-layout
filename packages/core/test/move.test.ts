@@ -158,43 +158,43 @@ describe("Layer.follow schema, commands, geometry and view", () => {
     expect(cloned.layers[2]!.follow).toBe(false);
   });
 
-  test("set-layer-follow validates, updates, no-ops, describes, and supports undo/redo", () => {
+  test("setLayerFollow validates, updates, no-ops, describes, and supports undo/redo", () => {
     const doc = makeMultiLayerDoc();
 
     expect(
-      validateCommand(doc, { type: "set-layer-follow", layerId: "missing", follow: false }),
+      validateCommand(doc, { type: "setLayerFollow", layerId: "missing", follow: false }),
     ).toContain("unknown layer");
     expect(
       validateCommand(doc, {
-        type: "set-layer-follow",
+        type: "setLayerFollow",
         layerId: "main",
         follow: "no" as unknown as boolean,
       }),
     ).toContain("boolean");
     expect(
       applyCommand(doc, {
-        type: "set-layer-follow",
+        type: "setLayerFollow",
         layerId: "main",
         follow: "no" as unknown as boolean,
       }),
     ).toBe(doc);
 
     // No-op when already following (true) or already pinned (false).
-    expect(applyCommand(doc, { type: "set-layer-follow", layerId: "main", follow: true })).toBe(
+    expect(applyCommand(doc, { type: "setLayerFollow", layerId: "main", follow: true })).toBe(
       doc,
     );
-    expect(applyCommand(doc, { type: "set-layer-follow", layerId: "hud", follow: false })).toBe(
+    expect(applyCommand(doc, { type: "setLayerFollow", layerId: "hud", follow: false })).toBe(
       doc,
     );
 
     // Pin main -> stores follow: false.
-    const pinned = applyCommand(doc, { type: "set-layer-follow", layerId: "main", follow: false });
+    const pinned = applyCommand(doc, { type: "setLayerFollow", layerId: "main", follow: false });
     expect(pinned).not.toBe(doc);
     expect(pinned.layers.find((l) => l.id === "main")?.follow).toBe(false);
 
     // Unpin main -> deletes follow field.
     const unpinned = applyCommand(pinned, {
-      type: "set-layer-follow",
+      type: "setLayerFollow",
       layerId: "main",
       follow: true,
     });
@@ -202,16 +202,16 @@ describe("Layer.follow schema, commands, geometry and view", () => {
     expect("follow" in unpinned.layers.find((l) => l.id === "main")!).toBe(false);
 
     // describeCommand.
-    expect(describeCommand({ type: "set-layer-follow", layerId: "hud", follow: true })).toBe(
-      "set-layer-follow hud true",
+    expect(describeCommand({ type: "setLayerFollow", layerId: "hud", follow: true })).toBe(
+      "setLayerFollow hud true",
     );
-    expect(describeCommand({ type: "set-layer-follow", layerId: "main", follow: false })).toBe(
-      "set-layer-follow main false",
+    expect(describeCommand({ type: "setLayerFollow", layerId: "main", follow: false })).toBe(
+      "setLayerFollow main false",
     );
 
     // Undo / redo via history.
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-layer-follow", layerId: "main", follow: false })).toBe(true);
+    expect(history.apply({ type: "setLayerFollow", layerId: "main", follow: false })).toBe(true);
     expect(history.doc.layers.find((l) => l.id === "main")?.follow).toBe(false);
     expect(history.undo()).toBe(true);
     expect("follow" in history.doc.layers.find((l) => l.id === "main")!).toBe(false);
@@ -219,12 +219,12 @@ describe("Layer.follow schema, commands, geometry and view", () => {
     expect(history.doc.layers.find((l) => l.id === "main")?.follow).toBe(false);
   });
 
-  test("insert-layer validates and normalizes follow", () => {
+  test("insertLayer validates and normalizes follow", () => {
     const doc = makeMultiLayerDoc();
     const badRoot = createPipe({ id: "r-bad", flowAxis: "x", label: "bad" });
     expect(
       validateCommand(doc, {
-        type: "insert-layer",
+        type: "insertLayer",
         layer: {
           id: "bad-follow",
           rootId: badRoot.id,
@@ -237,7 +237,7 @@ describe("Layer.follow schema, commands, geometry and view", () => {
 
     const trueRoot = createPipe({ id: "r-true", flowAxis: "x", label: "true" });
     const withTrue = applyCommand(doc, {
-      type: "insert-layer",
+      type: "insertLayer",
       layer: { id: "new-true", rootId: trueRoot.id, activePaneId: null, follow: true },
       nodes: { [trueRoot.id]: trueRoot },
     });
@@ -245,7 +245,7 @@ describe("Layer.follow schema, commands, geometry and view", () => {
 
     const falseRoot = createPipe({ id: "r-false", flowAxis: "x", label: "false" });
     const withFalse = applyCommand(withTrue, {
-      type: "insert-layer",
+      type: "insertLayer",
       layer: { id: "new-false", rootId: falseRoot.id, activePaneId: null, follow: false },
       nodes: { [falseRoot.id]: falseRoot },
     });
@@ -398,7 +398,7 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
 
     const plan = planCanvasPan({ x: 50, y: 25 }, bounds, viewport, { dx: 120, dy: -40 });
     expect(plan).toEqual({
-      action: "pan-canvas",
+      action: "panCanvas",
       camera: { x: 170, y: -15 },
       commands: [],
       layerPreviews: {},
@@ -429,7 +429,7 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
       { dx: 10.6, dy: -5.4 },
     );
 
-    expect(plan.action).toBe("move-elements");
+    expect(plan.action).toBe("moveElements");
     expect(plan.camera).toBeNull();
     expect(plan.nodeTargets).toEqual([]);
     expect(plan.layerPreviews).toEqual({
@@ -437,8 +437,8 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
       float: { x: 411, y: 195 },
     });
     expect(plan.commands).toEqual([
-      { type: "set-layer-world", layerId: "main", world: { x: 111, y: 45 } },
-      { type: "set-layer-world", layerId: "float", world: { x: 411, y: 195 } },
+      { type: "setLayerWorld", layerId: "main", world: { x: 111, y: 45 } },
+      { type: "setLayerWorld", layerId: "float", world: { x: 411, y: 195 } },
     ]);
 
     // Applying the planned commands updates both layers cleanly.
@@ -456,7 +456,7 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
     );
     expect(unrounded.layerPreviews).toEqual({ main: { x: 101.25, y: 49.5 } });
     expect(unrounded.commands).toEqual([
-      { type: "set-layer-world", layerId: "main", world: { x: 101.25, y: 49.5 } },
+      { type: "setLayerWorld", layerId: "main", world: { x: 101.25, y: 49.5 } },
     ]);
 
     // Delta that rounds to 0 produces preview but no command.
@@ -467,13 +467,13 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
     expect(zero.layerPreviews).toEqual({ main: { x: 100, y: 50 } });
     expect(zero.commands).toEqual([]);
 
-    // Moving back to (0, 0) emits set-layer-world and clears stored world field.
+    // Moving back to (0, 0) emits setLayerWorld and clears stored world field.
     const backToOrigin = planElementsMove(doc, [{ kind: "layer", layerId: "main" }], {
       dx: -100,
       dy: -50,
     });
     expect(backToOrigin.commands).toEqual([
-      { type: "set-layer-world", layerId: "main", world: { x: 0, y: 0 } },
+      { type: "setLayerWorld", layerId: "main", world: { x: 0, y: 0 } },
     ]);
     const resetDoc = applyCommands(doc, backToOrigin.commands).doc;
     expect("world" in resetDoc.layers.find((l) => l.id === "main")!).toBe(false);
@@ -533,8 +533,8 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
     expect(plan.layerPreviews.hud).toEqual({ x: 35, y: 55 });
     expect(plan.layerPreviews.hidden).toEqual({ x: 20, y: 30 });
     expect(plan.commands).toEqual([
-      { type: "set-layer-world", layerId: "hud", world: { x: 35, y: 55 } },
-      { type: "set-layer-world", layerId: "hidden", world: { x: 20, y: 30 } },
+      { type: "setLayerWorld", layerId: "hud", world: { x: 35, y: 55 } },
+      { type: "setLayerWorld", layerId: "hidden", world: { x: 20, y: 30 } },
     ]);
 
     // includeHidden: false skips hidden/minimized layers.
@@ -569,7 +569,7 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
       {
         nodeAdapter({ nodeId, layerId, delta }) {
           adapterCalls.push({ nodeId, layerId, dx: delta.dx, dy: delta.dy });
-          const cmd: LayoutCommand = { type: "focus-pane", paneId: nodeId };
+          const cmd: LayoutCommand = { type: "focusPane", paneId: nodeId };
           return [cmd];
         },
       },
@@ -579,8 +579,8 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
     expect(plan.nodeTargets).toEqual(["pf"]);
     expect(adapterCalls).toEqual([{ nodeId: "pf", layerId: "float", dx: 30, dy: 40 }]);
     expect(plan.commands).toEqual([
-      { type: "set-layer-world", layerId: "main", world: { x: 130, y: 90 } },
-      { type: "focus-pane", paneId: "pf" },
+      { type: "setLayerWorld", layerId: "main", world: { x: 130, y: 90 } },
+      { type: "focusPane", paneId: "pf" },
     ]);
 
     // nodeAdapter returning null/undefined emits no extra commands.
@@ -594,29 +594,29 @@ describe("generalized move system (packages/core/src/move.ts)", () => {
     expect(noopAdapter.commands).toEqual([]);
   });
 
-  test("planMove dispatches pan-canvas and move-elements requests", () => {
+  test("planMove dispatches panCanvas and moveElements requests", () => {
     const doc = makeMultiLayerDoc();
     const pan = planMove(doc, {
-      action: "pan-canvas",
+      action: "panCanvas",
       camera: { x: 10, y: 20 },
       bounds: { left: 0, top: 0, right: 1000, bottom: 800 },
       viewport: { width: 800, height: 600 },
       delta: { dx: 50, dy: -10 },
     });
-    expect(pan.action).toBe("pan-canvas");
+    expect(pan.action).toBe("panCanvas");
     expect(pan.camera).toEqual({ x: 60, y: 10 });
     expect(pan.commands).toEqual([]);
 
     const move = planMove(doc, {
-      action: "move-elements",
+      action: "moveElements",
       targets: [{ kind: "layer", layerId: "float" }],
       delta: { dx: -50, dy: 25 },
     });
-    expect(move.action).toBe("move-elements");
+    expect(move.action).toBe("moveElements");
     expect(move.camera).toBeNull();
     expect(move.layerPreviews).toEqual({ float: { x: 350, y: 225 } });
     expect(move.commands).toEqual([
-      { type: "set-layer-world", layerId: "float", world: { x: 350, y: 225 } },
+      { type: "setLayerWorld", layerId: "float", world: { x: 350, y: 225 } },
     ]);
   });
 });

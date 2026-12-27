@@ -838,7 +838,7 @@ describe("mountTuiInFresh integration", () => {
       session,
       editor,
       app,
-      (hit) => hit.kind === "overlay" && hit.action === "layers-close",
+      (hit) => hit.kind === "overlay" && hit.action === "layersClose",
     );
     expect(app.overlays.isLayersOpen()).toBe(false);
     expect(buffer.writes).toBeGreaterThan(writesAfterSettings + 1);

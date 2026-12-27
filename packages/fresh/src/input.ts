@@ -446,7 +446,7 @@ const ALT_KEY_SPECS: readonly string[] = [
   "Alt+Down",
   "Alt+Up",
   "Alt+Right",
-  // Layout move-pane
+  // Layout movePane
   "Alt+Shift+h",
   "Alt+Shift+j",
   "Alt+Shift+k",
@@ -455,7 +455,7 @@ const ALT_KEY_SPECS: readonly string[] = [
   "Alt+Shift+Down",
   "Alt+Shift+Up",
   "Alt+Shift+Right",
-  // Layout move-pipe
+  // Layout movePipe
   "Alt+Ctrl+h",
   "Alt+Ctrl+l",
   "Alt+Ctrl+Left",
@@ -502,7 +502,7 @@ const ALT_KEY_SPECS: readonly string[] = [
   "Alt+7",
   "Alt+8",
   "Alt+9",
-  // Shell / overlay / input-exclusive chords
+  // Shell / overlay / inputExclusive chords
   "Ctrl+Shift+Enter",
   "Ctrl+Enter",
   "Ctrl+Space",

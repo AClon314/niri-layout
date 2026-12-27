@@ -170,7 +170,7 @@ test("i18n: en_US/zh_CN pure JSON catalogs switch chrome, settings, shell and he
   const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
   await expect(settings).toBeVisible();
   await expect(settings.locator('[data-settings-action="rename"]')).toHaveText("重命名");
-  await expect(settings.locator('[data-settings-action="close-all"]')).toHaveText("全部关闭");
+  await expect(settings.locator('[data-settings-action="closeAll"]')).toHaveText("全部关闭");
   await expect(settings.locator(".nl-pipe-settings-count")).toHaveText(/个标签/);
   await expect(settings.locator('[data-settings-embed-tab="tabs"]')).toHaveText("标签页");
   await expect(settings.locator('[data-settings-embed-tab="layers"]')).toHaveText("图层");
@@ -363,24 +363,24 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   await expect(keyPanel).toBeVisible();
   const keyText = async (id: string) =>
     (await page.locator(`.shortcut-row[data-shortcut-id="${id}"] .shortcut-key-btn`).textContent()) ?? "";
-  expect(await keyText("add-pane")).toContain("Alt+T");
-  await expect(page.locator('.shortcut-row[data-shortcut-id="add-pipe"]')).toHaveCount(0);
-  expect(await keyText("close-pane")).toContain("Alt+Q");
-  expect(await keyText("close-pipe")).toContain("Alt+Shift+Q");
-  expect(await keyText("pipe-flow")).toContain("Alt+W");
+  expect(await keyText("addPane")).toContain("Alt+T");
+  await expect(page.locator('.shortcut-row[data-shortcut-id="addPipe"]')).toHaveCount(0);
+  expect(await keyText("closePane")).toContain("Alt+Q");
+  expect(await keyText("closePipe")).toContain("Alt+Shift+Q");
+  expect(await keyText("pipeFlow")).toContain("Alt+W");
   expect(await keyText("undo")).toContain("Alt+Z");
   expect(await keyText("redo")).toContain("Alt+Shift+Z");
-  expect(await keyText("history-pane")).toContain("Alt+H");
-  expect(await keyText("shell-pane")).toContain("Alt+R");
-  expect(await keyText("group-meta")).toContain("Alt+Shift+R");
-  expect(await keyText("strip-cycle")).toContain("Alt+Shift+T");
-  expect(await keyText("toggle-floating")).toContain("Alt+V");
-  expect(await keyText("layer-prev")).toContain("Alt+PageDown");
-  expect(await keyText("layer-next")).toContain("Alt+PageUp");
+  expect(await keyText("historyPane")).toContain("Alt+H");
+  expect(await keyText("shellPane")).toContain("Alt+R");
+  expect(await keyText("groupMeta")).toContain("Alt+Shift+R");
+  expect(await keyText("stripCycle")).toContain("Alt+Shift+T");
+  expect(await keyText("toggleFloating")).toContain("Alt+V");
+  expect(await keyText("layerPrev")).toContain("Alt+PageDown");
+  expect(await keyText("layerNext")).toContain("Alt+PageUp");
   expect(await keyText("overlay")).toContain("Alt+L");
   expect(await keyText("layers")).toContain("Alt+Shift+L");
   expect(await keyText("popout")).toContain("Alt+Shift+V");
-  expect(await keyText("input-exclusive")).toMatch(/Ctrl\+Shift\+Enter|⌘\+Shift\+Enter/);
+  expect(await keyText("inputExclusive")).toMatch(/Ctrl\+Shift\+Enter|⌘\+Shift\+Enter/);
   expect(await keyText("shortcuts")).toContain("Alt+/");
   expect(await keyText("help")).toContain("F1");
   for (const id of ["copy", "import", "theme", "density"]) {
@@ -388,10 +388,10 @@ test("default shortcuts follow niri-style Alt modifier vocabulary", async ({ pag
   }
   // Other unassigned toolbar/pop-out actions are not shortcut rows in Keys.
   for (const id of [
-    "add-pipe",
+    "addPipe",
     "reset",
-    "drag-preview",
-    "shell-editor",
+    "dragPreview",
+    "shellEditor",
     "popout-pip",
     "popout-window",
     "popout-tab",
@@ -477,7 +477,7 @@ test("popout action follows resolved dragOutPopout mode and syncs label/title/Ke
   // Host-only none disables the action and is reflected honestly when present.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.history.apply({ type: "setDragOutPopout", popout: "none" });
     demo.handle.layout.update(demo.history.doc);
   });
   await expect(button).toBeDisabled();
@@ -553,7 +553,7 @@ test("exclusive input shortcut is configurable in Keys; active border uses its C
   await open(page);
   await page.keyboard.press("Alt+/");
   const settings = page.locator('.nl-pipe[data-node-id="root"] > .nl-pipe-settings');
-  const row = settings.locator('.shortcut-row[data-shortcut-id="input-exclusive"]');
+  const row = settings.locator('.shortcut-row[data-shortcut-id="inputExclusive"]');
   await expect(row).toHaveCount(1);
   await expect(row.locator(".shortcut-key-btn")).toContainText(/Ctrl\+Shift\+Enter|⌘\+Shift\+Enter/);
   await row.locator(".shortcut-key-btn").click();
@@ -726,7 +726,7 @@ test("iframe pane title-bar address field: presets, URL apply, reload and local 
   }, iframeId);
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.history.apply({ type: "setDragOutPopout", popout: "none" });
     demo.handle.layout.update(demo.history.doc);
   });
   const badge = (await pane.locator(".demo-iframe-source").boundingBox())!;
@@ -835,7 +835,7 @@ test("invalid import leaves the draft, workspace and undo history intact", async
 test("shortcut recording yields to search and accepts Space combinations", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Alt+/");
-  const key = page.locator('[data-shortcut-id="add-pane"] .shortcut-key-btn');
+  const key = page.locator('[data-shortcut-id="addPane"] .shortcut-key-btn');
   await key.click();
   const search = page.locator("#shortcuts-search");
   await search.click();
@@ -854,7 +854,7 @@ test("a controlled update does not focus the layout over a host input", async ({
   await input.focus();
   await page.evaluate(() => {
     const { handle, history } = window.__niriDemo;
-    history.apply({ type: "set-resize-mode", mode: "split" });
+    history.apply({ type: "setResizeMode", mode: "split" });
     handle.layout.update(history.doc);
   });
   await expect(input).toBeFocused();
@@ -872,10 +872,10 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
     const layer = demo.doc().layers.find((item) => item.window !== undefined)!;
     demo.history.applyBatch(
       [
-        { type: "set-layer-world", layerId: layer.id, world: { x: 111, y: 88 } },
-        { type: "set-layer-window", layerId: layer.id, window: { width: 410, height: 310 } },
-        { type: "set-layer-window-state", layerId: layer.id, state: "minimized" },
-        { type: "focus-pane", paneId: "source" },
+        { type: "setLayerWorld", layerId: layer.id, world: { x: 111, y: 88 } },
+        { type: "setLayerWindow", layerId: layer.id, window: { width: 410, height: 310 } },
+        { type: "setLayerWindowState", layerId: layer.id, state: "minimized" },
+        { type: "focusPane", paneId: "source" },
       ],
       "window layer setup",
     );
@@ -892,9 +892,9 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
     .toBe("minimized");
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] });
+    demo.history.apply({ type: "setPipeTraits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] });
     demo.history.apply({
-      type: "set-node-size",
+      type: "setNodeSize",
       nodeId: "source",
       size: 222,
     });
@@ -915,9 +915,9 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
     .locator('#shortcuts-list .shortcut-row[data-shortcut-id="modifier"] select')
     .selectOption("Control");
   await page.locator("#shortcuts-search").fill("Pane +");
-  await keysPanel.locator('[data-shortcut-record="add-pane"]').click();
+  await keysPanel.locator('[data-shortcut-record="addPane"]').click();
   await page.keyboard.press("Control+Alt+n");
-  await expect(keysPanel.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await expect(keysPanel.locator('[data-shortcut-record="addPane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   await page.locator("#shortcuts-search").fill("Overlay");
   await keysPanel.locator('.shortcut-row[data-shortcut-id="overlay"] .shortcut-clear').click();
   await page.locator("#shortcuts-search").fill("");
@@ -977,11 +977,11 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
     density: "compact",
   });
   expect(parsed.modifierKey).toBe("Control");
-  expect(parsed.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(parsed.shortcuts["addPane"]).toEqual(["Mod+Alt+N"]);
   expect(parsed.shortcuts.overlay).toEqual([]);
   expect(parsed.shortcuts.copy).toEqual([]);
   expect(parsed.shortcuts.help).toEqual(["F1"]);
-  expect(Object.keys(parsed.shortcuts)).toContain("cm-run");
+  expect(Object.keys(parsed.shortcuts)).toContain("cmRun");
   expect(Object.prototype.hasOwnProperty.call(parsed, "preferences")).toBe(false);
   // layoutJson stays pure LayoutDoc (no shortcuts/modifierKey) with window layers.
   const layoutJson = await page.evaluate(() => window.__niriDemo.layoutJson());
@@ -1072,7 +1072,7 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
   const storedShortcuts = JSON.parse(
     (await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))) ?? "{}",
   ) as Record<string, string[]>;
-  expect(storedShortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(storedShortcuts["addPane"]).toEqual(["Mod+Alt+N"]);
   expect(storedShortcuts.overlay).toEqual([]);
   expect(storedShortcuts.copy).toBeUndefined();
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Control");
@@ -1084,7 +1084,7 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
   await reopened.locator('[data-settings-embed-tab="keys"]').click();
   const reopenedKeys = reopened.locator('[data-settings-panel="keys"]');
   await expect(reopenedKeys.locator('#shortcuts-list .shortcut-row[data-shortcut-id="modifier"] select')).toHaveValue("Control");
-  await expect(reopenedKeys.locator('.shortcut-row[data-shortcut-id="add-pane"] .shortcut-key-btn')).toContainText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await expect(reopenedKeys.locator('.shortcut-row[data-shortcut-id="addPane"] .shortcut-key-btn')).toContainText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   await expect(reopenedKeys.locator('.shortcut-row[data-shortcut-id="overlay"] .shortcut-key-btn')).toContainText("Unassigned");
   // Export & Copy fills the textarea with the current envelope and updates it.
   await reopened.locator('[data-settings-embed-tab="import"]').click();
@@ -1108,7 +1108,7 @@ test("copy/import JSON includes layout + doc.ui + window layers + shortcuts + mo
     fullPage: true,
   });
   expect(exported.modifierKey).toBe("Control");
-  expect(exported.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(exported.shortcuts["addPane"]).toEqual(["Mod+Alt+N"]);
   expect(exported.shortcuts.overlay).toEqual([]);
   expect(exported.preferences).toBeUndefined();
   expect(exported.floating).toBeUndefined();
@@ -1131,9 +1131,9 @@ test("import validates shortcuts/modifierKey and preserves current settings when
   await expect(keys).toBeVisible();
   await keys.locator('#shortcuts-list .shortcut-row[data-shortcut-id="modifier"] select').selectOption("Control");
   await page.locator("#shortcuts-search").fill("Pane +");
-  await keys.locator('[data-shortcut-record="add-pane"]').click();
+  await keys.locator('[data-shortcut-record="addPane"]').click();
   await page.keyboard.press("Control+Alt+n");
-  await expect(keys.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await expect(keys.locator('[data-shortcut-record="addPane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   await page.locator("#shortcuts-search").fill("");
   await page.keyboard.press("Escape");
   const base = JSON.parse(await page.evaluate(() => window.__niriDemo.serialize())) as Record<string, unknown>;
@@ -1159,7 +1159,7 @@ test("import validates shortcuts/modifierKey and preserves current settings when
     shortcuts: Record<string, string[]>;
   };
   expect(afterInvalid.modifierKey).toBe("Control");
-  expect(afterInvalid.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(afterInvalid.shortcuts["addPane"]).toEqual(["Mod+Alt+N"]);
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Control");
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
 
@@ -1174,13 +1174,13 @@ test("import validates shortcuts/modifierKey and preserves current settings when
     shortcuts: Record<string, string[]>;
   };
   expect(afterMissing.modifierKey).toBe("Control");
-  expect(afterMissing.shortcuts["add-pane"]).toEqual(["Mod+Alt+N"]);
+  expect(afterMissing.shortcuts["addPane"]).toEqual(["Mod+Alt+N"]);
 
   await openImport();
   await page.locator("#import-text").fill(
     JSON.stringify({
       ...base,
-      shortcuts: { "add-pane": ["alt+k"], unknown: ["Mod+Z"] },
+      shortcuts: { "addPane": ["alt+k"], unknown: ["Mod+Z"] },
       modifierKey: "Meta",
     }),
   );
@@ -1190,12 +1190,12 @@ test("import validates shortcuts/modifierKey and preserves current settings when
     shortcuts: Record<string, string[]>;
   };
   expect(afterPartial.modifierKey).toBe("Meta");
-  expect(afterPartial.shortcuts["add-pane"]).toEqual(["Alt+K"]);
-  expect(afterPartial.shortcuts["close-pane"]).toEqual(["Alt+Q"]);
+  expect(afterPartial.shortcuts["addPane"]).toEqual(["Alt+K"]);
+  expect(afterPartial.shortcuts["closePane"]).toEqual(["Alt+Q"]);
   expect(afterPartial.shortcuts.unknown).toBeUndefined();
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/modifier"))).toBe("Meta");
   const stored = JSON.parse(
     (await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))) ?? "{}",
   ) as Record<string, string[]>;
-  expect(stored).toEqual({ "add-pane": ["Alt+K"] });
+  expect(stored).toEqual({ "addPane": ["Alt+K"] });
 });

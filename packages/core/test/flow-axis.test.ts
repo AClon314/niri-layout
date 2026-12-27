@@ -38,27 +38,27 @@ function sample() {
   });
 }
 
-describe("set-pipe-flow-axis", () => {
+describe("setPipeFlowAxis", () => {
   test("switches axis, clears direct child size/crossSize, validates and is undoable", () => {
     const doc = sample();
-    expect(validateCommand(doc, { type: "set-pipe-flow-axis", pipeId: "missing", flowAxis: "y" })).toBe(
-      "set-pipe-flow-axis: unknown pipe missing",
+    expect(validateCommand(doc, { type: "setPipeFlowAxis", pipeId: "missing", flowAxis: "y" })).toBe(
+      "setPipeFlowAxis: unknown pipe missing",
     );
     expect(
-      validateCommand(doc, { type: "set-pipe-flow-axis", pipeId: "a", flowAxis: "y" }),
-    ).toBe("set-pipe-flow-axis: unknown pipe a");
+      validateCommand(doc, { type: "setPipeFlowAxis", pipeId: "a", flowAxis: "y" }),
+    ).toBe("setPipeFlowAxis: unknown pipe a");
     expect(
       validateCommand(doc, {
-        type: "set-pipe-flow-axis",
+        type: "setPipeFlowAxis",
         pipeId: "root",
         flowAxis: "z" as never,
       }),
-    ).toBe('set-pipe-flow-axis: flowAxis must be "x" | "y"');
+    ).toBe('setPipeFlowAxis: flowAxis must be "x" | "y"');
 
-    const same = applyCommand(doc, { type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "x" });
+    const same = applyCommand(doc, { type: "setPipeFlowAxis", pipeId: "root", flowAxis: "x" });
     expect(same).toBe(doc);
 
-    const next = applyCommand(doc, { type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "y" });
+    const next = applyCommand(doc, { type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" });
     expect(next).not.toBe(doc);
     expect((next.nodes.root as Pipe).flowAxis).toBe("y");
     expect("size" in (next.nodes.a as Pane)).toBe(false);
@@ -69,16 +69,16 @@ describe("set-pipe-flow-axis", () => {
     expect((next.nodes.inner as Pane).size).toBe(90);
     expect((next.nodes.inner as Pane).crossSize).toBe(80);
     expect(validate(next).ok).toBe(true);
-    expect(describeCommand({ type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "y" })).toBe(
-      "set-pipe-flow-axis root y",
+    expect(describeCommand({ type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" })).toBe(
+      "setPipeFlowAxis root y",
     );
-    expect(isRuntimeCommand({ type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "y" })).toBe(false);
+    expect(isRuntimeCommand({ type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" })).toBe(false);
     expect(
-      isHistoryNeutralCommand({ type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "y" }),
+      isHistoryNeutralCommand({ type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" }),
     ).toBe(false);
 
     const history = createHistory(doc);
-    expect(history.apply({ type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "y" })).toBe(true);
+    expect(history.apply({ type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" })).toBe(true);
     expect((history.doc.nodes.root as Pipe).flowAxis).toBe("y");
     expect(history.undo()).toBe(true);
     expect((history.doc.nodes.root as Pipe).flowAxis).toBe("x");
@@ -89,12 +89,12 @@ describe("set-pipe-flow-axis", () => {
   });
 
   test("toggling back x→y→x keeps the doc valid and no-op safe", () => {
-    const once = applyCommand(sample(), { type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "y" });
-    const twice = applyCommand(once, { type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "x" });
+    const once = applyCommand(sample(), { type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" });
+    const twice = applyCommand(once, { type: "setPipeFlowAxis", pipeId: "root", flowAxis: "x" });
     expect((twice.nodes.root as Pipe).flowAxis).toBe("x");
     expect(validate(twice).ok).toBe(true);
     expect(
-      applyCommand(twice, { type: "set-pipe-flow-axis", pipeId: "root", flowAxis: "x" }),
+      applyCommand(twice, { type: "setPipeFlowAxis", pipeId: "root", flowAxis: "x" }),
     ).toBe(twice);
   });
 });

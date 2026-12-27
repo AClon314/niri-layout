@@ -47,7 +47,7 @@ export interface NativeDragConfig {
   /**
    * Called when an external branch drop lands on this layout root, before the
    * default `planBranchImport` copy logic. Return `true` when the host already
-   * handled it (e.g. moved the source branch back), skipping `insert-branch`.
+   * handled it (e.g. moved the source branch back), skipping `insertBranch`.
    */
   onExternalDrop?: (info: {
     payload: BranchPayload;
@@ -104,7 +104,7 @@ export interface InteractionHost {
   getCanvasCamera?(): CanvasCamera;
   setCanvasCamera?(camera: CanvasCamera): void;
   cancelCanvasCameraAnimation?(): void;
-  /** Optional runtime layer-world preview bridge used by move-elements gestures. */
+  /** Optional runtime layer-world preview bridge used by moveElements gestures. */
   previewLayerWorlds?(previews: Readonly<Record<LayerId, LayerWorld>> | null): void;
   /** Optional runtime linked layer ids moved together on Alt+middle / window drag. */
   getMoveLinkedLayers?(): readonly LayerId[];

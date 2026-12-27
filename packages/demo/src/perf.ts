@@ -151,8 +151,8 @@ async function runPerf(paneCount: number): Promise<unknown> {
   if (movingPane && firstPipe.kind === "pipe" && lastPipe.kind === "pipe") {
     for (let index = 0; index < 5; index += 1) {
       const commands: LayoutCommand[] = [
-        { type: "move-pane", paneId: movingPane, parentId: firstPipe.id, index: index % 3 },
-        { type: "move-pane", paneId: movingPane, parentId: lastPipe.id, index: 0 },
+        { type: "movePane", paneId: movingPane, parentId: firstPipe.id, index: index % 3 },
+        { type: "movePane", paneId: movingPane, parentId: lastPipe.id, index: 0 },
       ];
       const started = performance.now();
       const next = applyCommands(handle.layout.doc, commands).doc;

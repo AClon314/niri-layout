@@ -586,7 +586,7 @@ describe("createMoveController", () => {
     });
 
     const plan = controller.panCanvas({ dx: 120, dy: -60 });
-    expect(plan.action).toBe("pan-canvas");
+    expect(plan.action).toBe("panCanvas");
     expect(plan.commands).toEqual([]);
     expect(camera).toEqual({ x: 120, y: -60 });
     expect(emitted).toEqual([]);
@@ -634,8 +634,8 @@ describe("createMoveController", () => {
     const commitPlan = controller.moveElements(targets, { dx: 30.2, dy: -15.6 }, { round: true });
     expect(previews.at(-1)).toBeNull();
     expect(commitPlan.commands).toEqual([
-      { type: "set-layer-world", layerId: "main", world: { x: 30, y: -16 } },
-      { type: "set-layer-world", layerId: "hud", world: { x: 70, y: 9 } },
+      { type: "setLayerWorld", layerId: "main", world: { x: 30, y: -16 } },
+      { type: "setLayerWorld", layerId: "hud", world: { x: 70, y: 9 } },
     ]);
     expect(emitted).toHaveLength(1);
     expect(emitted[0]).toEqual(commitPlan.commands);
@@ -703,7 +703,7 @@ describe("mounted follow:false pinning, controls.moveElements and Alt+middle rou
       expect(resolveLayerWorld(mounted.getDoc().layers[1]!)).toEqual({ x: 115, y: 5 });
 
       // Removing a linked layer prunes it from getMoveLinkedLayers.
-      const withoutHud = applyCommands(mounted.getDoc(), [{ type: "remove-layer", layerId: "hud" }]).doc;
+      const withoutHud = applyCommands(mounted.getDoc(), [{ type: "removeLayer", layerId: "hud" }]).doc;
       mounted.setDoc(withoutHud);
       expect(mounted.handle.controls.getMoveLinkedLayers()).toEqual(["main"]);
     } finally {
@@ -711,7 +711,7 @@ describe("mounted follow:false pinning, controls.moveElements and Alt+middle rou
     }
   });
 
-  test("Alt+middle dispatches pan-canvas when unlinked vs move-elements when linked (including follow:false) and Escape cancels cleanly", () => {
+  test("Alt+middle dispatches panCanvas when unlinked vs moveElements when linked (including follow:false) and Escape cancels cleanly", () => {
     const mounted = setupMounted(twoLayerDoc());
     try {
       const mainEl = mounted.handle.dom.getLayerElement("main") as unknown as FakeElement;
@@ -787,8 +787,8 @@ describe("mounted follow:false pinning, controls.moveElements and Alt+middle rou
       expect(mounted.root.dataset.elementsMoving).toBeUndefined();
       expect(mounted.batches).toHaveLength(1);
       expect(mounted.batches[0]).toEqual([
-        { type: "set-layer-world", layerId: "main", world: { x: 60, y: 45 } },
-        { type: "set-layer-world", layerId: "hud", world: { x: 100, y: 70 } },
+        { type: "setLayerWorld", layerId: "main", world: { x: 60, y: 45 } },
+        { type: "setLayerWorld", layerId: "hud", world: { x: 100, y: 70 } },
       ]);
       expect(resolveLayerWorld(mounted.getDoc().layers[0]!)).toEqual({ x: 60, y: 45 });
       expect(resolveLayerWorld(mounted.getDoc().layers[1]!)).toEqual({ x: 100, y: 70 });

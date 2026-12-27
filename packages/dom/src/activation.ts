@@ -4,7 +4,7 @@
  *
  * One entry point — `activate(target, options)` — resolves a target (Pane or
  * Pipe) to the pane that should become active inside its layer, optionally
- * emits `focus-pane`, moves DOM focus and moves the scroll camera according to
+ * emits `focusPane`, moves DOM focus and moves the scroll camera according to
  * an explicit policy. Keeping provenance (`by`) and camera policy separate
  * avoids scattering slightly-different emit/focus/scroll orders across input
  * handlers.
@@ -37,7 +37,7 @@ export interface ActivateOptions {
   camera?: ActivationCamera | null;
   /** Move DOM focus to the resolved pane (with `preventScroll`). Default true. */
   focusDom?: boolean;
-  /** Emit `focus-pane` so the document/layer follows. Default true. */
+  /** Emit `focusPane` so the document/layer follows. Default true. */
   emitCommand?: boolean;
   /** Close the built-in pipe settings panel before activating. Default false. */
   closeSettings?: boolean;

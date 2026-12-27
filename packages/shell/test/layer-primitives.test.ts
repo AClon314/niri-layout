@@ -134,15 +134,15 @@ describe("shell layer primitives for layer metadata", () => {
       follow: false,
       active: false,
     });
-    expect(commands).toContainEqual({ type: "set-layer-name", layerId: "main", name: "  Renamed  " });
-    expect(commands).toContainEqual({ type: "set-layer-opacity", layerId: "main", opacity: 0.25 });
+    expect(commands).toContainEqual({ type: "setLayerName", layerId: "main", name: "  Renamed  " });
+    expect(commands).toContainEqual({ type: "setLayerOpacity", layerId: "main", opacity: 0.25 });
     expect(commands).toContainEqual({
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "main",
       pointerEvents: "none",
     });
     expect(commands).toContainEqual({
-      type: "set-layer-follow",
+      type: "setLayerFollow",
       layerId: "main",
       follow: false,
     });
@@ -169,15 +169,15 @@ describe("shell layer primitives for layer metadata", () => {
       interactive: true,
       follow: true,
     });
-    expect(commands).toContainEqual({ type: "set-layer-name", layerId: "main", name: null });
-    expect(commands).toContainEqual({ type: "set-layer-opacity", layerId: "main", opacity: null });
+    expect(commands).toContainEqual({ type: "setLayerName", layerId: "main", name: null });
+    expect(commands).toContainEqual({ type: "setLayerOpacity", layerId: "main", opacity: null });
     expect(commands).toContainEqual({
-      type: "set-layer-pointer-events",
+      type: "setLayerPointerEvents",
       layerId: "main",
       pointerEvents: "auto",
     });
     expect(commands).toContainEqual({
-      type: "set-layer-follow",
+      type: "setLayerFollow",
       layerId: "main",
       follow: true,
     });
@@ -185,7 +185,7 @@ describe("shell layer primitives for layer metadata", () => {
     expect(docRef.current.activeLayerId).toBe("other");
     // Unlocked layer can now be activated from the API.
     expect(api.layer.activate("main")).toMatchObject({ id: "main", active: true });
-    expect(commands).toContainEqual({ type: "focus-layer", layerId: "main" });
+    expect(commands).toContainEqual({ type: "focusLayer", layerId: "main" });
     expect(api.help()).toContain("pointerEvents?");
     expect(api.help()).toContain("follow?");
   });

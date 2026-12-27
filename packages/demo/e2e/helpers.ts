@@ -8,7 +8,7 @@ export async function clearLayout(page: Page): Promise<void> {
   const settings = root.locator(":scope > .nl-pipe-settings");
   if ((await settings.count()) === 0) await label.click();
   await expect(settings).toBeVisible();
-  await settings.locator('[data-settings-action="close-all"]').click();
+  await settings.locator('[data-settings-action="closeAll"]').click();
   await page.waitForTimeout(80);
   if ((await settings.count()) > 0) {
     await label.click();
@@ -57,7 +57,7 @@ export async function setPopoutMode(
 ): Promise<void> {
   await page.evaluate((popout) => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-drag-out-popout", popout });
+    demo.history.apply({ type: "setDragOutPopout", popout });
     demo.handle.layout.update(demo.history.doc);
   }, mode);
 }

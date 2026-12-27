@@ -436,7 +436,7 @@ export function createTuiShellController(
       }
       return true;
     }
-    if (hit.action === "launcher-item") {
+    if (hit.action === "launcherItem") {
       const items = launcherItems();
       const index = typeof hit.meta?.index === "number" ? hit.meta.index : state.selectedIndex;
       const item = items[index];
@@ -667,7 +667,7 @@ export function createTuiShellController(
         });
         addHit(
           { x: box.x + 1, y, width: Math.max(1, box.width - 2), height: 1 },
-          "launcher-item",
+          "launcherItem",
           { index: start + i, id: item.id },
         );
       }

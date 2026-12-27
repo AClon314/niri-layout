@@ -128,21 +128,21 @@ const registry = createPaneTypeRegistry(definitions, { fallback: "graph" });
 - `exclusive: true | ((pane) => boolean)` 会进入 `handle.controls.isPaneExclusive(paneId)`，
   并由 DOM 适配器统一处理输入让键。
 - `renderPane` / `renderPaneTitle` / `renderPaneActions` 的 `context` 提供 `layerId` 与所属 `layer` 快照
-  （含可选 `window`/`world`），可据此渲染窗口图层标题栏控制；窗口标题栏按钮通常通过 `set-layer-window-state`
-  与 `set-layer-window` 命令修改文档。pane 或所属层 `id`/`name`/窗口状态变化时 pane chrome/actions 会重建。
+  （含可选 `window`/`world`），可据此渲染窗口图层标题栏控制；窗口标题栏按钮通常通过 `setLayerWindowState`
+  与 `setLayerWindow` 命令修改文档。pane 或所属层 `id`/`name`/窗口状态变化时 pane chrome/actions 会重建。
 
 ## 焦点、更新、销毁
 
-- `handle.controls.activate(nodeId, { camera: "none" })` 是统一激活原语，默认通过 `onCommand` 发出 `focus-pane`；
+- `handle.controls.activate(nodeId, { camera: "none" })` 是统一激活原语，默认通过 `onCommand` 发出 `focusPane`；
   宿主在 `onCommand` 中同步应用后，`onFocus(nextActive, layerId)` 和 `doc.activeLayerId/activePaneId` 同步更新。
 - `handle.controls.focusPane(paneId)` **只**做 DOM 聚焦（`emitCommand: false`），不会修改文档活动 pane；
-  需要文档焦点时用 `activate` 或 `apply` `focus-pane`。
+  需要文档焦点时用 `activate` 或 `apply` `focusPane`。
 - 插入/删除/移动等命令走 `history.apply`（或 `applyBatch`）后调用 `handle.layout.update(history.doc)`；
   `handle.layout.onUpdate(listener)` 可监听已应用的文档。撤销/重做同样需要把 `history.doc` 推回 `update`。
-- 外部整份替换（导入/重置）可用 `reset-layout` 命令或 `handle.layout.update(nextDoc)`；替换会卸载被移除 pane
+- 外部整份替换（导入/重置）可用 `resetLayout` 命令或 `handle.layout.update(nextDoc)`；替换会卸载被移除 pane
   的 Svelte 实例并调用其清理函数。
 - `handle.destroy()` 移除根 DOM、注销全局监听并清理所有 pane / strip chip / 背景清理函数；Svelte 卸载时调用一次。
-- `doc.ui` 中的 theme/density/dragPreview 会由 `mountLayout` 自动应用（显式 doc.ui 字段优先于 `appearance` 选项；运行时 `handle.controls.setTheme(...)` / `setDensity(...)` 可临时覆盖直到 doc 字段再变化），读取 `theme/themeMode/density/densityMode`；`prefers-reduced-motion`、`inputExclusive`、`presentation` 仍由 DOM 适配器处理。`doc.dragBackend`（省略=`auto`，`set-drag-backend` 写入/撤销并随 JSON 序列化）是文档全局字段：`resolveEffectiveDragBackend` 优先 doc 显式值，`auto` 时使用显式 `interaction.dragBackend`，否则环境默认（`selectDragBackendForEnvironment` / `isChromiumMobileEnvironment`：Chromium 移动端 `pointer`，其余 `native`）；运行时 `controls.setDragBackend` 可用，但 doc 字段再变化时以 doc 为准。浏览器 `beforeprint`/`afterprint` 会自动切入/恢复 document 投影；`callbacks.onPresentationChange(mode)` 在实际切换（含自动打印与手动 `controls.setPresentation`）时通知宿主同步自身 chrome，`@media print` 共享同一投影 CSS。
+- `doc.ui` 中的 theme/density/dragPreview 会由 `mountLayout` 自动应用（显式 doc.ui 字段优先于 `appearance` 选项；运行时 `handle.controls.setTheme(...)` / `setDensity(...)` 可临时覆盖直到 doc 字段再变化），读取 `theme/themeMode/density/densityMode`；`prefers-reduced-motion`、`inputExclusive`、`presentation` 仍由 DOM 适配器处理。`doc.dragBackend`（省略=`auto`，`setDragBackend` 写入/撤销并随 JSON 序列化）是文档全局字段：`resolveEffectiveDragBackend` 优先 doc 显式值，`auto` 时使用显式 `interaction.dragBackend`，否则环境默认（`selectDragBackendForEnvironment` / `isChromiumMobileEnvironment`：Chromium 移动端 `pointer`，其余 `native`）；运行时 `controls.setDragBackend` 可用，但 doc 字段再变化时以 doc 为准。浏览器 `beforeprint`/`afterprint` 会自动切入/恢复 document 投影；`callbacks.onPresentationChange(mode)` 在实际切换（含自动打印与手动 `controls.setPresentation`）时通知宿主同步自身 chrome，`@media print` 共享同一投影 CSS。
 
 ## JSON 持久化
 
@@ -168,14 +168,14 @@ handle?.layout.update(history.doc);
 - `deserialize` 的 `parse:` 错误表示语法失败（返回 boot 文档）；宿主必须显式拒绝。
 - 当前 schema 的校验错误可用 `repair(raw)` 修复并丢弃未知字段；修好后仍应 `validate`。
 - 全局字段（如 `resizeMode`、`titleDoubleClick`、`singleTabsBar`、`dragBackend`、`inputPriority`、`ui`）随 `LayoutDoc` 序列化。
-  `dragBackend` 通过命令 `{ type: "set-drag-backend", mode: "auto" | "pointer" | "native" }` 修改（`auto` 删除字段），
+  `dragBackend` 通过命令 `{ type: "setDragBackend", mode: "auto" | "pointer" | "native" }` 修改（`auto` 删除字段），
   不是 pipe trait，也不能挂在节点上。
-  `inputPriority` 通过命令 `{ type: "set-input-priority", inputPriority: { shortcuts, gestures } }` 修改，
+  `inputPriority` 通过命令 `{ type: "setInputPriority", inputPriority: { shortcuts, gestures } }` 修改，
   不是 pipe trait，也不能挂在节点上。
-- UI 偏好通过命令 `{ type: "set-ui-preferences", patch }` 修改；它是历史中立的（不产生 undo 步、不清空 redo），
+- UI 偏好通过命令 `{ type: "setUiPreferences", patch }` 修改；它是历史中立的（不产生 undo 步、不清空 redo），
   撤销/重做保留当前 `ui`。`repair()` 会丢弃非法 `ui` 子字段；Layer 字段也按当前 schema 校验/修复并省略默认值
   （`name` 空、`opacity:1`、`pointerEvents:"auto"`、`world:(0,0)`、normal 窗口 `state`）。窗口命令
-  `set-layer-window { layerId, window: LayerWindow | null }` 与 `set-layer-window-state { layerId, state: "normal" | "minimized" | "maximized" }`
+  `setLayerWindow { layerId, window: LayerWindow | null }` 与 `setLayerWindowState { layerId, state: "normal" | "minimized" | "maximized" }`
   普通可撤销并受 interactive-live 不变量校验（最小化 active 自动回退；不能失去最后一个 interactive live 层）。
   `filterDocForLayer` 删除 `visible`/`detached`/`world`/`opacity`/`pointerEvents`/`window`，
   保留 `name`、其它全局字段与 `ui`，但强制切片 `ui.fullPage=false`，避免嵌套/弹出挂载抢占顶层 popover；`controls.setPresentation("document")`

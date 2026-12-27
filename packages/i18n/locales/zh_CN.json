@@ -590,22 +590,22 @@
         "help": "帮助"
       },
       "actions": {
-        "add-pane": {
+        "addPane": {
           "label": "窗格 +",
           "hint": "在当前窗格旁新建一个窗格",
           "category": "布局"
         },
-        "add-pipe": {
+        "addPipe": {
           "label": "分组 +",
           "hint": "新建一个带窗格的分组",
           "category": "布局"
         },
-        "close-pane": {
+        "closePane": {
           "label": "窗格 −",
           "hint": "关闭当前窗格",
           "category": "布局"
         },
-        "close-pipe": {
+        "closePipe": {
           "label": "分组 −",
           "hint": "关闭当前所在的整个分组",
           "category": "布局"
@@ -620,12 +620,12 @@
           "hint": "重做（Alt+Shift+Z）",
           "category": "历史"
         },
-        "history-pane": {
+        "historyPane": {
           "label": "操作历史",
           "hint": "查看并回退历史记录",
           "category": "窗格"
         },
-        "shell-pane": {
+        "shellPane": {
           "label": "新建终端",
           "hint": "新建一个 JS Shell 窗格",
           "category": "窗格"
@@ -635,7 +635,7 @@
           "hint": "恢复默认布局",
           "category": "布局"
         },
-        "pipe-flow": {
+        "pipeFlow": {
           "label": "排列：滚动",
           "hint": "在滚动平铺和单标签页之间切换",
           "category": "布局",
@@ -644,7 +644,7 @@
             "tabs": "排列：标签页"
           }
         },
-        "group-meta": {
+        "groupMeta": {
           "label": "分组：—",
           "hint": "换一个分组名称和配色",
           "category": "布局"
@@ -706,12 +706,12 @@
           "hint": "切换密度：自动 → 紧凑 → 标准 → 触控",
           "category": "视图"
         },
-        "drag-preview": {
+        "dragPreview": {
           "label": "预览：仅标题",
           "hint": "切换拖拽预览：仅标题卡片 ↔ 完整窗格",
           "category": "视图"
         },
-        "drag-backend": {
+        "dragBackend": {
           "label": "拖拽：自动",
           "hint": "切换拖拽方式：自动 → 指针事件 → 原生拖拽",
           "category": "视图"
@@ -726,32 +726,32 @@
           "hint": "查看快捷键与手势说明（F1）",
           "category": "帮助"
         },
-        "strip-cycle": {
+        "stripCycle": {
           "label": "标签栏",
           "hint": "切换标签栏停靠位置：下 → 上 → 左 → 右",
           "category": "布局"
         },
-        "layer-prev": {
+        "layerPrev": {
           "label": "上一层",
           "hint": "切换到下面一层",
           "category": "视图"
         },
-        "layer-next": {
+        "layerNext": {
           "label": "下一层",
           "hint": "切换到上面一层",
           "category": "视图"
         },
-        "shell-editor": {
+        "shellEditor": {
           "label": "编辑器：CodeMirror",
           "hint": "切换新建 Shell 的编辑器：CodeMirror ↔ 普通文本框",
           "category": "视图"
         },
-        "input-exclusive": {
+        "inputExclusive": {
           "label": "独占输入",
           "hint": "暂停布局快捷键，把按键和手势全部交给当前窗格",
           "category": "窗格"
         },
-        "print-preview": {
+        "printPreview": {
           "label": "打印预览",
           "hint": "切换为适合打印的只读排版视图",
           "exitLabel": "退出预览",
@@ -759,7 +759,7 @@
           "ariaLabel": "切换打印预览",
           "category": "视图"
         },
-        "toggle-floating": {
+        "toggleFloating": {
           "label": "浮动 / 停靠",
           "hint": "把当前窗格变成页内浮窗，或把浮窗放回布局（Alt+V）",
           "category": "布局"
@@ -997,15 +997,15 @@
         "codeMirror": "CodeMirror"
       },
       "editor": {
-        "cm-run": {
+        "cmRun": {
           "title": "运行代码",
           "hint": "运行当前 JS Shell 中的代码"
         },
-        "cm-delete-line": {
+        "cmDeleteLine": {
           "title": "删除当前行",
           "hint": "删除光标所在的整行代码"
         },
-        "cm-complete": {
+        "cmComplete": {
           "title": "代码补全",
           "hint": "在光标处唤出自动补全菜单"
         }

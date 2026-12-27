@@ -109,10 +109,10 @@ test("opens via Alt+Shift+L, top-first rows, focus/close restore, document/print
   expect(stacking.panelZ).toBeGreaterThan(stacking.canvasZ);
 
   // Document projection hides the panel via CSS; leaving restores it.
-  await page.locator('#actions button[data-action="print-preview"]').click();
+  await page.locator('#actions button[data-action="printPreview"]').click();
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
   await expect(panel).toBeHidden();
-  await page.locator('#actions button[data-action="print-preview"]').click();
+  await page.locator('#actions button[data-action="printPreview"]').click();
   await expect(page.locator("#layout")).not.toHaveAttribute("data-nl-presentation", "document");
   await expect(panel).toBeVisible();
 
@@ -212,7 +212,7 @@ test("selection vs active: hidden/detached/locked select only; active fallback a
   // Detached row is inspectable/selectable, shows detached meta, disables lock.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-layer-detached", layerId: "overlay", detached: true });
+    demo.history.apply({ type: "setLayerDetached", layerId: "overlay", detached: true });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(80);
@@ -224,7 +224,7 @@ test("selection vs active: hidden/detached/locked select only; active fallback a
   expect((await doc(page)).activeLayerId).toBe("workbench");
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-layer-detached", layerId: "overlay", detached: false });
+    demo.history.apply({ type: "setLayerDetached", layerId: "overlay", detached: false });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(80);
@@ -320,7 +320,7 @@ test("opacity previews live without history, commits once via slider/number/rese
   await openPanel(page);
   const slider = page.locator("#layer-opacity-range");
   const number = page.locator("#layer-opacity-number");
-  const reset = page.locator('#layers [data-panel-action="opacity-reset"]');
+  const reset = page.locator('#layers [data-panel-action="opacityReset"]');
   const workbench = row(page, "workbench");
   await expect(slider).toHaveValue("100");
   await expect(number).toHaveValue("100");
@@ -560,9 +560,9 @@ test("new, duplicate and delete layers are single undo steps with fresh ids, fie
   // inserted above source, single undo, edits independent.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-layer-name", layerId: "workbench", name: "Base" });
-    demo.history.apply({ type: "set-layer-opacity", layerId: "workbench", opacity: 0.5 });
-    demo.history.apply({ type: "set-layer-world", layerId: "workbench", world: { x: 12, y: 34 } });
+    demo.history.apply({ type: "setLayerName", layerId: "workbench", name: "Base" });
+    demo.history.apply({ type: "setLayerOpacity", layerId: "workbench", opacity: 0.5 });
+    demo.history.apply({ type: "setLayerWorld", layerId: "workbench", world: { x: 12, y: 34 } });
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(100);
@@ -757,7 +757,7 @@ test("keyboard navigation, roving tabindex, shortcuts, live region and no layout
     const demo = window.__niriDemo;
     for (let index = 0; index < 8; index += 1) {
       demo.history.apply({
-        type: "insert-layer",
+        type: "insertLayer",
         layer: {
           id: `extra-${index}`,
           rootId: `extra-root-${index}`,
@@ -1082,7 +1082,7 @@ test("window layer and panel: panel sits above canvas/window layers, covers the 
       x: Math.round(panelRect.x - layoutRect.x + camera.x + 40),
       y: Math.round(panelRect.y - layoutRect.y + camera.y + 60),
     };
-    demo.history.apply({ type: "set-layer-world", layerId: id, world });
+    demo.history.apply({ type: "setLayerWorld", layerId: id, world });
     demo.handle.layout.update(demo.history.doc);
     return world;
   }, layerId);
@@ -1350,7 +1350,7 @@ test("density/touch, narrow viewport and theme adapt; panel list is the only scr
     const demo = window.__niriDemo;
     for (let index = 0; index < 24; index += 1) {
       demo.history.apply({
-        type: "insert-layer",
+        type: "insertLayer",
         layer: {
           id: `dense-${index}`,
           rootId: `dense-root-${index}`,
@@ -1439,8 +1439,8 @@ test("PS-style Layer Group / Ungroup: links two layers, edits stack children, to
   await expect(row(page, "overlay")).not.toHaveClass(/is-hidden/);
 
   // Link both workbench and overlay for grouping.
-  await row(page, "workbench").locator('[data-layer-action="toggle-draggable"]').click();
-  await row(page, "overlay").locator('[data-layer-action="toggle-draggable"]').click();
+  await row(page, "workbench").locator('[data-layer-action="toggleDraggable"]').click();
+  await row(page, "overlay").locator('[data-layer-action="toggleDraggable"]').click();
 
   const groupBtn = page.locator('#layers [data-panel-action="group"]');
   const ungroupBtn = page.locator('#layers [data-panel-action="ungroup"]');
@@ -1474,26 +1474,26 @@ test("PS-style Layer Group / Ungroup: links two layers, edits stack children, to
     await childRows.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.stackItemId)),
   ).toEqual(["overlay", "workbench"]);
 
-  // Toggle child visibility & follow pin -> dispatches set-stack-item commands.
+  // Toggle child visibility & follow pin -> dispatches setStackItem commands.
   const overlayChild = page.locator(
     '#layer-list .layer-row.is-stack-child[data-stack-id="stack-1"][data-stack-item-id="overlay"]',
   );
   const beforeChildEdit = await historyCount(page);
-  await overlayChild.locator('[data-stack-item-action="toggle-visible"]').click();
+  await overlayChild.locator('[data-stack-item-action="toggleVisible"]').click();
   await expect(overlayChild).toHaveClass(/is-hidden/);
   await expect(
     page.locator('.nl-stack-item[data-stack-item-id="overlay"]'),
   ).toHaveAttribute("data-layer-hidden", "true");
   expect(await historyCount(page)).toBe(beforeChildEdit + 1);
 
-  await overlayChild.locator('[data-stack-item-action="toggle-follow"]').click();
+  await overlayChild.locator('[data-stack-item-action="toggleFollow"]').click();
   await expect(overlayChild).toHaveClass(/is-pinned/);
   await expect(
     page.locator('.nl-stack-item[data-stack-item-id="overlay"]'),
   ).toHaveAttribute("data-stack-follow", "false");
   expect(await historyCount(page)).toBe(beforeChildEdit + 2);
 
-  // Inline double-click rename on child item commits set-stack-item.
+  // Inline double-click rename on child item commits setStackItem.
   await overlayChild.locator(".layer-child-name").dblclick();
   const childRenameInput = overlayChild.locator(".layer-rename-input");
   await expect(childRenameInput).toBeFocused();
@@ -1502,10 +1502,10 @@ test("PS-style Layer Group / Ungroup: links two layers, edits stack children, to
   await expect(overlayChild.locator(".layer-child-name")).toHaveText("HUD Overlay");
 
   // Collapse and expand group toggles child rows cleanly.
-  await groupRow.locator('[data-layer-action="toggle-group-expand"]').click();
+  await groupRow.locator('[data-layer-action="toggleGroupExpand"]').click();
   await expect(groupRow).toHaveAttribute("data-group-expanded", "false");
   await expect(childRows).toHaveCount(0);
-  await groupRow.locator('[data-layer-action="toggle-group-expand"]').click();
+  await groupRow.locator('[data-layer-action="toggleGroupExpand"]').click();
   await expect(groupRow).toHaveAttribute("data-group-expanded", "true");
   await expect(childRows).toHaveCount(2);
 
@@ -1757,7 +1757,7 @@ test("toolbar/status/_layers host chrome syncs visibility, opacity and world; ca
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "set-layer-world",
+      type: "setLayerWorld",
       layerId: "status",
       world: { x: 12, y: -8 },
     });
@@ -1784,7 +1784,7 @@ test("toolbar/status/_layers host chrome syncs visibility, opacity and world; ca
       ),
     )
     .toBe("0.4");
-  await page.locator('#layers [data-panel-action="opacity-reset"]').click();
+  await page.locator('#layers [data-panel-action="opacityReset"]').click();
   await expect
     .poll(() =>
       page.evaluate(

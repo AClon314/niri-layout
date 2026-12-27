@@ -148,7 +148,7 @@ test("extend drag grows the previous pane and leaves the next pane unchanged", a
   expect(doc.sizes.source).toBeCloseTo(afterSource, 0);
   expect(doc.sizes.diagnostics).toBeUndefined();
   expect(doc.mode).toBe("push");
-  await expect(page.locator("#status-command")).toContainText("resize-node source");
+  await expect(page.locator("#status-command")).toContainText("resizeNode source");
 });
 
 test("long-press toggles push ↔ split directly; drag changes both siblings keeping their sum; one undo step", async ({
@@ -163,14 +163,14 @@ test("long-press toggles push ↔ split directly; drag changes both siblings kee
   await page.waitForTimeout(140);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("push");
   await expect(splitter).not.toHaveClass(/is-edge-armed/);
-  expect(await page.locator("#status-command").textContent()).not.toContain("set-resize-mode");
+  expect(await page.locator("#status-command").textContent()).not.toContain("setResizeMode");
 
   // Long-press without any prior click switches the global layout to resize.
   await longPressEdge(page, SOURCE_EDGE);
   expect((await edgeDoc(page, "pipe-source")).mode).toBe("split");
   await expect(splitter).toHaveAttribute("data-resize-mode", "split");
   await expect(splitter).toHaveAttribute("title", /resize/);
-  await expect(page.locator("#status-command")).toContainText("set-resize-mode split");
+  await expect(page.locator("#status-command")).toContainText("setResizeMode split");
 
   const beforeSource = await paneHeight(page, "source");
   const beforeDiagnostics = await paneHeight(page, "diagnostics");
@@ -189,7 +189,7 @@ test("long-press toggles push ↔ split directly; drag changes both siblings kee
   const doc = await edgeDoc(page, "pipe-source");
   expect(doc.sizes.source).toBeCloseTo(afterSource, 0);
   expect(doc.sizes.diagnostics).toBeCloseTo(afterDiagnostics, 0);
-  await expect(page.locator("#status-command")).toContainText("resize-pair source");
+  await expect(page.locator("#status-command")).toContainText("resizePair source");
 
   // One undo restores both sizes.
   await page.locator('#actions button[data-action="undo"]').click();
@@ -254,8 +254,8 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.applyBatch([
-      { type: "set-node-size", nodeId: "source", size: "fit" },
-      { type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: null }] },
+      { type: "setNodeSize", nodeId: "source", size: "fit" },
+      { type: "setPipeTraits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: null }] },
     ]);
     demo.handle.layout.update(demo.history.doc);
   });
@@ -269,8 +269,8 @@ test("double-click an edge toggles fit ↔ max-length; null/unlimited falls back
   await page.evaluate(() => {
     const demo = window.__niriDemo;
     demo.history.applyBatch([
-      { type: "set-pipe-traits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] },
-      { type: "set-node-size", nodeId: "source", size: "fit" },
+      { type: "setPipeTraits", pipeId: "pipe-source", patches: [{ trait: "maxLength", value: "50%" }] },
+      { type: "setNodeSize", nodeId: "source", size: "fit" },
     ]);
     demo.handle.layout.update(demo.history.doc);
     demo.handle.controls.scrollToPane("source", "center");
@@ -708,7 +708,7 @@ test("trailing edges resize the last child along flowAxis and never toggle resiz
   });
   expect(after.height).toBeGreaterThan(before.height + 30);
   expect(after.size).toBeCloseTo(after.height, 0);
-  expect(after.status).toContain("resize-node outline");
+  expect(after.status).toContain("resizeNode outline");
 
   // Scroll back into view; click and long-press must not toggle extend-only trailing edge.
   await page.evaluate(() => {
@@ -778,7 +778,7 @@ test("multi-child pipe trailing edge stays push-only while interior edge toggles
       return typeof node.size;
     }),
   ).toBe("number");
-  expect(await page.locator("#status-command").textContent()).toContain("resize-node symbols");
+  expect(await page.locator("#status-command").textContent()).toContain("resizeNode symbols");
 });
 
 test("holding then dragging resizes instead of toggling mode", async ({ page }) => {
@@ -796,7 +796,7 @@ test("holding then dragging resizes instead of toggling mode", async ({ page }) 
   expect(doc.mode).toBe("push");
   expect(await paneHeight(page, "source")).toBeGreaterThan(before + 20);
   expect(doc.sizes.source).toBeGreaterThan(before + 20);
-  await expect(page.locator("#status-command")).toContainText("resize-node source");
+  await expect(page.locator("#status-command")).toContainText("resizeNode source");
 });
 
 test("diagonal corner drag resizes pane and owning pipe across both axes in one undo step", async ({
@@ -874,7 +874,7 @@ test("diagonal corner drag resizes pane and owning pipe across both axes in one 
   expect(after.pipeWidth).toBeGreaterThan(before.pipeWidth + 20);
   expect(typeof after.sourceSize).toBe("number");
   expect(typeof after.pipeSize).toBe("number");
-  expect(after.status).toContain("resize-nodes");
+  expect(after.status).toContain("resizeNodes");
 
   // Single undo restores both axes.
   await page.locator('#actions button[data-action="undo"]').click();

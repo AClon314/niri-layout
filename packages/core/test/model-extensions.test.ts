@@ -103,7 +103,7 @@ describe("autoCloseEmpty inherited pipe trait", () => {
     ).not.toHaveProperty("autoCloseEmpty");
   });
 
-  test("set-pipe-traits supports values, explicit null, inherit and no-op resolution", () => {
+  test("setPipeTraits supports values, explicit null, inherit and no-op resolution", () => {
     const doc = createLayout({
       layers: [
         {
@@ -121,13 +121,13 @@ describe("autoCloseEmpty inherited pipe trait", () => {
     // Setting the already-resolved inherited value is a no-op (same doc).
     expect(
       applyCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "child",
         patches: [{ trait: "autoCloseEmpty", value: false }],
       }),
     ).toBe(doc);
     const stored = applyCommand(doc, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "autoCloseEmpty", value: true }],
     });
@@ -135,20 +135,20 @@ describe("autoCloseEmpty inherited pipe trait", () => {
     expect(resolvePipeTraits(stored, "child").autoCloseEmpty).toBe(true);
     expect(
       applyCommand(stored, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "child",
         patches: [{ trait: "autoCloseEmpty", value: true }],
       }),
     ).toBe(stored);
     const reset = applyCommand(stored, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "autoCloseEmpty", value: null }],
     });
     expect((reset.nodes.child as Pipe).autoCloseEmpty).toBeNull();
     expect(resolvePipeTraits(reset, "child").autoCloseEmpty).toBe(true);
     const inherited = applyCommand(reset, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "autoCloseEmpty", inherit: true }],
     });
@@ -156,16 +156,16 @@ describe("autoCloseEmpty inherited pipe trait", () => {
     expect(resolvePipeTraits(inherited, "child").autoCloseEmpty).toBe(false);
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "autoCloseEmpty", value: "yes" as never }],
       }),
-    ).toBe("set-pipe-traits: autoCloseEmpty must be boolean or null");
+    ).toBe("setPipeTraits: autoCloseEmpty must be boolean or null");
     expect(describeCommand({
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [{ trait: "autoCloseEmpty", value: false }],
-    })).toBe("set-pipe-traits root autoCloseEmpty=false");
+    })).toBe("setPipeTraits root autoCloseEmpty=false");
   });
 
   test("validation/repair and geometry boxes carry resolved autoCloseEmpty", () => {
@@ -315,23 +315,23 @@ describe("inherited dragBackend pipe trait", () => {
     expect(validateBranchPayload(payload).ok).toBe(true);
   });
 
-  test("set-drag-backend command validates, applies, resets to omitted auto and is undoable", () => {
+  test("setDragBackend command validates, applies, resets to omitted auto and is undoable", () => {
     const base = createLayout();
     const rootId = base.layers[0]!.rootId;
     expect(
-      validateCommand(base, { type: "set-drag-backend", mode: "touch" as never }),
-    ).toBe('set-drag-backend: mode must be "auto" | "pointer" | "native"');
-    const pointer = applyCommand(base, { type: "set-drag-backend", mode: "pointer" });
+      validateCommand(base, { type: "setDragBackend", mode: "touch" as never }),
+    ).toBe('setDragBackend: mode must be "auto" | "pointer" | "native"');
+    const pointer = applyCommand(base, { type: "setDragBackend", mode: "pointer" });
     expect((pointer.nodes[rootId] as Pipe).dragBackend).toBe("pointer");
-    expect(describeCommand({ type: "set-drag-backend", mode: "pointer" })).toBe(
-      "set-drag-backend pointer",
+    expect(describeCommand({ type: "setDragBackend", mode: "pointer" })).toBe(
+      "setDragBackend pointer",
     );
-    expect(applyCommand(pointer, { type: "set-drag-backend", mode: "pointer" })).toBe(pointer);
-    const native = applyCommand(pointer, { type: "set-drag-backend", mode: "native" });
+    expect(applyCommand(pointer, { type: "setDragBackend", mode: "pointer" })).toBe(pointer);
+    const native = applyCommand(pointer, { type: "setDragBackend", mode: "native" });
     expect((native.nodes[rootId] as Pipe).dragBackend).toBe("native");
-    const auto = applyCommand(native, { type: "set-drag-backend", mode: "auto" });
+    const auto = applyCommand(native, { type: "setDragBackend", mode: "auto" });
     expect((auto.nodes[rootId] as Pipe).dragBackend).toBeUndefined();
-    expect(applyCommand(auto, { type: "set-drag-backend", mode: "auto" })).toBe(auto);
+    expect(applyCommand(auto, { type: "setDragBackend", mode: "auto" })).toBe(auto);
     // Explicitly stored "auto" is cleared by an auto command.
     const explicitAuto = {
       ...native,
@@ -341,12 +341,12 @@ describe("inherited dragBackend pipe trait", () => {
       },
     } as LayoutDoc;
     expect(
-      applyCommand(explicitAuto, { type: "set-drag-backend", mode: "auto" }),
+      applyCommand(explicitAuto, { type: "setDragBackend", mode: "auto" }),
     ).not.toHaveProperty("dragBackend");
 
-    expect(isHistoryNeutralCommand({ type: "set-drag-backend", mode: "pointer" })).toBe(false);
+    expect(isHistoryNeutralCommand({ type: "setDragBackend", mode: "pointer" })).toBe(false);
     const history = createHistory(base);
-    expect(history.apply({ type: "set-drag-backend", mode: "native" })).toBe(true);
+    expect(history.apply({ type: "setDragBackend", mode: "native" })).toBe(true);
     expect((history.doc.nodes[rootId] as Pipe).dragBackend).toBe("native");
     expect(history.undo()).toBe(true);
     expect((history.doc.nodes[rootId] as Pipe).dragBackend).toBeUndefined();
@@ -400,10 +400,11 @@ describe("CSS string gap values", () => {
     });
     const percentGeo = computeGeometry(percent, GEOM);
     const root = percentGeo.byId.get("root")!;
-    expect(root.gap).toBe(50);
+    // Vertical root reserves its strip (headerSize 20), so 10% resolves to 48.
+    expect(root.gap).toBe(48);
     const a = percentGeo.byId.get("a")!;
     const b = percentGeo.byId.get("b")!;
-    expect(b.y - (a.y + a.height)).toBe(50);
+    expect(b.y - (a.y + a.height)).toBe(48);
 
     const alias = createLayout({
       layers: [
@@ -496,14 +497,14 @@ describe("CSS string gap values", () => {
     expect((repair(deserialize(serialize(doc)).doc).nodes.root as Pipe).gap).toBe("2cqmin");
 
     const updated = applyCommand(doc, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "root",
       patches: [{ trait: "gap", value: "var(--layout-gap)" as GapValue }],
     });
     expect((updated.nodes.root as Pipe).gap).toBe("var(--layout-gap)");
     expect(
       applyCommand(updated, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "gap", value: "var(--layout-gap)" }],
       }),
@@ -511,20 +512,20 @@ describe("CSS string gap values", () => {
     // Inherited explicit value matching the resolved chain is a no-op.
     expect(
       applyCommand(updated, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "child",
         patches: [{ trait: "gap", value: "var(--layout-gap)" }],
       }),
     ).toBe(updated);
     const cleared = applyCommand(updated, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "gap", value: null }],
     });
     expect((cleared.nodes.child as Pipe).gap).toBeNull();
     expect(resolvePipeTraits(cleared, "child").gap).toBeNull();
     const inherited = applyCommand(cleared, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: "child",
       patches: [{ trait: "gap", inherit: true }],
     });
@@ -533,11 +534,11 @@ describe("CSS string gap values", () => {
 
     expect(
       validateCommand(doc, {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: "root",
         patches: [{ trait: "gap", value: "12em" as never }],
       }),
-    ).toBe("set-pipe-traits: gap must be a non-negative finite number, CSS length, or null");
+    ).toBe("setPipeTraits: gap must be a non-negative finite number, CSS length, or null");
 
     const raw = JSON.parse(serialize(doc)) as {
       nodes: Record<string, Record<string, unknown>>;

@@ -6,7 +6,7 @@
  * source of truth:
  * - editable targets keep their keys (no host action);
  * - the help sheet is modal and only `help` may close it;
- * - `input-exclusive` / `toggle-floating` remain available in exclusive and
+ * - `inputExclusive` / `toggleFloating` remain available in exclusive and
  *   non-layout priority modes (the layout adapter's escape hatches);
  * - explicit runtime exclusive input and non-layout priority block ordinary
  *   actions.
@@ -17,7 +17,7 @@ export type ShortcutScope =
   | "global"
   | "layout"
   | "close"
-  | "toggle-floating"
+  | "toggleFloating"
   | "exclusive";
 
 const ACTION_SCOPES: Readonly<Record<string, ShortcutScope>> = {
@@ -27,27 +27,27 @@ const ACTION_SCOPES: Readonly<Record<string, ShortcutScope>> = {
   copy: "global",
   theme: "global",
   density: "global",
-  "drag-preview": "global",
-  "shell-editor": "global",
+  "dragPreview": "global",
+  "shellEditor": "global",
   layers: "global",
   help: "global",
-  // Layout close-pane closes the active pane.
-  "close-pane": "close",
+  // Layout closePane closes the active pane.
+  "closePane": "close",
   // Escape hatches that stay available in exclusive / host-first modes.
-  "input-exclusive": "exclusive",
-  "toggle-floating": "toggle-floating",
+  "inputExclusive": "exclusive",
+  "toggleFloating": "toggleFloating",
   // Layout-document actions.
-  "add-pane": "layout",
-  "add-pipe": "layout",
-  "close-pipe": "layout",
-  "history-pane": "layout",
-  "shell-pane": "layout",
+  "addPane": "layout",
+  "addPipe": "layout",
+  "closePipe": "layout",
+  "historyPane": "layout",
+  "shellPane": "layout",
   reset: "layout",
-  "pipe-flow": "layout",
-  "group-meta": "layout",
-  "strip-cycle": "layout",
-  "layer-prev": "layout",
-  "layer-next": "layout",
+  "pipeFlow": "layout",
+  "groupMeta": "layout",
+  "stripCycle": "layout",
+  "layerPrev": "layout",
+  "layerNext": "layout",
   overlay: "layout",
   popout: "layout",
   import: "layout",
@@ -78,7 +78,7 @@ export function routeShortcutAction(context: ShortcutRouteContext): ShortcutRout
       : { kind: "skip", claim: false };
   }
   const scope = actionScope(actionId);
-  if (scope === "exclusive" || scope === "toggle-floating") {
+  if (scope === "exclusive" || scope === "toggleFloating") {
     return { kind: "run", actionId };
   }
   if (explicitExclusive || !layoutPriority) return { kind: "skip", claim: false };

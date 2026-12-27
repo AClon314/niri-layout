@@ -867,7 +867,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       host.preferences.onResetDefaults();
       return;
     }
-    commit([{ type: "reset-layout", doc: createLayout() }], "reset-layout");
+    commit([{ type: "resetLayout", doc: createLayout() }], "resetLayout");
   }
 
   function setShowHiddenValue(value: boolean): void {
@@ -919,10 +919,10 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     });
     return commit(
       [
-        { type: "insert-pane", pane, parentId: pipe.id, index: pipe.children.length },
-        { type: "focus-pane", paneId: pane.id },
+        { type: "insertPane", pane, parentId: pipe.id, index: pipe.children.length },
+        { type: "focusPane", paneId: pane.id },
       ],
-      `insert-pane ${pane.id}`,
+      `insertPane ${pane.id}`,
     );
   }
 
@@ -936,7 +936,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       title: `${paneType} · pane`,
       paneType,
     });
-    return commit(insertionCommands(plan, pane), `insert-pane ${pane.id}`);
+    return commit(insertionCommands(plan, pane), `insertPane ${pane.id}`);
   }
 
   function closePaneById(paneId: NodeId | null): boolean {
@@ -948,7 +948,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       showToast("Pane is protected (closeable: false)");
       return false;
     }
-    return commit([{ type: "remove-pane", paneId }], `remove-pane ${paneId}`);
+    return commit([{ type: "removePane", paneId }], `removePane ${paneId}`);
   }
 
   function focusPaneById(paneId: NodeId | null): boolean {
@@ -956,11 +956,11 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const doc = currentDoc();
     const pane = doc.nodes[paneId];
     if (!pane || pane.kind !== "pane") return false;
-    return commit([{ type: "focus-pane", paneId }], `focus-pane ${paneId}`);
+    return commit([{ type: "focusPane", paneId }], `focusPane ${paneId}`);
   }
 
   function focusLayerById(layerId: LayerId): boolean {
-    return commit([{ type: "focus-layer", layerId }], `focus-layer ${layerId}`);
+    return commit([{ type: "focusLayer", layerId }], `focusLayer ${layerId}`);
   }
 
   function focusFirstPaneOf(nodeId: NodeId | null): boolean {
@@ -980,8 +980,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const current = resolvePipeTraits(doc, pipe.id).flow;
     const next = current === "tabs" ? "scroll" : "tabs";
     return commit(
-      [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "flow", value: next }] }],
-      `set-pipe-flow ${pipe.id} ${next}`,
+      [{ type: "setPipeTraits", pipeId: pipe.id, patches: [{ trait: "flow", value: next }] }],
+      `setPipeFlow ${pipe.id} ${next}`,
     );
   }
 
@@ -993,8 +993,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const current = resolvePipeTraits(doc, pipe.id).stripPosition;
     const next = cycleValue<StripPosition>(STRIP_POSITION_OPTIONS, current, 1);
     return commit(
-      [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "stripPosition", value: next }] }],
-      `set-pipe-strip-position ${pipe.id} ${next}`,
+      [{ type: "setPipeTraits", pipeId: pipe.id, patches: [{ trait: "stripPosition", value: next }] }],
+      `setPipeStripPosition ${pipe.id} ${next}`,
     );
   }
 
@@ -1037,7 +1037,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const command: LayoutCommand =
       partner !== null
         ? {
-            type: "group-panes",
+            type: "groupPanes",
             paneIds: [active, partner],
             pipe: newPipe,
             parentId: parent.id,
@@ -1045,7 +1045,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
             anchorPaneId: active,
           }
         : {
-            type: "wrap-pane",
+            type: "wrapPane",
             paneId: active,
             pipe: newPipe,
             parentId: parent.id,
@@ -1056,7 +1056,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       showToast(reason);
       return false;
     }
-    return commit([command], partner ? `group-panes ${active}` : `wrap-pane ${active}`);
+    return commit([command], partner ? `groupPanes ${active}` : `wrapPane ${active}`);
   }
 
   function dissolveActivePipe(): boolean {
@@ -1069,13 +1069,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       showToast("Group is protected (ungroupable: false)");
       return false;
     }
-    const command: LayoutCommand = { type: "dissolve-pipe", pipeId: pipe.id };
+    const command: LayoutCommand = { type: "dissolvePipe", pipeId: pipe.id };
     const reason = validateCommand(doc, command);
     if (reason !== null) {
       showToast(reason);
       return false;
     }
-    return commit([command], `dissolve-pipe ${pipe.id}`);
+    return commit([command], `dissolvePipe ${pipe.id}`);
   }
 
   function undoAction(redo: boolean): boolean {
@@ -1202,7 +1202,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       if (!active) return doc;
       const box = geometryNow(doc).byId.get(active);
       if (!box?.parentId) return doc;
-      return applyCommands(doc, [{ type: "set-node-size", nodeId: active, size: "fill" }], stage.commandBounds).doc;
+      return applyCommands(doc, [{ type: "setNodeSize", nodeId: active, size: "fill" }], stage.commandBounds).doc;
     }
     const target = activePipeIdOf(doc);
     if (!target) return doc;
@@ -1228,7 +1228,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     };
     visit(target);
     if (sizes.length === 0) return doc;
-    return applyCommands(doc, [{ type: "resize-nodes", sizes }], stage.commandBounds).doc;
+    return applyCommands(doc, [{ type: "resizeNodes", sizes }], stage.commandBounds).doc;
   }
 
   function resizeCrosshairNodeIds(doc: LayoutDoc): NodeId[] {
@@ -1434,9 +1434,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const after = zone === "right" || zone === "bottom";
         index = position.index + (after ? 1 : 0);
       }
-      let command: LayoutCommand = { type: "move-pipe", pipeId: sourceId, parentId: destParent.id, index };
+      let command: LayoutCommand = { type: "movePipe", pipeId: sourceId, parentId: destParent.id, index };
       if (validateCommand(doc, command) !== null) {
-        command = { type: "move-pipe", pipeId: sourceId, parentId: destParent.id };
+        command = { type: "movePipe", pipeId: sourceId, parentId: destParent.id };
       }
       if (validateCommand(doc, command) !== null) return null;
       return {
@@ -1455,7 +1455,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const sourceParent = parentPipeOf(doc, sourceId);
 
     const paneMove = (parent: Pipe, index: number): PaneDropPlan | null => {
-      const command: LayoutCommand = { type: "move-pane", paneId: sourceId, parentId: parent.id, index };
+      const command: LayoutCommand = { type: "movePane", paneId: sourceId, parentId: parent.id, index };
       if (validateCommand(doc, command) !== null) return null;
       return {
         commands: [command],
@@ -1478,7 +1478,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         children: [],
       });
       const command: LayoutCommand = {
-        type: "wrap-pane",
+        type: "wrapPane",
         paneId: sourceId,
         pipe,
         parentId: parent.id,
@@ -1523,7 +1523,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         children: [],
       });
       const groupCommand: LayoutCommand = {
-        type: "group-panes",
+        type: "groupPanes",
         paneIds: [sourceId, targetNode.id],
         pipe: groupPipe,
         parentId: targetParent.id,
@@ -1715,7 +1715,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const desired = Math.round(drag.startExtent + deltaPx);
         const size = Math.max(limits.min, Math.min(Math.min(limits.max, parentCross), desired));
         drag.previewSize = size;
-        drag.previewCommands = [{ type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, crossSize: size }] }];
+        drag.previewCommands = [{ type: "resizeNodes", sizes: [{ nodeId: drag.nodeId, crossSize: size }] }];
         dragPreview = null;
         return;
       }
@@ -1733,14 +1733,14 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const second = clampNodeSize(nextNode, drag.axis, total - first, bounds);
         drag.previewSize = first;
         drag.previewCommands = [
-          { type: "resize-pair", firstId: drag.nodeId, firstSize: first, secondId: drag.nextNodeId, secondSize: second },
+          { type: "resizePair", firstId: drag.nodeId, firstSize: first, secondId: drag.nextNodeId, secondSize: second },
         ];
         dragPreview = null;
         return;
       }
       const size = clampNodeSize(node, drag.axis, Math.round(drag.startExtent + deltaPx), bounds);
       drag.previewSize = size;
-      drag.previewCommands = [{ type: "resize-node", nodeId: drag.nodeId, size }];
+      drag.previewCommands = [{ type: "resizeNode", nodeId: drag.nodeId, size }];
       dragPreview = null;
       return;
     }
@@ -1782,7 +1782,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         ),
       );
       drag.previewCommands = [
-        { type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, size, crossSize }] },
+        { type: "resizeNodes", sizes: [{ nodeId: drag.nodeId, size, crossSize }] },
       ];
       dragPreview = null;
       return;
@@ -1794,7 +1794,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         x: drag.startWorld.x + Math.round(dc * stage.cellWidthPx),
         y: drag.startWorld.y + Math.round(dr * stage.cellHeightPx),
       };
-      drag.previewCommands = [{ type: "set-layer-world", layerId: drag.layerId, world: nextWorld }];
+      drag.previewCommands = [{ type: "setLayerWorld", layerId: drag.layerId, world: nextWorld }];
       dragPreview = { col: event.col, row: event.row, label: `world ${nextWorld.x},${nextWorld.y}` };
       return;
     }
@@ -1809,7 +1809,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const height = drag.handle === "s" || drag.handle === "se" ? Math.max(120, drag.startHeight + dy) : drag.startHeight;
       drag.previewCommands = [
         {
-          type: "set-layer-window",
+          type: "setLayerWindow",
           layerId: drag.layerId,
           window: { width: Math.round(width), height: Math.round(height) },
         },
@@ -1859,27 +1859,27 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       if (drag.field === "crossSize") {
         if (drag.previewSize !== undefined) {
           commit(
-            [{ type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, crossSize: Math.round(drag.previewSize) }] }],
+            [{ type: "resizeNodes", sizes: [{ nodeId: drag.nodeId, crossSize: Math.round(drag.previewSize) }] }],
             `resize-cross ${drag.nodeId}`,
           );
         }
         return true;
       }
       if (drag.mode === "split" && drag.nextNodeId && drag.previewCommands.length > 0) {
-        commit(drag.previewCommands, `resize-pair ${drag.nodeId}`);
+        commit(drag.previewCommands, `resizePair ${drag.nodeId}`);
         return true;
       }
       if (drag.previewSize !== undefined) {
         commit(
-          [{ type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, size: Math.round(drag.previewSize) }] }],
-          `resize-node ${drag.nodeId}`,
+          [{ type: "resizeNodes", sizes: [{ nodeId: drag.nodeId, size: Math.round(drag.previewSize) }] }],
+          `resizeNode ${drag.nodeId}`,
         );
       }
       return true;
     }
     if (drag.kind === "mod-resize") {
       if (drag.moved && drag.previewCommands.length > 0) {
-        commit(drag.previewCommands, `resize-node ${drag.nodeId}`);
+        commit(drag.previewCommands, `resizeNode ${drag.nodeId}`);
       }
       return true;
     }
@@ -1893,7 +1893,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     }
     if (drag.kind === "alt-middle") {
       if (drag.mode === "layers" && drag.moved && drag.previewCommands.length > 0) {
-        commit(drag.previewCommands, "move-elements");
+        commit(drag.previewCommands, "moveElements");
       }
       return true;
     }
@@ -1922,7 +1922,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         ? axis === "x" ? parentBox.inner.width : parentBox.inner.height
         : Number.POSITIVE_INFINITY;
       const desired = Math.round(Math.max(limits.min, Math.min(Math.min(limits.max, parentCross), current + step)));
-      const command: LayoutCommand = { type: "resize-nodes", sizes: [{ nodeId, crossSize: desired }] };
+      const command: LayoutCommand = { type: "resizeNodes", sizes: [{ nodeId, crossSize: desired }] };
       if (validateCommand(doc, command) !== null) return false;
       const changed = commit([command], `resize-cross ${nodeId}`);
       if (changed) {
@@ -1937,9 +1937,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const current = axis === "x" ? box.width : box.height;
     const limits = nodeSizeLimits(node, axis, bounds);
     const desired = Math.round(Math.max(limits.min, Math.min(limits.max, current + step)));
-    const command: LayoutCommand = { type: "resize-node", nodeId, size: desired };
+    const command: LayoutCommand = { type: "resizeNode", nodeId, size: desired };
     if (validateCommand(doc, command) !== null) return false;
-    const changed = commit([command], `resize-node ${nodeId}`);
+    const changed = commit([command], `resizeNode ${nodeId}`);
     if (changed) {
       resizeFlash = {
         nodeId: doc.nodes[nodeId]?.kind === "pane" ? nodeId : firstPaneInSubtree(doc, nodeId) ?? nodeId,
@@ -1952,15 +1952,15 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function flashResizeForCommands(doc: LayoutDoc, commands: readonly LayoutCommand[]): void {
     let nodeId: NodeId | null = null;
     for (const command of commands) {
-      if (command.type === "resize-node") {
+      if (command.type === "resizeNode") {
         nodeId = command.nodeId;
         break;
       }
-      if (command.type === "resize-nodes") {
+      if (command.type === "resizeNodes") {
         nodeId = command.sizes[0]?.nodeId ?? null;
         if (nodeId) break;
       }
-      if (command.type === "resize-pair") {
+      if (command.type === "resizePair") {
         nodeId = command.firstId;
         break;
       }
@@ -1996,7 +1996,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const targetSize = Math.round(Number.isFinite(cap) && cap > 0 ? cap : Math.max(1, innerExtent));
     const atCap = typeof node.size === "number" && Math.abs(node.size - targetSize) <= 1;
     return commit(
-      [{ type: "set-node-size", nodeId, size: atCap ? "fit" : targetSize }],
+      [{ type: "setNodeSize", nodeId, size: atCap ? "fit" : targetSize }],
       `double-click-size ${nodeId}`,
     );
   }
@@ -2021,19 +2021,19 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const layer = getLayer(doc, layerId);
         if (!layer) return false;
         if (action === "minimize") {
-          return commit([{ type: "set-layer-window-state", layerId, state: "minimized" }], `minimize ${layerId}`);
+          return commit([{ type: "setLayerWindowState", layerId, state: "minimized" }], `minimize ${layerId}`);
         }
         if (action === "maximize") {
           return commit(
-            [{ type: "set-layer-window-state", layerId, state: isLayerWindowMaximized(layer) ? "normal" : "maximized" }],
+            [{ type: "setLayerWindowState", layerId, state: isLayerWindowMaximized(layer) ? "normal" : "maximized" }],
             `maximize ${layerId}`,
           );
         }
         if (action === "dock") {
-          return commit([{ type: "set-layer-window", layerId, window: null }], `dock ${layerId}`);
+          return commit([{ type: "setLayerWindow", layerId, window: null }], `dock ${layerId}`);
         }
         if (action === "close") {
-          const command: LayoutCommand = { type: "remove-layer", layerId };
+          const command: LayoutCommand = { type: "removeLayer", layerId };
           if (validateCommand(doc, command) !== null) return false;
           return commit([command], `close-window ${layerId}`);
         }
@@ -2048,7 +2048,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (node.kind === "pane") return closePaneById(node.id);
           if (node.kind === "pipe") {
             if (isRootPipe(doc, node.id) || !resolvePipeUngroupable(node)) return false;
-            return commit([{ type: "remove-pipe", pipeId: node.id }], `remove-pipe ${node.id}`);
+            return commit([{ type: "removePipe", pipeId: node.id }], `removePipe ${node.id}`);
           }
           return false;
         }
@@ -2062,7 +2062,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (node.kind === "pane") return closePaneById(node.id);
         if (node.kind === "pipe") {
           if (isRootPipe(doc, node.id) || !resolvePipeUngroupable(node)) return false;
-          return commit([{ type: "remove-pipe", pipeId: node.id }], `remove-pipe ${node.id}`);
+          return commit([{ type: "removePipe", pipeId: node.id }], `removePipe ${node.id}`);
         }
         return false;
       }
@@ -2088,18 +2088,18 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       case "dock-restore": {
         const layerId = hit.layerId;
         if (!layerId) return false;
-        const commands: LayoutCommand[] = [{ type: "set-layer-window-state", layerId, state: "normal" }];
-        if (validateCommand(doc, { type: "focus-layer", layerId }) !== null) {
-          // focus-layer validates the pre-restore minimized state; check by
+        const commands: LayoutCommand[] = [{ type: "setLayerWindowState", layerId, state: "normal" }];
+        if (validateCommand(doc, { type: "focusLayer", layerId }) !== null) {
+          // focusLayer validates the pre-restore minimized state; check by
           // applying the restore first on a scratch doc instead of guessing.
           const restored = applyCommands(doc, commands, stageMetrics(doc).commandBounds).doc;
-          if (validateCommand(restored, { type: "focus-layer", layerId }) === null) {
-            commands.push({ type: "focus-layer", layerId });
+          if (validateCommand(restored, { type: "focusLayer", layerId }) === null) {
+            commands.push({ type: "focusLayer", layerId });
           }
         } else {
-          commands.push({ type: "focus-layer", layerId });
+          commands.push({ type: "focusLayer", layerId });
         }
-        const changed = commit(commands, `restore-window ${layerId}`);
+        const changed = commit(commands, `restoreWindow ${layerId}`);
         revealLayer(layerId);
         return changed;
       }
@@ -2109,7 +2109,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       case "splitter-cross":
         return capabilities.pointer === "click" ? nudgeSplitter(hit, event) : false;
       case "overlay":
-        return hit.action === "empty-hint-add" ? addPaneAtActive() : false;
+        return hit.action === "emptyHintAdd" ? addPaneAtActive() : false;
       case "window-resize":
         return false;
       default:
@@ -2178,7 +2178,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function handleDoubleClick(event: TuiPointerEvent): boolean {
     if (settingsState.open || layersState.open || helpState.open) {
       const hit = ensureRender().hitMap.hitTest(event.col, event.row);
-      if (layersState.open && hit?.kind === "overlay" && hit.action === "layers-select") {
+      if (layersState.open && hit?.kind === "overlay" && hit.action === "layersSelect") {
         const rowId = typeof hit.meta?.rowId === "string" ? hit.meta.rowId : null;
         if (rowId) {
           layersState.selectedLayerId = rowId;
@@ -2204,7 +2204,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const pane = currentDoc().nodes[paneId];
       if (!pane || pane.kind !== "pane") return false;
       const next = pane.size === "fill" ? "fit" : "fill";
-      return commit([{ type: "set-node-size", nodeId: paneId, size: next }], `title-double-click ${paneId}`);
+      return commit([{ type: "setNodeSize", nodeId: paneId, size: next }], `title-double-click ${paneId}`);
     }
     if (hit.kind === "pane-body") return focusPaneById(hit.paneId ?? hit.nodeId ?? null);
     return false;
@@ -2324,13 +2324,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       if (!getPipe(currentDoc(), pipeId)) return false;
       const trimmed = buffer.trim();
       const command: LayoutCommand = {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [
           {
             trait: field,
             value: trimmed.length > 0 ? trimmed : null,
-          } as Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number],
+          } as Extract<LayoutCommand, { type: "setPipeTraits" }>["patches"][number],
         ],
       };
       if (validateCommand(currentDoc(), command) !== null) {
@@ -2350,8 +2350,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       }
       const rounded = Math.round(value);
       const command: LayoutCommand = field === "doubleClickInterval"
-        ? { type: "set-double-click-interval", interval: rounded }
-        : { type: "set-long-press-duration", duration: rounded };
+        ? { type: "setDoubleClickInterval", interval: rounded }
+        : { type: "setLongPressDuration", duration: rounded };
       if (validateCommand(currentDoc(), command) !== null) return false;
       settingsState.editingField = null;
       commit([command], `set-${field}`);
@@ -2441,9 +2441,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       } else {
         return false;
       }
-      type TraitPatch = Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number];
+      type TraitPatch = Extract<LayoutCommand, { type: "setPipeTraits" }>["patches"][number];
       const command: LayoutCommand = {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId,
         patches: [patch as TraitPatch],
       };
@@ -2492,9 +2492,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const nextIndex = (index + direction + orders.length) % orders.length;
       value = orders[nextIndex];
     } else return false;
-    type TraitPatch = Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number];
+    type TraitPatch = Extract<LayoutCommand, { type: "setPipeTraits" }>["patches"][number];
     const command: LayoutCommand = {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId,
       patches: [{ trait, value } as TraitPatch],
     };
@@ -2507,38 +2507,38 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     let command: LayoutCommand | null = null;
     if (field === "resizeMode") {
       command = {
-        type: "set-resize-mode",
+        type: "setResizeMode",
         mode: cycleValue(RESIZE_MODE_OPTIONS, resolveResizeMode(doc), direction),
       };
     } else if (field === "titleDoubleClick") {
       const current = resolveTitleDoubleClick(doc);
       command = {
-        type: "set-title-double-click",
+        type: "setTitleDoubleClick",
         mode: cycleValue(TITLE_DOUBLE_CLICK_OPTIONS, current, direction),
       };
     } else if (field === "singleTabsBar") {
-      command = { type: "set-single-tabs-bar", enabled: !resolveSingleTabsBar(doc) };
+      command = { type: "setSingleTabsBar", enabled: !resolveSingleTabsBar(doc) };
     } else if (field === "dragOutPopout") {
       const current = resolveDragOutPopout(doc);
       command = {
-        type: "set-drag-out-popout",
+        type: "setDragOutPopout",
         popout: cycleValue(DRAG_OUT_POPOUT_OPTIONS, current, direction),
       };
     } else if (field === "dragBackend") {
       const current = resolveDragBackend(doc);
       command = {
-        type: "set-drag-backend",
+        type: "setDragBackend",
         mode: cycleValue(DRAG_BACKEND_OPTIONS, current, direction),
       };
     } else if (field === "doubleClickInterval") {
       command = {
-        type: "set-double-click-interval",
+        type: "setDoubleClickInterval",
         interval: Math.max(10, Math.min(10000, resolveDoubleClickInterval(doc) + direction * 50)),
       };
     } else if (field === "longPressDuration") {
       const current = resolveLongPressDuration(doc);
       command = {
-        type: "set-long-press-duration",
+        type: "setLongPressDuration",
         duration: Math.max(10, Math.min(10000, current + direction * 50)),
       };
     }
@@ -2565,14 +2565,14 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const current = resolveUiPreferences(currentDoc()).dragPreview;
       const next = current === "label" ? "element" : "label";
       return commit(
-        [{ type: "set-ui-preferences", patch: { dragPreview: next } }],
+        [{ type: "setUiPreferences", patch: { dragPreview: next } }],
         "set-ui-drag-preview",
       );
     }
     if (field === "flush") {
       const current = resolveUiPreferences(currentDoc()).flush;
       return commit(
-        [{ type: "set-ui-preferences", patch: { flush: !current } }],
+        [{ type: "setUiPreferences", patch: { flush: !current } }],
         "set-ui-flush",
       );
     }
@@ -2582,25 +2582,25 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function handleSettingsAction(action: string, meta: Record<string, unknown>): boolean {
     const doc = currentDoc();
     switch (action) {
-      case "settings-close":
-      case "settings-backdrop":
+      case "settingsClose":
+      case "settingsBackdrop":
         closePipeSettings();
         return true;
-      case "settings-tab": {
+      case "settingsTab": {
         if (typeof meta.tab === "string") {
           setSettingsTab(normalizeTabId(meta.tab));
           return true;
         }
         return false;
       }
-      case "settings-toggle-hidden":
+      case "settingsToggleHidden":
         setShowHiddenValue(!showHidden);
         return true;
-      case "settings-add-pane": {
+      case "settingsAddPane": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         return addPaneToPipe(pipeId);
       }
-      case "settings-open-root": {
+      case "settingsOpenRoot": {
         const layer = activeLayer(doc) ?? doc.layers[doc.layers.length - 1];
         let rootId = layer && getPipe(doc, layer.rootId) ? layer.rootId : null;
         if (!rootId) {
@@ -2613,7 +2613,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return rootId ? openPipeSettings(rootId, "tabs") : false;
       }
-      case "settings-node-open-pipe": {
+      case "settingsNodeOpenPipe": {
         const pipeId =
           typeof meta.pipeId === "string"
             ? meta.pipeId
@@ -2623,7 +2623,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (!pipeId || !getPipe(doc, pipeId)) return false;
         return openPipeSettings(pipeId, "tabs");
       }
-      case "settings-tree-toggle": {
+      case "settingsTreeToggle": {
         const scope = meta.scope === "layers" ? "layers" : "tabs";
         const keys: string[] = [];
         for (const candidate of [meta.rowKey, meta.id, meta.nodeId]) {
@@ -2642,16 +2642,16 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return true;
       }
-      case "settings-tree-load-more": {
+      case "settingsTreeLoadMore": {
         if (meta.scope === "layers") settingsState.layersPageLimit += 60;
         else settingsState.tabsPageLimit += 60;
         return true;
       }
-      case "settings-search-edit": {
+      case "settingsSearchEdit": {
         const row = settingsRowsNow().find((entry) => entry.id === "settings-search");
         return row ? startSettingsEdit(row) : false;
       }
-      case "settings-add-group": {
+      case "settingsAddGroup": {
         const pipeId =
           typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const target = pipeId ? getPipe(doc, pipeId) : null;
@@ -2664,15 +2664,15 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           children: [],
         });
         const command: LayoutCommand = {
-          type: "insert-pipe",
+          type: "insertPipe",
           pipe: newPipe,
           parentId: target.id,
           index: target.children.length,
         };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `insert-pipe ${groupId}`);
+        return commit([command], `insertPipe ${groupId}`);
       }
-      case "settings-layers-add-stack": {
+      case "settingsLayersAddStack": {
         const pipeId =
           typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const target = pipeId ? getPipe(doc, pipeId) : null;
@@ -2680,34 +2680,34 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const plan = planTuiLayerAction(
           doc,
           { kind: "pipe", pipeId: target.id },
-          { type: "add-stack", pipeId: target.id },
+          { type: "addStack", pipeId: target.id },
         );
         if (!plan || plan.commands.length === 0) return false;
-        const changed = commit(plan.commands, plan.label ?? `insert-stack ${plan.stackId}`);
+        const changed = commit(plan.commands, plan.label ?? `insertStack ${plan.stackId}`);
         if (changed && plan.stackId) {
           settingsState.layersExpanded.add(plan.stackId);
           settingsState.layersExpanded.add(`${"node"}:${plan.stackId}`);
         }
         return changed;
       }
-      case "settings-layer-add-item": {
+      case "settingsLayerAddItem": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         if (!stackId || !pipeId) return false;
         const plan = planTuiLayerAction(
           doc,
           { kind: "pipe", pipeId },
-          { type: "add-stack-item", stackId },
+          { type: "addStackItem", stackId },
         );
         if (!plan || plan.commands.length === 0) return false;
-        const changed = commit(plan.commands, plan.label ?? `insert-stack-item`);
+        const changed = commit(plan.commands, plan.label ?? `insertStackItem`);
         if (changed) {
           settingsState.layersExpanded.add(`${"node"}:${stackId}`);
           if (plan.itemId) settingsState.layersExpanded.add(`stack-item:${stackId}:${plan.itemId}`);
         }
         return changed;
       }
-      case "settings-layer-attach-overlay": {
+      case "settingsLayerAttachOverlay": {
         const paneId =
           typeof meta.paneId === "string"
             ? meta.paneId
@@ -2719,17 +2719,17 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const plan = planTuiLayerAction(
           doc,
           { kind: "pipe", pipeId },
-          { type: "attach-overlay-stack", paneId },
+          { type: "attachOverlayStack", paneId },
         );
         if (!plan || plan.commands.length === 0) return false;
-        const changed = commit(plan.commands, plan.label ?? `insert-stack`);
+        const changed = commit(plan.commands, plan.label ?? `insertStack`);
         if (changed) {
           settingsState.layersExpanded.add(`${"node"}:${paneId}`);
           if (plan.stackId) settingsState.layersExpanded.add(`${"node"}:${plan.stackId}`);
         }
         return changed;
       }
-      case "settings-layer-eye": {
+      case "settingsLayerEye": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
         if (!stackId || !itemId) return false;
@@ -2737,7 +2737,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const item = stack?.items.find((entry) => entry.id === itemId);
         if (!item) return false;
         const command: LayoutCommand = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { visible: item.visible === false },
@@ -2745,7 +2745,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `toggle-stack-visible ${itemId}`);
       }
-      case "settings-layer-lock": {
+      case "settingsLayerLock": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
         if (!stackId || !itemId) return false;
@@ -2753,7 +2753,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const item = stack?.items.find((entry) => entry.id === itemId);
         if (!item) return false;
         const command: LayoutCommand = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { pointerEvents: item.pointerEvents === "none" ? "auto" : "none" },
@@ -2761,7 +2761,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `toggle-stack-lock ${itemId}`);
       }
-      case "settings-layer-follow": {
+      case "settingsLayerFollow": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
         if (!stackId || !itemId) return false;
@@ -2769,7 +2769,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const item = stack?.items.find((entry) => entry.id === itemId);
         if (!item) return false;
         const command: LayoutCommand = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch: { follow: !(item.follow !== false) },
@@ -2777,8 +2777,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `toggle-stack-follow ${itemId}`);
       }
-      case "settings-layer-opacity-dec":
-      case "settings-layer-opacity-inc": {
+      case "settingsLayerOpacityDec":
+      case "settingsLayerOpacityInc": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
         if (!stackId || !itemId) return false;
@@ -2786,11 +2786,11 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const item = stack?.items.find((entry) => entry.id === itemId);
         if (!item) return false;
         const current = typeof item.opacity === "number" ? item.opacity : 1;
-        const delta = action === "settings-layer-opacity-dec" ? -0.1 : 0.1;
+        const delta = action === "settingsLayerOpacityDec" ? -0.1 : 0.1;
         const next = clamp(Math.round((current + delta) * 100), 0, 100);
         const patch = { opacity: next >= 100 ? null : next / 100 };
         const command: LayoutCommand = {
-          type: "set-stack-item",
+          type: "setStackItem",
           stackId,
           itemId,
           patch,
@@ -2798,8 +2798,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `stack-opacity ${itemId} ${next}%`);
       }
-      case "settings-layer-reorder-up":
-      case "settings-layer-reorder-down": {
+      case "settingsLayerReorderUp":
+      case "settingsLayerReorderDown": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
         if (!stackId || !itemId) return false;
@@ -2807,18 +2807,18 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (!stack) return false;
         const index = stack.items.findIndex((entry) => entry.id === itemId);
         if (index < 0) return false;
-        const next = index + (action === "settings-layer-reorder-up" ? -1 : 1);
+        const next = index + (action === "settingsLayerReorderUp" ? -1 : 1);
         if (next < 0 || next >= stack.items.length) return false;
         const command: LayoutCommand = {
-          type: "move-stack-item",
+          type: "moveStackItem",
           stackId,
           itemId,
           index: next,
         };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `move-stack-item ${itemId}`);
+        return commit([command], `moveStackItem ${itemId}`);
       }
-      case "settings-layer-remove": {
+      case "settingsLayerRemove": {
         const treeKind =
           typeof meta.treeKind === "string" ? meta.treeKind : null;
         const nodeId =
@@ -2826,9 +2826,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
         if (stackId && itemId) {
-          const command: LayoutCommand = { type: "remove-stack-item", stackId, itemId };
+          const command: LayoutCommand = { type: "removeStackItem", stackId, itemId };
           if (validateCommand(doc, command) !== null) return false;
-          return commit([command], `remove-stack-item ${itemId}`);
+          return commit([command], `removeStackItem ${itemId}`);
         }
         if (treeKind === "pane" || (nodeId && doc.nodes[nodeId]?.kind === "pane")) {
           return closePaneById(nodeId);
@@ -2838,13 +2838,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (!pipe || isRootPipe(doc, nodeId ?? "") || !resolvePipeUngroupable(pipe)) {
             return false;
           }
-          const command: LayoutCommand = { type: "remove-pipe", pipeId: pipe.id };
+          const command: LayoutCommand = { type: "removePipe", pipeId: pipe.id };
           if (validateCommand(doc, command) !== null) return false;
-          return commit([command], `remove-pipe ${pipe.id}`);
+          return commit([command], `removePipe ${pipe.id}`);
         }
         return false;
       }
-      case "settings-layer-remove-stack": {
+      case "settingsLayerRemoveStack": {
         const stackId =
           typeof meta.stackId === "string"
             ? meta.stackId
@@ -2852,47 +2852,47 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
               ? meta.nodeId
               : null;
         if (!stackId) return false;
-        const command: LayoutCommand = { type: "remove-stack", stackId };
+        const command: LayoutCommand = { type: "removeStack", stackId };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `remove-stack ${stackId}`);
+        return commit([command], `removeStack ${stackId}`);
       }
-      case "settings-node-focus": {
+      case "settingsNodeFocus": {
         if (typeof meta.paneId === "string") return focusPaneById(meta.paneId);
         return focusFirstPaneOf(typeof meta.nodeId === "string" ? meta.nodeId : null);
       }
-      case "settings-node-close": {
+      case "settingsNodeClose": {
         const nodeId = typeof meta.nodeId === "string" ? meta.nodeId : null;
         if (!nodeId) return false;
         if (meta.kind === "pane") return closePaneById(nodeId);
         if (meta.kind === "pipe") {
           const pipe = getPipe(doc, nodeId);
           if (!pipe || isRootPipe(doc, nodeId) || !resolvePipeUngroupable(pipe)) return false;
-          const command: LayoutCommand = { type: "remove-pipe", pipeId: nodeId };
+          const command: LayoutCommand = { type: "removePipe", pipeId: nodeId };
           if (validateCommand(doc, command) !== null) return false;
-          const changed = commit([command], `remove-pipe ${nodeId}`);
+          const changed = commit([command], `removePipe ${nodeId}`);
           if (changed && settingsState.pipeId === nodeId) settingsState.pipeId = activePipeIdOf();
           return changed;
         }
         return false;
       }
-      case "settings-node-dissolve": {
+      case "settingsNodeDissolve": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : null;
         if (!pipeId) return false;
         const pipe = getPipe(doc, pipeId);
         if (!pipe || isRootPipe(doc, pipeId) || !resolvePipeUngroupable(pipe)) return false;
-        const command: LayoutCommand = { type: "dissolve-pipe", pipeId };
+        const command: LayoutCommand = { type: "dissolvePipe", pipeId };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `dissolve-pipe ${pipeId}`);
+        return commit([command], `dissolvePipe ${pipeId}`);
       }
-      case "settings-cycle-global": {
+      case "settingsCycleGlobal": {
         const field = typeof meta.field === "string" ? meta.field : null;
         return field ? cycleGlobalField(field, 1) : false;
       }
-      case "settings-cycle-pref": {
+      case "settingsCyclePref": {
         const field = typeof meta.field === "string" ? meta.field : null;
         return field ? cyclePreference(field, 1) : false;
       }
-      case "settings-trait": {
+      case "settingsTrait": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const trait = typeof meta.trait === "string" ? (meta.trait as SettingsTraitName) : null;
         if (!pipeId || !trait) return false;
@@ -2902,97 +2902,97 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return cycleTrait(pipeId, trait, 1);
       }
-      case "settings-trait-reset": {
+      case "settingsTraitReset": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const trait = typeof meta.trait === "string" ? (meta.trait as SettingsTraitName) : null;
         if (!pipeId || !trait) return false;
-        type TraitPatch = Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number];
+        type TraitPatch = Extract<LayoutCommand, { type: "setPipeTraits" }>["patches"][number];
         const command: LayoutCommand = {
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait, inherit: true } as TraitPatch],
         };
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `inherit ${trait}`);
       }
-      case "settings-pipe-meta-reset": {
+      case "settingsPipeMetaReset": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const field = meta.field === "color" ? "color" : meta.field === "label" ? "label" : null;
         if (!pipeId || !field) return false;
-        type TraitPatch = Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number];
+        type TraitPatch = Extract<LayoutCommand, { type: "setPipeTraits" }>["patches"][number];
         const command: LayoutCommand = {
-          type: "set-pipe-traits",
+          type: "setPipeTraits",
           pipeId,
           patches: [{ trait: field, value: null } as TraitPatch],
         };
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `reset-pipe-${field}`);
       }
-      case "settings-flow-axis": {
+      case "settingsFlowAxis": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const pipe = pipeId ? getPipe(doc, pipeId) : null;
         if (!pipe) return false;
         const next = pipe.flowAxis === "y" ? "x" : "y";
         const command: LayoutCommand = {
-          type: "set-pipe-flow-axis",
+          type: "setPipeFlowAxis",
           pipeId: pipe.id,
           flowAxis: next,
         };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `set-pipe-flow-axis ${pipe.id} ${next}`);
+        return commit([command], `setPipeFlowAxis ${pipe.id} ${next}`);
       }
-      case "settings-reset-defaults":
+      case "settingsResetDefaults":
         resetDefaults();
         return true;
-      case "settings-history-undo": {
+      case "settingsHistoryUndo": {
         const provider = historyProvider();
         if (!provider.canUndo()) return false;
         provider.undo();
         syncTransientAfterDocChange();
         return true;
       }
-      case "settings-history-redo": {
+      case "settingsHistoryRedo": {
         const provider = historyProvider();
         if (!provider.canRedo()) return false;
         provider.redo();
         syncTransientAfterDocChange();
         return true;
       }
-      case "settings-history-jump": {
+      case "settingsHistoryJump": {
         if (typeof meta.index !== "number") return false;
         historyProvider().jumpTo(meta.index);
         syncTransientAfterDocChange();
         return true;
       }
-      case "settings-history-sync": {
+      case "settingsHistorySync": {
         const provider = historyProvider();
         provider.setSyncHidden?.(!provider.syncHidden);
         return true;
       }
-      case "settings-modifier": {
+      case "settingsModifier": {
         const current = host?.shortcuts?.modifierKey ?? modifierKey ?? "Alt";
         const next = cycleValue(MODIFIER_OPTIONS, current, 1);
         modifierKey = next;
         host?.shortcuts?.setModifierKey?.(next);
         return true;
       }
-      case "settings-key-filter": {
+      case "settingsKeyFilter": {
         const row = settingsRowsNow().find((entry) => entry.id === "keys-filter");
         return row ? startSettingsEdit(row) : false;
       }
-      case "settings-shortcut-rebind": {
+      case "settingsShortcutRebind": {
         if (typeof meta.id !== "string") return false;
         settingsState.capturingShortcutId = meta.id;
         return true;
       }
-      case "settings-shortcuts-reset":
+      case "settingsShortcutsReset":
         host?.shortcuts?.resetAll();
         return true;
-      case "settings-import-edit": {
+      case "settingsImportEdit": {
         const row = settingsRowsNow().find((entry) => entry.id === "import-buffer");
         return row ? startSettingsEdit(row) : false;
       }
-      case "settings-import-apply": {
+      case "settingsImportApply": {
         const raw = settingsState.importBuffer;
         if (!raw.trim()) {
           settingsState.importError = "Nothing to import.";
@@ -3011,7 +3011,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         const parsed = deserialize(raw);
         settingsState.importError = parsed.errors.length > 0 ? parsed.errors[0]! : null;
-        const changed = commit([{ type: "reset-layout", doc: parsed.doc }], "import-json");
+        const changed = commit([{ type: "resetLayout", doc: parsed.doc }], "import-json");
         if (changed) settingsState.importBuffer = "";
         return changed;
       }
@@ -3095,8 +3095,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     }
     if (key === "Backspace" || key === "Delete") {
       const row = settingsRowsNow()[settingsState.selectedIndex];
-      if (row?.action === "settings-trait" && row.meta?.explicit === true && !row.editable) {
-        return handleSettingsAction("settings-trait-reset", { ...(row.meta ?? {}) });
+      if (row?.action === "settingsTrait" && row.meta?.explicit === true && !row.editable) {
+        return handleSettingsAction("settingsTraitReset", { ...(row.meta ?? {}) });
       }
     }
     if (key === "Tab") {
@@ -3166,27 +3166,27 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function settingsRowDirection(row: SettingsRow, direction: number): boolean {
     if (row.disabled || !row.action) return false;
     switch (row.action) {
-      case "settings-flow-axis": {
+      case "settingsFlowAxis": {
         const pipeId = typeof row.meta?.pipeId === "string" ? row.meta.pipeId : settingsState.pipeId;
-        return handleSettingsAction("settings-flow-axis", { pipeId });
+        return handleSettingsAction("settingsFlowAxis", { pipeId });
       }
-      case "settings-trait": {
+      case "settingsTrait": {
         const pipeId = typeof row.meta?.pipeId === "string" ? row.meta.pipeId : settingsState.pipeId;
         const trait = typeof row.meta?.trait === "string" ? (row.meta.trait as SettingsTraitName) : null;
         if (!pipeId || !trait || row.editable) return false;
         return cycleTrait(pipeId, trait, direction);
       }
-      case "settings-cycle-global": {
+      case "settingsCycleGlobal": {
         const field = typeof row.meta?.field === "string" ? row.meta.field : null;
         if (!field) return false;
         if (row.editable && field !== "doubleClickInterval" && field !== "longPressDuration") return false;
         return cycleGlobalField(field, direction);
       }
-      case "settings-cycle-pref": {
+      case "settingsCyclePref": {
         const field = typeof row.meta?.field === "string" ? row.meta.field : null;
         return field ? cyclePreference(field, direction) : false;
       }
-      case "settings-modifier": {
+      case "settingsModifier": {
         const current = host?.shortcuts?.modifierKey ?? modifierKey ?? "Alt";
         const next = cycleValue(MODIFIER_OPTIONS, current, direction);
         modifierKey = next;
@@ -3211,17 +3211,17 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       row &&
       action === row.action &&
       row.editable &&
-      (action === "settings-trait" ||
-        action === "settings-pipe-meta" ||
-        action === "settings-cycle-global" ||
-        action === "settings-cycle-pref" ||
-        action === "settings-key-filter" ||
-        action === "settings-import-edit" ||
-        action === "settings-search-edit")
+      (action === "settingsTrait" ||
+        action === "settingsPipeMeta" ||
+        action === "settingsCycleGlobal" ||
+        action === "settingsCyclePref" ||
+        action === "settingsKeyFilter" ||
+        action === "settingsImportEdit" ||
+        action === "settingsSearchEdit")
     ) {
       return startSettingsEdit(row);
     }
-    if (action === "settings-key-filter" || action === "settings-import-edit") {
+    if (action === "settingsKeyFilter" || action === "settingsImportEdit") {
       return row ? startSettingsEdit(row) : false;
     }
     return handleSettingsAction(action, meta);
@@ -3235,25 +3235,25 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       (layersState.selectedLayerId ? rows.find((entry) => entry.rowId === layersState.selectedLayerId) : undefined) ??
       null;
     switch (action) {
-      case "layers-close":
-      case "layers-backdrop":
+      case "layersClose":
+      case "layersBackdrop":
         closeLayers();
         return true;
-      case "layers-toggle-show-hidden":
+      case "layersToggleShowHidden":
         setShowHiddenValue(!showHidden);
         return true;
-      case "layers-toggle-sync-hidden": {
+      case "layersToggleSyncHidden": {
         const provider = historyProvider();
         provider.setSyncHidden?.(!provider.syncHidden);
         return true;
       }
-      case "layers-select": {
+      case "layersSelect": {
         if (!row) return false;
         layersState.selectedLayerId = row.rowId;
         layersState.selectedNodeId = row.nodeId;
         return true;
       }
-      case "layers-toggle-group": {
+      case "layersToggleGroup": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         if (!stackId) return false;
         if (typeof meta.layerId === "string") {
@@ -3271,7 +3271,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return true;
       }
-      case "layers-toggle-node": {
+      case "layersToggleNode": {
         const key =
           (typeof meta.rowKey === "string" && meta.rowKey) ||
           (typeof meta.treeKey === "string" && meta.treeKey) ||
@@ -3285,25 +3285,25 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return true;
       }
-      case "layers-toggle-node-id": {
+      case "layersToggleNodeId": {
         const key = typeof meta.nodeId === "string" ? meta.nodeId : null;
         if (!key) return false;
         if (layersState.expandedIds.has(key)) layersState.expandedIds.delete(key);
         else layersState.expandedIds.add(key);
         return true;
       }
-      case "layers-load-more":
+      case "layersLoadMore":
         layersState.pageLimit += 60;
         return true;
-      case "layers-search-edit":
+      case "layersSearchEdit":
         layersState.searchEditing = true;
         return true;
-      case "layers-open-node": {
+      case "layersOpenNode": {
         if (!row) return false;
         const target = row.paneId ?? row.nodeId;
         return focusFirstPaneOf(target);
       }
-      case "layers-open-pipe-settings": {
+      case "layersOpenPipeSettings": {
         const pipeId =
           typeof meta.pipeId === "string"
             ? meta.pipeId
@@ -3313,7 +3313,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (!pipeId || !getPipe(doc, pipeId)) return false;
         return openPipeSettings(pipeId, "tabs");
       }
-      case "layers-close-node": {
+      case "layersCloseNode": {
         if (!row) return false;
         if (row.treeKind === "pane" || (row.nodeId && doc.nodes[row.nodeId]?.kind === "pane")) {
           return closePaneById(row.paneId ?? row.nodeId);
@@ -3321,25 +3321,25 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (row.treeKind === "pipe" || (row.nodeId && doc.nodes[row.nodeId]?.kind === "pipe")) {
           const pipe = getPipe(doc, row.nodeId);
           if (!pipe || isRootPipe(doc, pipe.id) || !resolvePipeUngroupable(pipe)) return false;
-          const command: LayoutCommand = { type: "remove-pipe", pipeId: pipe.id };
+          const command: LayoutCommand = { type: "removePipe", pipeId: pipe.id };
           if (validateCommand(doc, command) !== null) return false;
-          return commit([command], `remove-pipe ${pipe.id}`);
+          return commit([command], `removePipe ${pipe.id}`);
         }
         if (row.treeKind === "stack" || row.stackId) {
           const stackId = row.treeKind === "stack" ? row.nodeId : row.stackId!;
-          const command: LayoutCommand = { type: "remove-stack", stackId };
+          const command: LayoutCommand = { type: "removeStack", stackId };
           if (validateCommand(doc, command) !== null) return false;
-          return commit([command], `remove-stack ${stackId}`);
+          return commit([command], `removeStack ${stackId}`);
         }
         return false;
       }
-      case "layers-close-node-disabled":
+      case "layersCloseNodeDisabled":
         return false;
-      case "layers-eye": {
+      case "layersEye": {
         if (!row) return false;
         if (row.kind === "child" && row.stackId && row.itemId) {
           const command: LayoutCommand = {
-            type: "set-stack-item",
+            type: "setStackItem",
             stackId: row.stackId,
             itemId: row.itemId,
             patch: { visible: !isStackItemVisible(row.item!) },
@@ -3347,18 +3347,18 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (validateCommand(doc, command) !== null) return false;
           return commit([command], `toggle-stack-visible ${row.itemId}`);
         }
-        const command: LayoutCommand = { type: "set-layer-visible", layerId: row.layerId, visible: !row.visible };
+        const command: LayoutCommand = { type: "setLayerVisible", layerId: row.layerId, visible: !row.visible };
         if (validateCommand(doc, command) !== null) {
           showToast("Keep at least one interactive layer visible");
           return false;
         }
-        return commit([command], `toggle-visible ${row.layerId}`);
+        return commit([command], `toggleVisible ${row.layerId}`);
       }
-      case "layers-lock": {
+      case "layersLock": {
         if (!row) return false;
         if (row.kind === "child" && row.stackId && row.itemId) {
           const command: LayoutCommand = {
-            type: "set-stack-item",
+            type: "setStackItem",
             stackId: row.stackId,
             itemId: row.itemId,
             patch: { pointerEvents: row.locked ? "auto" : "none" },
@@ -3367,7 +3367,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           return commit([command], `toggle-stack-lock ${row.itemId}`);
         }
         const command: LayoutCommand = {
-          type: "set-layer-pointer-events",
+          type: "setLayerPointerEvents",
           layerId: row.layerId,
           pointerEvents: row.locked ? "auto" : "none",
         };
@@ -3375,13 +3375,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           showToast("Keep at least one interactive layer unlocked");
           return false;
         }
-        return commit([command], `toggle-lock ${row.layerId}`);
+        return commit([command], `toggleLock ${row.layerId}`);
       }
-      case "layers-follow": {
+      case "layersFollow": {
         if (!row) return false;
         if (row.kind === "child" && row.stackId && row.itemId) {
           const command: LayoutCommand = {
-            type: "set-stack-item",
+            type: "setStackItem",
             stackId: row.stackId,
             itemId: row.itemId,
             patch: { follow: !row.follow },
@@ -3389,28 +3389,28 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (validateCommand(doc, command) !== null) return false;
           return commit([command], `toggle-stack-follow ${row.itemId}`);
         }
-        const command: LayoutCommand = { type: "set-layer-follow", layerId: row.layerId, follow: !row.follow };
+        const command: LayoutCommand = { type: "setLayerFollow", layerId: row.layerId, follow: !row.follow };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `toggle-follow ${row.layerId}`);
+        return commit([command], `toggleFollow ${row.layerId}`);
       }
-      case "layers-draggable": {
+      case "layersDraggable": {
         if (!row) return false;
         if (row.kind === "layer" && (row.detached || row.maximized || row.minimized)) return false;
         if (moveLinkedLayers.has(row.rowId)) moveLinkedLayers.delete(row.rowId);
         else moveLinkedLayers.add(row.rowId);
         return true;
       }
-      case "layers-opacity-minus":
-      case "layers-opacity-plus":
-      case "layers-opacity-reset": {
+      case "layersOpacityMinus":
+      case "layersOpacityPlus":
+      case "layersOpacityReset": {
         if (!row) return false;
-        const next = action === "layers-opacity-reset"
+        const next = action === "layersOpacityReset"
           ? 100
-          : clamp(row.opacityPercent + (action === "layers-opacity-plus" ? 10 : -10), 0, 100);
+          : clamp(row.opacityPercent + (action === "layersOpacityPlus" ? 10 : -10), 0, 100);
         const opacity = next >= 100 ? null : next / 100;
         if (row.kind === "child" && row.stackId && row.itemId) {
           const command: LayoutCommand = {
-            type: "set-stack-item",
+            type: "setStackItem",
             stackId: row.stackId,
             itemId: row.itemId,
             patch: { opacity },
@@ -3418,44 +3418,44 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (validateCommand(doc, command) !== null) return false;
           return commit([command], `stack-opacity ${row.itemId} ${next}%`);
         }
-        const command: LayoutCommand = { type: "set-layer-opacity", layerId: row.layerId, opacity };
+        const command: LayoutCommand = { type: "setLayerOpacity", layerId: row.layerId, opacity };
         if (validateCommand(doc, command) !== null) return false;
-        return commit([command], `layer-opacity ${row.layerId} ${next}%`);
+        return commit([command], `layerOpacity ${row.layerId} ${next}%`);
       }
-      case "layers-new": {
+      case "layersNew": {
         const plan = planNewLayerCommand(doc, stageMetrics(doc).viewportPx);
         if (!plan) return false;
-        const changed = commit([plan], `insert-layer ${plan.layer.id}`);
+        const changed = commit([plan], `insertLayer ${plan.layer.id}`);
         if (changed) {
           layersState.selectedLayerId = plan.layer.id;
           layersState.selectedNodeId = plan.layer.rootId;
         }
         return changed;
       }
-      case "layers-duplicate": {
+      case "layersDuplicate": {
         if (!row || row.kind !== "layer") return false;
         const sourceLayer = getLayer(doc, row.layerId);
         if (!sourceLayer || getStack(doc, sourceLayer.rootId)) return false;
         const plan = planDuplicateLayerCommand(doc, row.layerId);
         if (!plan) return false;
-        const changed = commit([plan], `duplicate-layer ${row.layerId}`);
+        const changed = commit([plan], `duplicateLayer ${row.layerId}`);
         if (changed) {
           layersState.selectedLayerId = plan.layer.id;
           layersState.selectedNodeId = plan.layer.rootId;
         }
         return changed;
       }
-      case "layers-delete": {
+      case "layersDelete": {
         if (!row) return false;
         if (row.kind === "child" && row.stackId && row.itemId) {
-          const command: LayoutCommand = { type: "remove-stack-item", stackId: row.stackId, itemId: row.itemId };
+          const command: LayoutCommand = { type: "removeStackItem", stackId: row.stackId, itemId: row.itemId };
           if (validateCommand(doc, command) !== null) return false;
-          const changed = commit([command], `remove-stack-item ${row.itemId}`);
+          const changed = commit([command], `removeStackItem ${row.itemId}`);
           if (changed) syncLayerSelection();
           return changed;
         }
         if (row.kind === "child" && row.treeKind) {
-          return handleLayersAction("layers-close-node", { rowId: row.rowId });
+          return handleLayersAction("layersCloseNode", { rowId: row.rowId });
         }
         if (row.detached) {
           showToast("Close the pop-out window before deleting this layer");
@@ -3466,28 +3466,28 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           showToast("Can't delete the last interactive layer");
           return false;
         }
-        const changed = commit([command], `remove-layer ${row.layerId}`);
+        const changed = commit([command], `removeLayer ${row.layerId}`);
         if (changed) syncLayerSelection();
         return changed;
       }
-      case "layers-move-up":
-      case "layers-move-down": {
+      case "layersMoveUp":
+      case "layersMoveDown": {
         if (!row || row.kind !== "layer") return false;
         const command = moveLayerVisualStep(
           doc,
           row.layerId,
-          action === "layers-move-up" ? -1 : 1,
+          action === "layersMoveUp" ? -1 : 1,
           layersState.showHidden,
         );
         if (!command) return false;
-        return commit([command], `move-layer ${row.layerId}`);
+        return commit([command], `moveLayer ${row.layerId}`);
       }
-      case "layers-group": {
+      case "layersGroup": {
         const targets = groupCandidateLayers(doc, layersState, layersProviders());
         const command = planGroupCommand(doc, targets);
         if (!command) return false;
         const fromLinked = moveLinkedLayers.size > 0;
-        const changed = commit([command], `group-layers ${command.groupLayerId}`);
+        const changed = commit([command], `groupLayers ${command.groupLayerId}`);
         if (changed) {
           if (fromLinked) moveLinkedLayers.clear();
           const layer = getLayer(currentDoc(), command.groupLayerId);
@@ -3503,12 +3503,12 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return changed;
       }
-      case "layers-ungroup": {
+      case "layersUngroup": {
         if (!row || row.kind !== "layer") return false;
         const command = planUngroupCommand(doc, row.layerId);
         if (!command) return false;
         const stackId = getLayer(doc, row.layerId)?.rootId;
-        const changed = commit([command], `ungroup-layers ${row.layerId}`);
+        const changed = commit([command], `ungroupLayers ${row.layerId}`);
         if (changed) {
           if (stackId) layersState.expandedStacks.delete(stackId);
           layersState.selectedLayerId = null;
@@ -3516,7 +3516,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         }
         return changed;
       }
-      case "layers-fit":
+      case "layersFit":
         fitCamera();
         return true;
       default:
@@ -3546,7 +3546,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const name = raw.trim().length > 0 ? raw.trim() : null;
     if (row.kind === "child" && row.stackId && row.itemId) {
       const command: LayoutCommand = {
-        type: "set-stack-item",
+        type: "setStackItem",
         stackId: row.stackId,
         itemId: row.itemId,
         patch: { name },
@@ -3554,9 +3554,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       if (validateCommand(doc, command) !== null) return false;
       return commit([command], `rename-stack-item ${row.itemId}`);
     }
-    const command: LayoutCommand = { type: "set-layer-name", layerId: row.layerId, name };
+    const command: LayoutCommand = { type: "setLayerName", layerId: row.layerId, name };
     if (validateCommand(doc, command) !== null) return false;
-    return commit([command], `rename-layer ${row.layerId}`);
+    return commit([command], `renameLayer ${row.layerId}`);
   }
 
   function activateLayerRow(row: LayerRowView): boolean {
@@ -3567,10 +3567,10 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     if (row.minimized) {
       if (!row.visible || row.detached || row.locked) return false;
       const commands: LayoutCommand[] = [
-        { type: "set-layer-window-state", layerId: row.layerId, state: "normal" },
-        { type: "focus-layer", layerId: row.layerId },
+        { type: "setLayerWindowState", layerId: row.layerId, state: "normal" },
+        { type: "focusLayer", layerId: row.layerId },
       ];
-      const changed = commit(commands, `restore-window ${row.layerId}`);
+      const changed = commit(commands, `restoreWindow ${row.layerId}`);
       revealLayer(row.layerId);
       return changed;
     }
@@ -3670,7 +3670,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     };
     const selected = layerRows[currentIndex] ?? null;
     if (event.alt && (key === "ArrowUp" || key === "ArrowDown") && selected?.kind === "layer") {
-      return handleLayersAction(key === "ArrowUp" ? "layers-move-up" : "layers-move-down", {
+      return handleLayersAction(key === "ArrowUp" ? "layersMoveUp" : "layersMoveDown", {
         rowId: selected.rowId,
         layerId: selected.layerId,
       });
@@ -3722,26 +3722,26 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       return beginLayerRename();
     }
     if (key === "Delete" || key === "Backspace") {
-      return handleLayersAction("layers-delete", selected ? { rowId: selected.rowId } : {});
+      return handleLayersAction("layersDelete", selected ? { rowId: selected.rowId } : {});
     }
     if ((key === "d" || key === "D") && (event.ctrl || event.meta)) {
-      return handleLayersAction("layers-duplicate", selected ? { rowId: selected.rowId } : {});
+      return handleLayersAction("layersDuplicate", selected ? { rowId: selected.rowId } : {});
     }
     if (key === "n" && !event.ctrl && !event.meta && !event.alt) {
-      return handleLayersAction("layers-new", {});
+      return handleLayersAction("layersNew", {});
     }
     if (key === "g" && !event.ctrl && !event.meta && !event.alt) {
-      return handleLayersAction("layers-group", selected ? { rowId: selected.rowId } : {});
+      return handleLayersAction("layersGroup", selected ? { rowId: selected.rowId } : {});
     }
     if (key === "u" && !event.ctrl && !event.meta && !event.alt) {
-      return handleLayersAction("layers-ungroup", selected ? { rowId: selected.rowId } : {});
+      return handleLayersAction("layersUngroup", selected ? { rowId: selected.rowId } : {});
     }
     if (key === "f" && !event.ctrl && !event.meta && !event.alt) {
-      return handleLayersAction("layers-fit", {});
+      return handleLayersAction("layersFit", {});
     }
     if (selected && (key === "-" || key === "+" || key === "=") && !event.alt) {
       return handleLayersAction(
-        key === "-" ? "layers-opacity-minus" : "layers-opacity-plus",
+        key === "-" ? "layersOpacityMinus" : "layersOpacityPlus",
         { rowId: selected.rowId },
       );
     }
@@ -3752,12 +3752,12 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     void event;
     if (helpState.open) {
       if (!hit) return true;
-      if (hit.action === "help-close" || hit.action === "help-backdrop") closeHelp();
+      if (hit.action === "helpClose" || hit.action === "helpBackdrop") closeHelp();
       return true;
     }
     if (settingsState.open) {
       if (!hit || hit.kind !== "overlay") return true;
-      if (hit.action === "settings-backdrop") {
+      if (hit.action === "settingsBackdrop") {
         closePipeSettings();
         return true;
       }
@@ -3765,7 +3765,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     }
     if (layersState.open) {
       if (!hit || hit.kind !== "overlay") return true;
-      if (hit.action === "layers-backdrop") {
+      if (hit.action === "layersBackdrop") {
         closeLayers();
         return true;
       }
@@ -3849,13 +3849,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (plan.commands.length > 0) commit(plan.commands, plan.label);
           return true;
         }
-        if (resolved.kind === "move-pane") {
-          const plan = planLayoutAction(doc, geometryNow(doc), { type: "move-pane", direction: resolved.direction });
+        if (resolved.kind === "movePane") {
+          const plan = planLayoutAction(doc, geometryNow(doc), { type: "movePane", direction: resolved.direction });
           if (plan.commands.length > 0) commit(plan.commands, plan.label);
           return true;
         }
-        if (resolved.kind === "move-pipe") {
-          const plan = planLayoutAction(doc, geometryNow(doc), { type: "move-pipe", direction: resolved.direction });
+        if (resolved.kind === "movePipe") {
+          const plan = planLayoutAction(doc, geometryNow(doc), { type: "movePipe", direction: resolved.direction });
           if (plan.commands.length > 0) commit(plan.commands, plan.label);
           return true;
         }
@@ -3876,7 +3876,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         const lower = key.length === 1 ? key.toLowerCase() : key;
         if (key === "PageUp" || key === "PageDown") {
           const plan = planLayoutAction(doc, geometryNow(doc), {
-            type: "focus-relative-layer",
+            type: "focusRelativeLayer",
             step: key === "PageUp" ? 1 : -1,
           });
           if (plan.commands.length > 0) commit(plan.commands, plan.label);
@@ -3888,7 +3888,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           const active = activePaneIdOf(doc);
           const pipe = active ? parentPipeOf(doc, active) : null;
           if (!pipe || isRootPipe(doc, pipe.id) || !resolvePipeUngroupable(pipe)) return true;
-          return commit([{ type: "remove-pipe", pipeId: pipe.id }], `remove-pipe ${pipe.id}`);
+          return commit([{ type: "removePipe", pipeId: pipe.id }], `removePipe ${pipe.id}`);
         }
         if (lower === "w" && !shift) return togglePipeFlow(activePipeIdOf(doc));
         if (lower === "t" && shift) return cycleStripPosition(activePipeIdOf(doc));
@@ -3942,7 +3942,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           (hit.kind === "splitter-flow" ||
             hit.kind === "pane-title" ||
             hit.kind === "pane-body" ||
-            (layersState.open && hit.kind === "overlay" && hit.action === "layers-select")),
+            (layersState.open && hit.kind === "overlay" && hit.action === "layersSelect")),
       );
       if (!doubleCandidate) {
         lastClick = null;
@@ -4102,7 +4102,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     if (event.kind === "down") {
       if (settingsState.open || layersState.open || helpState.open) {
         const hit = ensureRender().hitMap.hitTest(event.col, event.row);
-        if (layersState.open && hit?.action === "layers-drag-title") {
+        if (layersState.open && hit?.action === "layersDragTitle") {
           layersTitleDrag = {
             startCol: event.col,
             startRow: event.row,
@@ -4476,7 +4476,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     moveElements: (targets, delta, moveOptions) => {
       const plan = planElementsMove(currentDoc(), targets, delta, moveOptions);
       if (plan.commands.length === 0) return false;
-      return commit(plan.commands, "move-elements");
+      return commit(plan.commands, "moveElements");
     },
     getMoveLinkedLayers: () => [...moveLinkedLayers],
     setMoveLinkedLayers: (ids) => {

@@ -179,19 +179,19 @@ function addPipeFromShell(kind: string | undefined, options?: { title?: string; 
 
 const shellHost: ShellHost = {
   kinds: ALL_PANE_KINDS,
-  actions: ["add-pane", "add-pipe", "close-pane"],
+  actions: ["addPane", "addPipe", "closePane"],
   getDoc: () => handle?.layout.doc ?? null,
   dispatch: (commands) => postCommands(commands),
   addPane: (kind, options) => addPaneFromShell(kind, options),
   addPipe: (kind, options) => addPipeFromShell(kind, options),
   runAction: (actionId) => {
     if (!handle) return false;
-    if (actionId === "add-pane") return addPaneFromShell(undefined) !== null;
-    if (actionId === "add-pipe") return addPipeFromShell(undefined) !== null;
-    if (actionId === "close-pane") {
+    if (actionId === "addPane") return addPaneFromShell(undefined) !== null;
+    if (actionId === "addPipe") return addPipeFromShell(undefined) !== null;
+    if (actionId === "closePane") {
       const active = activeLayerRoot(handle.layout.doc)?.layer.activePaneId;
       if (!active) return false;
-      postCommand({ type: "remove-pane", paneId: active });
+      postCommand({ type: "removePane", paneId: active });
       return true;
     }
     return false;
@@ -215,7 +215,7 @@ const hooks = createDemoPaneHooks({
   shellHost,
   loadEditor,
   shouldLoadEditor: () => shellEditorMode === "auto",
-  closePane: (paneId) => postCommand({ type: "remove-pane", paneId }),
+  closePane: (paneId) => postCommand({ type: "removePane", paneId }),
   paneTypeLabel: (kind) => (i18n.has(`demo.panes.kinds.${kind}.label`) ? i18n.t(`demo.panes.kinds.${kind}.label`) : kind),
 });
 
@@ -236,7 +236,7 @@ function renamePipe(pipeId: NodeId): void {
   if (next === null) return;
   const label = next.trim();
   if (!label || label === pipe.label) return;
-  postCommand({ type: "set-pipe-traits", pipeId: pipeId, patches: [{ trait: "label", value: label }] });
+  postCommand({ type: "setPipeTraits", pipeId: pipeId, patches: [{ trait: "label", value: label }] });
 }
 
 let modifierPreference = loadModifierPreference();

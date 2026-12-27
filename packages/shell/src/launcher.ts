@@ -173,7 +173,7 @@ export function collectLauncherItems(
         label: layerLabel,
         detail: tr("launcher.kind.layer", "layer"),
         keywords: ["layer", "focus", layer.id],
-        execute: () => host.dispatch?.([{ type: "focus-layer", layerId: layer.id }]),
+        execute: () => host.dispatch?.([{ type: "focusLayer", layerId: layer.id }]),
       });
     }
 
@@ -191,7 +191,7 @@ export function collectLauncherItems(
           label: title,
           detail: pane.paneType ? `${tr("launcher.kind.pane", "pane")} · ${pane.paneType}` : tr("launcher.kind.pane", "pane"),
           keywords: ["pane", "focus", pane.id, pane.title ?? "", pane.paneType ?? ""],
-          execute: () => host.dispatch?.([{ type: "focus-pane", paneId: pane.id }]),
+          execute: () => host.dispatch?.([{ type: "focusPane", paneId: pane.id }]),
         });
       } else if (node.kind === "pipe") {
         const pipe = node as Pipe;
@@ -209,7 +209,7 @@ export function collectLauncherItems(
           keywords: ["pipe", "group", "focus", pipe.id, label],
           execute: () => {
             if (!paneId) return undefined;
-            return host.dispatch?.([{ type: "focus-pane", paneId }]);
+            return host.dispatch?.([{ type: "focusPane", paneId }]);
           },
         });
       }

@@ -20,10 +20,10 @@ function seed() {
 }
 
 describe("DemoHistory UI preferences", () => {
-  test("set-ui-preferences is neutral: no undo entry and redo survives", () => {
+  test("setUiPreferences is neutral: no undo entry and redo survives", () => {
     const history = createDemoHistory(seed());
     const added = history.apply({
-      type: "insert-pane",
+      type: "insertPane",
       parentId: "root",
       pane: { id: "q", kind: "pane", title: "Q" },
     });
@@ -33,7 +33,7 @@ describe("DemoHistory UI preferences", () => {
     expect(history.canRedo).toBe(true);
 
     const uiChanged = history.apply({
-      type: "set-ui-preferences",
+      type: "setUiPreferences",
       patch: { theme: "night", density: "compact" },
     });
     expect(uiChanged).toBe(true);
@@ -56,13 +56,13 @@ describe("DemoHistory UI preferences", () => {
 
   test("undo, redo and discardLast preserve the current UI preferences", () => {
     const history = createDemoHistory(seed());
-    history.apply({ type: "set-ui-preferences", patch: { theme: "warm", flush: true } });
+    history.apply({ type: "setUiPreferences", patch: { theme: "warm", flush: true } });
     history.apply({
-      type: "insert-pane",
+      type: "insertPane",
       parentId: "root",
       pane: { id: "q", kind: "pane", title: "Q" },
     });
-    history.apply({ type: "set-ui-preferences", patch: { theme: "night", dragPreview: "element" } });
+    history.apply({ type: "setUiPreferences", patch: { theme: "night", dragPreview: "element" } });
     expect(history.entries).toHaveLength(1);
 
     expect(history.undo()).toBe(true);
@@ -81,7 +81,7 @@ describe("DemoHistory UI preferences", () => {
       dragPreview: "element",
     });
 
-    history.apply({ type: "set-ui-preferences", patch: { density: "touch" } });
+    history.apply({ type: "setUiPreferences", patch: { density: "touch" } });
     expect(history.discardLast()).toBe(true);
     expect(history.doc.nodes.q).toBeUndefined();
     expect(resolveUiPreferences(history.doc)).toMatchObject({
@@ -96,9 +96,9 @@ describe("DemoHistory UI preferences", () => {
     const history = createDemoHistory(seed());
     expect(
       history.applyBatch([
-        { type: "set-ui-preferences", patch: { theme: "day" } },
+        { type: "setUiPreferences", patch: { theme: "day" } },
         {
-          type: "insert-pane",
+          type: "insertPane",
           parentId: "root",
           pane: { id: "q", kind: "pane", title: "Q" },
         },
@@ -106,7 +106,7 @@ describe("DemoHistory UI preferences", () => {
     ).toBe(true);
     expect(history.entries).toHaveLength(1);
     expect(history.entries[0]?.commands?.map((command) => command.type)).toEqual([
-      "insert-pane",
+      "insertPane",
     ]);
     expect(resolveUiPreferences(history.doc).theme).toBe("day");
 
@@ -115,9 +115,9 @@ describe("DemoHistory UI preferences", () => {
     expect(resolveUiPreferences(history.doc).theme).toBe("day");
 
     // A neutral-only batch leaves history and future untouched.
-    history.apply({ type: "set-ui-preferences", patch: { theme: "warm" } });
+    history.apply({ type: "setUiPreferences", patch: { theme: "warm" } });
     expect(history.canRedo).toBe(true);
-    expect(history.applyBatch([{ type: "set-ui-preferences", patch: { density: "compact" } }])).toBe(true);
+    expect(history.applyBatch([{ type: "setUiPreferences", patch: { density: "compact" } }])).toBe(true);
     expect(history.canRedo).toBe(true);
     expect(resolveUiPreferences(history.doc)).toMatchObject({
       theme: "warm",
@@ -163,7 +163,7 @@ describe("DemoHistory hidden entity syncHidden", () => {
 
     expect(
       history.apply({
-        type: "insert-pane",
+        type: "insertPane",
         parentId: "root",
         pane: { id: "q", kind: "pane", title: "Q" },
       }),
@@ -175,7 +175,7 @@ describe("DemoHistory hidden entity syncHidden", () => {
 
     // Hidden-only command applies and does not clear redo.
     expect(
-      history.apply({ type: "set-layer-visible", layerId: "_sys", visible: true }),
+      history.apply({ type: "setLayerVisible", layerId: "_sys", visible: true }),
     ).toBe(true);
     expect(history.entries).toHaveLength(0);
     expect(history.canRedo).toBe(true);
@@ -184,8 +184,8 @@ describe("DemoHistory hidden entity syncHidden", () => {
     // Hidden-only batch is also applied neutrally.
     expect(
       history.applyBatch([
-        { type: "set-layer-opacity", layerId: "_sys", opacity: 0.5 },
-        { type: "set-layer-name", layerId: "_sys", name: "System overlay" },
+        { type: "setLayerOpacity", layerId: "_sys", opacity: 0.5 },
+        { type: "setLayerName", layerId: "_sys", name: "System overlay" },
       ]),
     ).toBe(true);
     expect(history.entries).toHaveLength(0);
@@ -215,7 +215,7 @@ describe("DemoHistory hidden entity syncHidden", () => {
     expect(history.syncHidden).toBe(true);
 
     expect(
-      history.apply({ type: "set-layer-visible", layerId: "_sys", visible: true }),
+      history.apply({ type: "setLayerVisible", layerId: "_sys", visible: true }),
     ).toBe(true);
     expect(history.entries).toHaveLength(1);
     expect(isLayerVisible(history.doc.layers.find((layer) => layer.id === "_sys")!)).toBe(true);
@@ -229,9 +229,9 @@ describe("DemoHistory hidden entity syncHidden", () => {
     // Mixed batch records hidden and visible commands as one step.
     expect(
       history.applyBatch([
-        { type: "set-layer-visible", layerId: "_sys", visible: true },
+        { type: "setLayerVisible", layerId: "_sys", visible: true },
         {
-          type: "insert-pane",
+          type: "insertPane",
           parentId: "root",
           pane: { id: "q", kind: "pane", title: "Q" },
         },

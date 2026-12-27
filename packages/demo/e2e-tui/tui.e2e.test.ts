@@ -317,7 +317,7 @@ test(
     try {
       await app.getByText("graph · call graph").first().expect({ timeout: 10_000 });
       await app.getByText("[Launcher]").click();
-      await waitForScreen(app, (screen) => screen.includes("add-pane · action"), {
+      await waitForScreen(app, (screen) => screen.includes("addPane · action"), {
         message: "launcher overlay",
       });
       expect(await app.text()).toContain("Launcher");
@@ -327,12 +327,12 @@ test(
         app,
         (screen) =>
           screen.includes("theme · action") &&
-          !screen.includes("add-pane · action"),
+          !screen.includes("addPane · action"),
         { message: "launcher theme filter" },
       );
 
       await app.press("Escape");
-      await waitForScreen(app, (screen) => !screen.includes("add-pane · action"), {
+      await waitForScreen(app, (screen) => !screen.includes("addPane · action"), {
         message: "launcher closed",
       });
 

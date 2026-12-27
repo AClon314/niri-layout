@@ -494,7 +494,7 @@ describe("StackNode data model, helpers, validation, repair & serialization", ()
   });
 });
 
-describe("group-layers and ungroup-layers commands", () => {
+describe("groupLayers and ungroupLayers commands", () => {
   test("groups multi-layers preserving z-order, inserts at topmost z-index, and round-trips undo/redo", () => {
     const initial = threeLayerDoc();
     const history = createHistory(initial);
@@ -503,13 +503,13 @@ describe("group-layers and ungroup-layers commands", () => {
     // Initial layers: [L1 (0), L2 (1), L3 (2)]. Topmost grouped is L3 (index 2).
     // Remaining non-grouped below index 2: [L2]. So resulting order: [L2, G].
     const groupCmd = {
-      type: "group-layers" as const,
+      type: "groupLayers" as const,
       layerIds: ["L3", "L1"],
       groupLayerId: "G",
       stackId: "stack-g",
       name: "Overlays",
     };
-    expect(describeCommand(groupCmd)).toContain("group-layers");
+    expect(describeCommand(groupCmd)).toContain("groupLayers");
     expect(history.apply(groupCmd)).toBe(true);
 
     const grouped = history.doc;
@@ -558,7 +558,7 @@ describe("group-layers and ungroup-layers commands", () => {
     const initial = threeLayerDoc();
     // Group [L1, L2] (L2 is active with activePaneId "p2b"). Remaining: [G, L3]
     const afterGroup = applyCommand(initial, {
-      type: "group-layers",
+      type: "groupLayers",
       layerIds: ["L1", "L2"],
       groupLayerId: "G",
       stackId: "stack-g",
@@ -572,12 +572,12 @@ describe("group-layers and ungroup-layers commands", () => {
 
     // Translate group layer and change its opacity before ungrouping
     const movedAndFaded = applyCommands(afterGroup, [
-      { type: "set-layer-world", layerId: "G", world: { x: 100, y: -20 } },
-      { type: "set-layer-opacity", layerId: "G", opacity: 0.5 },
+      { type: "setLayerWorld", layerId: "G", world: { x: 100, y: -20 } },
+      { type: "setLayerOpacity", layerId: "G", opacity: 0.5 },
     ]).doc;
 
     const ungrouped = applyCommand(movedAndFaded, {
-      type: "ungroup-layers",
+      type: "ungroupLayers",
       layerId: "G",
     });
     expect(validate(ungrouped)).toEqual({ ok: true, errors: [] });
@@ -617,7 +617,7 @@ describe("group-layers and ungroup-layers commands", () => {
     // Reject detached layer
     expect(
       validateCommand(doc, {
-        type: "group-layers",
+        type: "groupLayers",
         layerIds: ["L2"],
         groupLayerId: "G",
         stackId: "st",
@@ -626,7 +626,7 @@ describe("group-layers and ungroup-layers commands", () => {
 
     // Single-layer grouping works
     const singleGrouped = applyCommand(doc, {
-      type: "group-layers",
+      type: "groupLayers",
       layerIds: ["L1"],
       groupLayerId: "G",
       stackId: "st",
@@ -645,10 +645,10 @@ describe("group-layers and ungroup-layers commands", () => {
       ],
     });
     expect(validate(emptyGroupDoc).ok).toBe(true);
-    expect(validateCommand(emptyGroupDoc, { type: "ungroup-layers", layerId: "G" })).toContain(
+    expect(validateCommand(emptyGroupDoc, { type: "ungroupLayers", layerId: "G" })).toContain(
       "no interactive live layer",
     );
-    expect(applyCommand(emptyGroupDoc, { type: "ungroup-layers", layerId: "G" })).toBe(
+    expect(applyCommand(emptyGroupDoc, { type: "ungroupLayers", layerId: "G" })).toBe(
       emptyGroupDoc,
     );
 
@@ -680,7 +680,7 @@ describe("group-layers and ungroup-layers commands", () => {
         },
       ],
     });
-    const afterRemove = applyCommand(twoGroups, { type: "remove-layer", layerId: "G1" });
+    const afterRemove = applyCommand(twoGroups, { type: "removeLayer", layerId: "G1" });
     expect(validate(afterRemove).ok).toBe(true);
     expect(afterRemove.nodes.st1).toBeUndefined();
     expect(afterRemove.nodes.gp1).toBeUndefined();
@@ -690,7 +690,7 @@ describe("group-layers and ungroup-layers commands", () => {
 });
 
 describe("StackNode nested inside a Pipe", () => {
-  test("insert-stack, resize-node, geometry bounds, and remove-stack", () => {
+  test("insertStack, resizeNode, geometry bounds, and removeStack", () => {
     const initial = createLayout({
       layers: [
         {
@@ -721,7 +721,7 @@ describe("StackNode nested inside a Pipe", () => {
     );
 
     const inserted = applyCommand(initial, {
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "root",
       index: 1,
       stack,
@@ -741,7 +741,7 @@ describe("StackNode nested inside a Pipe", () => {
 
     // Resize StackNode inside Pipe
     const resized = applyCommand(inserted, {
-      type: "resize-node",
+      type: "resizeNode",
       nodeId: "s-in-pipe",
       size: 600,
     });
@@ -783,7 +783,7 @@ describe("StackNode nested inside a Pipe", () => {
     expect(geo.layerById.get("L")!.boxes.map((b) => b.id)).toContain("p-fg");
 
     // Remove StackNode cleans up full subtree
-    const removed = applyCommand(resized, { type: "remove-stack", stackId: "s-in-pipe" });
+    const removed = applyCommand(resized, { type: "removeStack", stackId: "s-in-pipe" });
     expect(validate(removed)).toEqual({ ok: true, errors: [] });
     expect(removed.nodes["s-in-pipe"]).toBeUndefined();
     expect(removed.nodes["p-bg"]).toBeUndefined();
@@ -792,7 +792,7 @@ describe("StackNode nested inside a Pipe", () => {
 });
 
 describe("Pane.stackId overlay stack and stack-item commands", () => {
-  test("insert-stack on Pane, insert/move/set/remove-stack-item, geometry & remove-pane cleanup", () => {
+  test("insertStack on Pane, insert/move/set/removeStackItem, geometry & removePane cleanup", () => {
     const initial = createLayout({
       layers: [
         {
@@ -809,31 +809,31 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
 
     // Attach overlay StackNode to Pane.stackId
     const withOverlay = applyCommand(initial, {
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "host",
       stack: createStack("overlay", []),
     });
     expect(validate(withOverlay)).toEqual({ ok: true, errors: [] });
     expect(withOverlay.nodes.host?.kind === "pane" && withOverlay.nodes.host.stackId).toBe("overlay");
-    // Second insert-stack on same pane is rejected
+    // Second insertStack on same pane is rejected
     expect(
       validateCommand(withOverlay, {
-        type: "insert-stack",
+        type: "insertStack",
         parentId: "host",
         stack: createStack("overlay2", []),
       }),
     ).toContain("already has stack");
 
-    // insert-stack-item x2
+    // insertStackItem x2
     const withItems = applyCommands(withOverlay, [
       {
-        type: "insert-stack-item",
+        type: "insertStackItem",
         stackId: "overlay",
         item: { id: "it1", nodeId: "ov1", name: "Bottom" },
         nodes: { ov1: createPane({ id: "ov1", title: "OV1" }) },
       },
       {
-        type: "insert-stack-item",
+        type: "insertStackItem",
         stackId: "overlay",
         item: {
           id: "it2",
@@ -847,9 +847,9 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
     expect(validate(withItems)).toEqual({ ok: true, errors: [] });
     expect(getStack(withItems, "overlay")!.items.map((i) => i.id)).toEqual(["it1", "it2"]);
 
-    // move-stack-item (move it1 to top)
+    // moveStackItem (move it1 to top)
     const moved = applyCommand(withItems, {
-      type: "move-stack-item",
+      type: "moveStackItem",
       stackId: "overlay",
       itemId: "it1",
       index: 1,
@@ -858,16 +858,16 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
     // No-op move returns same doc reference
     expect(
       applyCommand(moved, {
-        type: "move-stack-item",
+        type: "moveStackItem",
         stackId: "overlay",
         itemId: "it1",
         index: 1,
       }),
     ).toBe(moved);
 
-    // set-stack-item updates fields and omits defaults; no-op returns same ref
+    // setStackItem updates fields and omits defaults; no-op returns same ref
     const patched = applyCommand(moved, {
-      type: "set-stack-item",
+      type: "setStackItem",
       stackId: "overlay",
       itemId: "it1",
       patch: {
@@ -891,7 +891,7 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
     });
     // Resetting back to defaults omits keys
     const cleared = applyCommand(patched, {
-      type: "set-stack-item",
+      type: "setStackItem",
       stackId: "overlay",
       itemId: "it1",
       patch: {
@@ -907,7 +907,7 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
     // No-op patch returns same reference
     expect(
       applyCommand(cleared, {
-        type: "set-stack-item",
+        type: "setStackItem",
         stackId: "overlay",
         itemId: "it1",
         patch: { visible: true, opacity: 1 },
@@ -949,9 +949,9 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
     expect(geo.layerById.get("L")!.boxes.map((b) => b.id)).toContain("ov1");
     expect(geo.layerById.get("L")!.boxes.map((b) => b.id)).toContain("ov2");
 
-    // remove-stack-item removes item and its subtree
+    // removeStackItem removes item and its subtree
     const afterRemoveItem = applyCommand(patched, {
-      type: "remove-stack-item",
+      type: "removeStackItem",
       stackId: "overlay",
       itemId: "it1",
     });
@@ -959,9 +959,9 @@ describe("Pane.stackId overlay stack and stack-item commands", () => {
     expect(afterRemoveItem.nodes.ov1).toBeUndefined();
     expect(getStack(afterRemoveItem, "overlay")!.items.map((i) => i.id)).toEqual(["it2"]);
 
-    // remove-pane on host pane deletes overlay stack + remaining overlay panes cleanly
+    // removePane on host pane deletes overlay stack + remaining overlay panes cleanly
     const afterRemovePane = applyCommand(afterRemoveItem, {
-      type: "remove-pane",
+      type: "removePane",
       paneId: "host",
     });
     expect(validate(afterRemovePane)).toEqual({ ok: true, errors: [] });
@@ -1017,7 +1017,7 @@ describe("Recursive nesting and branch protocol with StackNode", () => {
 
     // Attach an inner overlay StackNode containing a Pipe + Pane to pane-host
     const deep = applyCommand(doc, {
-      type: "insert-stack",
+      type: "insertStack",
       parentId: "pane-host",
       stack: createStack("s-inner", [{ id: "inner-item", nodeId: "pipe-leaf" }]),
       nodes: {

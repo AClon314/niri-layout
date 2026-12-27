@@ -223,7 +223,7 @@ export function renderPipeFieldsPane(
       input.setCustomValidity("");
       refreshDetector();
       const command: LayoutCommand = {
-        type: "set-pipe-traits",
+        type: "setPipeTraits",
         pipeId: recordId,
         patches: [{ trait: kind, value: average }],
       };

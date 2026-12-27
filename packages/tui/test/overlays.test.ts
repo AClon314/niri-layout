@@ -162,22 +162,22 @@ describe("Settings overlay", () => {
     expect(text).not.toContain("SecretPane");
     expect(text).not.toContain("SystemPane");
 
-    scanClick(handle, (hit) => hit.action === "settings-toggle-hidden");
+    scanClick(handle, (hit) => hit.action === "settingsToggleHidden");
     expect(handle.overlays.getSettingsState().showHidden).toBe(true);
     text = renderText(handle);
     expect(text).toContain("SecretPane");
 
     const beforePanes = Object.values(handle.getDoc().nodes).filter((node) => node.kind === "pane").length;
-    scanClick(handle, (hit) => hit.action === "settings-add-pane");
+    scanClick(handle, (hit) => hit.action === "settingsAddPane");
     expect(Object.values(handle.getDoc().nodes).filter((node) => node.kind === "pane").length).toBe(beforePanes + 1);
 
     // Close p1 via inline action; closeable true
-    scanClick(handle, (hit) => hit.action === "settings-node-close" && hit.meta?.paneId === "p1");
+    scanClick(handle, (hit) => hit.action === "settingsNodeClose" && hit.meta?.paneId === "p1");
     expect(handle.getDoc().nodes.p1).toBeUndefined();
 
     // Group is ungroupable:false -> dissolve button disabled/absent
     const disabledDissolve = handle.getLastRender()!.hitMap.all().some(
-      (hit) => hit.action === "settings-node-dissolve" && hit.meta?.pipeId === "group",
+      (hit) => hit.action === "settingsNodeDissolve" && hit.meta?.pipeId === "group",
     );
     expect(disabledDissolve).toBe(false);
   });
@@ -211,7 +211,7 @@ describe("Settings overlay", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-trait" &&
+        hit.action === "settingsTrait" &&
         hit.meta?.trait === "resizeMode" &&
         hit.meta?.pipeId === "root",
     );
@@ -219,7 +219,7 @@ describe("Settings overlay", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-trait" &&
+        hit.action === "settingsTrait" &&
         hit.meta?.trait === "titleDoubleClick" &&
         hit.meta?.pipeId === "root",
     );
@@ -227,7 +227,7 @@ describe("Settings overlay", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-trait" &&
+        hit.action === "settingsTrait" &&
         hit.meta?.trait === "singleTabsBar" &&
         hit.meta?.pipeId === "root",
     );
@@ -235,30 +235,30 @@ describe("Settings overlay", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-trait" &&
+        hit.action === "settingsTrait" &&
         hit.meta?.trait === "dragBackend" &&
         hit.meta?.pipeId === "root",
     );
     expect((handle.getDoc().nodes.root as { dragBackend?: string }).dragBackend).toBe("pointer");
-    scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "theme");
+    scanClick(handle, (hit) => hit.action === "settingsCyclePref" && hit.meta?.field === "theme");
     expect(prefCalls).toContain("theme:day");
     expect(handle.controls.getTheme()).toBe("day");
-    scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "density");
+    scanClick(handle, (hit) => hit.action === "settingsCyclePref" && hit.meta?.field === "density");
     expect(prefCalls).toContain("density:compact");
-    scanClick(handle, (hit) => hit.action === "settings-cycle-pref" && hit.meta?.field === "locale");
+    scanClick(handle, (hit) => hit.action === "settingsCyclePref" && hit.meta?.field === "locale");
     expect(prefCalls).toContain("locale:en_US");
-    scanClick(handle, (hit) => hit.action === "settings-reset-defaults");
+    scanClick(handle, (hit) => hit.action === "settingsResetDefaults");
     expect(prefCalls).toContain("reset");
 
     // Trait flow cycle (root scroll -> tabs)
-    scanClick(handle, (hit) => hit.action === "settings-trait" && hit.meta?.trait === "flow");
+    scanClick(handle, (hit) => hit.action === "settingsTrait" && hit.meta?.trait === "flow");
     expect((handle.getDoc().nodes.root as { flow?: string }).flow).toBe("tabs");
     // Reset button resets explicit trait to inherit/default
-    scanClick(handle, (hit) => hit.action === "settings-trait-reset" && hit.meta?.trait === "flow");
+    scanClick(handle, (hit) => hit.action === "settingsTraitReset" && hit.meta?.trait === "flow");
     expect((handle.getDoc().nodes.root as { flow?: string }).flow).toBeUndefined();
 
     // Gap edit via click + text + Enter
-    scanClick(handle, (hit) => hit.action === "settings-trait" && hit.meta?.trait === "gap");
+    scanClick(handle, (hit) => hit.action === "settingsTrait" && hit.meta?.trait === "gap");
     expect(handle.overlays.getSettingsState().editingField?.id).toBe("trait:root:gap");
     handle.dispatchEvent({ type: "text", text: "12" });
     handle.dispatchEvent({ type: "key", key: "Enter" });
@@ -266,7 +266,7 @@ describe("Settings overlay", () => {
     expect(handle.overlays.getSettingsState().editingField).toBeNull();
 
     // autoCloseEmpty toggle
-    scanClick(handle, (hit) => hit.action === "settings-trait" && hit.meta?.trait === "autoCloseEmpty");
+    scanClick(handle, (hit) => hit.action === "settingsTrait" && hit.meta?.trait === "autoCloseEmpty");
     expect((handle.getDoc().nodes.root as { autoCloseEmpty?: boolean }).autoCloseEmpty).toBe(false);
 
     // Keyboard tab switch + navigation + cycle
@@ -333,44 +333,44 @@ describe("Settings overlay", () => {
 
     handle.overlays.openPipeSettings("root", "history");
     expect(renderText(handle)).toContain("add pane");
-    scanClick(handle, (hit) => hit.action === "settings-history-undo");
+    scanClick(handle, (hit) => hit.action === "settingsHistoryUndo");
     expect(historyCalls).toContain("undo");
     expect(historyCalls.includes("redo")).toBe(false);
-    scanClick(handle, (hit) => hit.action === "settings-history-jump" && hit.meta?.index === 1);
+    scanClick(handle, (hit) => hit.action === "settingsHistoryJump" && hit.meta?.index === 1);
     expect(jumpIndex).toBe(1);
-    scanClick(handle, (hit) => hit.action === "settings-history-sync");
+    scanClick(handle, (hit) => hit.action === "settingsHistorySync");
     expect(historyCalls).toContain("sync:true");
 
     handle.overlays.openPipeSettings("root", "keys");
     let text = renderText(handle);
     expect(text).toContain("Undo");
     expect(text).toContain("Alt+Z");
-    scanClick(handle, (hit) => hit.action === "settings-modifier");
+    scanClick(handle, (hit) => hit.action === "settingsModifier");
     expect(modifier).toBe("Control");
     expect(handle.controls.getModifierKey()).toBe("Control");
-    scanClick(handle, (hit) => hit.action === "settings-shortcut-rebind" && hit.meta?.id === "undo");
+    scanClick(handle, (hit) => hit.action === "settingsShortcutRebind" && hit.meta?.id === "undo");
     expect(handle.overlays.getSettingsState().capturingShortcutId).toBe("undo");
     handle.dispatchEvent({ type: "key", key: "k", alt: true });
     expect(rebinds).toEqual([{ id: "undo", keys: ["Alt+K"] }]);
     expect(handle.overlays.getSettingsState().capturingShortcutId).toBeNull();
     // filter editing
-    scanClick(handle, (hit) => hit.action === "settings-key-filter");
+    scanClick(handle, (hit) => hit.action === "settingsKeyFilter");
     handle.dispatchEvent({ type: "text", text: "help" });
     handle.dispatchEvent({ type: "key", key: "Enter" });
     expect(handle.overlays.getSettingsState().keyFilter).toBe("help");
     text = renderText(handle);
     expect(text).toContain("Help");
     expect(text).not.toContain("Undo");
-    scanClick(handle, (hit) => hit.action === "settings-shortcuts-reset");
+    scanClick(handle, (hit) => hit.action === "settingsShortcutsReset");
     expect(resetAll).toBe(1);
 
     handle.overlays.openPipeSettings("root", "import");
     expect(renderText(handle)).toContain('"version"');
-    scanClick(handle, (hit) => hit.action === "settings-import-edit");
+    scanClick(handle, (hit) => hit.action === "settingsImportEdit");
     handle.dispatchEvent({ type: "text", text: '{"version":"0.1.0"}' });
     handle.dispatchEvent({ type: "key", key: "Enter" });
     expect(handle.overlays.getSettingsState().importBuffer).toBe('{"version":"0.1.0"}');
-    scanClick(handle, (hit) => hit.action === "settings-import-apply");
+    scanClick(handle, (hit) => hit.action === "settingsImportApply");
     expect(imports).toEqual(['{"version":"0.1.0"}']);
     expect(handle.overlays.getSettingsState().importError).toBeNull();
   });
@@ -436,49 +436,49 @@ describe("Layers panel overlay", () => {
     expect(text).toContain("Main");
     const selectRows = handle.getLastRender()!.hitMap
       .all()
-      .filter((hit) => hit.action === "layers-select" && hit.meta?.rowId)
+      .filter((hit) => hit.action === "layersSelect" && hit.meta?.rowId)
       .map((hit) => hit.meta!.rowId);
     expect(selectRows.indexOf("second")).toBeLessThan(selectRows.indexOf("main"));
     expect(text).not.toContain("HiddenSys");
     expect(text).toContain("Show hidden (_)");
 
-    scanClick(handle, (hit) => hit.action === "layers-toggle-show-hidden");
+    scanClick(handle, (hit) => hit.action === "layersToggleShowHidden");
     expect(handle.controls.getShowHidden()).toBe(true);
     expect(handle.overlays.getLayersState().showHidden).toBe(true);
     expect(renderText(handle)).toContain("HiddenSys");
-    scanClick(handle, (hit) => hit.action === "layers-toggle-sync-hidden");
+    scanClick(handle, (hit) => hit.action === "layersToggleSyncHidden");
     expect(syncCalls).toEqual([true]);
 
     // select Main
-    scanClick(handle, (hit) => hit.action === "layers-select" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersSelect" && hit.meta?.rowId === "main");
     expect(handle.overlays.getLayersState().selectedLayerId).toBe("main");
 
-    scanClick(handle, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.visible).toBe(false);
-    scanClick(handle, (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersEye" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.visible).toBeUndefined();
 
-    scanClick(handle, (hit) => hit.action === "layers-lock" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersLock" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.pointerEvents).toBe("none");
-    scanClick(handle, (hit) => hit.action === "layers-lock" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersLock" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.pointerEvents).toBeUndefined();
 
-    scanClick(handle, (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersFollow" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.follow).toBe(false);
-    scanClick(handle, (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersFollow" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.follow).toBeUndefined();
 
-    scanClick(handle, (hit) => hit.action === "layers-draggable" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersDraggable" && hit.meta?.rowId === "main");
     expect(handle.controls.getMoveLinkedLayers()).toEqual(["main"]);
-    scanClick(handle, (hit) => hit.action === "layers-draggable" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersDraggable" && hit.meta?.rowId === "main");
     expect(handle.controls.getMoveLinkedLayers()).toEqual([]);
 
-    scanClick(handle, (hit) => hit.action === "layers-opacity-minus" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersOpacityMinus" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.opacity).toBe(0.9);
-    scanClick(handle, (hit) => hit.action === "layers-opacity-plus" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersOpacityPlus" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.opacity).toBeUndefined();
-    scanClick(handle, (hit) => hit.action === "layers-opacity-minus" && hit.meta?.rowId === "main");
-    scanClick(handle, (hit) => hit.action === "layers-opacity-reset" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersOpacityMinus" && hit.meta?.rowId === "main");
+    scanClick(handle, (hit) => hit.action === "layersOpacityReset" && hit.meta?.rowId === "main");
     expect(handle.getDoc().layers.find((layer) => layer.id === "main")?.opacity).toBeUndefined();
 
     // inline rename via F2 + text + Enter
@@ -502,7 +502,7 @@ describe("Layers panel overlay", () => {
     const handle = mount({ doc: layeredDoc() });
     handle.overlays.openLayers();
     const initialLayers = handle.getDoc().layers.length;
-    scanClick(handle, (hit) => hit.action === "layers-new");
+    scanClick(handle, (hit) => hit.action === "layersNew");
     expect(handle.getDoc().layers.length).toBe(initialLayers + 1);
     const createdId = handle.overlays.getLayersState().selectedLayerId!;
     expect(createdId).toBeTruthy();
@@ -511,32 +511,32 @@ describe("Layers panel overlay", () => {
     handle.dispatchEvent({ type: "key", key: "F2" });
     handle.dispatchEvent({ type: "text", text: " - copy me" });
     handle.dispatchEvent({ type: "key", key: "Enter" });
-    scanClick(handle, (hit) => hit.action === "layers-duplicate");
+    scanClick(handle, (hit) => hit.action === "layersDuplicate");
     expect(handle.getDoc().layers.length).toBe(initialLayers + 2);
     expect(handle.getDoc().layers.some((layer) => layer.name?.includes("copy"))).toBe(true);
 
     // reorder selected up/down
     const selectedBefore = handle.overlays.getLayersState().selectedLayerId!;
     const indexBefore = handle.getDoc().layers.findIndex((layer) => layer.id === selectedBefore);
-    scanClick(handle, (hit) => hit.action === "layers-move-down");
+    scanClick(handle, (hit) => hit.action === "layersMoveDown");
     const indexAfter = handle.getDoc().layers.findIndex((layer) => layer.id === selectedBefore);
     expect(indexAfter).toBe(indexBefore - 1);
 
     // delete selected duplicated layer
     const countBeforeDelete = handle.getDoc().layers.length;
-    scanClick(handle, (hit) => hit.action === "layers-delete");
+    scanClick(handle, (hit) => hit.action === "layersDelete");
     expect(handle.getDoc().layers.length).toBe(countBeforeDelete - 1);
 
     // group linked layers then ungroup
     const selectable = handle.getDoc().layers.filter((layer) => layer.id !== "_hidden").map((layer) => layer.id);
     handle.controls.setMoveLinkedLayers(selectable.slice(0, 2));
-    scanClick(handle, (hit) => hit.action === "layers-group");
+    scanClick(handle, (hit) => hit.action === "layersGroup");
     const groupLayer = handle.getDoc().layers.find((layer) => handle.getDoc().nodes[layer.rootId]?.kind === "stack");
     expect(groupLayer).toBeDefined();
     expect(handle.controls.getMoveLinkedLayers()).toEqual([]);
     handle.overlays.getLayersState().selectedLayerId = groupLayer!.id;
     handle.overlays.getLayersState().selectedNodeId = groupLayer!.rootId;
-    scanClick(handle, (hit) => hit.action === "layers-ungroup");
+    scanClick(handle, (hit) => hit.action === "layersUngroup");
     const stillGrouped = handle.getDoc().layers.some((layer) => handle.getDoc().nodes[layer.rootId]?.kind === "stack");
     expect(stillGrouped).toBe(false);
 
@@ -545,9 +545,9 @@ describe("Layers panel overlay", () => {
       const state = handle.overlays.getLayersState();
       const rowId = state.selectedLayerId;
       if (!rowId) break;
-      const canDelete = validateCommand(handle.getDoc(), { type: "remove-layer", layerId: rowId }) === null;
+      const canDelete = validateCommand(handle.getDoc(), { type: "removeLayer", layerId: rowId }) === null;
       if (!canDelete) break;
-      scanClick(handle, (hit) => hit.action === "layers-delete");
+      scanClick(handle, (hit) => hit.action === "layersDelete");
     }
     const interactive = handle.getDoc().layers.filter(
       (layer) => layer.visible !== false && layer.detached !== true && handle.getDoc().nodes[layer.rootId]?.kind === "pipe",
@@ -577,7 +577,7 @@ describe("Layers panel overlay", () => {
     });
     grouped.controls.setMoveLinkedLayers(["main", "second"]);
     grouped.overlays.openLayers();
-    scanClick(grouped, (hit) => hit.action === "layers-group");
+    scanClick(grouped, (hit) => hit.action === "layersGroup");
     const groupLayer = grouped.getDoc().layers.find((layer) => grouped.getDoc().nodes[layer.rootId]?.kind === "stack")!;
     expect(groupLayer).toBeDefined();
     const stackId = groupLayer.rootId;
@@ -587,12 +587,12 @@ describe("Layers panel overlay", () => {
     expect(text).toContain("GROUP");
     expect(text).toContain("Main");
     expect(text).toContain("Second");
-    scanClick(grouped, (hit) => hit.action === "layers-toggle-group" && hit.meta?.stackId === stackId);
+    scanClick(grouped, (hit) => hit.action === "layersToggleGroup" && hit.meta?.stackId === stackId);
     expect(grouped.overlays.getLayersState().expandedStacks.has(stackId)).toBe(false);
     text = renderText(grouped);
     expect(text).not.toContain("Main");
     expect(text).not.toContain("Second");
-    scanClick(grouped, (hit) => hit.action === "layers-toggle-group" && hit.meta?.stackId === stackId);
+    scanClick(grouped, (hit) => hit.action === "layersToggleGroup" && hit.meta?.stackId === stackId);
     expect(renderText(grouped)).toContain("Main");
 
     const winHandle = mount({ doc: windowLayersDoc() });
@@ -607,7 +607,7 @@ describe("Layers panel overlay", () => {
     expect(winHandle.overlays.getSettingsState().open).toBe(true);
     winHandle.overlays.openLayers();
 
-    scanClick(winHandle, (hit) => hit.action === "layers-select" && hit.meta?.rowId === "win");
+    scanClick(winHandle, (hit) => hit.action === "layersSelect" && hit.meta?.rowId === "win");
     expect(winHandle.overlays.getLayersState().selectedLayerId).toBe("win");
     winHandle.dispatchEvent({ type: "key", key: "Enter" });
     const restored = winHandle.getDoc().layers.find((layer) => layer.id === "win")!;
@@ -640,7 +640,7 @@ describe("Built-in chrome overlays: help, empty hint, toast, dock", () => {
     handle.dispatchEvent({ type: "key", key: "PageDown" });
     handle.dispatchEvent({ type: "pointer", kind: "wheel", col: 10, row: 10, deltaY: 1 });
     // Close via rendered [×] hit.
-    scanClick(handle, (hit) => hit.action === "help-close");
+    scanClick(handle, (hit) => hit.action === "helpClose");
     expect(handle.overlays.isHelpOpen()).toBe(false);
     handle.dispatchEvent({ type: "key", key: "F1" });
     handle.dispatchEvent({ type: "key", key: "Escape" });
@@ -660,7 +660,7 @@ describe("Built-in chrome overlays: help, empty hint, toast, dock", () => {
     const handle = mount({ doc });
     const text = renderText(handle);
     expect(text).toContain("No panes yet");
-    scanClick(handle, (hit) => hit.action === "empty-hint-add");
+    scanClick(handle, (hit) => hit.action === "emptyHintAdd");
     const panes = Object.values(handle.getDoc().nodes).filter((node) => node.kind === "pane");
     expect(panes.length).toBe(1);
     expect(renderText(handle)).not.toContain("No panes yet");
@@ -742,13 +742,13 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(text).toContain("⚙ niri");
     const result = handle.getLastRender()!;
     const all = result.hitMap.all();
-    const close = all.find((hit) => hit.action === "settings-close")!;
+    const close = all.find((hit) => hit.action === "settingsClose")!;
     const rootStrip = all.find((hit) => hit.kind === "strip-settings" && hit.pipeId === "root")!;
     expect(close.rect.y).toBeLessThan(rootStrip.rect.y);
     const gear = all.find((hit) => hit.kind === "strip-settings" && hit.pipeId === "root")!;
     expect(gear.meta?.settingsOpen).toBe(true);
     const tabIds = all
-      .filter((hit) => hit.action === "settings-tab")
+      .filter((hit) => hit.action === "settingsTab")
       .map((hit) => hit.meta?.tab);
     expect(tabIds).toEqual(["tabs", "layers", "preferences", "history", "keys", "import"]);
 
@@ -756,7 +756,7 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(handle.overlays.openPipeSettings("group", "tabs")).toBe(true);
     renderText(handle);
     const groupResult = handle.getLastRender()!;
-    const groupClose = groupResult.hitMap.all().find((hit) => hit.action === "settings-close")!;
+    const groupClose = groupResult.hitMap.all().find((hit) => hit.action === "settingsClose")!;
     const groupStrip = groupResult.hitMap.all().find(
       (hit) => hit.kind === "strip-drag" && hit.pipeId === "group",
     )!;
@@ -770,21 +770,21 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     renderText(handle);
     const all = handle.getLastRender()!.hitMap.all();
     const tabIds = all
-      .filter((hit) => hit.action === "settings-tab")
+      .filter((hit) => hit.action === "settingsTab")
       .map((hit) => hit.meta?.tab);
     expect(tabIds).toEqual(["tabs", "layers", "preferences"]);
-    expect(all.some((hit) => hit.action === "settings-open-root")).toBe(true);
-    const rootHit = all.find((hit) => hit.action === "settings-open-root")!;
-    const closeHit = all.find((hit) => hit.action === "settings-close")!;
+    expect(all.some((hit) => hit.action === "settingsOpenRoot")).toBe(true);
+    const rootHit = all.find((hit) => hit.action === "settingsOpenRoot")!;
+    const closeHit = all.find((hit) => hit.action === "settingsClose")!;
     expect(rootHit.rect.x + rootHit.rect.width).toBeLessThan(closeHit.rect.x);
     const groupText = handle.getLastRender()!.grid.toPlainText();
     expect(groupText).not.toContain("Settings: Layout settings");
-    scanClick(handle, (hit) => hit.action === "settings-open-root");
+    scanClick(handle, (hit) => hit.action === "settingsOpenRoot");
     expect(handle.overlays.getSettingsState().pipeId).toBe("root");
     renderText(handle);
     const rootTabs = handle.getLastRender()!.hitMap
       .all()
-      .filter((hit) => hit.action === "settings-tab")
+      .filter((hit) => hit.action === "settingsTab")
       .map((hit) => hit.meta?.tab);
     expect(rootTabs).toContain("history");
   });
@@ -798,7 +798,7 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-tree-toggle" &&
+        hit.action === "settingsTreeToggle" &&
         hit.meta?.scope === "tabs" &&
         (hit.meta?.id === "group" || hit.meta?.rowKey === "node:group"),
     );
@@ -807,12 +807,12 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
       handle
         .getLastRender()!
         .hitMap.all()
-        .some((hit) => hit.action === "settings-node-focus" && hit.meta?.nodeId === "p2"),
+        .some((hit) => hit.action === "settingsNodeFocus" && hit.meta?.nodeId === "p2"),
     ).toBe(false);
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-tree-toggle" &&
+        hit.action === "settingsTreeToggle" &&
         hit.meta?.scope === "tabs" &&
         (hit.meta?.id === "group" || hit.meta?.rowKey === "node:group"),
     );
@@ -821,7 +821,7 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
       handle
         .getLastRender()!
         .hitMap.all()
-        .some((hit) => hit.action === "settings-node-focus" && hit.meta?.nodeId === "p2"),
+        .some((hit) => hit.action === "settingsNodeFocus" && hit.meta?.nodeId === "p2"),
     ).toBe(true);
 
     // Pagination: >60 children expose a Load more row on the scrolled tail.
@@ -844,8 +844,8 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     big.overlays.openPipeSettings("bigroot", "tabs");
     big.dispatchEvent({ type: "key", key: "End" });
     big.render();
-    expect(big.getLastRender()!.hitMap.all().some((hit) => hit.action === "settings-tree-load-more")).toBe(true);
-    scanClick(big, (hit) => hit.action === "settings-tree-load-more");
+    expect(big.getLastRender()!.hitMap.all().some((hit) => hit.action === "settingsTreeLoadMore")).toBe(true);
+    scanClick(big, (hit) => hit.action === "settingsTreeLoadMore");
     const state = big.overlays.getSettingsState();
     expect(state.tabsPageLimit).toBeGreaterThan(60);
     // Pure row builder also reports load more at the default page size.
@@ -854,14 +854,14 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     pureState.pipeId = "bigroot";
     pureState.activeTab = "tabs";
     const rows = buildSettingsRows(bigDoc, pureState);
-    expect(rows.some((row) => row.action === "settings-tree-load-more")).toBe(true);
+    expect(rows.some((row) => row.action === "settingsTreeLoadMore")).toBe(true);
   });
 
   test("pipe-scoped layers tab manages stacks/items strictly inside the target pipe", () => {
     const base = embeddedDoc();
     const withStack = applyCommands(base, [
       {
-        type: "insert-stack-item",
+        type: "insertStackItem",
         stackId: (() => {
           const group = base.nodes.group;
           if (group?.kind !== "pipe") throw new Error("missing group");
@@ -875,12 +875,12 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     // Insert a real stack first, then an item inside it.
     const stacked = applyCommands(base, [
       {
-        type: "insert-stack",
+        type: "insertStack",
         parentId: "group",
         stack: createStack("stack-in-group", []),
       },
       {
-        type: "insert-stack-item",
+        type: "insertStackItem",
         stackId: "stack-in-group",
         item: { id: "si1", nodeId: "sp1", name: "LayerItem" },
         nodes: { sp1: createPane({ id: "sp1", title: "StackPane" }) },
@@ -894,29 +894,29 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(all.some((hit) => hit.meta?.nodeId === "p1" || hit.meta?.paneId === "p1")).toBe(false);
     const actions = new Set(all.map((hit) => hit.action));
     for (const action of [
-      "settings-layer-eye",
-      "settings-layer-lock",
-      "settings-layer-follow",
-      "settings-layer-opacity-dec",
-      "settings-layer-opacity-inc",
-      "settings-layer-reorder-down",
-      "settings-layer-remove",
+      "settingsLayerEye",
+      "settingsLayerLock",
+      "settingsLayerFollow",
+      "settingsLayerOpacityDec",
+      "settingsLayerOpacityInc",
+      "settingsLayerReorderDown",
+      "settingsLayerRemove",
     ]) {
       expect(actions.has(action)).toBe(true);
     }
-    scanClick(handle, (hit) => hit.action === "settings-layer-eye");
+    scanClick(handle, (hit) => hit.action === "settingsLayerEye");
     const stack = handle.getDoc().nodes["stack-in-group"];
     expect(stack?.kind === "stack" ? stack.items[0]?.visible : undefined).toBe(false);
-    scanClick(handle, (hit) => hit.action === "settings-layer-opacity-dec");
+    scanClick(handle, (hit) => hit.action === "settingsLayerOpacityDec");
     const stackAfter = handle.getDoc().nodes["stack-in-group"];
     expect(stackAfter?.kind === "stack" ? stackAfter.items[0]?.opacity : undefined).toBe(0.9);
     // Shared layer-manager scope adds stack items & overlay stacks inside the pipe.
-    expect(actions.has("settings-layer-add-item")).toBe(true);
-    expect(actions.has("settings-layer-attach-overlay")).toBe(true);
+    expect(actions.has("settingsLayerAddItem")).toBe(true);
+    expect(actions.has("settingsLayerAttachOverlay")).toBe(true);
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-layer-add-item" &&
+        hit.action === "settingsLayerAddItem" &&
         hit.meta?.stackId === "stack-in-group",
     );
     const withItem = handle.getDoc().nodes["stack-in-group"];
@@ -924,12 +924,12 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-layer-attach-overlay" &&
+        hit.action === "settingsLayerAttachOverlay" &&
         (hit.meta?.paneId === "p2" || hit.meta?.nodeId === "p2"),
     );
     const paneWithOverlay = handle.getDoc().nodes.p2;
     expect(paneWithOverlay?.kind === "pane" && typeof paneWithOverlay.stackId === "string").toBe(true);
-    scanClick(handle, (hit) => hit.action === "settings-layers-add-stack");
+    scanClick(handle, (hit) => hit.action === "settingsLayersAddStack");
     const group = handle.getDoc().nodes.group;
     expect(group?.kind === "pipe" ? group.children.some((id) => handle.getDoc().nodes[id]?.kind === "stack") : false).toBe(true);
   });
@@ -943,13 +943,13 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(
       hits.some(
         (hit) =>
-          hit.action === "settings-trait-reset" && hit.meta?.trait === "flowAxis",
+          hit.action === "settingsTraitReset" && hit.meta?.trait === "flowAxis",
       ),
     ).toBe(false);
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-flow-axis" && hit.meta?.pipeId === "root",
+        hit.action === "settingsFlowAxis" && hit.meta?.pipeId === "root",
     );
     expect((handle.getDoc().nodes.root as { flowAxis?: string }).flowAxis).toBe("y");
     text = renderText(handle);
@@ -962,7 +962,7 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     scanClick(
       handle,
       (hit) =>
-        hit.action === "settings-flow-axis" && hit.meta?.pipeId === "group",
+        hit.action === "settingsFlowAxis" && hit.meta?.pipeId === "group",
     );
     expect((handle.getDoc().nodes.group as { flowAxis?: string }).flowAxis).toBe("x");
     expect((handle.getDoc().nodes.root as { flowAxis?: string }).flowAxis).toBe("y");
@@ -970,7 +970,7 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(
       hits.some(
         (hit) =>
-          hit.action === "settings-trait-reset" && hit.meta?.trait === "flowAxis",
+          hit.action === "settingsTraitReset" && hit.meta?.trait === "flowAxis",
       ),
     ).toBe(false);
   });
@@ -986,7 +986,7 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(
       prefHits.some(
         (hit) =>
-          hit.action === "settings-pipe-meta-reset" && hit.meta?.field === "label",
+          hit.action === "settingsPipeMetaReset" && hit.meta?.field === "label",
       ),
     ).toBe(false);
     expect(text).toContain("Flow:");
@@ -1027,13 +1027,13 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     expect(
       coloredHits.some(
         (hit) =>
-          hit.action === "settings-pipe-meta-reset" && hit.meta?.field === "color",
+          hit.action === "settingsPipeMetaReset" && hit.meta?.field === "color",
       ),
     ).toBe(true);
     expect(
       coloredHits.some(
         (hit) =>
-          hit.action === "settings-pipe-meta-reset" && hit.meta?.field === "label",
+          hit.action === "settingsPipeMetaReset" && hit.meta?.field === "label",
       ),
     ).toBe(false);
   });
@@ -1071,7 +1071,7 @@ describe("Phase C settings LayoutDoc sub-render", () => {
     const docBefore = JSON.stringify(handle.getDoc());
     handle.render();
     const all = handle.getLastRender()!.hitMap.all();
-    const tabHits = all.filter((hit) => hit.action === "settings-tab");
+    const tabHits = all.filter((hit) => hit.action === "settingsTab");
     expect(tabHits.map((hit) => hit.meta?.tab)).toEqual([
       "tabs",
       "layers",
@@ -1102,7 +1102,7 @@ describe("Phase C settings LayoutDoc sub-render", () => {
     expect(text).toContain("[tabs] [layers] [preferences] [history] [keys] [import json]");
 
     // Clicking a settings strip tab switches the active pane; the outer doc is untouched.
-    scanClick(handle, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "keys");
+    scanClick(handle, (hit) => hit.action === "settingsTab" && hit.meta?.tab === "keys");
     handle.render();
     const after = handle.getLastRender()!.hitMap.all();
     expect(
@@ -1151,18 +1151,18 @@ describe("Global layers panel lazy tree + HUD drag", () => {
       handle
         .getLastRender()!
         .hitMap.all()
-        .some((hit) => hit.action === "layers-select" && hit.meta?.nodeId === "p1"),
+        .some((hit) => hit.action === "layersSelect" && hit.meta?.nodeId === "p1"),
     ).toBe(false);
     scanClick(
       handle,
       (hit) =>
-        hit.action === "layers-toggle-node" &&
+        hit.action === "layersToggleNode" &&
         (hit.meta?.layerId === "main" || hit.meta?.treeKey === "layer:main"),
     );
     scanClick(
       handle,
       (hit) =>
-        hit.action === "layers-toggle-node" &&
+        hit.action === "layersToggleNode" &&
         hit.meta?.treeKey === "node:root",
     );
     text = renderText(handle);
@@ -1170,13 +1170,13 @@ describe("Global layers panel lazy tree + HUD drag", () => {
       handle
         .getLastRender()!
         .hitMap.all()
-        .some((hit) => hit.action === "layers-select" && hit.meta?.nodeId === "p1"),
+        .some((hit) => hit.action === "layersSelect" && hit.meta?.nodeId === "p1"),
     ).toBe(true);
     expect(text).toContain("Group");
     // Nested pipe row has settings + open + close actions.
     const all = handle.getLastRender()!.hitMap.all();
-    expect(all.some((hit) => hit.action === "layers-open-pipe-settings")).toBe(true);
-    expect(all.some((hit) => hit.action === "layers-open-node")).toBe(true);
+    expect(all.some((hit) => hit.action === "layersOpenPipeSettings")).toBe(true);
+    expect(all.some((hit) => hit.action === "layersOpenNode")).toBe(true);
     // Child row actions are cleanly right-aligned with 1-cell gaps, not jammed
     // before the node name.
     expect(text).toContain("[⚙] [Open] [×]");
@@ -1186,13 +1186,13 @@ describe("Global layers panel lazy tree + HUD drag", () => {
     const layerRow = text.split("\n").find((line) => line.includes("Main") && line.includes("ACTIVE"));
     expect(layerRow).toContain("▾ ●");
     const eyeHit = all.find(
-      (hit) => hit.action === "layers-eye" && hit.meta?.rowId === "main",
+      (hit) => hit.action === "layersEye" && hit.meta?.rowId === "main",
     )!;
     const lockHit = all.find(
-      (hit) => hit.action === "layers-lock" && hit.meta?.rowId === "main",
+      (hit) => hit.action === "layersLock" && hit.meta?.rowId === "main",
     )!;
     const followHit = all.find(
-      (hit) => hit.action === "layers-follow" && hit.meta?.rowId === "main",
+      (hit) => hit.action === "layersFollow" && hit.meta?.rowId === "main",
     )!;
     expect(lockHit.rect.x).toBeGreaterThanOrEqual(eyeHit.rect.x + eyeHit.rect.width + 1);
     expect(followHit.rect.x).toBeGreaterThanOrEqual(lockHit.rect.x + lockHit.rect.width + 1);
@@ -1209,7 +1209,7 @@ describe("Global layers panel lazy tree + HUD drag", () => {
       handle
         .getLastRender()!
         .hitMap.all()
-        .some((hit) => hit.action === "layers-select" && hit.meta?.nodeId === "p1"),
+        .some((hit) => hit.action === "layersSelect" && hit.meta?.nodeId === "p1"),
     ).toBe(false);
   });
 
@@ -1220,10 +1220,10 @@ describe("Global layers panel lazy tree + HUD drag", () => {
     const beforeDoc = JSON.stringify(handle.getDoc());
     const beforeClose = handle.getLastRender()!.hitMap
       .all()
-      .find((hit) => hit.action === "layers-close")!;
+      .find((hit) => hit.action === "layersClose")!;
     const dragHit = handle.getLastRender()!.hitMap
       .all()
-      .find((hit) => hit.action === "layers-drag-title")!;
+      .find((hit) => hit.action === "layersDragTitle")!;
     const cx = dragHit.rect.x + Math.floor(dragHit.rect.width / 2);
     const cy = dragHit.rect.y;
     handle.dispatchEvent({ type: "pointer", kind: "down", col: cx, row: cy, button: "left" });
@@ -1236,14 +1236,14 @@ describe("Global layers panel lazy tree + HUD drag", () => {
     handle.render();
     const afterClose = handle.getLastRender()!.hitMap
       .all()
-      .find((hit) => hit.action === "layers-close")!;
+      .find((hit) => hit.action === "layersClose")!;
     expect(afterClose.rect.x).toBe(beforeClose.rect.x + 3);
     expect(afterClose.rect.y).toBe(beforeClose.rect.y - 2);
 
     // Extreme drag clamps to viewport bounds.
     const drag2 = handle.getLastRender()!.hitMap
       .all()
-      .find((hit) => hit.action === "layers-drag-title")!;
+      .find((hit) => hit.action === "layersDragTitle")!;
     const x2 = drag2.rect.x + Math.floor(drag2.rect.width / 2);
     const y2 = drag2.rect.y;
     handle.dispatchEvent({ type: "pointer", kind: "down", col: x2, row: y2, button: "left" });
@@ -1255,7 +1255,7 @@ describe("Global layers panel lazy tree + HUD drag", () => {
     handle.render();
     const boxClose = handle.getLastRender()!.hitMap
       .all()
-      .find((hit) => hit.action === "layers-close")!;
+      .find((hit) => hit.action === "layersClose")!;
     expect(boxClose.rect.x).toBeGreaterThanOrEqual(0);
     expect(boxClose.rect.y).toBeGreaterThanOrEqual(0);
     expect(boxClose.rect.x + boxClose.rect.width).toBeLessThanOrEqual(100);

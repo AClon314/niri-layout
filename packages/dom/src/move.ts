@@ -2,8 +2,8 @@
  * DOM move controller bridging core's pure spatial move planner
  * (`planMove` / `planCanvasPan` / `planElementsMove`) to a DOM host.
  *
- * Explicitly keeps canvas camera panning (`pan-canvas`, runtime-only) separate
- * from element translation (`move-elements`, previewed live and committed as
+ * Explicitly keeps canvas camera panning (`panCanvas`, runtime-only) separate
+ * from element translation (`moveElements`, previewed live and committed as
  * one atomic command batch).
  */
 import {
@@ -62,7 +62,7 @@ export function createMoveController(host: MoveControllerHost): MoveController {
 
     moveElements(targets, delta, options) {
       const plan = planMove(host.getDoc(), {
-        action: "move-elements",
+        action: "moveElements",
         targets,
         delta,
         ...(options !== undefined ? { options } : {}),

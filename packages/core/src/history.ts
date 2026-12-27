@@ -27,7 +27,7 @@ export interface HistoryOptions {
   limit?: number;
   bounds?: Partial<CommandBounds>;
   /**
-   * Record `focus-pane` steps in the undo stack. Default `true`.
+   * Record `focusPane` steps in the undo stack. Default `true`.
    *
    * Hosts whose undo button means "undo the last layout change" usually set
    * this to `false`: focus is applied to the document but never becomes its

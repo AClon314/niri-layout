@@ -74,7 +74,7 @@ describe("tree index + shared mutable helpers", () => {
     expect(isAncestor(doc, "a", "b")).toBe(false);
     expect(firstPaneInNodes(doc.nodes, "col")).toBe("b");
 
-    const next = applyCommand(doc, { type: "move-pane", paneId: "a", parentId: "nested", index: 1 });
+    const next = applyCommand(doc, { type: "movePane", paneId: "a", parentId: "nested", index: 1 });
     expect(next).not.toBe(doc);
     expect(findNodePosition(next, "a")).toEqual({ parentId: "nested", index: 1 });
     expect(findNodePosition(doc, "a")).toEqual({ parentId: "root", index: 0 });

@@ -12,20 +12,20 @@ import { LAYOUT_KEYBINDINGS } from "@niri-layout/core";
 
 /** Demo/action defaults (stable action ids are used by i18n/shell/TUI parity). */
 export const DEFAULT_ACTION_KEYS: Readonly<Record<string, readonly string[]>> = {
-  "add-pane": ["Alt+T"],
-  "close-pane": ["Alt+Q"],
-  "close-pipe": ["Alt+Shift+Q"],
+  "addPane": ["Alt+T"],
+  "closePane": ["Alt+Q"],
+  "closePipe": ["Alt+Shift+Q"],
   undo: ["Alt+Z"],
   redo: ["Alt+Shift+Z"],
-  "history-pane": ["Alt+H"],
-  "shell-pane": ["Alt+R"],
-  "pipe-flow": ["Alt+W"],
-  "group-meta": ["Alt+Shift+R"],
-  "strip-cycle": ["Alt+Shift+T"],
-  "toggle-floating": ["Alt+V"],
-  "input-exclusive": ["Control+Shift+Enter"],
-  "layer-prev": ["Alt+PageDown"],
-  "layer-next": ["Alt+PageUp"],
+  "historyPane": ["Alt+H"],
+  "shellPane": ["Alt+R"],
+  "pipeFlow": ["Alt+W"],
+  "groupMeta": ["Alt+Shift+R"],
+  "stripCycle": ["Alt+Shift+T"],
+  "toggleFloating": ["Alt+V"],
+  "inputExclusive": ["Control+Shift+Enter"],
+  "layerPrev": ["Alt+PageDown"],
+  "layerNext": ["Alt+PageUp"],
   overlay: ["Alt+L"],
   layers: ["Alt+Shift+L"],
   "popout": ["Alt+Shift+V"],
@@ -40,9 +40,9 @@ export const DEMO_KEYBINDINGS: Readonly<Record<string, readonly string[]>> = {
 
 /** CodeMirror editor command defaults (consumed via @niri-layout/dom/codemirror). */
 export const EDITOR_KEYBINDINGS = {
-  "cm-run": ["Mod+Enter"],
-  "cm-delete-line": ["Shift+Backspace"],
-  "cm-complete": ["Alt+Space"],
+  "cmRun": ["Mod+Enter"],
+  "cmDeleteLine": ["Shift+Backspace"],
+  "cmComplete": ["Alt+Space"],
 } as const;
 
 /** TUI keys use the same Alt-modifier vocabulary (raw terminal parser maps ESC+key). */

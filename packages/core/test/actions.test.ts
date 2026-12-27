@@ -49,11 +49,11 @@ describe("shared keyboard resolution", () => {
       direction: "left",
     });
     expect(resolveLayoutKey({ key: "ArrowRight", altKey: true, shiftKey: true })).toEqual({
-      kind: "move-pane",
+      kind: "movePane",
       direction: "right",
     });
     expect(resolveLayoutKey({ key: "l", altKey: true, ctrlKey: true })).toEqual({
-      kind: "move-pipe",
+      kind: "movePipe",
       direction: "right",
     });
     expect(resolveLayoutKey({ key: "ArrowUp", altKey: true, ctrlKey: true })).toEqual({
@@ -80,11 +80,11 @@ describe("shared keyboard resolution", () => {
       direction: "left",
     });
     expect(resolveLayoutKey({ key: "ArrowRight", ctrlKey: true, shiftKey: true }, { modifier: "Control" })).toEqual({
-      kind: "move-pane",
+      kind: "movePane",
       direction: "right",
     });
     expect(resolveLayoutKey({ key: "l", ctrlKey: true, altKey: true }, { modifier: "Control" })).toEqual({
-      kind: "move-pipe",
+      kind: "movePipe",
       direction: "right",
     });
     expect(resolveLayoutKey({ key: "h", altKey: true }, { modifier: "Control" })).toBeNull();
@@ -101,38 +101,38 @@ describe("purer layout action planner", () => {
     const geometry = computeGeometry(base, DEFAULT_LAYOUT_OPTIONS);
     const focus = planLayoutAction(base, geometry, { type: "focus", direction: "up" });
     expect(focus.focusPaneId).toBe("a");
-    expect(focus.commands).toEqual([{ type: "focus-pane", paneId: "a" }]);
+    expect(focus.commands).toEqual([{ type: "focusPane", paneId: "a" }]);
 
-    const move = planLayoutAction(base, geometry, { type: "move-pane", direction: "up" });
+    const move = planLayoutAction(base, geometry, { type: "movePane", direction: "up" });
     expect(move.commands).toEqual([
-      { type: "move-pane", paneId: "b", parentId: "col", index: 0 },
+      { type: "movePane", paneId: "b", parentId: "col", index: 0 },
     ]);
 
     const moved = applyCommand(base, move.commands[0]!);
     const resized = planLayoutAction(moved, geometry, { type: "resize", delta: 20 });
-    expect(resized.commands[0]?.type).toBe("resize-node");
+    expect(resized.commands[0]?.type).toBe("resizeNode");
 
-    const close = planLayoutAction(base, geometry, { type: "close-pane" });
-    expect(close.commands).toEqual([{ type: "remove-pane", paneId: "b" }]);
-    const closePipe = planLayoutAction(base, geometry, { type: "close-pipe" });
-    expect(closePipe.commands).toEqual([{ type: "remove-pipe", pipeId: "col" }]);
+    const close = planLayoutAction(base, geometry, { type: "closePane" });
+    expect(close.commands).toEqual([{ type: "removePane", paneId: "b" }]);
+    const closePipe = planLayoutAction(base, geometry, { type: "closePipe" });
+    expect(closePipe.commands).toEqual([{ type: "removePipe", pipeId: "col" }]);
 
-    const flow = planLayoutAction(base, geometry, { type: "toggle-pipe-flow" });
-    expect(flow.commands).toEqual([{ type: "set-pipe-traits", pipeId: "col", patches: [{ trait: "flow", value: "tabs" }] }]);
+    const flow = planLayoutAction(base, geometry, { type: "togglePipeFlow" });
+    expect(flow.commands).toEqual([{ type: "setPipeTraits", pipeId: "col", patches: [{ trait: "flow", value: "tabs" }] }]);
 
     const meta = planLayoutAction(base, geometry, {
-      type: "cycle-pipe-meta",
+      type: "cyclePipeMeta",
       presets: [
         { label: "One", color: "red" },
         { label: "Two", color: "blue" },
       ],
     });
     expect(meta.commands).toEqual([
-      { type: "set-pipe-traits", pipeId: "col", patches: [{ trait: "label", value: "One" }, { trait: "color", value: "red" }] },
+      { type: "setPipeTraits", pipeId: "col", patches: [{ trait: "label", value: "One" }, { trait: "color", value: "red" }] },
     ]);
 
-    const strip = planLayoutAction(base, geometry, { type: "cycle-strip-position" });
-    expect(strip.commands[0]).toEqual({ type: "set-pipe-traits", pipeId: "col", patches: [{ trait: "stripPosition", value: "top" }] });
+    const strip = planLayoutAction(base, geometry, { type: "cycleStripPosition" });
+    expect(strip.commands[0]).toEqual({ type: "setPipeTraits", pipeId: "col", patches: [{ trait: "stripPosition", value: "top" }] });
   });
 
   test("no-op actions explain themselves instead of emitting commands", () => {
@@ -143,9 +143,9 @@ describe("purer layout action planner", () => {
     expect(edge.reason).toContain("edge");
 
     const rootClose = planLayoutAction(
-      applyCommand(base, { type: "remove-pane", paneId: "a" }),
+      applyCommand(base, { type: "removePane", paneId: "a" }),
       geometry,
-      { type: "close-pipe" },
+      { type: "closePipe" },
     );
     expect(rootClose.commands).toEqual([]);
     expect(rootClose.reason).toContain("no removable pipe");
@@ -154,10 +154,10 @@ describe("purer layout action planner", () => {
   test("insertionCommands returns a pane insert or pipe wrapper batch", () => {
     const base = doc();
     const plan = planPaneInsertion(base, { activePaneId: "b" })!;
-    const pane = createPane({ id: "new-pane" });
+    const pane = createPane({ id: "newPane" });
     expect(insertionCommands(plan, pane).map((c) => c.type)).toEqual([
-      "insert-pane",
-      "focus-pane",
+      "insertPane",
+      "focusPane",
     ]);
     const rootPlan = planPaneInsertion(base, { targetPipeId: "root" })!;
     const pipe = createPipe({
@@ -167,8 +167,8 @@ describe("purer layout action planner", () => {
       children: [pane.id],
     });
     expect(insertionCommands(rootPlan, pane, pipe).map((c) => c.type)).toEqual([
-      "insert-pipe",
-      "focus-pane",
+      "insertPipe",
+      "focusPane",
     ]);
   });
 
@@ -184,12 +184,12 @@ describe("purer layout action planner", () => {
       activeLayerId: "bottom",
     });
     const geometry = computeGeometry(base, DEFAULT_LAYOUT_OPTIONS);
-    const next = planLayoutAction(base, geometry, { type: "focus-relative-layer", step: 1 });
+    const next = planLayoutAction(base, geometry, { type: "focusRelativeLayer", step: 1 });
     expect(next.targetLayerId).toBe("top");
-    expect(next.commands).toEqual([{ type: "focus-layer", layerId: "top" }]);
-    const previous = planLayoutAction(base, geometry, { type: "focus-relative-layer", step: -1 });
+    expect(next.commands).toEqual([{ type: "focusLayer", layerId: "top" }]);
+    const previous = planLayoutAction(base, geometry, { type: "focusRelativeLayer", step: -1 });
     expect(previous.commands).toEqual([]);
-    const hiddenFocus = planLayoutAction(base, geometry, { type: "focus-layer", layerId: "hidden" });
+    const hiddenFocus = planLayoutAction(base, geometry, { type: "focusLayer", layerId: "hidden" });
     expect(hiddenFocus.commands).toEqual([]);
     expect(hiddenFocus.reason).toContain("hidden or detached");
   });

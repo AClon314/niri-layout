@@ -20,7 +20,7 @@ async function setFullPage(page: Page, fullPage: boolean): Promise<void> {
   await page.evaluate((value) => {
     const demo = window.__niriDemo;
     demo.history.apply(
-      { type: "set-ui-preferences", patch: { fullPage: value } },
+      { type: "setUiPreferences", patch: { fullPage: value } },
       `test-full-page-${value ? "on" : "off"}`,
     );
     demo.handle.layout.update(demo.history.doc);
@@ -30,7 +30,7 @@ async function setFullPage(page: Page, fullPage: boolean): Promise<void> {
 async function focusPane(page: Page, paneId: string): Promise<void> {
   await page.evaluate((id) => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "focus-pane", paneId: id }, `test-focus-${id}`);
+    demo.history.apply({ type: "focusPane", paneId: id }, `test-focus-${id}`);
     demo.handle.layout.update(demo.history.doc);
   }, paneId);
 }
@@ -259,7 +259,7 @@ test("document presentation is a read-only flowing projection that preserves DOM
   });
   await page.evaluate((id) => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-layer-window-state", layerId: id, state: "minimized" });
+    demo.history.apply({ type: "setLayerWindowState", layerId: id, state: "minimized" });
     demo.handle.layout.update(demo.history.doc);
   }, minimizedWindowId);
   // Window layer 2: source, active and rendered as document flow.
@@ -324,13 +324,13 @@ test("document presentation is a read-only flowing projection that preserves DOM
   expect(before.activeLayerId).toBe(activeWindowId);
   expect(before.windowIds).toEqual([minimizedWindowId, activeWindowId]);
 
-  await page.locator('[data-action="print-preview"]').click();
+  await page.locator('[data-action="printPreview"]').click();
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
   await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
   expect(await page.evaluate(() => window.__niriDemo.handle.controls.presentation)).toBe("document");
   expect(await page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".toolbar")).toBeVisible();
   await expect(page.locator(".toolbar")).toHaveCSS("position", "sticky");
   await expect(page.locator(".status")).toBeHidden();
@@ -508,10 +508,10 @@ test("document presentation is a read-only flowing projection that preserves DOM
   });
 
   // Exit restores page scroll, embedded layout styling, settings and interactions.
-  await page.locator('[data-action="print-preview"]').click();
+  await page.locator('[data-action="printPreview"]').click();
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
   await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation", "document");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Print preview");
   await expect(page.locator(".status")).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   // The exit notification chip appears above the stage; dismiss it so the
@@ -678,7 +678,7 @@ test("print media hides chrome, flattens document flow and page.pdf spans multip
   // Use the dark theme to verify print projection forces readable light tokens.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-ui-preferences", patch: { theme: "night" } }, "test-night");
+    demo.history.apply({ type: "setUiPreferences", patch: { theme: "night" } }, "test-night");
     demo.handle.layout.update(demo.history.doc);
     document.documentElement.dataset.theme = "night";
   });
@@ -837,7 +837,7 @@ test("print media projects the active window layer as document flow and hides wi
   });
   await page.evaluate((id) => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-layer-window-state", layerId: id, state: "minimized" });
+    demo.history.apply({ type: "setLayerWindowState", layerId: id, state: "minimized" });
     demo.handle.layout.update(demo.history.doc);
   }, minimizedWindowId);
   expect(await page.evaluate(() => window.__niriDemo.toggleFloating("source"))).toBe(true);
@@ -1127,8 +1127,8 @@ test("beforeprint/afterprint automatically toggle document preview, chrome and i
   expect(pipeScroll).toBeGreaterThan(0);
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
   await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "false");
   const nodeCountBefore = await page.evaluate(() => Object.keys(window.__niriDemo.doc().nodes).length);
 
   await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
@@ -1137,8 +1137,8 @@ test("beforeprint/afterprint automatically toggle document preview, chrome and i
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "document");
   await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
   await expect(page.locator("body")).toHaveAttribute("data-nl-presentation", "document");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "true");
   const printedState = await page.evaluate(() => {
     const root = document.querySelector<HTMLElement>("#layout")!;
     const style = getComputedStyle(root);
@@ -1170,8 +1170,8 @@ test("beforeprint/afterprint automatically toggle document preview, chrome and i
   await expect(page.locator("#layout")).toHaveAttribute("data-nl-presentation", "layout");
   await expect(page.locator("html")).not.toHaveAttribute("data-nl-presentation");
   await expect(page.locator("body")).not.toHaveAttribute("data-nl-presentation");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".status")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   expect(await pipeScroller.evaluate((element) => element.scrollTop)).toBe(pipeScroll);
@@ -1197,8 +1197,8 @@ test("print events suspend fullPage popover and keep manual document preview", a
   await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
   expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
   expect(await page.locator("#layout").evaluate((node) => node.matches(":popover-open"))).toBe(false);
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "true");
   expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
 
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
@@ -1210,21 +1210,21 @@ test("print events suspend fullPage popover and keep manual document preview", a
   await expect
     .poll(() => page.locator("#layout").evaluate((node) => node.matches(":popover-open")))
     .toBe(true);
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Print preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Print preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "false");
   expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(false);
 
   // Manual document preview is already read-only: beforeprint/afterprint keep it.
   await page.evaluate(() => window.__niriDemo.setPresentation("document"));
   await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
   expect(await page.locator("#layout").getAttribute("popover")).toBeNull();
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Exit preview");
   await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await expect.poll(() => page.evaluate(() => window.__niriDemo.presentation())).toBe("document");
   await expect(page.locator("html")).toHaveAttribute("data-nl-presentation", "document");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveText("Exit preview");
-  await expect(page.locator('[data-action="print-preview"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveText("Exit preview");
+  await expect(page.locator('[data-action="printPreview"]')).toHaveAttribute("aria-pressed", "true");
   expect(await page.locator("#layout").evaluate((node) => (node as HTMLElement).inert)).toBe(true);
   await expect(page.locator("#layout")).toHaveAttribute("data-full-page", "true");
   await page.evaluate(() => window.__niriDemo.setPresentation("layout"));

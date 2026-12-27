@@ -52,17 +52,17 @@ describe("TUI / Web keymap parity", () => {
       expect(TERM_ACTION_KEYS[action]).toEqual([...keys]);
     }
     for (const action of [
-      "add-pane",
-      "add-pipe",
-      "close-pane",
-      "close-pipe",
+      "addPane",
+      "addPipe",
+      "closePane",
+      "closePipe",
       "undo",
       "redo",
-      "pipe-flow",
-      "group-meta",
-      "strip-cycle",
-      "layer-prev",
-      "layer-next",
+      "pipeFlow",
+      "groupMeta",
+      "stripCycle",
+      "layerPrev",
+      "layerNext",
       "overlay",
       "popout",
       "help",
@@ -88,7 +88,7 @@ describe("TUI session parity with Web flows", () => {
     const beforeMove = session.history.doc;
     type(session, "\u001b[1;4C");
     expect(session.history.doc).not.toBe(beforeMove);
-    expect(session.history.entries.at(-1)?.label).toContain("move-pane");
+    expect(session.history.entries.at(-1)?.label).toContain("movePane");
     expect(session.history.entries.at(-1)?.label).toBe(session.note);
 
     type(session, "\u001bz");
@@ -122,7 +122,7 @@ describe("TUI session parity with Web flows", () => {
   });
 
   test("strip cycle + inherited flow + geometry-aware rendering (all four strip edges)", () => {
-    const focusedDoc = applyCommand(seedDoc(), { type: "focus-pane", paneId: "p-lint" });
+    const focusedDoc = applyCommand(seedDoc(), { type: "focusPane", paneId: "p-lint" });
     const session = createTermSession(focusedDoc, 110, 32);
     const doc = session.history.doc;
     const pipe = getPipe(doc, "p-tools") as Pipe;
@@ -152,7 +152,7 @@ describe("TUI session parity with Web flows", () => {
     const before = countPanes();
     type(session, "\u001bt");
     expect(countPanes()).toBe(before + 1);
-    expect(session.history.entries.at(-1)?.label).toContain("insert-");
+    expect(session.history.entries.at(-1)?.label).toContain("insertPane");
     const added = activePane(session)!;
     expect(added).not.toBe("p-main");
     type(session, "\u001bq");
@@ -173,11 +173,11 @@ describe("TUI session parity with Web flows", () => {
     );
   });
 
-  test("newPaneType trait drives TUI add-pane/add-pipe and sets paneType", () => {
+  test("newPaneType trait drives TUI addPane/addPipe and sets paneType", () => {
     const base = seedDoc();
     const root = base.layers.find((layer) => layer.id === base.activeLayerId)!.rootId;
     const doc = applyCommand(base, {
-      type: "set-pipe-traits",
+      type: "setPipeTraits",
       pipeId: root,
       patches: [{ trait: "newPaneType", value: "graph" }],
     });

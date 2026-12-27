@@ -244,7 +244,7 @@ export interface MountCallbacks {
   onCommand?: (command: LayoutCommand) => void;
   /**
    * Optional atomic batch callback used when a single gesture commits multiple
-   * commands (e.g. linked move-elements). Falls back to `onCommand` per item.
+   * commands (e.g. linked moveElements). Falls back to `onCommand` per item.
    */
   onCommands?: (commands: readonly LayoutCommand[]) => void;
   onFocus?: (paneId: PaneId | null, layerId: LayerId) => void;

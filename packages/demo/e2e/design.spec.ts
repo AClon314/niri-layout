@@ -337,7 +337,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     })).toBeNull();
   });
 
-  test("camera center action centers across nested horizontal/vertical pipes and center-follow tracks active changes", async ({
+  test("camera center action centers across nested horizontal/vertical pipes and centerFollow tracks active changes", async ({
     page,
   }) => {
     await open(page);
@@ -444,7 +444,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     }, state0);
     await rootLabel.click();
     await expect(rootSettings).toBeVisible();
-    await rootSettings.locator('[data-settings-action="center-follow"]').click();
+    await rootSettings.locator('[data-settings-action="centerFollow"]').click();
     await expect(rootSettings).toHaveCount(0);
     await page.waitForTimeout(120);
     expect((await scrollers()).rootLeft).toBeGreaterThan(100);
@@ -453,7 +453,7 @@ test.describe("density, spacing, inherited pipe traits and camera motion", () =>
     // Reopen settings shows the pressed/toggled state.
     await rootLabel.click();
     await expect(rootSettings).toBeVisible();
-    const centerFollowBtn = rootSettings.locator('[data-settings-action="center-follow"]');
+    const centerFollowBtn = rootSettings.locator('[data-settings-action="centerFollow"]');
     await expect(centerFollowBtn).toHaveAttribute("aria-pressed", "true");
     await expect(centerFollowBtn).toHaveText("Stop auto-center");
     await page.keyboard.press("Escape");

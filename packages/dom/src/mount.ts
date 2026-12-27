@@ -808,7 +808,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   /**
    * Synchronize layer screen positions for maximized windows, camera-pinned
    * (`follow: false`) layers, top-level (and nested) stack pinned items and
-   * active move-elements world previews.
+   * active moveElements world previews.
    */
   function syncPinnedLayers(): void {
     if (presentation === "document") {
@@ -1269,7 +1269,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.el.remove();
       layers.delete(id);
     }
-    // Keep layer DOM order identical to doc.layers order after move-layer.
+    // Keep layer DOM order identical to doc.layers order after moveLayer.
     // Only touch nodes when their relative order actually differs: moving an
     // already-ordered layer (e.g. on every preview render) would release
     // pointer capture held by a splitter/drag inside it.
@@ -2974,7 +2974,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (options.emitCommand !== false) {
       suppressContinuousCenter = true;
       try {
-        mountOptions.onCommand?.({ type: "focus-pane", paneId });
+        mountOptions.onCommand?.({ type: "focusPane", paneId });
       } finally {
         suppressContinuousCenter = false;
       }

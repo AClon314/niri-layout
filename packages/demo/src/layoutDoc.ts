@@ -572,7 +572,7 @@ const LIST_NAMES = [
   "scrollPlanForNode",
   "pipeHasStrip",
   "layerRootPipe",
-  "set-pipe-meta",
+  "setPipeMeta",
   "dropIndexInPipe",
   "PaneMeasurement",
   "Pipe.flowAxis",
@@ -631,7 +631,7 @@ const DIAG_MESSAGES: readonly { severity: Severity; text: string }[] = [
   { severity: "info", text: "Prefer `size: \"fit\"` for content-sized panes" },
   { severity: "warn", text: "This pipe is in tabs mode: only the active tab is visible" },
   { severity: "error", text: "Property 'columns' does not exist on type 'LayoutDoc'" },
-  { severity: "info", text: "`focus-pane` is excluded from the undo stack" },
+  { severity: "info", text: "`focusPane` is excluded from the undo stack" },
   { severity: "warn", text: "Group 'docs' has a single pane" },
 ];
 
@@ -667,15 +667,15 @@ type LogLevel = "info" | "ok" | "warn" | "err" | "dbg";
 const LOG_MESSAGES: readonly { level: LogLevel; text: string }[] = [
   { level: "dbg", text: "rAF batch flush · 3 invalidations coalesced" },
   { level: "info", text: "pointerdown · header=pane graph button=0 primary" },
-  { level: "ok", text: "drag committed · move-pane → pipe-source #1" },
+  { level: "ok", text: "drag committed · movePane → pipe-source #1" },
   { level: "info", text: "resize preview · pipe-graph 360px → 404px" },
   { level: "warn", text: "auto-scroll clamped at maxScrollLeft" },
   { level: "dbg", text: "ResizeObserver batch · 2 entries" },
   { level: "ok", text: "doc persisted · 1.9 kB" },
-  { level: "info", text: "focus-pane · source (keyboard)" },
+  { level: "info", text: "focusPane · source (keyboard)" },
   { level: "err", text: "pointercancel · gesture rolled back" },
-  { level: "ok", text: "undo · set-pipe-flow pipe-graph tabs" },
-  { level: "info", text: "focus-pane · doc-readme (group docs)" },
+  { level: "ok", text: "undo · setPipeFlow pipe-graph tabs" },
+  { level: "info", text: "focusPane · doc-readme (group docs)" },
   { level: "dbg", text: "styles injected once · niri-layout-base-styles" },
 ];
 
@@ -717,8 +717,8 @@ function logHtml(seed: string, pane: Pane): string {
 const PALETTE_COMMANDS: readonly { key: string; label: string; hint: string }[] = [
   { key: "1", label: "Go to symbol…", hint: "18 symbols" },
   { key: "2", label: "Show call graph", hint: "focus pane" },
-  { key: "3", label: "Toggle pipe flow", hint: "set-pipe-flow" },
-  { key: "4", label: "Cycle group meta", hint: "set-pipe-meta" },
+  { key: "3", label: "Toggle pipe flow", hint: "setPipeFlow" },
+  { key: "4", label: "Cycle group meta", hint: "setPipeMeta" },
   { key: "5", label: "Open pop-out window", hint: "openSurface" },
   { key: "6", label: "Copy layout JSON", hint: "serialize" },
 ];

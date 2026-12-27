@@ -149,8 +149,8 @@ describe("branch transfer plans", () => {
     expect(popped.nodes.group).toMatchObject({ size: "fill" });
 
     const restore = planBranchRestore(popped, plan.origin);
-    expect(restore).toContainEqual({ type: "focus-pane", paneId: "p2" });
-    expect(restore).toContainEqual({ type: "focus-layer", layerId: "L" });
+    expect(restore).toContainEqual({ type: "focusPane", paneId: "p2" });
+    expect(restore).toContainEqual({ type: "focusLayer", layerId: "L" });
 
     const restored = apply(popped, restore);
     expect(getLayer(restored, "popout")).toBeNull();
@@ -198,12 +198,12 @@ describe("branch transfer plans", () => {
     const detached = apply(doc, plan.commands);
 
     // First anchor: original parent `inner` is removed, `outer` survives.
-    const withoutInner = apply(detached, [{ type: "remove-pipe", pipeId: "inner" }]);
+    const withoutInner = apply(detached, [{ type: "removePipe", pipeId: "inner" }]);
     const restoredOuter = apply(withoutInner, planBranchRestore(withoutInner, plan.origin));
     expect((restoredOuter.nodes.outer as Pipe).children).toEqual(["stay1", "p", "stay2"]);
 
     // Second anchor: `outer` is also gone, so the branch lands at root index 0.
-    const withoutOuter = apply(withoutInner, [{ type: "remove-pipe", pipeId: "outer" }]);
+    const withoutOuter = apply(withoutInner, [{ type: "removePipe", pipeId: "outer" }]);
     const restoredRoot = apply(withoutOuter, planBranchRestore(withoutOuter, plan.origin));
     expect((restoredRoot.nodes.root as Pipe).children).toEqual(["p", "tail"]);
     expect(restoredRoot.nodes.p).toMatchObject({ size: 280 });
@@ -240,7 +240,7 @@ describe("branch transfer plans", () => {
 
     const plan = planBranchDetach(doc, "bar", floatingCarrier)!;
     const detached = apply(doc, plan.commands);
-    const dissolved = apply(detached, [{ type: "dissolve-pipe", pipeId: "bar" }]);
+    const dissolved = apply(detached, [{ type: "dissolvePipe", pipeId: "bar" }]);
     expect(dissolved.nodes.bar).toBeUndefined();
     expect((dissolved.nodes["carrier-root"] as Pipe).children).toEqual(["p1", "p2"]);
 
@@ -271,11 +271,11 @@ describe("branch transfer plans", () => {
     });
     const plan = planBranchDetach(doc, "bar", floatingCarrier)!;
     const detached = apply(doc, plan.commands);
-    const emptied = apply(detached, [{ type: "remove-pipe", pipeId: "bar" }]);
+    const emptied = apply(detached, [{ type: "removePipe", pipeId: "bar" }]);
     expect((emptied.nodes["carrier-root"] as Pipe).children).toEqual([]);
 
     const restore = planBranchRestore(emptied, plan.origin);
-    expect(restore.some((command) => command.type === "move-pipe" || command.type === "move-pane")).toBe(false);
+    expect(restore.some((command) => command.type === "movePipe" || command.type === "movePane")).toBe(false);
     const restored = apply(emptied, restore);
     expect(getLayer(restored, "carrier")).toBeNull();
     expect((restored.nodes.root as Pipe).children).toEqual(["tail"]);
@@ -335,7 +335,7 @@ describe("branch transfer plans", () => {
     });
     const plan2 = planBranchDetach(withOther, "p", floatingCarrier)!;
     const detached2 = apply(withOther, plan2.commands);
-    const sourceGone = apply(detached2, [{ type: "remove-layer", layerId: "L" }]);
+    const sourceGone = apply(detached2, [{ type: "removeLayer", layerId: "L" }]);
     expect(getLayer(sourceGone, "L")).toBeNull();
     const docked = apply(
       sourceGone,
@@ -389,7 +389,7 @@ describe("branch transfer plans", () => {
     expect(resolvePipeTraits(defaultDetached, "popout-root").autoCloseEmpty).toBe(true);
     expect(shouldAutoCloseCarrier(defaultDetached, "popout")).toBe(false);
     expect(shouldAutoCloseCarrier(apply(defaultDetached, [
-      { type: "remove-pane", paneId: "p" },
+      { type: "removePane", paneId: "p" },
     ]), "popout")).toBe(true);
 
     // Source pipe resolves false: carrier root carries explicit false, so an
@@ -404,7 +404,7 @@ describe("branch transfer plans", () => {
     const falseDetached = apply(falseDoc, falsePlan.commands);
     expect((falseDetached.nodes["popout-root"] as Pipe).autoCloseEmpty).toBe(false);
     expect(resolvePipeTraits(falseDetached, "popout-root").autoCloseEmpty).toBe(false);
-    const emptied = apply(falseDetached, [{ type: "remove-pane", paneId: "p" }]);
+    const emptied = apply(falseDetached, [{ type: "removePane", paneId: "p" }]);
     // autoCloseEmpty false: empty carrier stays open (helper reports false).
     expect(shouldAutoCloseCarrier(emptied, "popout")).toBe(false);
     // Restore still removes the carrier regardless of its trait.

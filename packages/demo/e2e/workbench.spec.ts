@@ -14,11 +14,11 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   await open(page);
   await expect(page.locator(".brand")).toHaveCount(0);
   for (const id of [
-    "add-pane",
-    "add-pipe",
-    "close-pane",
-    "close-pipe",
-    "group-meta",
+    "addPane",
+    "addPipe",
+    "closePane",
+    "closePipe",
+    "groupMeta",
     "clear",
     "shortcuts",
     "import",
@@ -59,12 +59,12 @@ test("toolbar is decluttered, undo/redo use glyphs and drag preview toggles", as
   ]);
   expect(toolbarLayout.flexWrap).toBe("nowrap");
   expect(toolbarLayout.overflowX).toBe("auto");
-  expect(toolbarLayout.firstAction).toBe("pipe-flow");
+  expect(toolbarLayout.firstAction).toBe("pipeFlow");
   expect(toolbarLayout.stateText).toContain("Theme:");
   expect(toolbarLayout.stateText).toContain("Density:");
   expect(toolbarLayout.addSelectWidth).toBeLessThanOrEqual(90);
   expect(toolbarLayout.dividers).toBe(0);
-  const dragButton = page.locator('#actions button[data-action="drag-preview"]');
+  const dragButton = page.locator('#actions button[data-action="dragPreview"]');
   await expect(dragButton).toHaveText("Preview: Title only");
   await dragButton.click();
   await expect(dragButton).toHaveText("Preview: Full pane");
@@ -89,7 +89,7 @@ test("drag preview updates existing and newly mounted window layers within the s
   // preview in the main root and its window layers.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-drag-backend", mode: "pointer" }, "test-pointer");
+    demo.history.apply({ type: "setDragBackend", mode: "pointer" }, "test-pointer");
     demo.handle.layout.update(demo.history.doc);
   });
   await expect(page.locator("#layout")).toHaveAttribute("data-drag-backend", "pointer");
@@ -128,8 +128,8 @@ test("drag preview updates existing and newly mounted window layers within the s
   ).toEqual({ sameRoot: true, nestedRoots: 0, rootBackend: "pointer" });
   expect(await dragGhostIsElement(firstBox)).toBe(false);
 
-  await page.evaluate(() => window.__niriDemo.runAction("drag-preview"));
-  await expect(page.locator('#actions button[data-action="drag-preview"]')).toHaveText("Preview: Full pane");
+  await page.evaluate(() => window.__niriDemo.runAction("dragPreview"));
+  await expect(page.locator('#actions button[data-action="dragPreview"]')).toHaveText("Preview: Full pane");
   expect(await dragGhostIsElement(firstBox)).toBe(true);
 
   // A second window layer mounted after the toggle reads the current preview
@@ -160,7 +160,7 @@ test("drag preview updates existing and newly mounted window layers within the s
 
 test("element drag preview clones the whole pane and pipe DOM", async ({ page }) => {
   await open(page);
-  await page.locator('#actions button[data-action="drag-preview"]').click();
+  await page.locator('#actions button[data-action="dragPreview"]').click();
   const header = (await page.locator('.nl-pane[data-pane-id="symbols"] .nl-pane-header').boundingBox())!;
   const target = (await page.locator('.nl-pipe[data-node-id="pipe-notes"]').boundingBox())!;
   const viewport = page.viewportSize()!;
@@ -210,16 +210,16 @@ test("global shortcut settings sheet rebinds, persists and runs actions", async 
   const rows = sheet.locator(".shortcut-row");
   expect(await rows.count()).toBeGreaterThan(10);
   await page.locator("#shortcuts-search").fill("New shell");
-  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"]')).toHaveCount(1);
-  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shell-pane"] .shortcut-title')).toHaveText("New shell");
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shellPane"]')).toHaveCount(1);
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="shellPane"] .shortcut-title')).toHaveText("New shell");
   await page.locator("#shortcuts-search").fill("History");
-  await expect(sheet.locator('.shortcut-row[data-shortcut-id="history-pane"]')).toHaveCount(1);
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="historyPane"]')).toHaveCount(1);
   await page.locator("#shortcuts-search").fill("Pane +");
-  await expect(sheet.locator('.shortcut-row[data-shortcut-id="add-pane"]')).toHaveCount(1);
-  await sheet.locator('[data-shortcut-record="add-pane"]').click();
-  await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Press keys/);
+  await expect(sheet.locator('.shortcut-row[data-shortcut-id="addPane"]')).toHaveCount(1);
+  await sheet.locator('[data-shortcut-record="addPane"]').click();
+  await expect(sheet.locator('[data-shortcut-record="addPane"]')).toHaveText(/Press keys/);
   await page.keyboard.press("Control+Alt+n");
-  await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await expect(sheet.locator('[data-shortcut-record="addPane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   expect(await page.evaluate(() => localStorage.getItem("niri-layout-demo/shortcuts"))).toContain("Mod+Alt+N");
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
@@ -256,7 +256,7 @@ test("history lives in the root settings pipe and supports undo/redo/jump", asyn
   await page.keyboard.press("Alt+t");
   await expect(historyPane.locator(".history-row")).toHaveCount(1);
   const labels = await historyPane.locator(".history-row .history-label").allTextContents();
-  expect(labels.join("\n")).toContain("insert-");
+  expect(labels.join("\n")).toContain("insertPane");
   const rowStyle = await historyPane.locator(".history-row").first().evaluate((node) => {
     const cs = getComputedStyle(node);
     const label = node.querySelector<HTMLElement>(".history-label")!;
@@ -499,7 +499,7 @@ test("JS shell launcher primitives search, activate panes, configure pipes and e
 
 test("shell editor toggle falls back to the native plain textarea for new JS shells", async ({ page }) => {
   await open(page);
-  const toggle = page.locator('#actions button[data-action="shell-editor"]');
+  const toggle = page.locator('#actions button[data-action="shellEditor"]');
   await expect(toggle).toContainText("CodeMirror");
   await toggle.click();
   await expect(toggle).toContainText("Plain text");
@@ -533,7 +533,7 @@ test("shell title toolbar stays usable when the pane becomes narrow", async ({ p
   const setWidth = async (width: number) => {
     await page.evaluate(({ id, w }) => {
       const demo = window.__niriDemo;
-      demo.history.apply({ type: "set-node-size", nodeId: id, size: w });
+      demo.history.apply({ type: "setNodeSize", nodeId: id, size: w });
       demo.handle.layout.update(demo.history.doc);
     }, { id: shellId, w: width });
     await page.waitForTimeout(120);
@@ -682,9 +682,9 @@ test("CodeMirror default shortcuts: Shift+Backspace deletes line, Alt+Space comp
   await expect(settings).toBeVisible();
   await settings.locator('[data-settings-embed-tab="keys"]').click();
   for (const [id, combo] of [
-    ["cm-run", /Ctrl\+Enter|⌘\+Enter/],
-    ["cm-delete-line", /Shift\+Backspace/],
-    ["cm-complete", /Alt\+Space/],
+    ["cmRun", /Ctrl\+Enter|⌘\+Enter/],
+    ["cmDeleteLine", /Shift\+Backspace/],
+    ["cmComplete", /Alt\+Space/],
   ] as const) {
     const row = page.locator(`.shortcut-row[data-shortcut-id="${id}"]`);
     await expect(row.locator(".shortcut-category")).toHaveText("CodeMirror");
@@ -757,7 +757,7 @@ test("dragging a pane outside wraps it in a pipe when dragOutPopout is none; two
   await open(page);
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.history.apply({ type: "setDragOutPopout", popout: "none" });
     demo.handle.layout.update(demo.history.doc);
   });
   const docState = () =>
@@ -1598,7 +1598,7 @@ test("new empty-layout shell is a direct root pane with 100cqmin height and corn
   expect(before.paneWidth).toBeGreaterThan(before.rootInnerWidth * 0.45);
 
   // Drag the top-right corner downward: cross-axis height shrinks and commits
-  // one resize-nodes undo step without a nested pipe.
+  // one resizeNodes undo step without a nested pipe.
   const paneBox = (await shellPane.boundingBox())!;
   const cornerX = paneBox.x + paneBox.width - 4;
   const cornerY = paneBox.y + 4;
@@ -1678,14 +1678,14 @@ test("NO PANES hint reflects the live add-tab shortcut binding and clearing", as
   await expect(hint).toBeVisible();
   await expect(body).toContainText("Alt+T");
 
-  // Rebind "Pane +" (add-pane / new tab) through the Keys panel.
+  // Rebind "Pane +" (addPane / new tab) through the Keys panel.
   await page.keyboard.press("Alt+/");
   const sheet = page.locator('.nl-pipe-settings [data-settings-panel="keys"]');
   await expect(sheet).toBeVisible();
   await page.locator("#shortcuts-search").fill("Pane +");
-  await sheet.locator('[data-shortcut-record="add-pane"]').click();
+  await sheet.locator('[data-shortcut-record="addPane"]').click();
   await page.keyboard.press("Control+Alt+n");
-  await expect(sheet.locator('[data-shortcut-record="add-pane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
+  await expect(sheet.locator('[data-shortcut-record="addPane"]')).toHaveText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
   await page.keyboard.press("Escape");
   await expect(hint).toBeVisible();
   await expect(body).toContainText(/Ctrl\+Alt\+N|⌘\+⌥\+N/);
@@ -1694,7 +1694,7 @@ test("NO PANES hint reflects the live add-tab shortcut binding and clearing", as
   await page.keyboard.press("Alt+/");
   await expect(sheet).toBeVisible();
   await page.locator("#shortcuts-search").fill("Pane +");
-  await sheet.locator('.shortcut-row[data-shortcut-id="add-pane"] .shortcut-clear').click();
+  await sheet.locator('.shortcut-row[data-shortcut-id="addPane"] .shortcut-clear').click();
   await page.keyboard.press("Escape");
   await expect(hint).toBeVisible();
   await expect(body).toHaveText("Click anywhere to add a pane.");

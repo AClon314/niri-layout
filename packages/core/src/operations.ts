@@ -4,7 +4,7 @@
  * These are pure queries/plans above the document model: they never mutate
  * `LayoutDoc` and never depend on DOM, storage, i18n or host catalogs. Both the
  * Web demo/pop-outs and the terminal adapter use them so active-pipe, branch
- * insertion, singleton title and close-all semantics stay identical.
+ * insertion, singleton title and closeAll semantics stay identical.
  */
 import {
   activeLayer,
@@ -104,7 +104,7 @@ export function rootBranchInsertIndex(
 export interface PaneInsertionPlan {
   /** Pipe whose inherited `newPaneType` trait selects the default pane kind. */
   traitPipeId: NodeId;
-  /** Pipe receiving `insert-pane` (direct root insertion — no wrapper pipe). */
+  /** Pipe receiving `insertPane` (direct root insertion — no wrapper pipe). */
   parentId: NodeId;
   index: number;
 }
@@ -165,18 +165,18 @@ export function insertionCommands(
   if (wrapPipe) {
     return [
       {
-        type: "insert-pipe",
+        type: "insertPipe",
         pipe: wrapPipe,
         parentId: plan.parentId,
         index: plan.index,
         panes: [pane],
       },
-      { type: "focus-pane", paneId: pane.id },
+      { type: "focusPane", paneId: pane.id },
     ];
   }
   return [
-    { type: "insert-pane", pane, parentId: plan.parentId, index: plan.index },
-    { type: "focus-pane", paneId: pane.id },
+    { type: "insertPane", pane, parentId: plan.parentId, index: plan.index },
+    { type: "focusPane", paneId: pane.id },
   ];
 }
 
@@ -197,7 +197,7 @@ export function closePipeChildrenCommands(doc: LayoutDoc, pipeId?: NodeId): Layo
         return desc?.kind === "pane" && !resolvePaneCloseable(desc);
       });
       if (hasProtectedOverlayPane) continue;
-      commands.push({ type: "remove-pane", paneId: childId });
+      commands.push({ type: "removePane", paneId: childId });
     } else if (node.kind === "pipe") {
       if (!resolvePipeUngroupable(node)) continue;
       const hasProtectedPane = collectSubtreePaneIds(doc.nodes, childId).some((id) => {
@@ -205,9 +205,9 @@ export function closePipeChildrenCommands(doc: LayoutDoc, pipeId?: NodeId): Layo
         return desc?.kind === "pane" && !resolvePaneCloseable(desc);
       });
       if (hasProtectedPane) continue;
-      commands.push({ type: "remove-pipe", pipeId: childId });
+      commands.push({ type: "removePipe", pipeId: childId });
     } else if (node.kind === "stack") {
-      commands.push({ type: "remove-stack", stackId: childId });
+      commands.push({ type: "removeStack", stackId: childId });
     }
   }
   return commands;

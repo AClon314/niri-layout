@@ -105,7 +105,7 @@ test("Keys exposes the Mod+ modifier preference, persists it, applies it live, a
   // Filtering/rebuilding the shortcut list keeps the modifier row/value, and
   // the modifier row matches category/title/hint/option text on its own.
   await page.locator("#shortcuts-search").fill("Pane +");
-  await expect(keys.locator('.shortcut-row[data-shortcut-id="add-pane"]')).toHaveCount(1);
+  await expect(keys.locator('.shortcut-row[data-shortcut-id="addPane"]')).toHaveCount(1);
   await expect(keys.locator('.shortcut-row[data-shortcut-id="modifier"]')).toHaveCount(0);
   await page.locator("#shortcuts-search").fill("Meta / Cmd");
   await expect(keys.locator('.shortcut-row[data-shortcut-id="modifier"]')).toHaveCount(1);
@@ -130,7 +130,7 @@ test("Keys exposes the Mod+ modifier preference, persists it, applies it live, a
     shortcuts: Record<string, string[]>;
   };
   expect(exported.modifierKey).toBe("Control");
-  expect(exported.shortcuts["add-pane"]).toEqual(["Alt+T"]);
+  expect(exported.shortcuts["addPane"]).toEqual(["Alt+T"]);
   await expect(modifierRow.locator(".shortcut-hint")).toContainText(/default Alt/i);
 
   await page.keyboard.press("Escape");
@@ -349,7 +349,7 @@ test("Alt right drag relatively resizes size/crossSize, commits once, suppresses
   expect(after.node.size as number).toBeGreaterThan(start.height + 40);
   expect(after.node.crossSize as number).toBeLessThan(start.width - 20);
   expect(after.entries).toBe(start.entries + 1);
-  expect(after.command).toContain("resize-nodes");
+  expect(after.command).toContain("resizeNodes");
   expect(after.contextMenu.every(Boolean)).toBe(true);
 
   await page.locator('#actions button[data-action="undo"]').click();

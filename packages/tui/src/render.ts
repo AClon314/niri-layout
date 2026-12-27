@@ -983,7 +983,7 @@ function renderStrip(
           layerId: ctx.layer.id,
           nodeId: pipe.id,
           pipeId: pipe.id,
-          action: "drag-strip",
+          action: "dragStrip",
         },
         visible,
       );
@@ -1048,7 +1048,7 @@ function renderStrip(
         text: `⚙ ${label}`,
         pipeId: pipe.id,
         nodeId: pipe.id,
-        action: "open-settings",
+        action: "openSettings",
         active: settingsActive,
       });
     }
@@ -1072,7 +1072,7 @@ function renderStrip(
         closeable,
         ...(closeable ? { closeNodeId: childId } : {}),
         ...(tabId !== null
-          ? { action: "settings-tab", meta: { tab: tabId, overlay: "settings" } }
+          ? { action: "settingsTab", meta: { tab: tabId, overlay: "settings" } }
           : {}),
       });
     }
@@ -1082,7 +1082,7 @@ function renderStrip(
         text: "[+]",
         pipeId: pipe.id,
         nodeId: pipe.id,
-        action: "new-pane",
+        action: "newPane",
       });
     }
 
@@ -1214,7 +1214,7 @@ function renderStrip(
                 nodeId: item.closeNodeId ?? item.nodeId ?? item.pipeId,
                 ...(item.paneId ? { paneId: item.paneId } : {}),
                 pipeId: item.pipeId,
-                action: "close-pane",
+                action: "closePane",
               },
               visible,
             );
@@ -1393,7 +1393,7 @@ function renderStrip(
                 nodeId: item.closeNodeId ?? item.nodeId ?? item.pipeId,
                 ...(item.paneId ? { paneId: item.paneId } : {}),
                 pipeId: item.pipeId,
-                action: "close-pane",
+                action: "closePane",
               },
               visible,
             );
@@ -1861,7 +1861,7 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
   baseContext.hitMap.add({
     kind: "empty-canvas",
     rect: stageRect,
-    action: "new-pane",
+    action: "newPane",
   });
 
   const minimized: Layer[] = [];
@@ -1885,7 +1885,7 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
       kind: "dock-restore",
       rect,
       layerId: layer.id,
-      action: "restore-window",
+      action: "restoreWindow",
     });
   }
 

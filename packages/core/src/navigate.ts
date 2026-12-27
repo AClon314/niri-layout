@@ -69,7 +69,7 @@ export function neighborPane(
   return best;
 }
 
-/** `focus-pane` command for a direction, or `null` when the move is clipped. */
+/** `focusPane` command for a direction, or `null` when the move is clipped. */
 export function focusCommandFor(
   geometry: LayoutGeometry,
   paneId: PaneId,
@@ -77,11 +77,11 @@ export function focusCommandFor(
 ): LayoutCommand | null {
   const next = neighborPane(geometry, paneId, direction);
   if (!next || next === paneId) return null;
-  return { type: "focus-pane", paneId: next };
+  return { type: "focusPane", paneId: next };
 }
 
 /**
- * `move-pane` for a direction (the niri "move window" gesture).
+ * `movePane` for a direction (the niri "move window" gesture).
  *
  * - along the owning pipe's flow axis → swap with the neighbouring sibling
  * - perpendicular to it → join the neighbouring sibling pipe (the adjacent
@@ -102,7 +102,7 @@ export function moveCommandFor(
   if (pipe.flowAxis === axis) {
     const index = position.index + offset;
     if (index < 0 || index >= pipe.children.length) return null;
-    return { type: "move-pane", paneId, parentId: pipe.id, index };
+    return { type: "movePane", paneId, parentId: pipe.id, index };
   }
 
   // Perpendicular: hop into the neighbouring sibling pipe (adjacent group).
@@ -114,7 +114,7 @@ export function moveCommandFor(
   const target = getNode(doc, grandParent.children[siblingIndex]!);
   if (!target || target.kind !== "pipe") return null;
   return {
-    type: "move-pane",
+    type: "movePane",
     paneId,
     parentId: target.id,
     index: Math.min(position.index, target.children.length),
@@ -134,7 +134,7 @@ export function movePipeCommandFor(
   if (parent.flowAxis !== directionAxis(direction)) return null;
   const index = position.index + (direction === "left" || direction === "up" ? -1 : 1);
   if (index < 0 || index >= parent.children.length) return null;
-  return { type: "move-pipe", pipeId, parentId: parent.id, index };
+  return { type: "movePipe", pipeId, parentId: parent.id, index };
 }
 
 /**
@@ -165,7 +165,7 @@ export function resizeCommandFor(
   else if (node.kind === "pipe") base = currentPipeExtent(doc, target);
   else if (node.kind === "stack") base = 420;
   else return null; // a fit/fill pane without geometry: refuse instead of collapsing
-  return { type: "resize-node", nodeId: target, size: Math.round(base + delta) };
+  return { type: "resizeNode", nodeId: target, size: Math.round(base + delta) };
 }
 
 /** Extent a pipe currently renders at (falls back to the default width). */

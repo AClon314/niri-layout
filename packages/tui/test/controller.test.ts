@@ -134,7 +134,7 @@ describe("Tui interactive controller — keyboard and guards", () => {
     handle.dispatchEvent({ type: "key", key: "ArrowLeft", alt: true, shift: true });
     expect(handle.getDoc().nodes.a).toBeDefined();
     expect(handle.getDoc().nodes.b).toBeDefined();
-    // move-pane-left swaps active B before A
+    // movePaneLeft swaps active B before A
     const root = handle.getDoc().nodes.root;
     expect(root?.kind === "pipe" ? root.children : []).toEqual(["b", "a"]);
 
@@ -175,7 +175,7 @@ describe("Tui interactive controller — keyboard and guards", () => {
     handle.dispatchEvent({ type: "key", key: "q", alt: true });
     expect(handle.getDoc().nodes.p1).toBeDefined();
 
-    // active p3 is in protected pipe; dissolve and close-pipe are blocked
+    // active p3 is in protected pipe; dissolve and closePipe are blocked
     handle.dispatchEvent({ type: "key", key: "ArrowRight", alt: true });
     handle.dispatchEvent({ type: "key", key: "ArrowRight", alt: true });
     expect(handle.getDoc().layers[0]!.activePaneId).toBe("p3");
@@ -254,7 +254,7 @@ describe("Tui interactive controller — pointer full", () => {
     push.dispatchEvent(pointer("down", flowPt.col, flowPt.row));
     push.dispatchEvent(pointer("move", flowPt.col + 4, flowPt.row));
     push.dispatchEvent(pointer("up", flowPt.col + 4, flowPt.row));
-    expect(commands.some((command) => command.type === "resize-nodes" && command.sizes.some((entry) => entry.nodeId === "p1"))).toBe(true);
+    expect(commands.some((command) => command.type === "resizeNodes" && command.sizes.some((entry) => entry.nodeId === "p1"))).toBe(true);
     const pushedPane = push.getDoc().nodes.p1;
     expect(pushedPane?.kind === "pane" ? pushedPane.size : null).toBeNumber();
 
@@ -272,7 +272,7 @@ describe("Tui interactive controller — pointer full", () => {
     split.dispatchEvent(pointer("down", splitPt.col, splitPt.row));
     split.dispatchEvent(pointer("move", splitPt.col + 3, splitPt.row));
     split.dispatchEvent(pointer("up", splitPt.col + 3, splitPt.row));
-    expect(splitCmds.some((command) => command.type === "resize-pair")).toBe(true);
+    expect(splitCmds.some((command) => command.type === "resizePair")).toBe(true);
 
     // cross-axis splitter on root direct child resizes crossSize
     const crossHit = findHit(split.getLastRender()!, (hit) => hit.kind === "splitter-cross" && hit.nodeId === "p1");
@@ -405,7 +405,7 @@ describe("Tui interactive controller — pointer full", () => {
     const afterB = resolveLayerWorld(linked.getDoc().layers.find((layer) => layer.id === "b")!);
     expect(afterA).not.toEqual(beforeA);
     expect(afterB).not.toEqual(beforeB);
-    expect(commands.filter((command) => command.type === "set-layer-world")).toHaveLength(2);
+    expect(commands.filter((command) => command.type === "setLayerWorld")).toHaveLength(2);
     expect(linked.controls.getCamera()).toEqual({ x: 0, y: 0 });
   });
 
@@ -600,7 +600,7 @@ describe("Tui Phase 2 — crosshair, pane scroll, clamping and Mod+ gestures", (
     expect(draggingText).toContain("┄");
     expect(draggingText).toContain("┆");
     expect(draggingText).toMatch(/\d+ × \d+/);
-    // Resize crosshair replaces the floating drag-preview badge.
+    // Resize crosshair replaces the floating dragPreview badge.
     expect(draggingText).not.toMatch(/\bsize \d+|\bcross \d+|\bpair \d+/);
     handle.dispatchEvent(pointer("up", pt.col + 4, pt.row));
     handle.render();
@@ -686,7 +686,7 @@ describe("Tui Phase 2 — crosshair, pane scroll, clamping and Mod+ gestures", (
     expect(frameText(pipeHandle.render())).toBe(first);
   });
 
-  test("Mod+ right-drag relative-resizes size + crossSize with single resize-nodes commit and live crosshair", () => {
+  test("Mod+ right-drag relative-resizes size + crossSize with single resizeNodes commit and live crosshair", () => {
     const doc = createLayout({
       activeLayerId: "main",
       layers: [
@@ -729,9 +729,9 @@ describe("Tui Phase 2 — crosshair, pane scroll, clamping and Mod+ gestures", (
     const after = handle.getDoc().nodes.p1;
     expect(after?.kind === "pane" ? after.size : null).toBeGreaterThan(400);
     expect(after?.kind === "pane" && typeof after.crossSize === "number" ? after.crossSize : 0).toBeGreaterThan(300);
-    const resizeCommands = commands.filter((command) => command.type === "resize-nodes");
+    const resizeCommands = commands.filter((command) => command.type === "resizeNodes");
     expect(resizeCommands).toHaveLength(1);
-    if (resizeCommands[0]?.type === "resize-nodes") {
+    if (resizeCommands[0]?.type === "resizeNodes") {
       expect(resizeCommands[0].sizes[0]).toMatchObject({
         nodeId: "p1",
         size: expect.any(Number),

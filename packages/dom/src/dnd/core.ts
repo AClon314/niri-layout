@@ -885,7 +885,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
           ? paneBox.width
           : paneBox.height;
     host.emit({
-      type: "wrap-pane",
+      type: "wrapPane",
       paneId,
       pipe,
       parentId,
@@ -944,7 +944,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
         const parentPos = findNodePosition(docNow, state.sourcePipeId);
         const index =
           parentPos && parentPos.parentId === rootId ? parentPos.index + 1 : root.children.length;
-        host.emit({ type: "move-pipe", pipeId: state.nodeId, parentId: rootId, index });
+        host.emit({ type: "movePipe", pipeId: state.nodeId, parentId: rootId, index });
         return;
       }
       if (detachPaneIntoNewPipe(state.nodeId)) activateAfterDrag(state.nodeId);
@@ -973,7 +973,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
         if (Number.isFinite(extent) && extent >= 0) paneSizes[paneId] = extent;
       }
       host.emit({
-        type: "group-panes",
+        type: "groupPanes",
         paneIds,
         pipe: makeFreshPipe(docNow, flowAxis, target.parentId),
         parentId: target.parentId,
@@ -989,7 +989,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
         return;
       }
       host.emit({
-        type: "move-pipe",
+        type: "movePipe",
         pipeId: state.nodeId,
         parentId: target.parentId,
         index: target.index,
@@ -1002,7 +1002,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
       return;
     }
     host.emit({
-      type: "move-pane",
+      type: "movePane",
       paneId: state.nodeId,
       parentId: target.parentId,
       index: target.index,

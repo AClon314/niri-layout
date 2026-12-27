@@ -200,25 +200,25 @@ export function planBranchDetach(
     fallbackAnchors: fallbackAnchorsFor(doc, layerOfSource.rootId, parent.id),
   };
   const commands: LayoutCommand[] = [
-    { type: "insert-layer", layer, nodes: { [rootPipe.id]: rootPipe } },
+    { type: "insertLayer", layer, nodes: { [rootPipe.id]: rootPipe } },
     node.kind === "pipe"
       ? {
-          type: "move-pipe",
+          type: "movePipe",
           pipeId: nodeId,
           parentId: carrier.rootId,
           index: 0,
           keepSourcePipe: true,
         }
       : {
-          type: "move-pane",
+          type: "movePane",
           paneId: nodeId,
           parentId: carrier.rootId,
           index: 0,
           keepSourcePipe: true,
         },
-    { type: "set-node-size", nodeId, size: "fill" },
+    { type: "setNodeSize", nodeId, size: "fill" },
     ...(activePaneId && doc.nodes[activePaneId]?.kind === "pane"
-      ? [{ type: "focus-pane", paneId: activePaneId } as LayoutCommand]
+      ? [{ type: "focusPane", paneId: activePaneId } as LayoutCommand]
       : []),
   ];
   return { origin, layer, rootPipe, commands };
@@ -267,9 +267,9 @@ function crossSizeRestoreCommand(
   nodeId: NodeId,
   crossSize: CrossSize | undefined,
 ): LayoutCommand | null {
-  // core 只有数值 resize-nodes 可写 crossSize；token 保持现状（同轴时未被清除）。
+  // core 只有数值 resizeNodes 可写 crossSize；token 保持现状（同轴时未被清除）。
   if (typeof crossSize !== "number" || !Number.isFinite(crossSize)) return null;
-  return { type: "resize-nodes", sizes: [{ nodeId, crossSize }] };
+  return { type: "resizeNodes", sizes: [{ nodeId, crossSize }] };
 }
 
 /**
@@ -358,14 +358,14 @@ export function planBranchRestore(
         commands.push(
           child.kind === "pipe"
             ? {
-                type: "move-pipe",
+                type: "movePipe",
                 pipeId: childId,
                 parentId: destParentId,
                 index: targetIndex,
                 keepSourcePipe: true,
               }
             : {
-                type: "move-pane",
+                type: "movePane",
                 paneId: childId,
                 parentId: destParentId,
                 index: targetIndex,
@@ -377,7 +377,7 @@ export function planBranchRestore(
         const sameAxis = destFlowAxis === origin.sourceParentFlowAxis;
         if (childId === origin.branchId) {
           commands.push({
-            type: "set-node-size",
+            type: "setNodeSize",
             nodeId: childId,
             size: sameAxis ? (origin.branchSize ?? null) : null,
           });
@@ -387,7 +387,7 @@ export function planBranchRestore(
           }
         } else if (!branchStillExists && sameAxis) {
           if (origin.branchSize !== undefined) {
-            commands.push({ type: "set-node-size", nodeId: childId, size: origin.branchSize });
+            commands.push({ type: "setNodeSize", nodeId: childId, size: origin.branchSize });
           }
           const cross = crossSizeRestoreCommand(childId, origin.branchCrossSize);
           if (cross) commands.push(cross);
@@ -396,7 +396,7 @@ export function planBranchRestore(
     }
   }
 
-  if (layerStill) commands.push({ type: "remove-layer", layerId: carrierLayerId });
+  if (layerStill) commands.push({ type: "removeLayer", layerId: carrierLayerId });
 
   if (destLayer) {
     let focusPane: PaneId | null = null;
@@ -416,9 +416,9 @@ export function planBranchRestore(
         }
       }
     }
-    if (focusPane) commands.push({ type: "focus-pane", paneId: focusPane });
+    if (focusPane) commands.push({ type: "focusPane", paneId: focusPane });
     if (isLayerLive(destLayer)) {
-      commands.push({ type: "focus-layer", layerId: destLayer.id });
+      commands.push({ type: "focusLayer", layerId: destLayer.id });
     }
   }
   return commands;

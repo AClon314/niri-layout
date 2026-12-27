@@ -230,10 +230,10 @@ function isNodeRemovable(doc: LayoutDoc, nodeId: NodeId): boolean {
   if (node.kind === "pane" && !resolvePaneCloseable(node)) return false;
   const cmd: LayoutCommand =
     node.kind === "pane"
-      ? { type: "remove-pane", paneId: nodeId }
+      ? { type: "removePane", paneId: nodeId }
       : node.kind === "stack"
-        ? { type: "remove-stack", stackId: nodeId }
-        : { type: "remove-pipe", pipeId: nodeId };
+        ? { type: "removeStack", stackId: nodeId }
+        : { type: "removePipe", pipeId: nodeId };
   return validateCommand(doc, cmd) === null;
 }
 
@@ -1240,14 +1240,14 @@ export function renderSettingsTabsSection(
   const headActions = el("div", { className: "nl-pipe-settings-head-actions" });
   headActions.append(
     settingsButton("rename", t("dom.settings.actions.rename")),
-    settingsButton("add-pane", t("dom.settings.actions.addPane")),
+    settingsButton("addPane", t("dom.settings.actions.addPane")),
   );
   head.append(titleWrap, headActions);
   slot.appendChild(head);
 
   const actions = el("div", { className: "nl-pipe-settings-actions" });
   const fullNiri = settingsButton(
-    "fill-niri",
+    "fillNiri",
     t(
       fillState === "niri"
         ? "dom.settings.actions.fullNiri.exitLabel"
@@ -1257,7 +1257,7 @@ export function renderSettingsTabsSection(
   );
   fullNiri.disabled = rootPipe;
   const webFill = settingsButton(
-    "fill-web",
+    "fillWeb",
     t(
       fillState === "web"
         ? "dom.settings.actions.webFill.exitLabel"
@@ -1289,7 +1289,7 @@ export function renderSettingsTabsSection(
   });
   center.disabled = children.length === 0;
   const centerFollow = settingsButton(
-    "center-follow",
+    "centerFollow",
     t(
       cameraCenterMode === "continuous"
         ? "dom.settings.actions.centerFollow.exitLabel"
@@ -1546,11 +1546,11 @@ export function renderSettingsTabsSection(
   foot.appendChild(showHiddenWrap);
 
   const others = activeChild ? children.filter((id) => id !== activeChild) : [];
-  const closeSelected = settingsButton("close-selected", t("dom.settings.footer.closeSelected"));
+  const closeSelected = settingsButton("closeSelected", t("dom.settings.footer.closeSelected"));
   closeSelected.disabled = selectedVisible === 0;
-  const closeOthers = settingsButton("close-others", t("dom.settings.footer.closeOthers"));
+  const closeOthers = settingsButton("closeOthers", t("dom.settings.footer.closeOthers"));
   closeOthers.disabled = others.length === 0;
-  const closeAll = settingsButton("close-all", t("dom.settings.footer.closeAll"));
+  const closeAll = settingsButton("closeAll", t("dom.settings.footer.closeAll"));
   closeAll.disabled = children.length === 0;
   foot.append(closeSelected, closeOthers, closeAll);
   slot.appendChild(foot);

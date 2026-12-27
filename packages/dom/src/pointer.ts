@@ -755,7 +755,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       if (state.mainChanged) entry.size = Math.round(state.main);
       if (state.crossChanged) entry.crossSize = Math.round(state.cross);
       if (entry.size !== undefined || entry.crossSize !== undefined) {
-        host.emit({ type: "resize-nodes", sizes: [entry] });
+        host.emit({ type: "resizeNodes", sizes: [entry] });
       }
     }
     armModContextMenuSuppression();
@@ -1103,7 +1103,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return;
     }
     host.emit({
-      type: "set-layer-window",
+      type: "setLayerWindow",
       layerId: state.layerId,
       window: { width, height },
     });
@@ -1219,7 +1219,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const y = Math.round(state.y);
     if (x === Math.round(state.startWorldX) && y === Math.round(state.startWorldY)) return;
     host.emit({
-      type: "set-layer-world",
+      type: "setLayerWorld",
       layerId: state.layerId,
       world: { x, y },
     });
@@ -1280,7 +1280,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     capturePointer(layerEl, event.pointerId);
     const active = activeLayer(docNow);
     if (active?.id !== layer.id) {
-      host.emit({ type: "focus-layer", layerId: layer.id });
+      host.emit({ type: "focusLayer", layerId: layer.id });
     }
     return true;
   }
@@ -1551,10 +1551,10 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (!node) return;
     const command: LayoutCommand =
       node.kind === "pane"
-        ? { type: "remove-pane", paneId: childId }
+        ? { type: "removePane", paneId: childId }
         : node.kind === "stack"
-          ? { type: "remove-stack", stackId: childId }
-          : { type: "remove-pipe", pipeId: childId };
+          ? { type: "removeStack", stackId: childId }
+          : { type: "removePipe", pipeId: childId };
     if (validateCommand(docNow, command) !== null) return;
     host.emit(command);
   }
@@ -1755,7 +1755,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       merged.set(target.nodeId, entry);
     }
     const sizes = [...merged.values()];
-    if (sizes.length > 0) host.emit({ type: "resize-nodes", sizes });
+    if (sizes.length > 0) host.emit({ type: "resizeNodes", sizes });
   }
 
   // --- input routing priority / runtime exclusive mode --------------------
@@ -2562,19 +2562,19 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     if (state.moved) {
       if (state.field === "crossSize") {
         host.emit({
-          type: "resize-nodes",
+          type: "resizeNodes",
           sizes: [{ nodeId: state.nodeId, crossSize: Math.round(state.size) }],
         });
       } else if (state.mode === "split" && state.nextNodeId) {
         host.emit({
-          type: "resize-pair",
+          type: "resizePair",
           firstId: state.nodeId,
           firstSize: state.size,
           secondId: state.nextNodeId,
           secondSize: state.nextSize,
         });
       } else {
-        host.emit({ type: "resize-node", nodeId: state.nodeId, size: state.size });
+        host.emit({ type: "resizeNode", nodeId: state.nodeId, size: state.size });
       }
       finishHighlight();
       return;
@@ -2588,7 +2588,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     ) {
       const current = host.getDoc();
       host.emit({
-        type: "set-resize-mode",
+        type: "setResizeMode",
         mode: resolveResizeMode(current, state.parentPipeId) === "split" ? "push" : "split",
         pipeId: state.parentPipeId,
       });
@@ -2968,7 +2968,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       desired = Math.round(Math.max(limits.min, Math.min(max, desired)));
       event.preventDefault();
       host.emit({
-        type: "resize-nodes",
+        type: "resizeNodes",
         sizes: [{ nodeId, crossSize: desired }],
       });
       return true;
@@ -3000,7 +3000,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
         Math.max(limitsB.min, Math.min(limitsB.max, total - desired)),
       );
       host.emit({
-        type: "resize-pair",
+        type: "resizePair",
         firstId: nodeId,
         firstSize: desired,
         secondId: nextNode.id,
@@ -3009,7 +3009,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       return true;
     }
     desired = Math.round(Math.max(limitsA.min, Math.min(limitsA.max, desired)));
-    host.emit({ type: "resize-node", nodeId, size: desired });
+    host.emit({ type: "resizeNode", nodeId, size: desired });
     return true;
   }
 
@@ -3120,9 +3120,9 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     const action: LayoutAction =
       resolved.kind === "focus"
         ? { type: "focus", direction: resolved.direction }
-        : resolved.kind === "move-pane"
-          ? { type: "move-pane", direction: resolved.direction }
-          : { type: "move-pipe", direction: resolved.direction };
+        : resolved.kind === "movePane"
+          ? { type: "movePane", direction: resolved.direction }
+          : { type: "movePipe", direction: resolved.direction };
     const plan = planLayoutAction(docNow, geometry, action);
     if (resolved.kind === "focus") {
       if (plan.focusPaneId) {
@@ -3236,7 +3236,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
       // first materialize the cap (default/implicit fit included).
       const atCap =
         typeof node.size === "number" && Math.abs(node.size - targetSize) <= 1;
-      host.emit({ type: "set-node-size", nodeId, size: atCap ? "fit" : targetSize });
+      host.emit({ type: "setNodeSize", nodeId, size: atCap ? "fit" : targetSize });
       return;
     }
     const label = target.closest<HTMLElement>(".nl-pipe-strip-label");

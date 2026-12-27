@@ -129,19 +129,19 @@ describe("demo drag backend pure helpers", () => {
     expect(isDocDragBackend("native")).toBe(true);
     expect(isDocDragBackend("bogus")).toBe(false);
 
-    expect(validateCommand(base, { type: "set-drag-backend", mode: "bogus" as never })).toContain(
-      "set-drag-backend",
+    expect(validateCommand(base, { type: "setDragBackend", mode: "bogus" as never })).toContain(
+      "setDragBackend",
     );
-    const pointer = applyCommand(base, { type: "set-drag-backend", mode: "pointer" });
+    const pointer = applyCommand(base, { type: "setDragBackend", mode: "pointer" });
     expect(rootPipeOf(pointer).dragBackend).toBe("pointer");
     expect(resolveDragBackend(pointer)).toBe("pointer");
-    const native = applyCommand(pointer, { type: "set-drag-backend", mode: "native" });
+    const native = applyCommand(pointer, { type: "setDragBackend", mode: "native" });
     expect(rootPipeOf(native).dragBackend).toBe("native");
-    const auto = applyCommand(native, { type: "set-drag-backend", mode: "auto" });
+    const auto = applyCommand(native, { type: "setDragBackend", mode: "auto" });
     expect(rootPipeOf(auto).dragBackend).toBeUndefined();
     expect(resolveDragBackend(auto)).toBe("auto");
     // Same preference is a no-op (same document reference).
-    expect(applyCommand(pointer, { type: "set-drag-backend", mode: "pointer" })).toBe(pointer);
+    expect(applyCommand(pointer, { type: "setDragBackend", mode: "pointer" })).toBe(pointer);
   });
 
   test("effective backend resolves doc override, host fallback and environment", () => {
@@ -163,13 +163,13 @@ describe("demo drag backend pure helpers", () => {
     expect(resolveEffectiveDragBackend(base, "pointer", DESKTOP_CHROME)).toBe("pointer");
     expect(resolveEffectiveDragBackend(base, "native", ANDROID_CHROME)).toBe("native");
 
-    const pointer = applyCommand(base, { type: "set-drag-backend", mode: "pointer" });
+    const pointer = applyCommand(base, { type: "setDragBackend", mode: "pointer" });
     expect(resolveEffectiveDragBackend(pointer, "native", DESKTOP_CHROME)).toBe("pointer");
-    const native = applyCommand(base, { type: "set-drag-backend", mode: "native" });
+    const native = applyCommand(base, { type: "setDragBackend", mode: "native" });
     expect(resolveEffectiveDragBackend(native, "pointer", ANDROID_CHROME)).toBe("native");
   });
 
-  test("set-drag-backend is a normal undoable document command", () => {
+  test("setDragBackend is a normal undoable document command", () => {
     const base = createLayout({
       layers: [
         {
@@ -184,15 +184,15 @@ describe("demo drag backend pure helpers", () => {
       ],
     });
     const history = createDemoHistory(base);
-    const command: LayoutCommand = { type: "set-drag-backend", mode: "pointer" };
-    expect(history.apply(command, "drag-backend · pointer")).toBe(true);
+    const command: LayoutCommand = { type: "setDragBackend", mode: "pointer" };
+    expect(history.apply(command, "dragBackend · pointer")).toBe(true);
     expect(history.entries).toHaveLength(1);
     expect(rootPipeOf(history.doc).dragBackend).toBe("pointer");
     expect(history.undo()).toBe(true);
     expect(rootPipeOf(history.doc).dragBackend).toBeUndefined();
     expect(history.redo()).toBe(true);
     expect(rootPipeOf(history.doc).dragBackend).toBe("pointer");
-    expect(history.apply({ type: "set-drag-backend", mode: "auto" })).toBe(true);
+    expect(history.apply({ type: "setDragBackend", mode: "auto" })).toBe(true);
     expect(rootPipeOf(history.doc).dragBackend).toBeUndefined();
   });
 });

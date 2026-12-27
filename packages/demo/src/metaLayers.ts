@@ -74,7 +74,7 @@ function insertIfMissing(
   if (doc.layers.some((item) => item.id === layer.id)) return doc;
   if (Object.keys(nodes).some((id) => doc.nodes[id] !== undefined)) return doc;
   const cmd: LayoutCommand = {
-    type: "insert-layer",
+    type: "insertLayer",
     layer,
     nodes,
     ...(index !== undefined ? { index } : {}),

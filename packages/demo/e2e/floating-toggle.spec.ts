@@ -40,7 +40,7 @@ test("Alt+V floats the active pane into a window layer and docks it back with un
   // Alt+V is documented in Keys with its default binding.
   await page.keyboard.press("Alt+/");
   await expect(
-    page.locator('.shortcut-row[data-shortcut-id="toggle-floating"] .shortcut-key-btn'),
+    page.locator('.shortcut-row[data-shortcut-id="toggleFloating"] .shortcut-key-btn'),
   ).toContainText("Alt+V");
   await page.keyboard.press("Escape");
 
@@ -306,7 +306,7 @@ test("floating the only pane or pipe mounts #empty-hint inside the empty workben
   await page.evaluate((paneId) => {
     const demo = window.__niriDemo;
     demo.history.apply({
-      type: "wrap-pane",
+      type: "wrapPane",
       paneId,
       parentId: "root",
       index: 0,
@@ -362,13 +362,13 @@ test("core rejects minimizing the last interactive live window layer", async ({ 
     const demo = window.__niriDemo;
     // Hide workbench while the interactive window keeps the doc valid.
     const hidWorkbench = demo.history.apply({
-      type: "set-layer-visible",
+      type: "setLayerVisible",
       layerId: "workbench",
       visible: false,
     });
     const beforeMinimize = demo.history.doc;
     const minimized = demo.history.apply({
-      type: "set-layer-window-state",
+      type: "setLayerWindowState",
       layerId,
       state: "minimized",
     });
@@ -566,7 +566,7 @@ test("topbar GitHub icon and F1 help button live in the scrollable state group b
   expect(order.overflowX).toBe("auto");
   expect(order.fixedToolbarButtons).toBe(0);
   expect(order.children.indexOf("github")).toBeLessThan(order.children.indexOf("help"));
-  expect(order.children.indexOf("help")).toBeLessThan(order.children.indexOf("action:pipe-flow"));
+  expect(order.children.indexOf("help")).toBeLessThan(order.children.indexOf("action:pipeFlow"));
   expect(order.children.indexOf("github")).toBe(0);
   expect(order.githubHref).toBe("https://github.com/AClon314/niri-layout");
   expect(order.githubTarget).toBe("_blank");

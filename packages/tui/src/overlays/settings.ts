@@ -425,23 +425,23 @@ function treeRowButtons(
       if (!isRootPipe(doc, row.id)) {
         buttons.push({
           label: "⚙",
-          action: "settings-node-open-pipe",
+          action: "settingsNodeOpenPipe",
           meta: { pipeId: row.id },
         });
         buttons.push({
           label: "Open",
-          action: "settings-node-focus",
+          action: "settingsNodeFocus",
           meta: { nodeId: row.id, pipeId: row.id },
         });
         buttons.push({
           label: "Ungroup",
-          action: "settings-node-dissolve",
+          action: "settingsNodeDissolve",
           meta: { pipeId: row.id },
           disabled: !row.ungroupable,
         });
         buttons.push({
           label: "×",
-          action: "settings-node-close",
+          action: "settingsNodeClose",
           meta: { nodeId: row.id, kind: "pipe", pipeId: row.id },
           disabled: !row.closeable,
         });
@@ -449,12 +449,12 @@ function treeRowButtons(
     } else if (row.kind === "pane") {
       buttons.push({
         label: "Open",
-        action: "settings-node-focus",
+        action: "settingsNodeFocus",
         meta: { nodeId: row.id, paneId: row.id },
       });
       buttons.push({
         label: "×",
-        action: "settings-node-close",
+        action: "settingsNodeClose",
         meta: { nodeId: row.id, kind: "pane", paneId: row.id },
         disabled: !row.closeable,
       });
@@ -462,7 +462,7 @@ function treeRowButtons(
       const nodeId = treeRowNodeId(doc, row);
       buttons.push({
         label: "Open",
-        action: "settings-node-focus",
+        action: "settingsNodeFocus",
         meta: {
           nodeId,
           ...(row.paneId ? { paneId: row.paneId } : {}),
@@ -470,14 +470,14 @@ function treeRowButtons(
       });
       buttons.push({
         label: "×",
-        action: "settings-node-close",
+        action: "settingsNodeClose",
         meta: { nodeId, kind: doc.nodes[nodeId]?.kind === "pipe" ? "pipe" : "pane" },
         disabled: !row.closeable,
       });
     } else if (row.kind === "stack") {
       buttons.push({
         label: "Open",
-        action: "settings-node-focus",
+        action: "settingsNodeFocus",
         meta: { nodeId: row.id },
       });
     }
@@ -539,11 +539,11 @@ function buildTreeRows(
     const nodeId = treeRowNodeId(doc, row);
     const action =
       row.kind === "stack" || row.kind === "stack-item"
-        ? "settings-node-focus"
+        ? "settingsNodeFocus"
         : row.kind === "pane"
-          ? "settings-node-focus"
+          ? "settingsNodeFocus"
           : row.kind === "pipe" && !isRootPipe(doc, row.id)
-            ? "settings-node-focus"
+            ? "settingsNodeFocus"
             : undefined;
     rows.push({
       id: `${scopeKind}:${row.key}`,
@@ -555,7 +555,7 @@ function buildTreeRows(
       ...(row.hasChildren
         ? {
             prefix: {
-              action: "settings-tree-toggle",
+              action: "settingsTreeToggle",
               meta: { scope: scopeKind, id: row.id, rowKey: row.key },
               width: Math.max(0, row.depth) * (isTabs ? 1 : 1) + 2,
             },
@@ -578,7 +578,7 @@ function buildTreeRows(
       id: `${scopeKind}:load-more`,
       kind: "button",
       label: tr(i18n, "dom.settings.tree.loadMore", "Load more"),
-      action: "settings-tree-load-more",
+      action: "settingsTreeLoadMore",
       meta: { scope: scopeKind },
     });
   }
@@ -592,21 +592,21 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
     kind: "checkbox",
     label: tr(i18n, "dom.settings.footer.showHidden", "Show hidden (_)"),
     value: state.showHidden ? "[x]" : "[ ]",
-    action: "settings-toggle-hidden",
+    action: "settingsToggleHidden",
   });
   const root = isRootPipe(doc, pipe.id);
   rows.push({
-    id: "add-pane",
+    id: "addPane",
     kind: "button",
     label: `+ ${tr(i18n, "dom.settings.actions.addPane", "+ Pane").replace(/^\+?\s*/, "")}`,
-    action: "settings-add-pane",
+    action: "settingsAddPane",
     meta: { pipeId: pipe.id },
   });
   rows.push({
     id: "add-group",
     kind: "button",
     label: `+ ${tr(i18n, "dom.settings.actions.addGroup", "Group")}`,
-    action: "settings-add-group",
+    action: "settingsAddGroup",
     meta: { pipeId: pipe.id },
   });
   if (!root) {
@@ -615,7 +615,7 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
       id: "dissolve-target",
       kind: "button",
       label: tr(i18n, "dom.settings.actions.dissolve.label", "Ungroup"),
-      action: "settings-node-dissolve",
+      action: "settingsNodeDissolve",
       meta: { pipeId: pipe.id },
       disabled: !ungroupable,
     });
@@ -625,7 +625,7 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
     kind: "field",
     label: "/",
     value: state.tabsSearch || tr(i18n, "dom.settings.search.placeholder", "(filter)"),
-    action: "settings-search-edit",
+    action: "settingsSearchEdit",
     editable: true,
   });
   const treeRows = buildTreeRows(doc, pipe, state, "tabs", i18n);
@@ -647,13 +647,13 @@ function buildLayersRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState
     kind: "checkbox",
     label: tr(i18n, "dom.settings.footer.showHidden", "Show hidden (_)"),
     value: state.showHidden ? "[x]" : "[ ]",
-    action: "settings-toggle-hidden",
+    action: "settingsToggleHidden",
   });
   rows.push({
     id: "layers-add-stack",
     kind: "button",
     label: tr(i18n, "dom.settings.layers.addStack", "+ Stack"),
-    action: "settings-layers-add-stack",
+    action: "settingsLayersAddStack",
     meta: { pipeId: pipe.id },
   });
   rows.push({
@@ -661,7 +661,7 @@ function buildLayersRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState
     kind: "field",
     label: "/",
     value: state.layersSearch || tr(i18n, "dom.settings.search.placeholder", "(filter)"),
-    action: "settings-search-edit",
+    action: "settingsSearchEdit",
     editable: true,
   });
   rows.push(...buildTreeRows(doc, pipe, state, "layers", i18n));
@@ -708,7 +708,7 @@ function buildPreferencesRows(
     kind: "field",
     label: tr(i18n, "dom.settings.fields.label", "Label"),
     value: pipe.label ?? "",
-    action: "settings-pipe-meta",
+    action: "settingsPipeMeta",
     meta: { pipeId: pipe.id, field: "label", explicit: pipe.label !== undefined },
     editable: true,
   });
@@ -721,7 +721,7 @@ function buildPreferencesRows(
     kind: "field",
     label: tr(i18n, "dom.settings.fields.color", "Group color"),
     value: `■ ${colorLabel}`,
-    action: "settings-pipe-meta",
+    action: "settingsPipeMeta",
     meta: { pipeId: pipe.id, field: "color", explicit: pipe.color !== undefined },
     editable: true,
     swatch: true,
@@ -731,7 +731,7 @@ function buildPreferencesRows(
           buttons: [
             {
               label: "↺",
-              action: "settings-pipe-meta-reset",
+              action: "settingsPipeMetaReset",
               meta: { pipeId: pipe.id, field: "color" },
             },
           ],
@@ -748,7 +748,7 @@ function buildPreferencesRows(
       pipe.flowAxis === "y"
         ? tr(i18n, "dom.settings.fields.flowAxisY", "Vertical")
         : tr(i18n, "dom.settings.fields.flowAxisX", "Horizontal"),
-    action: "settings-flow-axis",
+    action: "settingsFlowAxis",
     meta: { pipeId: pipe.id, flowAxis: pipe.flowAxis },
     cycle: true,
   });
@@ -779,7 +779,7 @@ function buildPreferencesRows(
       kind: "field",
       label: traitLabel(i18n, trait),
       value: display,
-      action: "settings-trait",
+      action: "settingsTrait",
       meta: { pipeId: pipe.id, trait, explicit },
       ...(editable ? { editable: true } : { cycle: true }),
       ...(explicit
@@ -787,7 +787,7 @@ function buildPreferencesRows(
             buttons: [
               {
                 label: "↺",
-                action: "settings-trait-reset",
+                action: "settingsTraitReset",
                 meta: { pipeId: pipe.id, trait },
               },
             ],
@@ -806,7 +806,7 @@ function buildPreferencesRows(
       kind: "field",
       label: tr(i18n, "demo.preferences.theme", "Theme"),
       value: fmtAuto(i18n, themeValue, resolvedTheme),
-      action: "settings-cycle-pref",
+      action: "settingsCyclePref",
       meta: { field: "theme" },
       cycle: true,
     });
@@ -817,7 +817,7 @@ function buildPreferencesRows(
       kind: "field",
       label: tr(i18n, "demo.preferences.density", "Density"),
       value: fmtAuto(i18n, densityValue, resolvedDensity),
-      action: "settings-cycle-pref",
+      action: "settingsCyclePref",
       meta: { field: "density" },
       cycle: true,
     });
@@ -828,7 +828,7 @@ function buildPreferencesRows(
       kind: "field",
       label: tr(i18n, "demo.preferences.language", "Language"),
       value: fmtAuto(i18n, localeValue, resolvedLocale),
-      action: "settings-cycle-pref",
+      action: "settingsCyclePref",
       meta: { field: "locale" },
       cycle: true,
     });
@@ -837,7 +837,7 @@ function buildPreferencesRows(
       kind: "field",
       label: tr(i18n, "demo.preferences.dragPreview", "Drag preview"),
       value: ui.dragPreview,
-      action: "settings-cycle-pref",
+      action: "settingsCyclePref",
       meta: { field: "dragPreview" },
       cycle: true,
     });
@@ -846,7 +846,7 @@ function buildPreferencesRows(
       kind: "field",
       label: "Flush",
       value: ui.flush ? "on" : "off",
-      action: "settings-cycle-pref",
+      action: "settingsCyclePref",
       meta: { field: "flush" },
       cycle: true,
     });
@@ -854,7 +854,7 @@ function buildPreferencesRows(
       id: "reset-defaults",
       kind: "button",
       label: tr(i18n, "dom.settings.resetAll", "Reset all"),
-      action: "settings-reset-defaults",
+      action: "settingsResetDefaults",
     });
   }
   return rows;
@@ -872,14 +872,14 @@ function buildHistoryRows(providers: SettingsOverlayProviders, i18n: I18n): Sett
     id: "history-undo",
     kind: "button",
     label: tr(i18n, "demo.historyPane.undo", "↶ Undo"),
-    action: "settings-history-undo",
+    action: "settingsHistoryUndo",
     disabled: !history.canUndo(),
   });
   rows.push({
     id: "history-redo",
     kind: "button",
     label: tr(i18n, "demo.historyPane.redo", "↷ Redo"),
-    action: "settings-history-redo",
+    action: "settingsHistoryRedo",
     disabled: !history.canRedo(),
   });
   if (history.setSyncHidden) {
@@ -888,7 +888,7 @@ function buildHistoryRows(providers: SettingsOverlayProviders, i18n: I18n): Sett
       kind: "checkbox",
       label: tr(i18n, "demo.layers.meta.syncHidden", "Sync _ state"),
       value: history.syncHidden ? "[x]" : "[ ]",
-      action: "settings-history-sync",
+      action: "settingsHistorySync",
     });
   }
   const entries = history.entries();
@@ -905,7 +905,7 @@ function buildHistoryRows(providers: SettingsOverlayProviders, i18n: I18n): Sett
       kind: "history",
       label: `${entry.current ? "●" : "○"} ${entry.label || `#${entry.index}`}`,
       ...(entry.current ? { value: "current" } : {}),
-      action: "settings-history-jump",
+      action: "settingsHistoryJump",
       meta: { index: entry.index },
     });
   }
@@ -927,7 +927,7 @@ function buildKeysRows(
     kind: "field",
     label: tr(i18n, "demo.shortcuts.modifier.label", "Mod+ key"),
     value: modifier,
-    action: "settings-modifier",
+    action: "settingsModifier",
     meta: {},
     cycle: true,
   });
@@ -936,7 +936,7 @@ function buildKeysRows(
     kind: "field",
     label: tr(i18n, "demo.shortcuts.search.placeholder", "Search actions or keys…"),
     value: state.keyFilter || "(all)",
-    action: "settings-key-filter",
+    action: "settingsKeyFilter",
     editable: true,
   });
   const filter = state.keyFilter.trim().toLowerCase();
@@ -970,7 +970,7 @@ function buildKeysRows(
       kind: "shortcut",
       label: entry.group ? `[${entry.group}] ${entry.label || entry.id}` : entry.label || entry.id,
       value: keys,
-      action: "settings-shortcut-rebind",
+      action: "settingsShortcutRebind",
       meta: { id: entry.id },
     });
   }
@@ -979,7 +979,7 @@ function buildKeysRows(
       id: "keys-reset",
       kind: "button",
       label: tr(i18n, "demo.shortcuts.reset", "Reset all"),
-      action: "settings-shortcuts-reset",
+      action: "settingsShortcutsReset",
     });
   }
   return rows;
@@ -1006,7 +1006,7 @@ function buildImportRows(
     kind: "field",
     label: "JSON",
     value: state.importBuffer,
-    action: "settings-import-edit",
+    action: "settingsImportEdit",
     editable: true,
   });
   if (state.importError) {
@@ -1016,7 +1016,7 @@ function buildImportRows(
     id: "import-apply",
     kind: "button",
     label: tr(i18n, "demo.importSheet.apply", "Import"),
-    action: "settings-import-apply",
+    action: "settingsImportApply",
   });
   return rows;
 }
@@ -1376,7 +1376,7 @@ export function renderSettingsOverlay(
     hitMap.add({
       kind: "overlay",
       rect: rootRect,
-      action: "settings-open-root",
+      action: "settingsOpenRoot",
       meta: { overlay: "settings" },
     });
   }
@@ -1388,7 +1388,7 @@ export function renderSettingsOverlay(
   hitMap.add({
     kind: "overlay",
     rect: closeRect,
-    action: "settings-close",
+    action: "settingsClose",
     meta: { overlay: "settings" },
   });
 
@@ -1428,7 +1428,7 @@ export function renderSettingsOverlay(
       label: pipeLabel,
     });
     const activePaneId = `${SETTINGS_DOC_PANE_PREFIX}${activeTab}`;
-    const focusCommand = { type: "focus-pane" as const, paneId: activePaneId };
+    const focusCommand = { type: "focusPane" as const, paneId: activePaneId };
     if (validateCommand(settingsDoc, focusCommand) === null) {
       settingsDoc = applyCommand(settingsDoc, focusCommand);
     }

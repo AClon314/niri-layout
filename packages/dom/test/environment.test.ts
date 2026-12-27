@@ -249,13 +249,13 @@ describe("pop-out environment selection", () => {
     expect(resolveEffectiveDragOutPopout(doc, desktopNoPip)).toBe("window");
     expect(resolveEffectiveDragOutPopout(doc, mobile)).toBe("tab");
 
-    const explicitPip = applyCommand(doc, { type: "set-drag-out-popout", popout: "pip" });
+    const explicitPip = applyCommand(doc, { type: "setDragOutPopout", popout: "pip" });
     expect(resolveEffectiveDragOutPopout(explicitPip, mobile)).toBe("pip");
-    const explicitWindow = applyCommand(doc, { type: "set-drag-out-popout", popout: "window" });
+    const explicitWindow = applyCommand(doc, { type: "setDragOutPopout", popout: "window" });
     expect(resolveEffectiveDragOutPopout(explicitWindow, desktopPip)).toBe("window");
-    const explicitTab = applyCommand(doc, { type: "set-drag-out-popout", popout: "tab" });
+    const explicitTab = applyCommand(doc, { type: "setDragOutPopout", popout: "tab" });
     expect(resolveEffectiveDragOutPopout(explicitTab, desktopPip)).toBe("tab");
-    const explicitNone = applyCommand(doc, { type: "set-drag-out-popout", popout: "none" });
+    const explicitNone = applyCommand(doc, { type: "setDragOutPopout", popout: "none" });
     expect(resolveEffectiveDragOutPopout(explicitNone, desktopPip)).toBe("none");
   });
 });

@@ -70,7 +70,7 @@ test("every pipe has a default pipeName and its label button renames it", async 
   await expect(label).toHaveText("Renamed Group");
   expect((await shape(page)).labels["pipe-graph"]).toBe("Renamed Group");
   // The toolbar Group button was removed; pipeName is configured in the strip.
-  await expect(page.locator('#actions button[data-action="group-meta"]')).toHaveCount(0);
+  await expect(page.locator('#actions button[data-action="groupMeta"]')).toHaveCount(0);
   await label.click();
   await expect(settings).toHaveCount(0);
 });
@@ -173,7 +173,7 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
   // drag-out pop-out disabled so the in-layout detach semantics are exercised.
   await page.evaluate(() => {
     const demo = window.__niriDemo;
-    demo.history.apply({ type: "set-drag-out-popout", popout: "none" });
+    demo.history.apply({ type: "setDragOutPopout", popout: "none" });
     demo.handle.layout.update(demo.history.doc);
   });
   const before = await shape(page);
@@ -202,7 +202,7 @@ test("chip drag reorders, joins another pipe, and detaches a pane into a new pip
   const rootChildren = after.children["root"]!;
   expect(rootChildren.indexOf(newPipe)).toBe(rootChildren.indexOf("pipe-graph") + 1);
 
-  // Undo is a single step (wrap-pane).
+  // Undo is a single step (wrapPane).
   await page.locator('#actions button[data-action="undo"]').click();
   await expect.poll(async () => (await shape(page)).children["pipe-graph"]).toEqual([
     "symbols",
@@ -432,9 +432,9 @@ test("singleton pane has no tabs; joining a second pane forms the group; panes c
   // adding another pipe gives two independent groups side by side in root.
   await clearLayout(page);
   await page.waitForTimeout(150);
-  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  await page.evaluate(() => window.__niriDemo.runAction("addPipe"));
   await page.waitForTimeout(150);
-  await page.evaluate(() => window.__niriDemo.runAction("add-pipe"));
+  await page.evaluate(() => window.__niriDemo.runAction("addPipe"));
   await page.waitForTimeout(300);
   const twoPipes = await inspect();
   expect(twoPipes.pipes).toHaveLength(2);
