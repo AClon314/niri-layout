@@ -5,6 +5,7 @@
  * scrolling, `ResizeObserver`, rAF, transforms, plus a small pop-out surface
  * layer (Document PiP / window / tab).
  */
+export * from "./layer-manager.ts";
 export type {
   ActivateOptions,
   ActivationBy,

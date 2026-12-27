@@ -10,24 +10,10 @@ import {
   createPipe,
   getStack,
   isHiddenId,
-  isLayerInteractive,
   isLayerLive,
-  isLayerVisible,
-  isLayerWindowMaximized,
-  isLayerWindowMinimized,
-  isStackItemVisible,
-  iterateLayoutTree,
   nextRootPipeLabel,
-  resolveLayerFollow,
-  resolveLayerOpacity,
-  resolveLayerPointerEvents,
   resolveLayerWindow,
   resolveLayerWorld,
-  resolveStackItemFollow,
-  resolveStackItemOpacity,
-  resolveStackItemPointerEvents,
-  resolveStackItemWindow,
-  takeTreePage,
   validateCommand,
   type LayoutCommand,
   type LayoutDoc,
@@ -35,12 +21,18 @@ import {
   type LayoutTreeRow,
   type Layer,
   type LayerId,
-  type LayerWindow,
   type NodeId,
   type StackItem,
   type StripPosition,
 } from "@niri-layout/core";
 import type { I18n } from "@niri-layout/i18n";
+import {
+  buildTuiLayerRowView,
+  linkedLayerSet,
+  queryTuiLayerPage,
+  type LayerRowKind,
+  type LayerRowView,
+} from "./layer-manager.ts";
 import type { CellGrid, TuiRect } from "../frame.ts";
 import type { TuiHitMap } from "../types.ts";
 import type { TuiTheme } from "../theme.ts";
@@ -96,45 +88,7 @@ export function createLayersOverlayState(): LayersOverlayState {
   };
 }
 
-export type LayerRowKind = "layer" | "child";
-
-export interface LayerRowView {
-  rowId: string;
-  kind: LayerRowKind;
-  layerId: LayerId;
-  nodeId: NodeId;
-  paneId?: NodeId;
-  stackId?: NodeId;
-  itemId?: LayerId;
-  depth: number;
-  name: string;
-  displayName: string;
-  active: boolean;
-  visible: boolean;
-  hidden: boolean;
-  locked: boolean;
-  follow: boolean;
-  linked: boolean;
-  detached: boolean;
-  interactive: boolean;
-  minimized: boolean;
-  maximized: boolean;
-  window: LayerWindow | null;
-  group: boolean;
-  expanded: boolean;
-  childCount: number;
-  opacity: number;
-  opacityPercent: number;
-  hiddenId: boolean;
-  item?: StackItem;
-  layer?: Layer;
-  /** Lazy tree metadata. */
-  treeKey?: string;
-  treeKind?: LayoutTreeRow["kind"];
-  hasChildren?: boolean;
-  closeable?: boolean;
-  ungroupable?: boolean;
-}
+export type { LayerRowKind, LayerRowView };
 
 function finiteOr(value: number | undefined, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -168,18 +122,7 @@ export function collectStackIdsForExpansion(
 }
 
 function linkedSetOf(linked: LayersOverlayProviders["moveLinkedLayers"]): Set<LayerId> {
-  if (!linked) return new Set();
-  return linked instanceof Set ? new Set(linked) : new Set(linked);
-}
-
-function stackItemName(doc: LayoutDoc, item: StackItem): string {
-  const explicit = typeof item.name === "string" ? item.name.trim() : "";
-  if (explicit.length > 0) return explicit;
-  const node = doc.nodes[item.nodeId];
-  if (node?.kind === "pane") return node.title?.trim() || item.id;
-  if (node?.kind === "pipe") return node.label?.trim() || item.id;
-  if (node?.kind === "stack") return node.label?.trim() || item.id;
-  return item.id;
+  return linkedLayerSet(linked);
 }
 
 function effectiveExpandedIds(
@@ -213,33 +156,17 @@ function collectLayerTreePage(
     1,
     Math.floor(Number.isFinite(state.pageLimit) ? state.pageLimit : LAYERS_PANEL_PAGE_SIZE),
   );
-  const scope = { kind: "global-layers" } as const;
-  const showHidden = state.showHidden;
-  const query = typeof state.query === "string" ? state.query.trim().toLowerCase() : "";
-  if (query.length > 0) {
-    const filtered = (function* (): Generator<LayoutTreeRow> {
-      const iter = iterateLayoutTree(doc, {
-        scope,
-        expandAll: true,
-        ...(showHidden ? { showHidden: true } : {}),
-      });
-      for (const row of iter) {
-        const paneId =
-          row.kind === "pane" ? row.id : row.kind === "stack-item" ? row.paneId : undefined;
-        const pane = paneId ? doc.nodes[paneId] : undefined;
-        const paneType = pane?.kind === "pane" ? pane.paneType ?? "" : "";
-        const haystack = `${row.label}\n${row.id}\n${paneType}`.toLowerCase();
-        if (haystack.includes(query)) yield row;
-      }
-    })();
-    return takeTreePage(filtered, limit);
-  }
-  const iter = iterateLayoutTree(doc, {
-    scope,
-    expandedIds: effectiveExpandedIds(doc, state),
-    ...(showHidden ? { showHidden: true } : {}),
-  });
-  return takeTreePage(iter, limit);
+  const page = queryTuiLayerPage(
+    doc,
+    { kind: "global" },
+    {
+      expandedKeys: effectiveExpandedIds(doc, state),
+      pageLimit: limit,
+      query: state.query,
+      showHidden: state.showHidden,
+    },
+  );
+  return { rows: page.rows, hasMore: page.hasMore };
 }
 
 function rowFromTree(
@@ -247,136 +174,7 @@ function rowFromTree(
   row: LayoutTreeRow,
   linked: Set<LayerId>,
 ): LayerRowView | null {
-  const layer = row.layerId
-    ? doc.layers.find((entry) => entry.id === row.layerId)
-    : undefined;
-  if (!layer) return null;
-  if (row.kind === "layer") {
-    const rootStack = getStack(doc, layer.rootId);
-    const visible = isLayerVisible(layer);
-    const window = resolveLayerWindow(layer);
-    const linkedRow = !layer.detached && linked.has(layer.id);
-    const displayName = row.label;
-    return {
-      rowId: layer.id,
-      kind: "layer",
-      layerId: layer.id,
-      nodeId: layer.rootId,
-      ...(rootStack ? { stackId: rootStack.id } : {}),
-      depth: row.depth,
-      name: displayName,
-      displayName,
-      active: doc.activeLayerId === layer.id,
-      visible,
-      hidden: !visible,
-      locked: resolveLayerPointerEvents(layer) === "none",
-      follow: resolveLayerFollow(layer),
-      linked: linkedRow,
-      detached: layer.detached === true,
-      interactive: isLayerInteractive(layer),
-      minimized: isLayerWindowMinimized(layer),
-      maximized: isLayerWindowMaximized(layer),
-      window,
-      group: row.hasChildren,
-      expanded: row.expanded,
-      childCount: row.childCount,
-      opacity: resolveLayerOpacity(layer),
-      opacityPercent: Math.round(resolveLayerOpacity(layer) * 100),
-      hiddenId: isHiddenId(layer.id),
-      layer,
-      treeKey: row.key,
-      treeKind: row.kind,
-      hasChildren: row.hasChildren,
-      closeable: row.closeable,
-      ungroupable: row.ungroupable,
-    };
-  }
-  if (row.kind === "stack-item" && row.stackId) {
-    const stack = getStack(doc, row.stackId);
-    const item = stack?.items.find((entry) => entry.id === row.id);
-    const node = item ? doc.nodes[item.nodeId] : undefined;
-    if (!item) return null;
-    const window = resolveStackItemWindow(item);
-    const visible = isStackItemVisible(item);
-    const linkedRow = linked.has(item.id);
-    const name = row.label || stackItemName(doc, item);
-    return {
-      rowId: row.key,
-      kind: "child",
-      layerId: layer.id,
-      nodeId: item.nodeId,
-      ...(node?.kind === "pane" ? { paneId: node.id } : {}),
-      stackId: row.stackId,
-      itemId: item.id,
-      depth: row.depth,
-      name,
-      displayName: name,
-      active: isLayerWindowMaximized(item)
-        ? false
-        : doc.activeLayerId === layer.id && row.active,
-      visible,
-      hidden: !visible,
-      locked: resolveStackItemPointerEvents(item) === "none",
-      follow: resolveStackItemFollow(item),
-      linked: linkedRow,
-      detached: false,
-      interactive: isLayerInteractive(layer) && visible,
-      minimized: window?.state === "minimized",
-      maximized: window?.state === "maximized",
-      window,
-      group: row.hasChildren,
-      expanded: row.expanded,
-      childCount: row.childCount,
-      opacity: resolveStackItemOpacity(item),
-      opacityPercent: Math.round(resolveStackItemOpacity(item) * 100),
-      hiddenId: isHiddenId(item.id) || isHiddenId(item.nodeId),
-      item,
-      layer,
-      treeKey: row.key,
-      treeKind: row.kind,
-      hasChildren: row.hasChildren,
-      closeable: row.closeable,
-      ungroupable: row.ungroupable,
-    };
-  }
-  const node = doc.nodes[row.id];
-  if (!node) return null;
-  const active = row.kind === "pane" ? row.active : row.activePath;
-  const displayName = row.label;
-  return {
-    rowId: row.key,
-    kind: "child",
-    layerId: layer.id,
-    nodeId: row.id,
-    ...(row.kind === "pane" ? { paneId: row.id } : {}),
-    ...(row.kind === "stack" ? { stackId: row.id } : row.stackId ? { stackId: row.stackId } : {}),
-    depth: row.depth,
-    name: displayName,
-    displayName,
-    active,
-    visible: row.visible,
-    hidden: !row.visible,
-    locked: false,
-    follow: true,
-    linked: false,
-    detached: false,
-    interactive: isLayerInteractive(layer),
-    minimized: false,
-    maximized: false,
-    window: null,
-    group: row.hasChildren,
-    expanded: row.expanded,
-    childCount: row.childCount,
-    opacity: 1,
-    opacityPercent: 100,
-    hiddenId: isHiddenId(row.id),
-    layer,
-    treeKey: row.key,
-    treeKind: row.kind,
-    hasChildren: row.hasChildren,
-    closeable: row.closeable,
-    ungroupable: row.ungroupable,
-  };
+  return buildTuiLayerRowView(doc, row, linked);
 }
 
 export function buildLayerRows(

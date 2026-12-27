@@ -520,6 +520,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
         const parent =
           resolveParentPipeTraits(currentDoc, record.id) ?? defaultPipeTraits();
         return [
+          pipe.flowAxis,
           pipe.flow,
           pipe.gap,
           pipe.stripPosition,
@@ -686,6 +687,17 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
         query: layersTree.query,
         search: layersSearch,
         t,
+        getDoc: options.getDoc,
+        tree: layersTree,
+        getShowHidden: () => state.layersShowsHidden(record.id),
+        setShowHidden: (value) => state.setLayersShowHidden(record.id, value),
+        onCommands: (commands, label) => {
+          for (const command of commands) {
+            options.callbacks.onCommand(command);
+          }
+          options.callbacks.render();
+          void label;
+        },
       });
     }
 

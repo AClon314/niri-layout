@@ -910,9 +910,69 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     scanClick(handle, (hit) => hit.action === "settings-layer-opacity-dec");
     const stackAfter = handle.getDoc().nodes["stack-in-group"];
     expect(stackAfter?.kind === "stack" ? stackAfter.items[0]?.opacity : undefined).toBe(0.9);
+    // Shared layer-manager scope adds stack items & overlay stacks inside the pipe.
+    expect(actions.has("settings-layer-add-item")).toBe(true);
+    expect(actions.has("settings-layer-attach-overlay")).toBe(true);
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-layer-add-item" &&
+        hit.meta?.stackId === "stack-in-group",
+    );
+    const withItem = handle.getDoc().nodes["stack-in-group"];
+    expect(withItem?.kind === "stack" ? withItem.items.length : 0).toBe(2);
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-layer-attach-overlay" &&
+        (hit.meta?.paneId === "p2" || hit.meta?.nodeId === "p2"),
+    );
+    const paneWithOverlay = handle.getDoc().nodes.p2;
+    expect(paneWithOverlay?.kind === "pane" && typeof paneWithOverlay.stackId === "string").toBe(true);
     scanClick(handle, (hit) => hit.action === "settings-layers-add-stack");
     const group = handle.getDoc().nodes.group;
     expect(group?.kind === "pipe" ? group.children.some((id) => handle.getDoc().nodes[id]?.kind === "stack") : false).toBe(true);
+  });
+
+  test("flowAxis row toggles x/y non-inherited on root and nested pipes", () => {
+    const handle = mount({ doc: embeddedDoc(), cols: 140, rows: 120 });
+    handle.overlays.openPipeSettings("root", "preferences");
+    let text = renderText(handle);
+    expect(text).toContain("Direction: Horizontal");
+    let hits = handle.getLastRender()!.hitMap.all();
+    expect(
+      hits.some(
+        (hit) =>
+          hit.action === "settings-trait-reset" && hit.meta?.trait === "flowAxis",
+      ),
+    ).toBe(false);
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-flow-axis" && hit.meta?.pipeId === "root",
+    );
+    expect((handle.getDoc().nodes.root as { flowAxis?: string }).flowAxis).toBe("y");
+    text = renderText(handle);
+    expect(text).toContain("Direction: Vertical");
+
+    handle.overlays.openPipeSettings("group", "preferences");
+    text = renderText(handle);
+    // Embedded nested pipe starts y and is not inherited from root.
+    expect(text).toContain("Direction: Vertical");
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-flow-axis" && hit.meta?.pipeId === "group",
+    );
+    expect((handle.getDoc().nodes.group as { flowAxis?: string }).flowAxis).toBe("x");
+    expect((handle.getDoc().nodes.root as { flowAxis?: string }).flowAxis).toBe("y");
+    hits = handle.getLastRender()!.hitMap.all();
+    expect(
+      hits.some(
+        (hit) =>
+          hit.action === "settings-trait-reset" && hit.meta?.trait === "flowAxis",
+      ),
+    ).toBe(false);
   });
 
   test("root preferences include Label/Color + 16 traits + host prefs and non-root inherits", () => {

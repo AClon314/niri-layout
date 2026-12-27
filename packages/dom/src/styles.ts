@@ -2470,12 +2470,15 @@ export const LAYOUT_STYLES = `
   padding: 0 4px;
 }
 .nl-root .nl-icon-gear {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
-  width: calc(var(--layout-font-size) * 1.35);
-  height: calc(var(--layout-font-size) * 1.35);
+  font-size: calc(var(--layout-font-size) * 1.35);
   min-width: 15px;
   min-height: 15px;
+  line-height: 1;
+  font-style: normal;
   overflow: visible;
   pointer-events: none;
 }

@@ -305,6 +305,17 @@ export function renderPipeFieldsPane(
     fieldRow("color", ctx.t("dom.settings.fields.color"), textInput(pipe.color ?? "", ctx.t("dom.settings.fields.colorPlaceholder"))),
   );
   form.appendChild(
+    radioRow(
+      "flowAxis",
+      ctx.t("dom.settings.fields.flowAxis"),
+      [
+        ["x", ctx.t("dom.settings.fields.flowAxisX")],
+        ["y", ctx.t("dom.settings.fields.flowAxisY")],
+      ],
+      pipe.flowAxis === "y" ? "y" : "x",
+    ),
+  );
+  form.appendChild(
     el("p", {
       className: "nl-pipe-settings-note muted",
       text: ctx.t("dom.settings.fields.sections.identityNote"),

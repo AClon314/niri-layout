@@ -1181,34 +1181,11 @@ export interface SettingsTabsSectionOptions {
 }
 
 function createGearIcon(ownerDocument: Document): Element {
-  const useSvg = typeof ownerDocument.createElementNS === "function";
-  const svg = useSvg
-    ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg")
-    : ownerDocument.createElement("svg");
-  svg.setAttribute("class", "nl-icon-gear");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.9");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  const path = useSvg
-    ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path")
-    : ownerDocument.createElement("path");
-  path.setAttribute(
-    "d",
-    "M9.95 6.04L10.59 3.11L13.41 3.11L14.05 6.04L14.76 6.34L17.29 4.72L19.28 6.71L17.66 9.24L17.96 9.95L20.89 10.59L20.89 13.41L17.96 14.05L17.66 14.76L19.28 17.29L17.29 19.28L14.76 17.66L14.05 17.96L13.41 20.89L10.59 20.89L9.95 17.96L9.24 17.66L6.71 19.28L4.72 17.29L6.34 14.76L6.04 14.05L3.11 13.41L3.11 10.59L6.04 9.95L6.34 9.24L4.72 6.71L6.71 4.72L9.24 6.34Z",
-  );
-  const hole = useSvg
-    ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "circle")
-    : ownerDocument.createElement("circle");
-  hole.setAttribute("cx", "12");
-  hole.setAttribute("cy", "12");
-  hole.setAttribute("r", "3");
-  svg.appendChild(path);
-  svg.appendChild(hole);
-  return svg;
+  const icon = ownerDocument.createElement("span");
+  icon.setAttribute("class", "nl-icon-gear");
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "\u2699\uFE0E";
+  return icon;
 }
 
 export function renderSettingsTabsSection(

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyCommand,
+  createLayerManagerDataSource,
   createLayout,
   type LayoutCommand,
   type LayoutDoc,
@@ -15,6 +16,7 @@ import {
   planAddStackItem,
 } from "../src/settings-layers.ts";
 import { PipeSettingsState } from "../src/settings-state.ts";
+import { mountLayerManager } from "../src/layer-manager.ts";
 import {
   SETTINGS_PANE_PREFIX,
   SETTINGS_PIPE_ID,
@@ -618,7 +620,7 @@ function treeDoc(paneCount = 700): LayoutDoc {
 }
 
 describe("Phase 2 settings gear icon and flat preferences form", () => {
-  test("open-pipe settings button renders a crisp inline SVG gear with sized CSS", () => {
+  test("open-pipe settings button renders a crisp special-character gear with sized CSS", () => {
     const win = new FakeWindow();
     const doc = new FakeDocument(win);
     win.document = doc;
@@ -696,24 +698,21 @@ describe("Phase 2 settings gear icon and flat preferences form", () => {
       });
       const button = slot.querySelector<FakeElement>('[data-settings-open-pipe="child"]')!;
       expect(button).not.toBeNull();
-      expect(button.textContent).toBe("");
-      const svg = button.querySelector<FakeElement>("svg")!;
-      expect(svg).not.toBeNull();
-      expect(svg.getAttribute("class")).toBe("nl-icon-gear");
-      expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
-      expect(svg.getAttribute("stroke")).toBe("currentColor");
-      expect(svg.getAttribute("stroke-width")).toBe("1.9");
-      const path = svg.querySelector<FakeElement>("path")!;
-      expect(path).not.toBeNull();
-      expect(path.getAttribute("d")).toContain("M9.95 6.04");
-      const hole = svg.querySelector<FakeElement>("circle")!;
-      expect(hole).not.toBeNull();
-      expect(hole.getAttribute("cx")).toBe("12");
-      expect(hole.getAttribute("cy")).toBe("12");
-      expect(hole.getAttribute("r")).toBe("3");
+      expect(button.querySelector<FakeElement>("svg")).toBeNull();
+      const icon = button.querySelector<FakeElement>(".nl-icon-gear")!;
+      expect(icon).not.toBeNull();
+      expect(icon.tagName.toLowerCase()).toBe("span");
+      expect(icon.getAttribute("aria-hidden")).toBe("true");
+      expect(icon.textContent).toBe("\u2699\uFE0E");
       expect(LAYOUT_STYLES).toContain(".nl-icon-gear");
+      expect(LAYOUT_STYLES).toContain("display: inline-flex");
+      expect(LAYOUT_STYLES).toContain("align-items: center");
+      expect(LAYOUT_STYLES).toContain("justify-content: center");
       expect(LAYOUT_STYLES).toContain("calc(var(--layout-font-size) * 1.35)");
       expect(LAYOUT_STYLES).toContain("min-width: 15px");
+      expect(LAYOUT_STYLES).toContain("min-height: 15px");
+      expect(LAYOUT_STYLES).toContain("line-height: 1");
+      expect(LAYOUT_STYLES).toContain("font-style: normal");
       expect(LAYOUT_STYLES).toContain("overflow: visible");
       expect(LAYOUT_STYLES).not.toContain("nl-pipe-settings-fieldset");
       expect(LAYOUT_STYLES).not.toContain("nl-pipe-settings-legend");
@@ -786,6 +785,7 @@ describe("Phase 2 settings gear icon and flat preferences form", () => {
       const requiredFields = [
         "label",
         "color",
+        "flowAxis",
         "flow",
         "stripPosition",
         "resizeMode",
@@ -809,6 +809,11 @@ describe("Phase 2 settings gear icon and flat preferences form", () => {
           form.querySelectorAll<FakeElement>(`[data-settings-field="${field}"]`).length,
         ).toBeGreaterThan(0);
       }
+      const rootAxis = form.querySelectorAll<FakeElement>(
+        'input[type="radio"][data-settings-field="flowAxis"]',
+      );
+      expect(rootAxis.map((input) => input.getAttribute("value"))).toEqual(["x", "y"]);
+      expect(rootAxis[0]!.checked).toBe(true);
       const childSlot = doc.createElement("div");
       renderPipeFieldsPane(
         ctx as never,
@@ -824,6 +829,7 @@ describe("Phase 2 settings gear icon and flat preferences form", () => {
         .map((item) => item.dataset.settingsField)
         .filter(Boolean);
       for (const field of [
+        "flowAxis",
         "flow",
         "stripPosition",
         "resizeMode",
@@ -844,8 +850,75 @@ describe("Phase 2 settings gear icon and flat preferences form", () => {
       ]) {
         expect(childFields).toContain(field);
       }
+      const childAxis = childSlot.querySelectorAll<FakeElement>(
+        'input[type="radio"][data-settings-field="flowAxis"]',
+      );
+      expect(childAxis.map((input) => input.getAttribute("value"))).toEqual(["x", "y"]);
+      expect(childAxis.some((input) => input.getAttribute("value") === "")).toBe(false);
     } finally {
       restore();
+    }
+  });
+
+  test("flowAxis radio switches x/y on root and nested pipes via set-pipe-flow-axis", async () => {
+    const env = mountInEnv(
+      createLayout({
+        layers: [
+          {
+            id: "L",
+            activePaneId: "a",
+            root: {
+              kind: "pipe",
+              id: "root",
+              flowAxis: "x",
+              children: [
+                { kind: "pane", id: "a", title: "A" },
+                {
+                  kind: "pipe",
+                  id: "child",
+                  flowAxis: "x",
+                  label: "Child",
+                  children: [{ kind: "pane", id: "b", title: "B" }],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    try {
+      env.handle.overlays.openPipeSettings("root", "fields");
+      env.handle.layout.update(env.getDoc());
+      let panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
+      const rootAxes = panel.querySelectorAll<FakeElement>(
+        'input[type="radio"][data-settings-field="flowAxis"]',
+      );
+      expect(rootAxes.map((input) => input.getAttribute("value"))).toEqual(["x", "y"]);
+      const rootY = rootAxes[1]!;
+      rootY.value = "y";
+      rootY.checked = true;
+      fireElement(rootY, "change");
+      await flushTimers(5);
+      expect((env.getDoc().nodes.root as Pipe).flowAxis).toBe("y");
+
+      env.handle.overlays.openPipeSettings("child", "fields");
+      env.handle.layout.update(env.getDoc());
+      panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
+      const childAxes = panel.querySelectorAll<FakeElement>(
+        'input[type="radio"][data-settings-field="flowAxis"]',
+      );
+      expect(childAxes.map((input) => input.getAttribute("value"))).toEqual(["x", "y"]);
+      expect(childAxes.some((input) => input.getAttribute("value") === "")).toBe(false);
+      const childY = childAxes[1]!;
+      childY.value = "y";
+      childY.checked = true;
+      fireElement(childY, "change");
+      await flushTimers(5);
+      expect((env.getDoc().nodes.child as Pipe).flowAxis).toBe("y");
+      expect((env.getDoc().nodes.root as Pipe).flowAxis).toBe("y");
+    } finally {
+      env.handle.destroy();
+      env.restore();
     }
   });
 });
@@ -901,6 +974,108 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
       `${SETTINGS_PANE_PREFIX}fields`,
     ]);
     expect(model.panes.every((pane) => pane.closeable === false)).toBe(true);
+  });
+
+  test("unified mountLayerManager keeps pipe scope isolated from external layers", () => {
+    const win = new FakeWindow();
+    const doc = new FakeDocument(win);
+    win.document = doc;
+    const restore = installGlobals(win, doc);
+    try {
+      let current: LayoutDoc = createLayout({
+        layers: [
+          {
+            id: "L",
+            activePaneId: "a1",
+            root: {
+              kind: "pipe",
+              id: "root",
+              flowAxis: "x",
+              children: [
+                {
+                  kind: "pipe",
+                  id: "alpha",
+                  flowAxis: "y",
+                  label: "Alpha",
+                  children: [{ kind: "pane", id: "a1", title: "A1" }],
+                },
+                {
+                  kind: "pipe",
+                  id: "beta",
+                  flowAxis: "y",
+                  label: "Beta",
+                  children: [{ kind: "pane", id: "b1", title: "B1" }],
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const slot = doc.createElement("div");
+      doc.body.appendChild(slot);
+      const tree = createLazyTreeState();
+      const dataSource = createLayerManagerDataSource(() => current, {
+        kind: "pipe",
+        pipeId: "alpha",
+      });
+      const commands: LayoutCommand[] = [];
+      mountLayerManager(slot as unknown as HTMLElement, {
+        dataSource,
+        variant: "settings",
+        t,
+        getDoc: () => current,
+        settings: {
+          pipeId: "alpha",
+          adapter: {
+            tree,
+            getShowHidden: () => false,
+            setShowHidden: () => undefined,
+          },
+          onCommands: (batch) => {
+            for (const command of batch) {
+              commands.push(command);
+              current = applyCommand(current, command);
+            }
+          },
+        },
+      });
+      const initialIds = slot
+        .querySelectorAll<FakeElement>("[data-settings-layers-id]")
+        .map((row) => row.dataset.settingsLayersId);
+      expect(initialIds).toContain("a1");
+      expect(initialIds).not.toContain("b1");
+      expect(initialIds).not.toContain("beta");
+
+      fireElement(
+        slot.querySelector<FakeElement>("[data-settings-layers-add-stack]")!,
+        "click",
+      );
+      const alphaStack = (current.nodes.alpha as Pipe).children.find(
+        (id) => current.nodes[id]?.kind === "stack",
+      )!;
+      expect(alphaStack).toBeTruthy();
+      expect(
+        (current.nodes.beta as Pipe).children.some(
+          (id) => current.nodes[id]?.kind === "stack",
+        ),
+      ).toBe(false);
+      expect(commands.every((command) => command.type === "insert-stack")).toBe(true);
+
+      fireElement(
+        slot.querySelector<FakeElement>(
+          '[data-settings-layers-action="attach-stack"][data-settings-layers-target="a1"]',
+        )!,
+        "click",
+      );
+      const a1 = current.nodes.a1;
+      expect(a1?.kind === "pane" && typeof a1.stackId === "string").toBe(true);
+      // Scoped source rejects external targets outright.
+      expect(
+        dataSource.planAction({ type: "remove-stack", stackId: alphaStack }),
+      ).not.toBeNull();
+    } finally {
+      restore();
+    }
   });
 
   test("layers tab renders on root & nested pipes and mutates only the owning pipe subtree", async () => {

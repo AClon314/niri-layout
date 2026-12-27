@@ -17,12 +17,12 @@ async function openRootSettings(page: Page) {
   return settings;
 }
 
-test("gear icon is a crisp SVG >= 15px and the flat form lets a nested pipe override resizeMode independently", async ({
+test("gear icon is a crisp special-character gear >= 15px and the flat form lets a nested pipe override resizeMode independently", async ({
   page,
 }) => {
   await open(page);
   const rootSettings = await openRootSettings(page);
-  // Tabs tree pipe rows expose the SVG gear open-settings control.
+  // Tabs tree pipe rows expose a special-character gear (not SVG).
   const gear = rootSettings
     .locator('.nl-pipe-settings-open-pipe .nl-icon-gear')
     .first();
@@ -31,26 +31,25 @@ test("gear icon is a crisp SVG >= 15px and the flat form lets a nested pipe over
     const rect = el.getBoundingClientRect();
     return {
       tag: el.tagName.toLowerCase(),
-      viewBox: el.getAttribute("viewBox"),
-      paths: el.querySelectorAll("path").length,
-      circles: el.querySelectorAll("circle").length,
+      text: el.textContent,
+      svgCount: el.querySelectorAll("svg").length,
       width: rect.width,
       height: rect.height,
     };
   });
-  expect(gearInfo.tag).toBe("svg");
-  expect(gearInfo.viewBox).toBe("0 0 24 24");
-  expect(gearInfo.paths).toBeGreaterThanOrEqual(1);
-  expect(gearInfo.circles).toBeGreaterThanOrEqual(1);
+  expect(gearInfo.tag).toBe("span");
+  expect(gearInfo.text).toContain("⚙");
+  expect(gearInfo.svgCount).toBe(0);
   expect(gearInfo.width).toBeGreaterThanOrEqual(15);
   expect(gearInfo.height).toBeGreaterThanOrEqual(15);
+  await expect(rootSettings.locator("svg")).toHaveCount(0);
 
   await rootSettings.locator('[data-settings-embed-tab="fields"]').click();
   const rootForm = rootSettings.locator(".nl-pipe-settings-form");
   await expect(rootForm).toHaveCount(1);
   await expect(rootSettings.locator("fieldset")).toHaveCount(0);
   await expect(rootSettings.locator("[data-settings-section]")).toHaveCount(0);
-  await expect(rootForm.locator("[data-settings-field]")).toHaveCount(45);
+  await expect(rootForm.locator("[data-settings-field]")).toHaveCount(47);
   const rootResize = rootForm.locator(
     'input[type="radio"][data-settings-field="resizeMode"]',
   );
@@ -291,4 +290,136 @@ test("lazy tree pagination shows Load more for >60 items in settings tabs and gl
   await layersMore.click();
   await expect(page.locator("#layer-list .layer-tree-row")).toHaveCount(66);
   await expect(page.locator("#layers [data-layers-tree-more]")).toHaveCount(0);
+});
+
+
+test("flowAxis radio switches x/y on root and nested pipes without inherit and is undoable", async ({
+  page,
+}) => {
+  await open(page);
+  const rootSettings = await openRootSettings(page);
+  await rootSettings.locator('[data-settings-embed-tab="fields"]').click();
+  const rootForm = rootSettings.locator(".nl-pipe-settings-form");
+  const rootAxis = rootForm.locator(
+    'input[type="radio"][data-settings-field="flowAxis"]',
+  );
+  await expect(rootAxis).toHaveCount(2);
+  expect(await rootAxis.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))).toEqual([
+    "x",
+    "y",
+  ]);
+  await expect(rootForm.locator('input[type="radio"][data-settings-field="flowAxis"][value="x"]')).toBeChecked();
+  const rootAxisLabels = await rootAxis.evaluateAll((els) =>
+    els.map((el) => el.closest("label")?.textContent?.trim() ?? ""),
+  );
+  expect(rootAxisLabels[0]).toMatch(/Horizontal|横向/);
+  expect(rootAxisLabels[1]).toMatch(/Vertical|竖向/);
+  await rootForm
+    .locator('input[type="radio"][data-settings-field="flowAxis"][value="y"]')
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes.root as { flowAxis?: string };
+        return node.flowAxis;
+      }),
+    )
+    .toBe("y");
+  // Undo restores x (single undoable command).
+  await page.evaluate(() => {
+    window.__niriDemo.history.undo();
+    window.__niriDemo.handle.layout.update(window.__niriDemo.doc());
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes.root as { flowAxis?: string };
+        return node.flowAxis;
+      }),
+    )
+    .toBe("x");
+  await page.keyboard.press("Escape");
+  await expect(rootSettings).toHaveCount(0);
+
+  // Nested pipe exposes x|y only (no inherit option) and does not change root.
+  const nestedLabel = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-strip .nl-pipe-strip-label',
+  );
+  await nestedLabel.click();
+  const nestedSettings = page.locator(
+    '.nl-pipe[data-node-id="pipe-graph"] > .nl-pipe-settings',
+  );
+  await expect(nestedSettings).toBeVisible();
+  await nestedSettings.locator('[data-settings-embed-tab="fields"]').click();
+  const nestedAxis = nestedSettings.locator(
+    'input[type="radio"][data-settings-field="flowAxis"]',
+  );
+  await expect(nestedAxis).toHaveCount(2);
+  expect(await nestedAxis.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))).toEqual([
+    "x",
+    "y",
+  ]);
+  const nestedInitial = await page.evaluate(() => {
+    const node = window.__niriDemo.doc().nodes["pipe-graph"] as { flowAxis?: string };
+    return node.flowAxis;
+  });
+  const nextAxis = nestedInitial === "x" ? "y" : "x";
+  await nestedSettings
+    .locator(`input[type="radio"][data-settings-field="flowAxis"][value="${nextAxis}"]`)
+    .check();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes["pipe-graph"] as { flowAxis?: string };
+        return node.flowAxis;
+      }),
+    )
+    .toBe(nextAxis);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const node = window.__niriDemo.doc().nodes.root as { flowAxis?: string };
+        return node.flowAxis;
+      }),
+    )
+    .toBe("x");
+});
+
+test("UI chrome uses special-character icons while GitHub keeps the only SVG", async ({
+  page,
+}) => {
+  await open(page);
+  const rootSettings = await openRootSettings(page);
+  await expect(rootSettings.locator("svg")).toHaveCount(0);
+  await rootSettings.locator('[data-settings-embed-tab="layers"]').click();
+  const layersPane = rootSettings.locator('.nl-settings-pane[data-settings-panel="layers"]');
+  await expect(layersPane).toBeVisible();
+  await expect(layersPane.locator("svg")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(rootSettings).toHaveCount(0);
+
+  await page.keyboard.press("Alt+Shift+L");
+  const panel = page.locator("#layers");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("svg")).toHaveCount(0);
+  await expect(panel.locator(".layer-title-icon")).toHaveText("▤");
+  const gearChar = await panel
+    .locator('.layer-tree-row .nl-pipe-settings-open-pipe .nl-icon-gear')
+    .first();
+  // Tree rows start collapsed in the lazy tree; expanding exposes the gear.
+  await page.locator('[data-layer-tree-toggle="layer:workbench"]').click();
+  await page.locator('[data-layer-tree-toggle="node:root"]').click();
+  await expect(gearChar).toBeVisible();
+  await expect(gearChar).toContainText("⚙");
+  const panelSvg = await panel.locator("svg").count();
+  expect(panelSvg).toBe(0);
+  const githubSvg = page.locator('#github-link svg');
+  await expect(githubSvg).toHaveCount(1);
+  await expect(githubSvg.locator("path")).not.toHaveCount(0);
+  // No stray UI SVG sprites outside mock pane content / favicon / GitHub.
+  const straySvg = await page.evaluate(() => {
+    const all = Array.from(document.querySelectorAll("svg"));
+    return all.filter((svg) => !svg.closest(".demo-graph, .demo-blender, #github-link")).length;
+  });
+  expect(straySvg).toBe(0);
 });

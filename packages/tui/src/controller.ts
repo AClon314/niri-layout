@@ -17,7 +17,6 @@ import {
   createLayout,
   createPane,
   createPipe,
-  createStack,
   describeCommand,
   deserialize,
   findNodePosition,
@@ -99,6 +98,7 @@ import type {
   TuiRenderOptions,
 } from "./types.ts";
 import { renderEmptyHint, renderToast } from "./overlays/chrome.ts";
+import { planTuiLayerAction } from "./overlays/layer-manager.ts";
 import {
   helpOverlayMetrics,
   renderHelpOverlay,
@@ -2677,19 +2677,55 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         const target = pipeId ? getPipe(doc, pipeId) : null;
         if (!target) return false;
-        const stackId = nextUniqueNodeId(doc, "stack");
-        const stack = createStack(stackId, []);
-        const command: LayoutCommand = {
-          type: "insert-stack",
-          parentId: target.id,
-          stack,
-          index: target.children.length,
-        };
-        if (validateCommand(doc, command) !== null) return false;
-        const changed = commit([command], `insert-stack ${stackId}`);
+        const plan = planTuiLayerAction(
+          doc,
+          { kind: "pipe", pipeId: target.id },
+          { type: "add-stack", pipeId: target.id },
+        );
+        if (!plan || plan.commands.length === 0) return false;
+        const changed = commit(plan.commands, plan.label ?? `insert-stack ${plan.stackId}`);
+        if (changed && plan.stackId) {
+          settingsState.layersExpanded.add(plan.stackId);
+          settingsState.layersExpanded.add(`${"node"}:${plan.stackId}`);
+        }
+        return changed;
+      }
+      case "settings-layer-add-item": {
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        if (!stackId || !pipeId) return false;
+        const plan = planTuiLayerAction(
+          doc,
+          { kind: "pipe", pipeId },
+          { type: "add-stack-item", stackId },
+        );
+        if (!plan || plan.commands.length === 0) return false;
+        const changed = commit(plan.commands, plan.label ?? `insert-stack-item`);
         if (changed) {
-          settingsState.layersExpanded.add(stackId);
           settingsState.layersExpanded.add(`${"node"}:${stackId}`);
+          if (plan.itemId) settingsState.layersExpanded.add(`stack-item:${stackId}:${plan.itemId}`);
+        }
+        return changed;
+      }
+      case "settings-layer-attach-overlay": {
+        const paneId =
+          typeof meta.paneId === "string"
+            ? meta.paneId
+            : typeof meta.nodeId === "string"
+              ? meta.nodeId
+              : null;
+        const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        if (!paneId || !pipeId) return false;
+        const plan = planTuiLayerAction(
+          doc,
+          { kind: "pipe", pipeId },
+          { type: "attach-overlay-stack", paneId },
+        );
+        if (!plan || plan.commands.length === 0) return false;
+        const changed = commit(plan.commands, plan.label ?? `insert-stack`);
+        if (changed) {
+          settingsState.layersExpanded.add(`${"node"}:${paneId}`);
+          if (plan.stackId) settingsState.layersExpanded.add(`${"node"}:${plan.stackId}`);
         }
         return changed;
       }
@@ -2891,6 +2927,19 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         };
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `reset-pipe-${field}`);
+      }
+      case "settings-flow-axis": {
+        const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        const pipe = pipeId ? getPipe(doc, pipeId) : null;
+        if (!pipe) return false;
+        const next = pipe.flowAxis === "y" ? "x" : "y";
+        const command: LayoutCommand = {
+          type: "set-pipe-flow-axis",
+          pipeId: pipe.id,
+          flowAxis: next,
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `set-pipe-flow-axis ${pipe.id} ${next}`);
       }
       case "settings-reset-defaults":
         resetDefaults();
@@ -3117,6 +3166,10 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function settingsRowDirection(row: SettingsRow, direction: number): boolean {
     if (row.disabled || !row.action) return false;
     switch (row.action) {
+      case "settings-flow-axis": {
+        const pipeId = typeof row.meta?.pipeId === "string" ? row.meta.pipeId : settingsState.pipeId;
+        return handleSettingsAction("settings-flow-axis", { pipeId });
+      }
       case "settings-trait": {
         const pipeId = typeof row.meta?.pipeId === "string" ? row.meta.pipeId : settingsState.pipeId;
         const trait = typeof row.meta?.trait === "string" ? (row.meta.trait as SettingsTraitName) : null;

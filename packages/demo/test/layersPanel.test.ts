@@ -1309,6 +1309,8 @@ describe("global layers unified lazy tree and pane-style header", () => {
     expect(html).toContain("nl-pane-header-actions layer-head-actions");
     expect(html).toContain("pane-close-btn layer-close");
     expect(html).toContain('class="nl-pane-title-text layer-title">Global Layers</h2>');
+    expect(html).toContain('<span class="layer-title-icon" aria-hidden="true">▤</span>');
+    expect(html).not.toContain("<svg");
 
     const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
     const start = css.indexOf("/* --- layers panel");
@@ -1333,5 +1335,12 @@ describe("global layers unified lazy tree and pane-style header", () => {
     expect(section).toContain(".layer-tree-gear .nl-icon-gear");
     expect(section).toMatch(/\.layer-tree-gear \.nl-icon-gear[\s\S]*min-width:\s*15px/);
     expect(section).toMatch(/\.layer-tree-gear \.nl-icon-gear[\s\S]*overflow:\s*visible/);
+    expect(section).toContain("line-height: 1");
+    expect(section).toContain("font-size:");
+    // UI chrome uses special-character glyphs; no inline SVG icon sprites remain.
+    const panelSource = readFileSync(new URL("../src/layersPanel.ts", import.meta.url), "utf8");
+    expect(panelSource).not.toContain("<svg");
+    expect(panelSource).not.toContain("_SVG");
+    expect(panelSource).toContain("mountLayerManager");
   });
 });

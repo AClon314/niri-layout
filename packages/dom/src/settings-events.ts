@@ -135,6 +135,16 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       });
       return;
     }
+    if (field === "flowAxis") {
+      if (control.value === "x" || control.value === "y") {
+        emit({
+          type: "set-pipe-flow-axis",
+          pipeId,
+          flowAxis: control.value,
+        });
+      }
+      return;
+    }
     if (field === "flow") {
       if (control.value === "") {
         if (!isRoot) {

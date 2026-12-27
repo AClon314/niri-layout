@@ -834,8 +834,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   item add/remove/reorder/visible/lock/follow/opacity (`insert-stack-item`,
   `remove-stack-item`, `move-stack-item`, `set-stack-item`), pane overlay-stack
   attach/expand, and a clean empty state. The `tabs` tree renders pipe rows
-  with an inline SVG gear button (`.nl-icon-gear`) instead of the old `⚙`
-  glyph. `preferences` is one flat `<form class="nl-pipe-settings-form"
+  with a special-character gear `⚙︎` (`span.nl-icon-gear`) — all UI chrome
+  icons are text glyphs; only the GitHub toolbar logo keeps an inline SVG
+  (pane mock content and the favicon are data/content). The flat preferences
+  form also renders a non-inherited `flowAxis` radio group (`x` Horizontal /
+  `y` Vertical, `set-pipe-flow-axis`, undoable) after label/color and before
+  flow; TUI preferences has the equivalent non-inherited Direction row. `preferences` is one flat `<form class="nl-pipe-settings-form"
   data-settings-form="pipe">` with NO fieldset/legend/section wrappers: label,
   color and all 16 inheritable Pipe traits render on every pipe (root and
   nested; non-root blanks inherit and reset via `{trait, inherit:true}`), and
@@ -909,11 +913,12 @@ audits and research notes live in [`UX.md`](./UX.md).
   `niri-layout-demo/layers-panel` (runtime chrome only — never doc/JSON/undo).
   A compact `[data-layers-search]` box drives the same lazy/paginated/cancellable
   async tree engine (`global-layers` scope via `collectLazyTreePage` /
-  `growLazyTreePage` / `createAsyncTreeSearcher`): every layer row has a lazy
+  shared `mountLayerManager` + `createLayerManagerDataSource(getDoc, {kind:"global"})`
+  matching the pipe-scoped settings layers tab via `{kind:"pipe", pipeId}`): every layer row has a lazy
   `[data-layer-tree-toggle]` chevron that expands its root `Pipe`/`StackNode`
   recursively through nested pipes, panes, stacks, stack items and pane overlay
   stacks (`--layer-depth` indentation), pipe/pane rows offer Open/close (and a
-  `.nl-pipe-settings-open-pipe` SVG gear on pipes), stack/stack-item rows offer
+  `.nl-pipe-settings-open-pipe` text gear `⚙︎` on pipes), stack/stack-item rows offer
   eye/lock/follow/opacity/expand controls, and `hasMore` renders a
   `[data-layers-tree-more]` Load more button that grows the page limit.
   Pointer-events row drag (no HTML5 DnD; insertion lines; auto-scroll) and
@@ -979,8 +984,11 @@ audits and research notes live in [`UX.md`](./UX.md).
   the pure preference cycle and environment helper re-exports (the preference
   itself lives in `LayoutDoc.dragBackend`, with no localStorage), `modifier.ts`
   owns the host-only Mod+ modifier storage/preference helpers, and
-  `layersPanel.ts` owns the layers HUD pure planning/frame persistence helpers
-  and DOM controller. New demo layers are placed to the right of the live layer
+  `layersPanel.ts` creates the global `LayerManagerDataSource`, mounts the
+  shared `@niri-layout/dom` `mountLayerManager` component and re-exports pure
+  planning/frame helpers. TUI shares `overlays/layer-manager.ts` backed by the
+  same core data source for rows/search/pagination/actions across settings and
+  the global HUD. New demo layers are placed to the right of the live layer
   bbox (+64px); `focusLayer` and `toggleOverlay` call `revealLayer`, and the
   panel Fit button calls `fitCamera`. `syncEmptyHint` relocates `#empty-hint`
   into the live workbench (non-window/non-detached) layer DOM only while that

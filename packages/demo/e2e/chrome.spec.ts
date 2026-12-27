@@ -622,7 +622,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   // wrappers; label/color and all 16 traits render in one form.
   await expect(settings.locator("fieldset")).toHaveCount(0);
   await expect(settings.locator("[data-settings-section]")).toHaveCount(0);
-  await expect(form.locator("[data-settings-field]")).toHaveCount(45);
+  await expect(form.locator("[data-settings-field]")).toHaveCount(47);
   for (const key of [
     "flow",
     "gap",
@@ -1202,7 +1202,7 @@ test("non-root settings exposes only tabs + layers + fields, blank fields inheri
   await expect(form).toBeVisible();
   await expect(settings.locator("fieldset")).toHaveCount(0);
   await expect(settings.locator("[data-settings-section]")).toHaveCount(0);
-  await expect(form.locator("[data-settings-field]")).toHaveCount(53);
+  await expect(form.locator("[data-settings-field]")).toHaveCount(55);
   const flowSelect = settings.locator('input[type="radio"][data-settings-field="flow"]');
   await expect(flowSelect).toHaveCount(3);
   await expect(flowSelect.first()).toBeChecked();
@@ -1473,7 +1473,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const flatFields = settings.locator('[data-settings-form="pipe"] [data-settings-field]');
-  await expect(flatFields).toHaveCount(45);
+  await expect(flatFields).toHaveCount(47);
   const singleSelect = settings.locator('input[type="radio"][data-settings-field="singleTabsBar"]');
   await expect(singleSelect).toHaveCount(2);
   await expect(singleSelect.first()).toBeChecked();

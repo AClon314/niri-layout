@@ -27,6 +27,10 @@ import {
   type Pipe,
   type StripPosition,
 } from "@niri-layout/core";
+import {
+  buildScopedLayerButtons,
+  queryTuiLayerPage,
+} from "./layer-manager.ts";
 import type { I18n } from "@niri-layout/i18n";
 import type { CellGrid, TuiRect } from "../frame.ts";
 import type { TuiHitMap } from "../types.ts";
@@ -224,6 +228,7 @@ export const DENSITY_OPTIONS = ["auto", "compact", "default", "touch"] as const;
 export const LOCALE_OPTIONS = ["auto", "en_US", "zh_CN"] as const;
 export const STRIP_POSITION_OPTIONS = ["bottom", "top", "left", "right"] as const;
 export const FLOW_OPTIONS = ["scroll", "tabs"] as const;
+export const FLOW_AXIS_OPTIONS = ["x", "y"] as const;
 export const MODIFIER_OPTIONS: readonly LayoutModifier[] = ["Alt", "Control", "Meta"];
 
 export function createSettingsOverlayState(): SettingsOverlayState {
@@ -474,114 +479,8 @@ function treeRowButtons(
     return buttons;
   }
 
-  // Pipe-scoped layers manager controls.
-  const rowMeta = {
-    scope,
-    rowKey: row.key,
-    rowId: row.id,
-    layerId: row.layerId ?? undefined,
-    nodeId: treeRowNodeId(doc, row),
-    stackId: row.kind === "stack" ? row.id : row.stackId,
-    itemId: row.kind === "stack-item" ? row.id : undefined,
-    treeKind: row.kind,
-  };
-  if (row.kind === "stack-item" && row.stackId) {
-    const stack = getStack(doc, row.stackId);
-    const item = stack?.items.find((entry) => entry.id === row.id);
-    if (item) {
-      const visible = item.visible !== false;
-      const locked = item.pointerEvents === "none";
-      const follow = item.follow !== false;
-      const opacity = typeof item.opacity === "number" ? item.opacity : 1;
-      buttons.push(
-        {
-          label: visible ? "●" : "○",
-          action: "settings-layer-eye",
-          meta: rowMeta,
-        },
-        {
-          label: locked ? "🔒" : "·",
-          action: "settings-layer-lock",
-          meta: rowMeta,
-        },
-        {
-          label: follow ? "⚓" : "↕",
-          action: "settings-layer-follow",
-          meta: rowMeta,
-        },
-        {
-          label: "←",
-          action: "settings-layer-opacity-dec",
-          meta: { ...rowMeta, opacity },
-        },
-        {
-          label: "→",
-          action: "settings-layer-opacity-inc",
-          meta: { ...rowMeta, opacity },
-        },
-        {
-          label: "↑",
-          action: "settings-layer-reorder-up",
-          meta: rowMeta,
-        },
-        {
-          label: "↓",
-          action: "settings-layer-reorder-down",
-          meta: rowMeta,
-        },
-        {
-          label: "×",
-          action: "settings-layer-remove",
-          meta: rowMeta,
-          disabled: !row.closeable,
-        },
-      );
-    }
-    return buttons;
-  }
-  if (row.kind === "stack") {
-    buttons.push({
-      label: "×",
-      action: "settings-layer-remove-stack",
-      meta: { ...rowMeta, stackId: row.id },
-    });
-    return buttons;
-  }
-  if (row.kind === "pane") {
-    buttons.push({
-      label: "Open",
-      action: "settings-node-focus",
-      meta: { nodeId: row.id, paneId: row.id },
-    });
-    buttons.push({
-      label: "×",
-      action: "settings-layer-remove",
-      meta: { ...rowMeta, treeKind: "pane" },
-      disabled: !row.closeable,
-    });
-    return buttons;
-  }
-  if (row.kind === "pipe") {
-    if (!isRootPipe(doc, row.id)) {
-      buttons.push({
-        label: "⚙",
-        action: "settings-node-open-pipe",
-        meta: { pipeId: row.id },
-      });
-      buttons.push({
-        label: "Open",
-        action: "settings-node-focus",
-        meta: { nodeId: row.id, pipeId: row.id },
-      });
-      buttons.push({
-        label: "×",
-        action: "settings-layer-remove",
-        meta: { ...rowMeta, treeKind: "pipe" },
-        disabled: !row.ungroupable,
-      });
-    }
-  }
-  return buttons;
+  // Pipe-scoped layers manager controls (shared with global layer manager).
+  return buildScopedLayerButtons(doc, row);
 }
 
 function buildTreeRows(
@@ -610,7 +509,14 @@ function buildTreeRows(
   const expandedSet = isTabs ? state.tabsExpanded : state.layersExpanded;
   const pageLimit = isTabs ? state.tabsPageLimit : state.layersPageLimit;
   const query = isTabs ? state.tabsSearch : state.layersSearch;
-  const page = treePageFor(doc, scope, expandedSet, state.showHidden, pageLimit, query);
+  const page = isTabs
+    ? treePageFor(doc, scope, expandedSet, state.showHidden, pageLimit, query)
+    : queryTuiLayerPage(doc, { kind: "pipe", pipeId: pipe.id }, {
+        expandedKeys: expandedSet,
+        pageLimit,
+        query,
+        showHidden: state.showHidden,
+      });
   const rows: SettingsRow[] = [];
   for (const row of page.rows) {
     const triangle = row.hasChildren ? (row.expanded ? "▾" : "▸") : "•";
@@ -826,6 +732,20 @@ function buildPreferencesRows(
           ],
         }
       : {}),
+  });
+  // Non-inherited pipe flow axis (horizontal/vertical) sits right after the
+  // group identity fields, before the inheritable traits list.
+  rows.push({
+    id: `meta:${pipe.id}:flowAxis`,
+    kind: "field",
+    label: tr(i18n, "dom.settings.fields.flowAxis", "Direction"),
+    value:
+      pipe.flowAxis === "y"
+        ? tr(i18n, "dom.settings.fields.flowAxisY", "Vertical")
+        : tr(i18n, "dom.settings.fields.flowAxisX", "Horizontal"),
+    action: "settings-flow-axis",
+    meta: { pipeId: pipe.id, flowAxis: pipe.flowAxis },
+    cycle: true,
   });
   // Unified flat inheritable traits list: no Global/Pipe or defaults section
   // split remains. Root host preferences append at the end of the same list.

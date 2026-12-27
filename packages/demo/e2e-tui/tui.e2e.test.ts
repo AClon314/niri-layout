@@ -79,6 +79,7 @@ test(
       await waitForScreen(app, (screen) => screen.includes("Tabs bar edge"));
       text = await app.text();
       for (const field of [
+        "Direction: Horizontal",
         "Flow:",
         "Gap:",
         "Tabs bar edge:",
@@ -91,7 +92,6 @@ test(
         "Title double-click:",
         "Tabs bar style:",
         "Double-click speed (ms):",
-        "Long-press delay (ms):",
       ]) {
         expect(text).toContain(field);
       }
@@ -101,6 +101,7 @@ test(
       await waitForScreen(app, (screen) => screen.includes("Input priority:"));
       text = await app.text();
       for (const field of [
+        "Long-press delay (ms):",
         "Pop-out mode:",
         "Drag engine:",
         "Input priority:",
