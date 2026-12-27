@@ -60,6 +60,8 @@ export interface SettingsEventDeps {
   activate(targetId: NodeId, options: ActivateOptions): PaneId | null;
   actions: SettingsPanelActionHooks;
   searchTree(kind: "tabs" | "layers", pipeId: NodeId, query: string): void;
+  /** Notify the host-mounted settings LayoutDoc when a tab chip is activated. */
+  onEmbedTabSelect?(pipeId: NodeId, tabId: string): void;
 }
 
 export interface SettingsEvents {
@@ -829,6 +831,7 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
     if (embedTab?.dataset.settingsEmbedTab) {
       const nextTab = embedTab.dataset.settingsEmbedTab;
       state.activeTab.set(pipeId, nextTab);
+      deps.onEmbedTabSelect?.(pipeId, nextTab);
       syncSettingsActive(panel, nextTab);
       if (settingsFlowMode(panel) === "tabs") {
         const body = panel.querySelector<HTMLElement>(

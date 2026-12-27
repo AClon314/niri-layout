@@ -1039,6 +1039,79 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
   });
 });
 
+describe("Phase C settings LayoutDoc sub-render", () => {
+  test("embedded settings panel renders a real protected settings LayoutDoc with tab/pane hits", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            label: "niri",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha" },
+              {
+                kind: "pipe",
+                id: "group",
+                flowAxis: "y",
+                label: "Group",
+                children: [{ kind: "pane", id: "p2", title: "Beta" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const handle = mount({ doc, cols: 120, rows: 40 });
+    handle.overlays.openPipeSettings("root", "preferences");
+    const docBefore = JSON.stringify(handle.getDoc());
+    handle.render();
+    const all = handle.getLastRender()!.hitMap.all();
+    const tabHits = all.filter((hit) => hit.action === "settings-tab");
+    expect(tabHits.map((hit) => hit.meta?.tab)).toEqual([
+      "tabs",
+      "layers",
+      "preferences",
+      "history",
+      "keys",
+      "import",
+    ]);
+    expect(tabHits.every((hit) => hit.meta?.overlay === "settings")).toBe(true);
+    expect(tabHits.every((hit) => hit.meta?.subDoc === true)).toBe(true);
+    // Active tab pane body comes from the real `_settings:<tab>` LayoutDoc node.
+    expect(
+      all.some(
+        (hit) =>
+          hit.kind === "pane-body" && hit.paneId === "_settings:preferences",
+      ),
+    ).toBe(true);
+    // Protected settings panes have no close buttons; the settings pipe has no add button.
+    expect(
+      all.some(
+        (hit) =>
+          (hit.kind === "pane-close" || hit.kind === "strip-tab-close") &&
+          String(hit.paneId ?? hit.nodeId ?? "").startsWith("_settings"),
+      ),
+    ).toBe(false);
+    expect(all.some((hit) => hit.kind === "strip-add" && hit.pipeId === "_settings")).toBe(false);
+    const text = handle.getLastRender()!.grid.toPlainText();
+    expect(text).toContain("[tabs] [layers] [preferences] [history] [keys] [import json]");
+
+    // Clicking a settings strip tab switches the active pane; the outer doc is untouched.
+    scanClick(handle, (hit) => hit.action === "settings-tab" && hit.meta?.tab === "keys");
+    handle.render();
+    const after = handle.getLastRender()!.hitMap.all();
+    expect(
+      after.some((hit) => hit.kind === "pane-body" && hit.paneId === "_settings:keys"),
+    ).toBe(true);
+    expect(JSON.stringify(handle.getDoc())).toBe(docBefore);
+  });
+});
+
 describe("Global layers panel lazy tree + HUD drag", () => {
   function treeDoc(): LayoutDoc {
     return createLayout({

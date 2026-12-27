@@ -229,7 +229,7 @@ searchLayoutTreeAsync(doc, { scope, query, limit?, chunkSize?, maxVisited?, sign
 
 - `resolvePaneFloatable` / `resolvePanePopoutable` / `resolvePipeFloatable` / `resolvePipePopoutable` / `resolveNodeFloatable` / `resolveNodePopoutable`：解析 `floatable`/`popoutable` 与 `ungroupable` 的节点/祖先/后代保护。
 - `createLayerManagerDataSource(getDoc, scope)`：统一全局/pipe-scoped 图层管理器数据源（`getRows` 基于 `iterateLayoutTree` + `takeTreePage`，`planAction` 统一层/堆叠/节点命令，严格作用域隔离）；并集中导出 `planNewLayer` / `planDuplicateLayer` / `planDeleteLayer` / `planGroupLayers` / `planUngroupLayer` / `planMoveLayer` / `planLayerOpacity` / `planLayerRename` / `planActivateLayer` 及堆叠 planners。
-- `buildSettingsLayoutDoc(options)`：构建受保护（`ungroupable/floatable/popoutable/closeable: false`）且 `validate` 零错误的设置面板 `LayoutDoc`。
+- `buildSettingsLayoutDoc(options)`：构建受保护（`ungroupable/floatable/popoutable/closeable: false`、`singleTabsBar: true` 保底 strip）且 `validate` 零错误的设置面板 `LayoutDoc`；DOM 设置面板通过 `mountLayout(..., { embedded: true, settingsPanel: false, embeddedSettings })` 真实挂载它，内部重排/调整大小走 core 命令，关闭/浮动/弹窗/拖出被保护规则拒绝；TUI 通过 `renderLayoutIntoRect(...)` 渲染同一受保护 doc 子矩形。
 - `set-pipe-flow-axis` i18n：`dom.settings.fields.flowAxis/flowAxisX/flowAxisY`。
 
 ## `@niri-layout/dom` API

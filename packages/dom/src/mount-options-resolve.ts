@@ -65,6 +65,9 @@ export interface ResolvedMountOptions {
     slot: HTMLElement,
     context: PipeSettingsHostContext,
   ) => void | (() => void);
+  embedded: boolean;
+  enableSettingsPanel: boolean;
+  embeddedSettings: MountOptions["embeddedSettings"];
 }
 
 export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
@@ -129,5 +132,8 @@ export function resolveMountOptions(input: MountOptions): ResolvedMountOptions {
     renderPipeSettingsActions: hooks.renderPipeSettingsActions ?? (() => undefined),
     pipeSettingsTabs: hooks.pipeSettingsTabs,
     renderPipePreferences: hooks.renderPipePreferences ?? (() => undefined),
+    embedded: input.embedded === true,
+    enableSettingsPanel: input.settingsPanel !== false && input.embedded !== true,
+    embeddedSettings: input.embeddedSettings,
   };
 }

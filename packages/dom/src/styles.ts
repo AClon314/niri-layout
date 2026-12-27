@@ -1898,17 +1898,59 @@ export const LAYOUT_STYLES = `
   display: flex;
   justify-content: center;
 }
+/* Real nested LayoutDoc mount used by the protected settings pipe. */
+.nl-root .nl-settings-mount {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: block;
+  background: transparent;
+  outline: none;
+  isolation: isolate;
+}
+.nl-root .nl-settings-mount > .nl-background,
+.nl-root .nl-settings-mount > .nl-live-region { display: none; }
+.nl-root .nl-settings-mount > .nl-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  transform: none !important;
+}
+.nl-root .nl-settings-mount .nl-settings-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: auto;
+}
+/* Nested settings panes are positioned by real geometry; never animate
+   measurement/splitter/reorder transforms (tests and readability need stable
+   coordinates within the same frame). */
+.nl-root .nl-settings-mount,
+.nl-root .nl-settings-mount .nl-canvas,
+.nl-root .nl-settings-mount .nl-settings-layer,
+.nl-root .nl-settings-mount .nl-layer,
+.nl-root .nl-settings-mount .nl-pipe,
+.nl-root .nl-settings-mount .nl-pane,
+.nl-root .nl-settings-mount .nl-splitter {
+  transition: none !important;
+  animation: none !important;
+}
 .nl-root .nl-pipe.nl-pipe-settings-pipe {
   position: relative;
   inset: auto;
   top: auto;
   left: auto;
-  width: 100%;
-  height: auto;
   max-height: 100%;
   min-width: 0;
   min-height: 0;
-  transform: none;
   contain: none;
   overflow: hidden;
   display: flex;
@@ -1927,9 +1969,6 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-pipe-settings-pipe > .nl-pipe-body > .nl-pipe-track {
   min-height: 0;
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  margin: var(--layout-scroll-padding, 4px);
 }
 .nl-root .nl-pipe-settings-pipe > .nl-pipe-strip {
   flex: 0 0 auto;
@@ -2026,15 +2065,7 @@ export const LAYOUT_STYLES = `
 }
 .nl-root .nl-pipe-settings-embed.is-settings-width-resizing { user-select: none; cursor: col-resize; }
 .nl-root .nl-settings-pane {
-  position: relative;
-  inset: auto;
-  flex: 0 0 auto;
-  width: 100%;
-  height: auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  transform: none;
   overflow: visible;
   border: 0;
   border-radius: 0;
@@ -2066,9 +2097,7 @@ export const LAYOUT_STYLES = `
 .nl-root .nl-settings-pane[data-settings-drop="after"] { box-shadow: inset 0 -2px 0 var(--layout-accent); }
 .nl-root .nl-settings-pane.is-settings-drag-source,
 .nl-root .nl-settings-embed-tab.is-settings-drag-source { opacity: .32; }
-.nl-root .nl-settings-splitter {
-  position: relative;
-  flex: 0 0 var(--layout-edge-hit-size, 20px);
+.nl-root .nl-splitter.nl-settings-splitter {
   cursor: row-resize;
   touch-action: none;
 }

@@ -28,6 +28,9 @@ export interface SettingsInteractionDeps {
   widthLimits(): { panelWidth: number; maxWidth: number };
   syncWidth(): void;
   doubleClickInterval(): number;
+  reorderPanes(ids: string[]): void;
+  resizePane(tabId: string, size: number | null): void;
+  onActiveTabChange?(tabId: string): void;
 }
 
 /**
@@ -43,7 +46,6 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
     panel,
     embed,
     innerWrap,
-    embedTrack,
     orderedTabs,
     embedTabs,
     settingsPanes,
@@ -59,6 +61,7 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
       settingsScrollFrame = 0;
       if (!panel.isConnected || !settingsScrollBody) return;
       if (settingsFlowMode(panel) !== "scroll") return;
+      if (state.scrollSpySuppressed) return;
       const panes = Array.from(
         panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]"),
       );
@@ -84,6 +87,7 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
       const previous = state.activeTab.get(recordId);
       state.activeTab.set(recordId, next);
       if (previous !== next) {
+        deps.onActiveTabChange?.(next);
         syncSettingsActive(panel, next);
         const tabsTrack = panel.querySelector<HTMLElement>(
           ".nl-pipe-settings-pipe > .nl-pipe-strip > .nl-pipe-strip-tabs",
@@ -179,14 +183,12 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
       event.preventDefault();
       const key = `${recordId}:${tabId}`;
       if (event.key === "Home") {
-        entry.pane.style.removeProperty("height");
-        delete entry.pane.dataset.settingsResized;
         state.paneSizes.delete(key);
+        deps.resizePane(tabId, null);
       } else if (event.key === "End") {
         const max = clampSettingsPaneHeight(entry.pane, 2000);
-        entry.pane.style.height = px(max);
-        entry.pane.dataset.settingsResized = "true";
         state.paneSizes.set(key, max);
+        deps.resizePane(tabId, max);
       } else {
         const delta = event.key === "ArrowDown" ? 16 : -16;
         const current = Math.max(
@@ -194,9 +196,8 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
           Math.round(entry.pane.getBoundingClientRect().height || 48),
         );
         const next = clampSettingsPaneHeight(entry.pane, current + delta);
-        entry.pane.style.height = px(next);
-        entry.pane.dataset.settingsResized = "true";
         state.paneSizes.set(key, next);
+        deps.resizePane(tabId, next);
       }
       updateSettingsSplitterAria(splitter, entry.pane);
       return;
@@ -261,9 +262,8 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
     const tabId = key.slice("splitter:".length);
     const entry = settingsPanes.get(tabId);
     if (!entry) return;
-    entry.pane.style.removeProperty("height");
-    delete entry.pane.dataset.settingsResized;
     state.paneSizes.delete(`${recordId}:${tabId}`);
+    deps.resizePane(tabId, null);
   };
   const noteSettingsPointerClick = (
     key: string,
@@ -393,9 +393,8 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
           moved = true;
         }
         const next = clampSettingsPaneHeight(entry.pane, startHeight + ev.clientY - startY);
-        entry.pane.style.height = px(next);
-        entry.pane.dataset.settingsResized = "true";
         state.paneSizes.set(key, next);
+        deps.resizePane(tabId, next);
         updateSettingsSplitterAria(entry.splitter, entry.pane);
       };
       const detach = (): void => {
@@ -585,15 +584,7 @@ export function bindSettingsInteractions(deps: SettingsInteractionDeps): () => v
         if (tab) nextTabs.push(tab);
       }
       orderedTabs.splice(0, orderedTabs.length, ...nextTabs);
-      for (const id of ids) {
-        const entry = settingsPanes.get(id);
-        if (!entry) continue;
-        embedTrack.append(entry.pane, entry.splitter);
-        const button = Array.from(embedTabs.children).find(
-          (child) => (child as HTMLElement).dataset.settingsEmbedTab === id,
-        );
-        if (button) embedTabs.append(button);
-      }
+      deps.reorderPanes(ids);
     };
     const detach = (): void => {
       win.removeEventListener("pointermove", move);

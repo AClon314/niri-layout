@@ -34,8 +34,10 @@ audits and research notes live in [`UX.md`](./UX.md).
   floating/pop-out on pane/pipe, inheriting through ancestor pipes and
   propagating up from protected descendants via `resolveNodeFloatable` /
   `resolveNodePopoutable`) let protected meta structures live cleanly inside
-  `LayoutDoc` (`buildSettingsPipeModel` → `_settings`, and core
-  `buildSettingsLayoutDoc` for a genuine validated protected settings doc).
+  `LayoutDoc` (`buildSettingsPipeModel` legacy export, and core
+  `buildSettingsLayoutDoc` for the genuine validated protected settings doc
+  mounted by both DOM (`mountLayout` with `embedded:true` / `settingsPanel:false`
+  / `embeddedSettings`) and TUI (`renderLayoutIntoRect` + `blitGrid`).
   `set-pipe-flow-axis` switches a pipe between `x`/`y` (non-inherited,
   undoable) and clears incompatible direct-child size/crossSize fields.
   Global/pipe-scoped layer-manager rows and command planning are unified in
@@ -611,7 +613,13 @@ audits and research notes live in [`UX.md`](./UX.md).
   `settings-layers.ts`, and orchestration in `settings-panel.ts`; shared lazy
   pagination/async-search helpers live in `tree-view.ts` (built on core
   `iterateLayoutTree`/`takeTreePage`/`searchLayoutTreeAsync`, exported from
-  `@niri-layout/dom`). `mount.ts` only wires the panel.
+  `@niri-layout/dom`). `mount.ts` only wires the panel. The panel itself mounts a
+  real nested `mountLayout` over `buildSettingsLayoutDoc(...)` (protected
+  `_settings` root/panes, no close/float/popout chrome); internal reorder/resize
+  commands target that ephemeral settings doc and persist only runtime order/size
+  state, never the main document or undo. TUI (`overlays/settings.ts`) builds the
+  same protected doc and paints it via `renderLayoutIntoRect` with translated
+  scoped hits and `renderPaneLines` content.
 - Settings content is never capped with `max-height`/internal scroll: the
   settings pane itself, tag tree, history list and shortcut list show their full
   natural height; only the outer settings viewport scrolls and tabs jump to

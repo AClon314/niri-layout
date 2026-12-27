@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyCommands,
+  buildSettingsLayoutDoc,
   createLayout,
   createPane,
+  createPipe,
   createStack,
   pipeHueColor,
   type LayoutDoc,
 } from "@niri-layout/core";
 import {
+  CellGrid,
   TuiHitMap,
   mixRgb,
   renderLayoutFrame,
+  renderLayoutIntoRect,
   stringDisplayWidth,
   renderLayoutToGrid,
   resolveTuiTheme,
@@ -879,5 +883,76 @@ describe("TuiHitMap", () => {
     map.clear();
     expect(map.size).toBe(0);
     expect(map.hitTest(3, 2)).toBeNull();
+  });
+});
+
+
+describe("renderLayoutIntoRect sub-layout helper", () => {
+  test("renders a protected settings LayoutDoc into a translated rect with scoped hits", () => {
+    const target = createPipe({
+      id: "target",
+      flowAxis: "x",
+      label: "Target",
+      children: [],
+    });
+    const settingsDoc = buildSettingsLayoutDoc({
+      targetPipe: target,
+      resolvedFlow: "scroll",
+      resolvedStripPosition: "bottom",
+      tabs: [
+        { id: "tabs", title: "Tabs", size: "fill" },
+        { id: "fields", title: "Prefs", size: 0 },
+      ],
+      activeTabId: "tabs",
+    });
+    const grid = new CellGrid(60, 24);
+    grid.clear();
+    const hitMap = new TuiHitMap();
+    const rect = { x: 5, y: 3, width: 48, height: 18 };
+    renderLayoutIntoRect(
+      grid,
+      hitMap,
+      settingsDoc,
+      rect,
+      {
+        themeOverride: resolveTuiTheme("day", false),
+        density: "compact",
+        layoutOptions: {
+          padding: 0,
+          scrollPadding: 0,
+          gap: 0,
+          headerSize: 20,
+          minPaneWidth: 0,
+          minPaneHeight: 0,
+          minPipeSize: 0,
+        },
+      },
+      "settings",
+    );
+    const hits = hitMap.all();
+    expect(
+      hits.every(
+        (hit) =>
+          hit.rect.x >= rect.x &&
+          hit.rect.y >= rect.y &&
+          hit.rect.x + hit.rect.width <= rect.x + rect.width &&
+          hit.rect.y + hit.rect.height <= rect.y + rect.height,
+      ),
+    ).toBe(true);
+    const tabHits = hits.filter((hit) => hit.action === "settings-tab");
+    expect(tabHits.map((hit) => hit.meta?.tab)).toEqual(["tabs", "fields"]);
+    expect(tabHits.every((hit) => hit.meta?.scope === "settings" && hit.meta?.subDoc === true)).toBe(true);
+    expect(hits.some((hit) => hit.kind === "pane-body" && hit.paneId === "_settings:tabs")).toBe(true);
+    expect(
+      hits.some(
+        (hit) =>
+          (hit.kind === "pane-close" || hit.kind === "strip-tab-close") &&
+          String(hit.paneId ?? hit.nodeId ?? "").startsWith("_settings"),
+      ),
+    ).toBe(false);
+    expect(hits.some((hit) => hit.kind === "strip-add" && hit.pipeId === "_settings")).toBe(false);
+    const text = grid.toPlainText();
+    expect(text).toContain("[Tabs]");
+    expect(text).toContain("[Prefs]");
   });
 });

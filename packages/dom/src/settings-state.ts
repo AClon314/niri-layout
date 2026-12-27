@@ -29,6 +29,8 @@ interface SettingsDetectorState {
 export class PipeSettingsState {
   activePipeId: NodeId | null = null;
   showHidden = false;
+  /** Suppress scroll-spy tab updates while a settings mount restores scroll. */
+  scrollSpySuppressed = false;
   readonly selection = new Set<NodeId>();
   readonly activeTab = new Map<NodeId, string>();
   readonly treeCollapsed = new Set<NodeId>();
@@ -39,6 +41,9 @@ export class PipeSettingsState {
   readonly detectorState = new Map<string, SettingsDetectorState>();
   readonly scrollMemory = new Map<NodeId, SettingsScrollSnapshot>();
   readonly skipScrollMemory = new Set<NodeId>();
+  /** Pipes currently settling a freshly mounted settings LayoutDoc. */
+  readonly restoringPipes = new Set<NodeId>();
+  readonly pendingScrollAnchor = new Map<NodeId, { tabId: string | null; offset: number }>();
   /** Lazy tabs-tree state per pipe (expanded ids, page limit, query). */
   readonly tabsTrees = new Map<NodeId, LazyTreeState>();
   /** Lazy pipe-scoped layers-tree state per pipe. */
@@ -137,9 +142,12 @@ export class PipeSettingsState {
 
   resetForDestroy(): void {
     this.activePipeId = null;
+    this.scrollSpySuppressed = false;
     this.selection.clear();
     this.activeTab.clear();
     this.paneWidths.clear();
+    this.restoringPipes.clear();
+    this.pendingScrollAnchor.clear();
     this.tabsTrees.clear();
     this.layersTrees.clear();
     this.layersShowHidden.clear();

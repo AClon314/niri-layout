@@ -168,7 +168,7 @@
         "note": "子分组默认沿用上级设置，也可单独修改。最小和最大尺寸同样限制手动拖拉。",
         "sections": {
           "identity": "当前分组",
-          "identityNote": "名称和颜色只作用于这一组，不会影响子分组。",
+          "identityNote": "名称、颜色和方向只作用于这一组，不会影响子分组。",
           "inherited": "子分组默认规则",
           "inheritedNonRoot": "本组规则（留空沿用上级）",
           "global": "全局设置",

@@ -148,6 +148,7 @@ interface PaintContext {
   scrollOffsets: ReadonlyMap<NodeId, number>;
   paneScrollOffsets: ReadonlyMap<NodeId, number>;
   settingsPipeId: NodeId | null;
+  settingsSubDoc: boolean;
   resizeCrosshair: readonly NodeId[];
   cellWidthPx: number;
   cellHeightPx: number;
@@ -221,10 +222,10 @@ function renderNode(
   clip: TuiRect,
 ): void {
   if (box.hidden) return;
-  if (!ctx.showHidden && isHiddenId(box.id)) return;
+  if (!ctx.showHidden && !ctx.settingsSubDoc && isHiddenId(box.id)) return;
   const node = ctx.doc.nodes[box.id];
   if (!node) return;
-  if (!ctx.showHidden && isHiddenId(node.id)) return;
+  if (!ctx.showHidden && !ctx.settingsSubDoc && isHiddenId(node.id)) return;
   const rect = projectRect(ctx, box, shiftX, shiftY);
   if (isEmptyRect(rect) || !rectOverlaps(rect, clip)) return;
   const visibleClip = intersectRect(rect, clip);
@@ -765,6 +766,7 @@ interface StripItem {
   closeable?: boolean;
   active?: boolean;
   closeNodeId?: NodeId;
+  meta?: Record<string, unknown>;
 }
 
 function renderPipe(
@@ -793,10 +795,10 @@ function renderPipe(
   if (!isEmptyRect(innerClip)) {
     ctx.grid.withClip(innerClip, () => {
       for (const childId of box.childIds) {
-        if (!ctx.showHidden && isHiddenId(childId)) continue;
+        if (!ctx.showHidden && !ctx.settingsSubDoc && isHiddenId(childId)) continue;
         const childBox = ctx.geometry.byId.get(childId);
         if (!childBox || childBox.hidden) continue;
-        if (!ctx.showHidden && childBox.id.startsWith("_")) continue;
+        if (!ctx.showHidden && !ctx.settingsSubDoc && childBox.id.startsWith("_")) continue;
         renderNode(ctx, childBox, childShiftX, childShiftY, innerClip);
       }
     });
@@ -824,7 +826,7 @@ function renderPipeSplitters(
     .map((childId) => ctx.geometry.byId.get(childId))
     .filter((child): child is NodeBox => {
       if (!child || child.hidden) return false;
-      if (!ctx.showHidden && isHiddenId(child.id)) return false;
+      if (!ctx.showHidden && !ctx.settingsSubDoc && isHiddenId(child.id)) return false;
       return true;
     });
   if (visibleChildren.length === 0 || visibleChildren.length > 12) return;
@@ -971,19 +973,21 @@ function renderStrip(
   };
   ctx.grid.withClip(visible, () => {
     ctx.grid.fill(stripRect, " ", stripStyle);
-    // Whole strip is a drag surface; individual controls register later.
-    addHit(
-      ctx,
-      {
-        kind: "strip-drag",
-        rect: stripRect,
-        layerId: ctx.layer.id,
-        nodeId: pipe.id,
-        pipeId: pipe.id,
-        action: "drag-strip",
-      },
-      visible,
-    );
+    if (!ctx.settingsSubDoc) {
+      // Whole strip is a drag surface; individual controls register later.
+      addHit(
+        ctx,
+        {
+          kind: "strip-drag",
+          rect: stripRect,
+          layerId: ctx.layer.id,
+          nodeId: pipe.id,
+          pipeId: pipe.id,
+          action: "drag-strip",
+        },
+        visible,
+      );
+    }
 
     const horizontal = stripPosition === "top" || stripPosition === "bottom";
     // Colored accent bar: horizontal strips get a crisp bottom edge + badge;
@@ -1038,39 +1042,49 @@ function renderStrip(
 
     const settingsActive = ctx.settingsPipeId === pipe.id;
     const items: StripItem[] = [];
-    items.push({
-      kind: "strip-settings",
-      text: `⚙ ${label}`,
-      pipeId: pipe.id,
-      nodeId: pipe.id,
-      action: "open-settings",
-      active: settingsActive,
-    });
+    if (!ctx.settingsSubDoc) {
+      items.push({
+        kind: "strip-settings",
+        text: `⚙ ${label}`,
+        pipeId: pipe.id,
+        nodeId: pipe.id,
+        action: "open-settings",
+        active: settingsActive,
+      });
+    }
     for (const childId of pipe.children) {
-      if (!ctx.showHidden && isHiddenId(childId)) continue;
+      if (!ctx.showHidden && !ctx.settingsSubDoc && isHiddenId(childId)) continue;
       const childNode = ctx.doc.nodes[childId];
       if (!childNode) continue;
       const title = nodeDisplayTitle(ctx.doc, childId) ?? childId;
       const closeable =
         childNode.kind === "pane" ? resolvePaneCloseable(childNode) : false;
+      const tabId = ctx.settingsSubDoc && childId.startsWith("_settings:")
+        ? childId.slice("_settings:".length)
+        : null;
       items.push({
         kind: "strip-tab",
-        text: title,
+        text: ctx.settingsSubDoc ? `[${title}]` : title,
         pipeId: pipe.id,
         nodeId: childId,
         ...(childNode.kind === "pane" ? { paneId: childId } : {}),
         active: childId === activeChildId,
         closeable,
         ...(closeable ? { closeNodeId: childId } : {}),
+        ...(tabId !== null
+          ? { action: "settings-tab", meta: { tab: tabId, overlay: "settings" } }
+          : {}),
       });
     }
-    items.push({
-      kind: "strip-add",
-      text: "[+]",
-      pipeId: pipe.id,
-      nodeId: pipe.id,
-      action: "new-pane",
-    });
+    if (!ctx.settingsSubDoc) {
+      items.push({
+        kind: "strip-add",
+        text: "[+]",
+        pipeId: pipe.id,
+        nodeId: pipe.id,
+        action: "new-pane",
+      });
+    }
 
     if (horizontal) {
       const row = stripRect.y;
@@ -1094,6 +1108,11 @@ function renderStrip(
       let first = true;
       const separator = (): void => {
         if (cursorX >= rightEdge) return;
+        if (ctx.settingsSubDoc) {
+          ctx.grid.putChar(cursorX, row, " ", stripStyle);
+          cursorX += 1;
+          return;
+        }
         if (cursorX + 1 < rightEdge) {
           ctx.grid.putChar(cursorX, row, " ", stripStyle);
           cursorX += 1;
@@ -1115,7 +1134,9 @@ function renderStrip(
           const textBudget = Math.max(0, remaining - closeCols);
           if (textBudget <= 0) break;
           let shown: string;
-          if (item.closeable) {
+          if (ctx.settingsSubDoc) {
+            shown = truncateDisplay(item.text, textBudget, "…");
+          } else if (item.closeable) {
             // Always preserve at least one space before the close affordance.
             const titleBudget = Math.max(1, textBudget - 1);
             shown = truncateDisplay(` ${item.text}`, titleBudget, "…") + " ";
@@ -1149,7 +1170,7 @@ function renderStrip(
           addHit(
             ctx,
             {
-              kind: "strip-tab",
+              kind: ctx.settingsSubDoc ? "overlay" : "strip-tab",
               rect: {
                 x: cursorX,
                 y: stripRect.y,
@@ -1160,6 +1181,8 @@ function renderStrip(
               nodeId: item.nodeId ?? item.pipeId,
               ...(item.paneId ? { paneId: item.paneId } : {}),
               pipeId: item.pipeId,
+              ...(item.action ? { action: item.action } : {}),
+              ...(item.meta ? { meta: item.meta } : {}),
             },
             visible,
           );
@@ -1274,7 +1297,9 @@ function renderStrip(
         const isTab = item.kind === "strip-tab";
         const isSettings = item.kind === "strip-settings";
         const active = item.active === true;
-        const textRows = Array.from(` ${item.text} `);
+        const textRows = Array.from(
+          ctx.settingsSubDoc ? item.text : ` ${item.text} `,
+        );
         const closeRows = item.closeable ? 2 : 0;
         const rowsNeeded = textRows.length + closeRows;
         const availableRows = bottomEdge - cursorY;
@@ -1325,7 +1350,7 @@ function renderStrip(
           addHit(
             ctx,
             {
-              kind: "strip-tab",
+              kind: ctx.settingsSubDoc ? "overlay" : "strip-tab",
               rect: {
                 x: railX,
                 y: cursorY,
@@ -1336,6 +1361,8 @@ function renderStrip(
               nodeId: item.nodeId ?? item.pipeId,
               ...(item.paneId ? { paneId: item.paneId } : {}),
               pipeId: item.pipeId,
+              ...(item.action ? { action: item.action } : {}),
+              ...(item.meta ? { meta: item.meta } : {}),
             },
             visible,
           );
@@ -1405,10 +1432,10 @@ function renderStack(
   for (const item of items) {
     if (!item.visible) continue;
     if (item.window?.state === "minimized") continue;
-    if (!ctx.showHidden && (isHiddenId(item.nodeId) || isHiddenId(item.id))) continue;
+    if (!ctx.showHidden && !ctx.settingsSubDoc && (isHiddenId(item.nodeId) || isHiddenId(item.id))) continue;
     const childBox = ctx.geometry.byId.get(item.nodeId);
     if (!childBox || childBox.hidden) continue;
-    if (!ctx.showHidden && isHiddenId(childBox.id)) continue;
+    if (!ctx.showHidden && !ctx.settingsSubDoc && isHiddenId(childBox.id)) continue;
 
     let itemShiftX = shift.shiftX;
     let itemShiftY = shift.shiftY;
@@ -1764,7 +1791,7 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
     width: stageRect.width * cellWidthPx,
     height: stageRect.height * cellHeightPx,
   };
-  const theme = resolveThemeOption(doc, options);
+  const theme = options.themeOverride ?? resolveThemeOption(doc, options);
   const density = resolveDensity(doc, options.density);
   const metrics = densityMetrics(density);
   const camera: CanvasCamera = {
@@ -1785,6 +1812,7 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
     minPipeSize: 160,
     maxPipeSize: 2400,
     defaultPipeSize: 420,
+    ...(options.layoutOptions ?? {}),
   };
   const geometry = computeGeometry(doc, layoutOptions);
   const grid = new CellGrid(cols, rows);
@@ -1807,6 +1835,7 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
     scrollOffsets: options.scrollOffsets ?? new Map<NodeId, number>(),
     paneScrollOffsets: options.paneScrollOffsets ?? new Map<NodeId, number>(),
     settingsPipeId: options.settingsPipeId ?? null,
+    settingsSubDoc: options.settingsSubDoc === true,
     resizeCrosshair: options.resizeCrosshair ?? [],
     cellWidthPx,
     cellHeightPx,
@@ -1839,12 +1868,12 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
   for (const layer of doc.layers) {
     if (layer.visible === false) continue;
     if (layer.detached === true) continue;
-    if (!options.showHidden && isHiddenId(layer.id)) continue;
+    if (!options.showHidden && !options.settingsSubDoc && isHiddenId(layer.id)) continue;
     if (isLayerWindowMinimized(layer)) {
       minimized.push(layer);
       continue;
     }
-    if (!options.showHidden && isHiddenId(layer.rootId)) continue;
+    if (!options.showHidden && !options.settingsSubDoc && isHiddenId(layer.rootId)) continue;
     const layerGeometry = geometry.layerById.get(layer.id);
     if (!layerGeometry) continue;
     renderLayer(baseContext, layer, layerGeometry);
@@ -1925,6 +1954,96 @@ export function renderLayoutFrame(
     viewportPx: painted.viewportPx,
     stageRect: painted.stageRect,
   };
+}
+
+/**
+ * Blit a sub-grid into a target grid at `(offsetX, offsetY)` preserving cell
+ * styles, and translate a sub hit map into the target map (optionally tagging
+ * targets with `scopePrefix` / `subDoc` metadata and clipping them to `clip`).
+ */
+export function blitGrid(
+  targetGrid: CellGrid,
+  targetHitMap: TuiHitMap,
+  subGrid: CellGrid,
+  subHitMap: TuiHitMap,
+  offsetX: number,
+  offsetY: number,
+  clip?: TuiRect,
+  scopePrefix?: string,
+): void {
+  const frame = subGrid.toFrame();
+  const clipRect: TuiRect = clip ?? {
+    x: offsetX,
+    y: offsetY,
+    width: subGrid.cols,
+    height: subGrid.rows,
+  };
+  targetGrid.withClip(clipRect, () => {
+    for (let row = 0; row < frame.lines.length; row += 1) {
+      const runs = frame.lines[row] ?? [];
+      targetGrid.runs(offsetX, offsetY + row, runs, subGrid.cols);
+    }
+  });
+  for (const target of subHitMap.all()) {
+    const translated: TuiRect = {
+      x: target.rect.x + offsetX,
+      y: target.rect.y + offsetY,
+      width: target.rect.width,
+      height: target.rect.height,
+    };
+    const clipped = intersectRect(translated, clipRect);
+    if (isEmptyRect(clipped)) continue;
+    targetHitMap.add({
+      ...target,
+      rect: clipped,
+      ...(scopePrefix
+        ? {
+            meta: {
+              ...(target.meta ?? {}),
+              scope: scopePrefix,
+              subDoc: true,
+            },
+          }
+        : {}),
+    });
+  }
+}
+
+/**
+ * Render an arbitrary `LayoutDoc` into a cell rectangle of an existing grid,
+ * translating hit targets into the parent hit map. Used by the protected
+ * embedded settings pipe (a real `buildSettingsLayoutDoc` LayoutDoc) and by
+ * hosts embedding a second layout surface in a terminal panel.
+ */
+export function renderLayoutIntoRect(
+  grid: CellGrid,
+  hitMap: TuiHitMap,
+  doc: LayoutDoc,
+  rect: TuiRect,
+  options: Omit<TuiRenderOptions, "cols" | "rows">,
+  scopePrefix?: string,
+): TuiRenderResult {
+  const width = Math.max(1, Math.floor(rect.width));
+  const height = Math.max(1, Math.floor(rect.height));
+  const sub = renderLayoutToGrid(doc, {
+    ...options,
+    cols: width,
+    rows: height,
+    topInsetRows: 0,
+    bottomInsetRows: 0,
+    settingsSubDoc: options.settingsSubDoc ?? true,
+  });
+  blitGrid(
+    grid,
+    hitMap,
+    sub.grid,
+    sub.hitMap,
+    Math.floor(rect.x),
+    Math.floor(rect.y),
+    { x: Math.floor(rect.x), y: Math.floor(rect.y), width, height },
+    scopePrefix,
+  );
+  return sub;
 }
 
 // Re-export helper types that callers often need alongside rendering.

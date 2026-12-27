@@ -6,6 +6,7 @@ import type {
   CanvasCamera,
   Layer,
   LayerId,
+  LayoutOptions,
   NodeId,
   Pane,
 } from "@niri-layout/core";
@@ -236,4 +237,10 @@ export interface TuiRenderOptions {
   hooks?: TuiHooks;
   topInsetRows?: number;
   bottomInsetRows?: number;
+  /** Render a protected embedded settings LayoutDoc sub-layout (hidden `_` ids visible). */
+  settingsSubDoc?: boolean;
+  /** Partial layout geometry option overrides for sub-layout mounts. */
+  layoutOptions?: Partial<LayoutOptions>;
+  /** Explicit pre-resolved theme for nested/sub-layout rendering. */
+  themeOverride?: TuiTheme;
 }

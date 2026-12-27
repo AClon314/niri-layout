@@ -690,6 +690,13 @@ export function captureSettingsFlowAnchor(
   const prevBody = panel.querySelector<HTMLElement>(
     ".nl-pipe-settings-pipe > .nl-pipe-body",
   );
+  if (state.restoringPipes.has(recordId)) {
+    return {
+      previousFlow,
+      anchorTab: state.activeTab.get(recordId) ?? null,
+      anchorOffset: prevBody ? prevBody.scrollTop : 0,
+    };
+  }
   const prevPanes = Array.from(
     panel.querySelectorAll<HTMLElement>(".nl-settings-pane[data-settings-panel]"),
   );
@@ -863,6 +870,16 @@ export function restoreSettingsFocusSnapshot(
     if (!node) break;
   }
   if (!(node instanceof HTMLElement) || node === panel || !panel.contains(node)) return;
+  const activeNow = panel.ownerDocument.activeElement;
+  if (
+    activeNow instanceof HTMLElement &&
+    activeNow !== node &&
+    activeNow !== panel &&
+    panel.contains(activeNow)
+  ) {
+    // User already moved focus to another control while the async mount settled.
+    return;
+  }
   node.focus({ preventScroll: true });
   if (
     (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&

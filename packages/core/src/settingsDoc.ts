@@ -71,6 +71,8 @@ export function buildSettingsLayoutDoc(options: BuildSettingsLayoutDocOptions): 
     ungroupable: false,
     floatable: false,
     popoutable: false,
+    // Force the settings root pipe strip to stay visible even in vertical flow.
+    singleTabsBar: true,
     defaultLength: "fit",
     maxLength: null,
     children,

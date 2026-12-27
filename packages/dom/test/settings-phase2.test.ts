@@ -1259,6 +1259,91 @@ describe("Phase 2 pipe-scoped settings layers tab", () => {
   });
 });
 
+describe("Phase C settings LayoutDoc mount", () => {
+  test("DOM settings panel mounts a real protected buildSettingsLayoutDoc LayoutDoc", async () => {
+    const env = mountInEnv(
+      createLayout({
+        layers: [
+          {
+            id: "L",
+            activePaneId: "a",
+            root: {
+              kind: "pipe",
+              id: "root",
+              flowAxis: "x",
+              label: "Root",
+              children: [
+                { kind: "pane", id: "a", title: "A" },
+                {
+                  kind: "pipe",
+                  id: "child",
+                  flowAxis: "y",
+                  label: "Child",
+                  children: [{ kind: "pane", id: "b", title: "B" }],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    try {
+      const docBefore = JSON.stringify(env.getDoc());
+      env.handle.overlays.openPipeSettings("root", "fields");
+      await flushTimers(5);
+      const panel = env.env.root.querySelector<FakeElement>(".nl-pipe-settings")!;
+      expect(panel).toBeTruthy();
+      const settingsPipe = panel.querySelector<FakeElement>(".nl-pipe-settings-pipe")!;
+      expect(settingsPipe).toBeTruthy();
+      expect(settingsPipe.getAttribute("data-node-id")).toBe("_settings");
+      expect(settingsPipe.getAttribute("data-ungroupable")).toBe("false");
+      expect(settingsPipe.classList.contains("is-non-ungroupable")).toBe(true);
+      expect(settingsPipe.getAttribute("data-settings-embed")).toBe("pipe");
+      expect(settingsPipe.getAttribute("data-protected")).toBe("true");
+      // The real mount adds protected pane classes/data and omits close chrome.
+      const panes = panel.querySelectorAll<FakeElement>(".nl-settings-pane");
+      expect(panes.length).toBeGreaterThanOrEqual(3);
+      for (const pane of panes) {
+        expect(pane.dataset.protected).toBe("true");
+        expect(pane.dataset.closeable).toBe("false");
+        expect(pane.dataset.settingsPanel).toBeTruthy();
+        expect(pane.querySelector(".nl-pane-close")).toBeNull();
+        expect(pane.querySelector("[data-window-action]")).toBeNull();
+      }
+      expect(panel.querySelectorAll<FakeElement>(".nl-pane-close")).toEqual([]);
+      expect(panel.querySelectorAll<FakeElement>(".nl-pipe-strip-add")).toEqual([]);
+      expect(panel.querySelectorAll<FakeElement>(".nl-pipe-strip-label")).toEqual([]);
+      const chips = panel.querySelectorAll<FakeElement>("[data-settings-embed-tab]");
+      expect(chips.map((chip) => chip.dataset.settingsEmbedTab)).toEqual([
+        "tabs",
+        "layers",
+        "fields",
+      ]);
+      const splitters = panel.querySelectorAll<FakeElement>(".nl-settings-splitter");
+      expect(splitters).toHaveLength(3);
+      expect(splitters.every((splitter) => splitter.classList.contains("nl-splitter"))).toBe(true);
+      // Switching a settings tab only touches the ephemeral settings LayoutDoc.
+      fireElement(panel.querySelector<FakeElement>('[data-settings-embed-tab="fields"]')!, "click");
+      await flushTimers(5);
+      expect(JSON.stringify(env.getDoc())).toBe(docBefore);
+      expect(
+        panel.querySelector<FakeElement>('.nl-settings-pane[data-settings-panel="fields"]')!
+          .classList.contains("is-settings-focus"),
+      ).toBe(true);
+      // The real settings LayoutDoc splitter resize keeps the outer doc intact.
+      const splitter = panel.querySelector<FakeElement>(
+        '.nl-settings-splitter[data-settings-splitter="tabs"]',
+      )!;
+      fireElement(splitter, "keydown", { key: "ArrowDown" });
+      await flushTimers(5);
+      expect(JSON.stringify(env.getDoc())).toBe(docBefore);
+    } finally {
+      env.handle.destroy();
+      env.restore();
+    }
+  });
+});
+
 describe("Phase 2 lazy pagination and cancellable async tree search", () => {
   test("collectLazyTreePage paginates 700 rows lazily and grows with Load more", () => {
     const doc = treeDoc(700);

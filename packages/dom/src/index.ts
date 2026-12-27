@@ -17,6 +17,7 @@ export type {
   AfterRenderContext,
   BackgroundRenderContext,
   CameraCenterMode,
+  EmbeddedSettingsOptions,
   MountAppearanceOptions,
   MountCallbacks,
   MountCameraOptions,

@@ -53,7 +53,9 @@ export {
   type TuiTextEvent,
 } from "./types.ts";
 export {
+  blitGrid,
   renderLayoutFrame,
+  renderLayoutIntoRect,
   renderLayoutToGrid,
   type TuiRenderResult,
 } from "./render.ts";

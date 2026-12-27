@@ -142,6 +142,7 @@ export type {
   PaneParts,
   PaneRenderContext,
   PipeParts,
+  EmbeddedSettingsOptions,
   PipeSettingsHostContext,
   PipeSettingsTab,
   StripChipContext,
@@ -357,13 +358,18 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   const t = translatorFor(activeI18n);
   const i18nRevision = (): number => activeI18n.revision ?? 0;
 
-  const pipeSettings = createPipeSettingsPanel({
+  const embedded = mountOptions.embedded === true;
+  const embeddedSettings = mountOptions.embeddedSettings;
+  const pipeSettings = mountOptions.enableSettingsPanel
+    ? createPipeSettingsPanel({
     root: container,
     t,
     i18nRevision,
     getDoc: () => currentDoc,
     getGeometry: () => geometry,
     domId,
+    i18n: activeI18n,
+    mountLayout: (el, opts) => mountLayout(el, opts),
     view: {
       fillState: (pipeId) =>
         fillNodeId === pipeId ? `${fillMode}${fillScreen ? ":screen" : ""}` : "",
@@ -427,7 +433,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         },
       },
     },
-  });
+  })
+    : null;
 
   const scheduler: FrameScheduler = createFrameScheduler();
   const watcher: SizeWatcher = createSizeWatcher(scheduler);
@@ -444,7 +451,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   const rendered = new Set<NodeId>();
   let renderQueued = false;
 
-  container.classList.add(ROOT_CLASS);
+  if (embedded) {
+    container.classList.add("nl-settings-mount", "is-embedded-settings");
+  } else {
+    container.classList.add(ROOT_CLASS);
+  }
   if (mountOptions.className) {
     container.classList.add(...mountOptions.className.split(/\s+/).filter(Boolean));
   }
@@ -525,7 +536,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     delete container.dataset.fullPage;
   }
 
-  syncFullPage();
+  if (!embedded) syncFullPage();
   container.replaceChildren();
   const backgroundSlot = el("div", {
     className: "nl-background",
@@ -1352,11 +1363,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     for (const record of nodes.values()) {
       if (record.kind !== "pane") continue;
       const isActive = activePane === record.id;
-      if (record.el.classList.contains("is-active") !== isActive) {
-        record.el.classList.toggle("is-active", isActive);
-        if (isActive) record.el.dataset.paneActive = "true";
-        else delete record.el.dataset.paneActive;
+      const activeClass = isActive && !embedded;
+      if (record.el.classList.contains("is-active") !== activeClass) {
+        record.el.classList.toggle("is-active", activeClass);
       }
+      if (isActive) record.el.dataset.paneActive = "true";
+      else delete record.el.dataset.paneActive;
       const tabIndex = isActive ? 0 : -1;
       if (record.el.tabIndex !== tabIndex) record.el.tabIndex = tabIndex;
     }
@@ -1381,22 +1393,27 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   function ensureLayer(layer: Layer): LayerRecord {
     let record = layers.get(layer.id);
     if (record) return record;
-    const layerEl = el("div", { className: "nl-layer", attrs: { "data-layer-id": layer.id } });
+    const layerEl = el("div", {
+      className: embedded ? "nl-settings-layer" : "nl-layer",
+      attrs: embedded ? {} : { "data-layer-id": layer.id },
+    });
     const track = el("div", { className: "nl-layer-track" });
     layerEl.appendChild(track);
     // Window-layer resize handles stay mounted (CSS shows them only for
     // normal-state window layers). `e | s | se` cover the frame edges.
-    for (const direction of ["e", "s", "se"] as const) {
-      layerEl.appendChild(
-        el("div", {
-          className: "nl-window-resize",
-          attrs: {
-            "data-window-resize": direction,
-            "data-nl-part": "window-resize",
-            "aria-hidden": "true",
-          },
-        }),
-      );
+    if (!embedded) {
+      for (const direction of ["e", "s", "se"] as const) {
+        layerEl.appendChild(
+          el("div", {
+            className: "nl-window-resize",
+            attrs: {
+              "data-window-resize": direction,
+              "data-nl-part": "window-resize",
+              "aria-hidden": "true",
+            },
+          }),
+        );
+      }
     }
     canvasSlot.appendChild(layerEl);
     record = { id: layer.id, el: layerEl, track, flowAxis: "x" };
@@ -1460,7 +1477,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     record.el.classList.toggle("is-layer-group", isGroup);
     if (isGroup) record.el.dataset.layerGroup = "true";
     else delete record.el.dataset.layerGroup;
-    record.el.classList.toggle("is-active", activeVisible);
+    record.el.classList.toggle("is-active", activeVisible && !embedded);
     record.el.classList.toggle("is-layer-hidden", !visible);
     if (visible) delete record.el.dataset.layerHidden;
     else record.el.dataset.layerHidden = "true";
@@ -1672,7 +1689,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     }
     if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
     const isRoot = parent.kind === "layer";
-    record.el.classList.toggle("is-root", isRoot);
+    const embeddedSettingsRoot =
+      embedded && embeddedSettings !== undefined && isRoot && box.id === "_settings";
+    record.el.classList.toggle("is-root", isRoot && !embeddedSettingsRoot);
+    if (embeddedSettingsRoot) {
+      record.el.classList.add("nl-pipe-settings-pipe");
+      record.el.dataset.settingsEmbed = "pipe";
+      record.el.dataset.protected = "true";
+      record.el.dataset.flowMode = resolvePipeTraits(currentDoc, box.id).flow;
+    }
     const pipeAccessibleName = nodeDisplayTitle(currentDoc, box.id);
     record.el.setAttribute(
       "aria-label",
@@ -1757,11 +1782,38 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.strip = null;
       record.stripKey = "";
     }
-    pipeSettings.renderPanel(record);
+    pipeSettings?.renderPanel(record);
 
     for (const childId of box.childIds) {
       const child = boxMap.get(childId);
       if (child) renderNode(child, { x: box.inner.x, y: box.inner.y, kind: "pipe" }, record.track, layer, boxMap);
+    }
+    if (embeddedSettingsRoot) {
+      // Keep settings pane DOM order aligned with the protected LayoutDoc order.
+      const ordered: HTMLElement[] = [];
+      for (const childId of box.childIds) {
+        const childRecord = nodes.get(childId);
+        if (childRecord) ordered.push(childRecord.el);
+      }
+      const actual = Array.from(record.track.children).filter(
+        (child): child is HTMLElement =>
+          child instanceof HTMLElement &&
+          (child.classList.contains("nl-pane") || child.classList.contains("nl-pipe")),
+      );
+      if (
+        ordered.length === actual.length &&
+        ordered.some((element, index) => element !== actual[index])
+      ) {
+        for (let index = 0; index < ordered.length; index += 1) {
+          const element = ordered[index]!;
+          const from = actual.indexOf(element);
+          if (from === index) continue;
+          const reference = actual[index] ?? null;
+          record.track.insertBefore(element, reference);
+          actual.splice(from, 1);
+          actual.splice(index, 0, element);
+        }
+      }
     }
     syncSplitters(record, box, boxMap);
     if (
@@ -1851,18 +1903,38 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (!pipe || pipe.kind !== "pipe") return;
     const layer = layerOfNode(currentDoc, record.id);
     const activePane = layer?.activePaneId ?? null;
-    const settingsOpen = pipeSettings.isOpen(record.id);
+    const settingsOpen = pipeSettings ? pipeSettings.isOpen(record.id) : false;
+    const embeddedSettingsRoot =
+      embedded && embeddedSettings !== undefined && record.id === "_settings";
+    const stripPosition = resolvePipeTraits(currentDoc, record.id).stripPosition;
+    const embeddedFlow = resolvePipeTraits(currentDoc, record.id).flow;
     const singleBarRoot =
-      resolveSingleTabsBar(currentDoc, record.id) && isRootPipe(currentDoc, record.id);
+      !embeddedSettingsRoot &&
+      resolveSingleTabsBar(currentDoc, record.id) &&
+      isRootPipe(currentDoc, record.id);
     if (singleBarRoot && layer) {
       syncSingleTabsBarState(singleTabsContext, record, pipe, activePane, settingsOpen);
       return;
     }
-    record.strip.setAttribute("role", "navigation");
-    record.strip.setAttribute(
-      "aria-label",
-      t("dom.strip.ariaLabel", { label: pipe.label ?? record.id }),
-    );
+    if (embeddedSettingsRoot) {
+      const tabsMode = embeddedFlow === "tabs";
+      record.strip.setAttribute("role", tabsMode ? "tablist" : "navigation");
+      if (tabsMode) {
+        record.strip.setAttribute(
+          "aria-orientation",
+          stripAxis(stripPosition) === "y" ? "vertical" : "horizontal",
+        );
+      } else {
+        record.strip.removeAttribute("aria-orientation");
+      }
+      record.strip.setAttribute("aria-label", t("dom.settings.tabsAriaLabel"));
+    } else {
+      record.strip.setAttribute("role", "navigation");
+      record.strip.setAttribute(
+        "aria-label",
+        t("dom.strip.ariaLabel", { label: pipe.label ?? record.id }),
+      );
+    }
     const entries = pipe.children.map((childId) => {
       const child = currentDoc.nodes[childId];
       const title = nodeTitle(childId);
@@ -1876,7 +1948,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       entries[0]!.active = true;
       activeChild = entries[0]!.childId;
     }
-    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${entries
+    const key = `${pipe.label ?? ""}|${pipe.color ?? ""}|${stripPosition}|${embeddedFlow}|${entries
       .map((entry) => `${entry.childId}:${entry.kind}:${entry.title}`)
       .join("|")}|i18n:${i18nRevision()}`;
     if (record.stripKey === key && record.strip.childElementCount > 0) {
@@ -1889,6 +1961,28 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         for (const tab of tabs.querySelectorAll<HTMLElement>(".nl-pipe-strip-tab")) {
           const active = tab.dataset.childId === activeChild;
           tab.classList.toggle("is-active", active);
+          if (embeddedSettingsRoot) {
+            const tabsMode = resolvePipeTraits(currentDoc, record.id).flow === "tabs";
+            const tabId = tab.dataset.settingsEmbedTab ?? "";
+            tab.removeAttribute("aria-current");
+            if (tabsMode) {
+              tab.setAttribute("role", "tab");
+              tab.setAttribute("aria-selected", active ? "true" : "false");
+              tab.tabIndex = active ? 0 : -1;
+              if (embeddedSettings) {
+                tab.setAttribute("aria-controls", embeddedSettings.panelDomId(tabId));
+              }
+            } else {
+              tab.removeAttribute("role");
+              tab.removeAttribute("aria-selected");
+              tab.removeAttribute("tabindex");
+              if (active) tab.setAttribute("aria-current", "true");
+              if (embeddedSettings) {
+                tab.setAttribute("aria-controls", embeddedSettings.panelDomId(tabId));
+              }
+            }
+            continue;
+          }
           tab.removeAttribute("aria-selected");
           if (active) tab.setAttribute("aria-current", "true");
           else tab.removeAttribute("aria-current");
@@ -1916,55 +2010,103 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     record.strip.replaceChildren();
 
     const tabs = el("div", { className: "nl-pipe-strip-tabs" });
-    const labelText = pipe.label ?? pipe.id;
-    const label = el("button", {
-      className: "nl-pipe-strip-label is-settings-tab" + (settingsOpen ? " is-active" : ""),
-      text: labelText,
-      attrs: {
-        type: "button",
-        "aria-expanded": settingsOpen ? "true" : "false",
-        ...(settingsOpen ? { "aria-controls": settingsDomId(record.id) } : {}),
-        title: t("dom.strip.settingsTab.title", { label: labelText }),
-        "data-pipe-id": record.id,
-        "data-settings-tab": "true",
-        "aria-label": t("dom.strip.settingsTab.ariaLabel", { label: labelText }),
-      },
-    });
-    tabs.appendChild(label);
-    for (const entry of entries) {
-      const tab = el("button", {
-        className: "nl-pipe-strip-tab" + (entry.active ? " is-active" : ""),
+    if (embeddedSettingsRoot) {
+      const tabsMode = embeddedFlow === "tabs";
+      for (const entry of entries) {
+        const tabId = entry.childId.startsWith("_settings:")
+          ? entry.childId.slice("_settings:".length)
+          : entry.childId;
+        const chip = el("button", {
+          className:
+            "nl-pipe-strip-tab nl-settings-embed-tab" +
+            (entry.active ? " is-active" : ""),
+          attrs: {
+            type: "button",
+            ...(embeddedSettings
+              ? {
+                  id: embeddedSettings.tabDomId(tabId),
+                  "aria-controls": embeddedSettings.panelDomId(tabId),
+                }
+              : {}),
+            ...(tabsMode
+              ? {
+                  role: "tab",
+                  "aria-selected": entry.active ? "true" : "false",
+                  tabindex: entry.active ? "0" : "-1",
+                }
+              : entry.active
+                ? { "aria-current": "true" }
+                : {}),
+            "data-settings-embed-tab": tabId,
+            "data-protected": "true",
+            "data-child-id": entry.childId,
+            "data-child-kind": entry.kind,
+            "data-pipe-id": record.id,
+            title: entry.title,
+          },
+        });
+        chip.appendChild(el("span", { className: "nl-pipe-strip-tab-text", text: entry.title }));
+        tabs.appendChild(chip);
+      }
+      record.strip.append(tabs);
+      if (embeddedSettings?.stripActions) {
+        const cleanup = embeddedSettings.stripActions(record.strip, {
+          pipe,
+          targetPipeId: embeddedSettings.targetPipeId,
+        });
+        if (typeof cleanup === "function") record.stripCleanups.push(cleanup);
+      }
+    } else {
+      const labelText = pipe.label ?? pipe.id;
+      const label = el("button", {
+        className: "nl-pipe-strip-label is-settings-tab" + (settingsOpen ? " is-active" : ""),
+        text: labelText,
         attrs: {
           type: "button",
-          ...(entry.active ? { "aria-current": "true" } : {}),
-          "data-child-id": entry.childId,
-          "data-child-kind": entry.kind,
+          "aria-expanded": settingsOpen ? "true" : "false",
+          ...(settingsOpen ? { "aria-controls": settingsDomId(record.id) } : {}),
+          title: t("dom.strip.settingsTab.title", { label: labelText }),
           "data-pipe-id": record.id,
-          title: entry.title,
+          "data-settings-tab": "true",
+          "aria-label": t("dom.strip.settingsTab.ariaLabel", { label: labelText }),
         },
       });
-      const childNode = currentDoc.nodes[entry.childId];
-      renderStripChipContent(mountOptions.renderStripChip, record.stripCleanups, childNode, {
-        chip: tab,
-        pipeId: record.id,
-        title: entry.title,
-        active: entry.active,
+      tabs.appendChild(label);
+      for (const entry of entries) {
+        const tab = el("button", {
+          className: "nl-pipe-strip-tab" + (entry.active ? " is-active" : ""),
+          attrs: {
+            type: "button",
+            ...(entry.active ? { "aria-current": "true" } : {}),
+            "data-child-id": entry.childId,
+            "data-child-kind": entry.kind,
+            "data-pipe-id": record.id,
+            title: entry.title,
+          },
+        });
+        const childNode = currentDoc.nodes[entry.childId];
+        renderStripChipContent(mountOptions.renderStripChip, record.stripCleanups, childNode, {
+          chip: tab,
+          pipeId: record.id,
+          title: entry.title,
+          active: entry.active,
+        });
+        tabs.appendChild(tab);
+      }
+
+      const add = el("button", {
+        className: "nl-pipe-strip-add",
+        text: "+",
+        attrs: {
+          type: "button",
+          title: t("dom.strip.addPane.title"),
+          "data-pipe-id": record.id,
+          "aria-label": t("dom.strip.addPane.label"),
+        },
       });
-      tabs.appendChild(tab);
+
+      record.strip.append(tabs, add);
     }
-
-    const add = el("button", {
-      className: "nl-pipe-strip-add",
-      text: "+",
-      attrs: {
-        type: "button",
-        title: t("dom.strip.addPane.title"),
-        "data-pipe-id": record.id,
-        "aria-label": t("dom.strip.addPane.label"),
-      },
-    });
-
-    record.strip.append(tabs, add);
     if (scrollLeft > 0) {
       if (vertical) tabs.scrollTop = scrollLeft;
       else tabs.scrollLeft = scrollLeft;
@@ -2126,6 +2268,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.splitters.delete(id);
     }
     const boundsForA11y = currentBounds();
+    const embeddedSettingsRoot =
+      embedded && embeddedSettings !== undefined && record.id === "_settings";
     for (const [childId, placement] of wanted) {
       let handle = record.splitters.get(childId);
       if (!handle) {
@@ -2135,6 +2279,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         });
         record.track.appendChild(handle);
         record.splitters.set(childId, handle);
+      }
+      if (embeddedSettingsRoot) {
+        const tabId = childId.startsWith("_settings:")
+          ? childId.slice("_settings:".length)
+          : childId;
+        handle.classList.add("nl-settings-splitter");
+        handle.dataset.settingsSplitter = tabId;
       }
       handle.dataset.axis = axis;
       handle.dataset.resizeMode = placement.mode;
@@ -2205,6 +2356,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         crossStart: axis === "x" ? child.x - inner.x : child.y - inner.y,
         crossSize: axis === "x" ? child.width : child.height,
       });
+    }
+    if (embeddedSettingsRoot) {
+      for (const handle of record.crossSplitters.values()) handle.remove();
+      record.crossSplitters.clear();
+      return;
     }
     for (const [id, handle] of record.crossSplitters) {
       if (wantedCross.has(id)) continue;
@@ -2284,6 +2440,29 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       nodes.set(box.id, record);
     }
     if (record.el.parentElement !== parentTrack) parentTrack.appendChild(record.el);
+    const embeddedSettingsPane =
+      embedded &&
+      embeddedSettings !== undefined &&
+      typeof pane.paneType === "string" &&
+      pane.paneType.startsWith("settings:");
+    if (embeddedSettingsPane) {
+      const tabId = pane.paneType!.slice("settings:".length);
+      record.el.classList.add("nl-settings-pane");
+      record.el.dataset.settingsPanel = tabId;
+      record.el.dataset.protected = "true";
+      record.el.removeAttribute("data-node-id");
+      record.el.removeAttribute("data-pane-id");
+      record.content.classList.add("nl-pipe-settings-panel");
+      const layerNow = layerOfNode(currentDoc, box.id);
+      const isFocus = layerNow?.activePaneId === pane.id;
+      record.el.classList.toggle("is-settings-focus", isFocus);
+      if (typeof pane.size === "number") {
+        record.el.dataset.settingsResized = "true";
+      } else {
+        delete record.el.dataset.settingsResized;
+      }
+      if (!record.el.id) record.el.id = embeddedSettings.panelDomId(tabId);
+    }
     if (box.hidden) {
       record.el.classList.add("is-tab-hidden");
       if (observed.has(record.content)) {
@@ -2337,6 +2516,24 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       record.el.setAttribute("aria-labelledby", labelledBy);
     }
     record.el.removeAttribute("aria-label");
+    const embeddedSettingsPaneNow =
+      embedded &&
+      embeddedSettings !== undefined &&
+      typeof pane.paneType === "string" &&
+      pane.paneType.startsWith("settings:");
+    if (embeddedSettingsPaneNow) {
+      const tabId = pane.paneType!.slice("settings:".length);
+      const rootTraits = resolvePipeTraits(currentDoc, "_settings");
+      if (rootTraits.flow === "tabs") {
+        record.el.setAttribute("role", "tabpanel");
+        record.el.setAttribute("aria-labelledby", embeddedSettings!.tabDomId(tabId));
+        record.el.removeAttribute("aria-label");
+      } else {
+        record.el.setAttribute("role", "region");
+        record.el.removeAttribute("aria-labelledby");
+        record.el.setAttribute("aria-label", pane.title ?? tabId);
+      }
+    }
     const widthText = `${Math.round(box.width)}px`;
     const heightText = `${Math.round(box.height)}px`;
     if (record.dimWidth.textContent !== widthText) {
@@ -2648,7 +2845,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   function ensurePaneActive(paneId: PaneId): void {
     const record = nodes.get(paneId);
     if (record?.kind !== "pane") return;
-    record.el.classList.add("is-active");
+    if (!embedded) record.el.classList.add("is-active");
     record.el.dataset.paneActive = "true";
     record.el.tabIndex = 0;
   }
@@ -2820,7 +3017,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (fillNodeId !== null) fillFallbackChain = ancestorChain(previous, fillNodeId);
     if (expandedPipeId !== null) expandedFallbackChain = ancestorChain(previous, expandedPipeId);
     currentDoc = next;
-    syncFullPage();
+    if (!embedded) syncFullPage();
     // A changed document dragBackend preference always wins; runtime
     // `controls.setDragBackend` stays untouched while the doc field is stable.
     if (resolveDragBackend(previous) !== resolveDragBackend(next)) {
@@ -2901,15 +3098,15 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   }
 
   function togglePipeSettings(pipeId: NodeId): void {
-    pipeSettings.toggle(pipeId);
+    pipeSettings?.toggle(pipeId);
   }
 
   function setPipeSettings(pipeId: NodeId | null): void {
-    pipeSettings.setOpen(pipeId);
+    pipeSettings?.setOpen(pipeId);
   }
 
   function closeSettingsForViewAction(): void {
-    pipeSettings.closeForViewAction();
+    pipeSettings?.closeForViewAction();
   }
 
   function exitNativeIfNeeded(): void {
@@ -3181,9 +3378,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     if (restore) controlsHandle.setPresentation(restore);
     syncFullPage();
   };
-  printMedia?.addEventListener?.("change", syncPrintMedia);
-  win.addEventListener("beforeprint", onBeforePrint);
-  win.addEventListener("afterprint", onAfterPrint);
+  if (!embedded) {
+    printMedia?.addEventListener?.("change", syncPrintMedia);
+    win.addEventListener("beforeprint", onBeforePrint);
+    win.addEventListener("afterprint", onAfterPrint);
+  }
   const cancelCameraOnInput = (): void => {
     cancelCameraAnimation();
     cancelCanvasCameraAnimation();
@@ -3473,10 +3672,10 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   };
   const overlaysHandle: LayoutOverlaysHandle = {
     openPipeSettings(pipeId, tabId) {
-      pipeSettings.openAtTab(pipeId, tabId);
+      pipeSettings?.openAtTab(pipeId, tabId);
     },
     get pipeSettings() {
-      return pipeSettings.openPipeId;
+      return pipeSettings?.openPipeId ?? null;
     },
     toggleFill(nodeId, mode = "niri") {
       toggleFillAction(nodeId, mode);
@@ -3515,9 +3714,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       win.removeEventListener("scroll", onFillViewportChange, true);
       colorSchemeQuery?.removeEventListener?.("change", onColorSchemeChange);
       pointerQuery?.removeEventListener?.("change", onPointerDensityChange);
-      printMedia?.removeEventListener?.("change", syncPrintMedia);
-      win.removeEventListener("beforeprint", onBeforePrint);
-      win.removeEventListener("afterprint", onAfterPrint);
+      if (!embedded) {
+        printMedia?.removeEventListener?.("change", syncPrintMedia);
+        win.removeEventListener("beforeprint", onBeforePrint);
+        win.removeEventListener("afterprint", onAfterPrint);
+      }
       container.removeEventListener("wheel", cancelCameraOnWheel);
       container.removeEventListener("pointerdown", cancelCameraOnInput);
       container.removeEventListener("touchstart", cancelCameraOnInput);
@@ -3555,9 +3756,11 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       expandedPipeId = null;
       cameraCenterMode = "off";
       suppressContinuousCenter = false;
-      pipeSettings.destroy();
+      pipeSettings?.destroy();
       container.classList.remove(
         ROOT_CLASS,
+        "nl-settings-mount",
+        "is-embedded-settings",
         "is-dragging",
         "is-resizing",
         "is-edge-active",

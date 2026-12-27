@@ -5,6 +5,10 @@
 import {
   activeLayer,
   activePipeOf,
+  applyCommand,
+  buildSettingsLayoutDoc,
+  validateCommand,
+  SETTINGS_DOC_PANE_PREFIX,
   defaultPipeTraits,
   getPane,
   getPipe,
@@ -32,9 +36,10 @@ import {
   queryTuiLayerPage,
 } from "./layer-manager.ts";
 import type { I18n } from "@niri-layout/i18n";
-import type { CellGrid, TuiRect } from "../frame.ts";
-import type { TuiHitMap } from "../types.ts";
-import { resolvePipeAccentRgb, type TuiRgb, type TuiTheme } from "../theme.ts";
+import type { CellGrid, TuiRect, TuiStyledRun } from "../frame.ts";
+import { renderLayoutIntoRect } from "../render.ts";
+import type { TuiHitMap, TuiPaneRenderContext } from "../types.ts";
+import { resolvePipeAccentRgb, type TuiRgb, type TuiStyle, type TuiTheme } from "../theme.ts";
 import type { TuiDensityName, TuiThemeName } from "../theme.ts";
 import { stringDisplayWidth, truncateDisplay } from "../width.ts";
 
@@ -1125,7 +1130,7 @@ export function computeEmbeddedSettingsBox(
     minWidth,
     maxW,
   );
-  const desiredH = Math.round(Math.max(innerH, 1) * 0.6);
+  const desiredH = Math.round(Math.max(innerH, 1) * 0.8);
   const height = clampBox(Math.max(desiredH, minH), Math.min(minH, maxH), maxH);
   const x = clampBox(inner.x, vpX, Math.max(vpX, vpX + vpW - width));
   const rawY = stripPosition === "bottom" ? inner.y + innerH - height : inner.y;
@@ -1155,7 +1160,7 @@ export function settingsOverlayMetrics(
 ): SettingsOverlayMetrics {
   const box = embedded ? embedded.box : modalBox(cols, rows);
   const vertical = isVerticalTabRail(embedded?.stripPosition, box);
-  const contentRows = Math.max(1, box.height - (vertical ? 3 : 4));
+  const contentRows = Math.max(1, box.height - (vertical ? 5 : 7));
   const list = buildSettingsRows(doc, state, providers, i18n);
   return {
     box,
@@ -1193,6 +1198,99 @@ function rowBaseText(row: SettingsRow, styleTheme: TuiTheme, selected: boolean):
   }
 }
 
+function buildSettingsRowLines(
+  rows: readonly SettingsRow[],
+  scrollTop: number,
+  lineCount: number,
+  width: number,
+  selectedIndex: number,
+  editingId: string | null,
+  editingBuffer: string,
+  theme: TuiTheme,
+): TuiStyledRun[][] {
+  const out: TuiStyledRun[][] = [];
+  const safeWidth = Math.max(1, width);
+  for (let line = 0; line < lineCount; line += 1) {
+    const rowIndex = scrollTop + line;
+    const row = rows[rowIndex];
+    if (!row) break;
+    const selected = rowIndex === selectedIndex && isSelectableSettingsRow(row);
+    const bg = selected ? theme.tabActiveBg : theme.overlayBg;
+    const base: TuiStyle = {
+      fg: row.disabled ? theme.muted : row.kind === "header" ? theme.accent : theme.fg,
+      bg,
+      ...(row.kind === "header" || selected ? { bold: true } : {}),
+    };
+    const buttonTexts = (row.buttons ?? []).map((button) => `[${button.label}]`);
+    const buttonTotal = buttonTexts.reduce(
+      (sum, text) => sum + stringDisplayWidth(text) + (sum > 0 ? 1 : 0),
+      0,
+    );
+    const mainWidth = Math.max(0, safeWidth - (buttonTotal > 0 ? buttonTotal + 1 : 0));
+    let mainText = rowBaseText(row, theme, selected);
+    if (editingId === row.id) {
+      const indent = " ".repeat(row.indent ?? 0);
+      mainText = `${indent}${row.label}: [${editingBuffer}▏]`;
+    }
+    const shownMain = truncateDisplay(mainText, mainWidth, "…");
+    const runs: TuiStyledRun[] = [];
+    const push = (text: string, style: TuiStyle): void => {
+      if (text.length === 0) return;
+      runs.push({ text, ...style });
+    };
+    let used = 0;
+    if (row.swatch) {
+      const marker = shownMain.indexOf("■");
+      if (marker >= 0) {
+        const before = shownMain.slice(0, marker);
+        const after = shownMain.slice(marker + 1);
+        if (before) {
+          push(before, base);
+          used += stringDisplayWidth(before);
+        }
+        push("■", { ...base, fg: resolvePipeAccentRgb(row.swatchColor, theme), bold: true });
+        used += 1;
+        if (after) {
+          push(after, base);
+          used += stringDisplayWidth(after);
+        }
+      } else {
+        push(shownMain, base);
+        used += stringDisplayWidth(shownMain);
+      }
+    } else {
+      push(shownMain, base);
+      used += stringDisplayWidth(shownMain);
+    }
+    if (used < mainWidth) {
+      push(" ".repeat(mainWidth - used), base);
+      used = mainWidth;
+    }
+    if (buttonTexts.length > 0) {
+      push(" ", base);
+      used += 1;
+      for (let index = 0; index < row.buttons!.length; index += 1) {
+        const button = row.buttons![index]!;
+        if (index > 0) {
+          push(" ", base);
+          used += 1;
+        }
+        const style: TuiStyle = {
+          fg: button.disabled ? theme.muted : theme.accent,
+          bg,
+          bold: !button.disabled,
+        };
+        const text = `[${button.label}]`;
+        push(text, style);
+        used += stringDisplayWidth(text);
+      }
+    }
+    if (used < safeWidth) push(" ".repeat(safeWidth - used), base);
+    out.push(runs);
+  }
+  return out;
+}
+
 export function renderSettingsOverlay(
   grid: CellGrid,
   cols: number,
@@ -1214,7 +1312,7 @@ export function renderSettingsOverlay(
     i18n,
     embedded,
   );
-  const { box, contentRows } = metrics;
+  const { box } = metrics;
   const pipe = targetPipeOf(doc, state);
   const accent: TuiRgb = pipe
     ? resolvePipeAccentRgb(pipe.color, theme)
@@ -1298,75 +1396,15 @@ export function renderSettingsOverlay(
   const activeTab = tabs.some((tab) => tab.id === state.activeTab)
     ? state.activeTab
     : tabs[0]?.id ?? "tabs";
-  const verticalRail = isVerticalTabRail(embedded?.stripPosition, box);
-  let contentLeft: number;
-  let contentWidth: number;
-  const contentTop = box.y + (verticalRail ? 1 : 2);
-  if (verticalRail) {
-    const railWidth = Math.max(
-      6,
-      Math.min(
-        16,
-        Math.max(...tabs.map((tab) => stringDisplayWidth(`[${tabLabel(i18n, tab)}]`))) + 1,
-      ),
-    );
-    let railY = box.y + 1;
-    for (const tab of tabs) {
-      if (railY >= box.y + box.height - 1) break;
-      const active = tab.id === activeTab;
-      const label = truncateDisplay(`[${tabLabel(i18n, tab)}]`, railWidth, "…");
-      const width = Math.max(1, stringDisplayWidth(label));
-      if (active) {
-        grid.fill(
-          { x: box.x + 1, y: railY, width: railWidth, height: 1 },
-          " ",
-          { fg: theme.bg, bg: accent, bold: true },
-        );
-      }
-      grid.text(box.x + 1, railY, label, {
-        fg: active ? theme.bg : theme.muted,
-        bg: active ? accent : theme.overlayBg,
-        bold: active,
-      }, railWidth);
-      hitMap.add({
-        kind: "overlay",
-        rect: { x: box.x + 1, y: railY, width: railWidth, height: 1 },
-        action: "settings-tab",
-        meta: { tab: tab.id, overlay: "settings" },
-      });
-      railY += 1;
-      void width;
-    }
-    contentLeft = box.x + 1 + railWidth + 1;
-    contentWidth = Math.max(1, box.x + box.width - 1 - contentLeft);
-  } else {
-    const tabRow = box.y + 1;
-    let tabX = box.x + 2;
-    const tabRight = box.x + box.width - 2;
-    for (const tab of tabs) {
-      if (tabX >= tabRight) break;
-      const active = tab.id === activeTab;
-      const text = `[${tabLabel(i18n, tab)}]`;
-      const shown = truncateDisplay(text, tabRight - tabX, "…");
-      if (!shown) break;
-      const width = Math.max(1, stringDisplayWidth(shown));
-      grid.text(tabX, tabRow, shown, {
-        fg: active ? theme.bg : theme.muted,
-        bg: active ? accent : theme.overlayBg,
-        bold: active,
-      }, width);
-      hitMap.add({
-        kind: "overlay",
-        rect: { x: tabX, y: tabRow, width, height: 1 },
-        action: "settings-tab",
-        meta: { tab: tab.id, overlay: "settings" },
-      });
-      tabX += width + 1;
-    }
-    contentLeft = box.x + 2;
-    contentWidth = Math.max(1, box.width - 4);
-  }
-
+  const stripPosition =
+    embedded?.stripPosition ?? (pipe ? resolvePipeTraits(doc, pipe.id).stripPosition : "bottom");
+  const verticalRail = isVerticalTabRail(stripPosition, box);
+  const subRect: TuiRect = {
+    x: box.x + 1,
+    y: box.y + 1,
+    width: Math.max(1, box.width - 2),
+    height: Math.max(1, box.height - 3),
+  };
   const list = metrics.rows;
   const selectedIndex = list.length > 0
     ? Math.max(0, Math.min(list.length - 1, Math.floor(state.selectedIndex)))
@@ -1374,135 +1412,179 @@ export function renderSettingsOverlay(
   const scroll = Math.max(0, Math.min(metrics.maxScroll, Math.floor(state.scrollTop)));
   const editingId = state.editingField?.id ?? null;
   const editingBuffer = state.editingField?.buffer ?? "";
-
-  grid.withClip(
-    { x: contentLeft, y: contentTop, width: contentWidth, height: contentRows },
-    () => {
-      for (let line = 0; line < contentRows; line += 1) {
-        const rowIndex = scroll + line;
-        const row = list[rowIndex];
-        if (!row) break;
-        const y = contentTop + line;
-        const selected = rowIndex === selectedIndex && isSelectableSettingsRow(row);
-        if (selected) {
-          grid.fill(
-            { x: contentLeft, y, width: contentWidth, height: 1 },
-            " ",
-            { fg: theme.fg, bg: theme.tabActiveBg },
-          );
-        }
-        const baseStyle = {
-          fg: row.disabled ? theme.muted : row.kind === "header" ? accent : theme.fg,
-          bg: selected ? theme.tabActiveBg : theme.overlayBg,
-          ...(row.kind === "header" || selected ? { bold: true } : {}),
-        };
-        const buttonTexts = (row.buttons ?? []).map((button) => `[${button.label}]`);
-        const buttonTotal = buttonTexts.reduce(
-          (sum, text) => sum + stringDisplayWidth(text) + (sum > 0 ? 1 : 0),
-          0,
-        );
-        const mainWidth = Math.max(0, contentWidth - (buttonTotal > 0 ? buttonTotal + 1 : 0));
-        let mainText = rowBaseText(row, theme, selected);
-        if (editingId === row.id) {
-          const indent = " ".repeat(row.indent ?? 0);
-          mainText = `${indent}${row.label}: [${editingBuffer}▏]`;
-        }
-        const shownMain = truncateDisplay(mainText, mainWidth, "…");
-        grid.text(contentLeft, y, shownMain, baseStyle, mainWidth);
-        if (row.swatch) {
-          const marker = shownMain.indexOf("■");
-          if (marker >= 0) {
-            const prefixWidth = stringDisplayWidth(shownMain.slice(0, marker));
-            if (prefixWidth < mainWidth) {
-              grid.putChar(contentLeft + prefixWidth, y, "■", {
-                fg: resolvePipeAccentRgb(row.swatchColor, theme),
-                bg: baseStyle.bg,
-                bold: true,
-              });
-            }
-          }
-        }
-
-        // Inline action buttons (right-aligned).
-        let bx = contentLeft + contentWidth;
-        const buttons = row.buttons ?? [];
-        for (let index = buttons.length - 1; index >= 0; index -= 1) {
-          const button = buttons[index]!;
-          const text = `[${button.label}]`;
-          const width = Math.max(1, stringDisplayWidth(text));
-          bx -= width;
-          if (bx < contentLeft + mainWidth) break;
-          const style = {
-            fg: button.disabled ? theme.muted : accent,
-            bg: selected ? theme.tabActiveBg : theme.overlayBg,
-            bold: !button.disabled,
+  let bodyRect: TuiRect | null = null;
+  if (pipe && subRect.width > 0 && subRect.height > 0) {
+    const flow = embedded?.flow ?? resolvePipeTraits(doc, pipe.id).flow;
+    let settingsDoc = buildSettingsLayoutDoc({
+      targetPipe: pipe,
+      resolvedFlow: flow === "tabs" ? "tabs" : "scroll",
+      resolvedStripPosition: stripPosition,
+      flowAxis: "y",
+      tabs: tabs.map((tab) => ({
+        id: tab.id,
+        title: tabLabel(i18n, tab),
+        size: tab.id === activeTab ? ("fill" as const) : 0,
+      })),
+      label: pipeLabel,
+    });
+    const activePaneId = `${SETTINGS_DOC_PANE_PREFIX}${activeTab}`;
+    const focusCommand = { type: "focus-pane" as const, paneId: activePaneId };
+    if (validateCommand(settingsDoc, focusCommand) === null) {
+      settingsDoc = applyCommand(settingsDoc, focusCommand);
+    }
+    const headerSize = verticalRail ? 70 : 20;
+    const sub = renderLayoutIntoRect(
+      grid,
+      hitMap,
+      settingsDoc,
+      subRect,
+      {
+        themeOverride: theme,
+        density: "compact",
+        cellWidthPx: 10,
+        cellHeightPx: 20,
+        i18n,
+        layoutOptions: {
+          padding: 0,
+          scrollPadding: 0,
+          gap: 0,
+          headerSize,
+          minPaneWidth: 0,
+          minPaneHeight: 0,
+          minPipeSize: 0,
+        },
+        hooks: {
+          renderPaneLines: (ctx: TuiPaneRenderContext) => {
+            if (ctx.pane.id !== activePaneId) return undefined;
+            return buildSettingsRowLines(
+              list,
+              scroll,
+              ctx.height,
+              ctx.width,
+              selectedIndex,
+              editingId,
+              editingBuffer,
+              theme,
+            );
+          },
+        },
+      } as never,
+      "settings",
+    );
+    const bodyHit = sub.hitMap
+      .all()
+      .find(
+        (hit) =>
+          hit.kind === "pane-body" &&
+          (hit.paneId === activePaneId || hit.nodeId === activePaneId),
+      );
+    if (bodyHit) {
+      bodyRect = {
+        x: bodyHit.rect.x + subRect.x,
+        y: bodyHit.rect.y + subRect.y,
+        width: bodyHit.rect.width,
+        height: bodyHit.rect.height,
+      };
+    } else {
+      bodyRect = {
+        x: subRect.x,
+        y: subRect.y + (verticalRail ? 0 : 2),
+        width: subRect.width,
+        height: Math.max(1, subRect.height - (verticalRail ? 1 : 2)),
+      };
+    }
+  }
+  if (bodyRect) {
+    const contentLeft = bodyRect.x;
+    const contentTop = bodyRect.y;
+    const contentWidth = bodyRect.width;
+    const contentRows = bodyRect.height;
+    const bodyBg = theme.overlayBg;
+    for (let line = 0; line < contentRows; line += 1) {
+      const rowIndex = scroll + line;
+      const row = list[rowIndex];
+      if (!row) break;
+      const y = contentTop + line;
+      const selected = rowIndex === selectedIndex && isSelectableSettingsRow(row);
+      const baseBg = selected ? theme.tabActiveBg : bodyBg;
+      const buttonTexts = (row.buttons ?? []).map((button) => `[${button.label}]`);
+      const buttonTotal = buttonTexts.reduce(
+        (sum, text) => sum + stringDisplayWidth(text) + (sum > 0 ? 1 : 0),
+        0,
+      );
+      const mainWidth = Math.max(0, contentWidth - (buttonTotal > 0 ? buttonTotal + 1 : 0));
+      let bx = contentLeft + contentWidth;
+      const buttons = row.buttons ?? [];
+      for (let index = buttons.length - 1; index >= 0; index -= 1) {
+        const button = buttons[index]!;
+        const text = `[${button.label}]`;
+        const width = Math.max(1, stringDisplayWidth(text));
+        bx -= width;
+        if (bx < contentLeft + mainWidth) break;
+        if (!button.disabled) {
+          const meta = {
+            ...(button.meta ?? {}),
+            ...(row.meta ?? {}),
+            rowIndex,
+            rowId: row.id,
+            overlay: "settings",
           };
-          grid.text(bx, y, truncateDisplay(text, width, "…"), style, width);
-          if (!button.disabled) {
-            const meta = {
-              ...(button.meta ?? {}),
-              ...(row.meta ?? {}),
-              rowIndex,
-              rowId: row.id,
-              overlay: "settings",
-            };
-            hitMap.add({
-              kind: "overlay",
-              rect: { x: bx, y, width, height: 1 },
-              action: button.action,
-              meta,
-            });
-          }
-          bx -= 1;
-        }
-
-        if (row.action && !row.disabled) {
-          const hitWidth =
-            !row.buttons || row.buttons.length === 0
-              ? contentWidth
-              : Math.max(1, mainWidth > 0 ? mainWidth : contentWidth);
           hitMap.add({
             kind: "overlay",
-            rect: {
-              x: contentLeft,
-              y,
-              width: Math.max(1, Math.min(contentWidth, hitWidth)),
-              height: 1,
-            },
-            action: row.action,
+            rect: { x: bx, y, width, height: 1 },
+            action: button.action,
+            meta,
+          });
+        }
+        bx -= 1;
+      }
+      if (row.action && !row.disabled) {
+        const hitWidth =
+          !row.buttons || row.buttons.length === 0
+            ? contentWidth
+            : Math.max(1, mainWidth > 0 ? mainWidth : contentWidth);
+        hitMap.add({
+          kind: "overlay",
+          rect: {
+            x: contentLeft,
+            y,
+            width: Math.max(1, Math.min(contentWidth, hitWidth)),
+            height: 1,
+          },
+          action: row.action,
+          meta: {
+            ...(row.meta ?? {}),
+            rowIndex,
+            rowId: row.id,
+            overlay: "settings",
+          },
+        });
+      }
+      if (row.prefix) {
+        const prefixWidth = Math.max(
+          0,
+          Math.min(mainWidth, contentWidth, row.prefix.width),
+        );
+        if (prefixWidth > 0) {
+          hitMap.add({
+            kind: "overlay",
+            rect: { x: contentLeft, y, width: prefixWidth, height: 1 },
+            action: row.prefix.action,
             meta: {
-              ...(row.meta ?? {}),
+              ...(row.prefix.meta ?? {}),
               rowIndex,
               rowId: row.id,
               overlay: "settings",
             },
           });
         }
-        if (row.prefix) {
-          const prefixWidth = Math.max(
-            0,
-            Math.min(mainWidth, contentWidth, row.prefix.width),
-          );
-          if (prefixWidth > 0) {
-            hitMap.add({
-              kind: "overlay",
-              rect: { x: contentLeft, y, width: prefixWidth, height: 1 },
-              action: row.prefix.action,
-              meta: {
-                ...(row.prefix.meta ?? {}),
-                rowIndex,
-                rowId: row.id,
-                overlay: "settings",
-              },
-            });
-          }
-        }
       }
-    },
-  );
+      void baseBg;
+    }
+  }
 
   const hintRow = box.y + box.height - 2;
-  if (hintRow > contentTop + contentRows - 1) {
+  if (hintRow > box.y + 1) {
     const hint = truncateDisplay(
       verticalRail
         ? " / search · ↑↓ select · Enter act · Esc close "
@@ -1516,7 +1598,8 @@ export function renderSettingsOverlay(
     }, Math.max(0, box.width - 4));
   }
   if (metrics.maxScroll > 0) {
-    const trackHeight = contentRows;
+    const contentTop = subRect.y + (verticalRail ? 0 : 2);
+    const trackHeight = Math.max(1, metrics.contentRows);
     const thumbRow =
       contentTop + Math.round((scroll / metrics.maxScroll) * Math.max(0, trackHeight - 1));
     grid.putChar(box.x + box.width - 1, thumbRow, "█", {

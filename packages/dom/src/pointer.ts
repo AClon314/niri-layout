@@ -1485,7 +1485,15 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
     host.root.dataset.edgeMode = mode;
   }
 
+  function isEmbeddedSettingsSurface(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    if (target.closest(".nl-pipe-settings")) return true;
+    const nested = target.closest(".nl-settings-mount");
+    return nested !== null && nested !== host.root;
+  }
+
   const onPointerOver = (event: PointerEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     if (event.pointerType === "touch") return;
     const target = event.target as Element | null;
@@ -1497,6 +1505,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onPointerOut = (event: PointerEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     if (event.pointerType === "touch") return;
     const target = event.target as Element | null;
@@ -1812,6 +1821,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- pointer down -------------------------------------------------------
 
   const onPointerDown = (event: PointerEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     if (event.target instanceof Element && event.target.closest(".layers-panel")) return;
     lastPointerX = event.clientX;
@@ -2100,6 +2110,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target) && !drag && !resize) return;
     lastPointerX = event.clientX;
     lastPointerY = event.clientY;
     lastPointerSeen = true;
@@ -2712,6 +2723,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   // --- clicks (label, chip, + button) -------------------------------------
 
   const onClick = (event: MouseEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -2848,6 +2860,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onWheel = (event: WheelEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -3001,6 +3014,17 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        host.root.querySelector(".nl-pipe-settings")
+      ) {
+        host.setPipeSettings(null);
+        event.preventDefault();
+      }
+      return;
+    }
     if (presentation === "document") return;
     if (event.target instanceof Element && event.target.closest(".layers-panel")) return;
     if (event.key === "Escape") {
@@ -3110,6 +3134,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onFocusIn = (event: FocusEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -3172,6 +3197,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onDoubleClick = (event: Event): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     const target = event.target as Element | null;
     if (!(target instanceof Element)) return;
@@ -3253,6 +3279,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   }
 
   const onTouchStart = (event: TouchEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     if (!threeFingerScroll || inputExclusive) return;
     if (resolveInputPriority(host.getDoc()).gestures[0] !== "layout") return;
@@ -3280,6 +3307,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onTouchMove = (event: TouchEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     if (!threeFinger) return;
     if (event.touches.length !== 3) {
@@ -3297,6 +3325,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onTouchEnd = (event: TouchEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (threeFinger && event.touches.length < 3) threeFinger = null;
   };
 
@@ -3345,6 +3374,7 @@ export function createInteractions(host: InteractionHost, config: InteractionCon
   };
 
   const onContextMenu = (event: MouseEvent): void => {
+    if (isEmbeddedSettingsSurface(event.target)) return;
     if (presentation === "document") return;
     if (!(modResize || (modActive && modTargetId) || suppressModContextMenu)) return;
     event.preventDefault();

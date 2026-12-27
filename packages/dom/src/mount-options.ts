@@ -140,6 +140,18 @@ export interface MountAppearanceOptions {
   showSplitters?: boolean;
 }
 
+/** Extra embedded settings-panel host configuration (nested mount only). */
+export interface EmbeddedSettingsOptions {
+  /** The host pipe whose settings are being rendered. */
+  targetPipeId: NodeId;
+  /** DOM id for a settings tab chip. */
+  tabDomId(tabId: string): string;
+  /** DOM id for a settings tab pane/panel. */
+  panelDomId(tabId: string): string;
+  /** Host trailing chrome appended to the settings root strip. */
+  stripActions?: (strip: HTMLElement, context: { pipe: Pipe; targetPipeId: NodeId }) => void | (() => void);
+}
+
 /** Progressive rendering/customization hooks injected by the host. */
 export interface MountHooks {
   /**
@@ -278,6 +290,16 @@ export interface MountOptions {
   interaction?: InteractionConfig | false;
   hooks?: MountHooks;
   callbacks?: MountCallbacks;
+  /**
+   * Embedded/nested mount (e.g. inside a pipe settings panel): disables the
+   * nested settings panel, document-projection overrides and global print
+   * listeners so the outer layout owns them.
+   */
+  embedded?: boolean;
+  /** Set false to disable the built-in pipe settings panel (default true). */
+  settingsPanel?: boolean;
+  /** Embedded settings-panel DOM/action integration. */
+  embeddedSettings?: EmbeddedSettingsOptions;
 }
 
 import type { DensityName, ThemeName } from "./styles.ts";

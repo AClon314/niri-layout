@@ -168,7 +168,7 @@
         "note": "Child groups inherit these defaults unless overridden. Min and max limits also apply when resizing by hand.",
         "sections": {
           "identity": "This group",
-          "identityNote": "Only applies to this group; nested groups keep their own name and color.",
+          "identityNote": "Only applies to this group; nested groups keep their own name, color, and direction.",
           "inherited": "Defaults for child groups",
           "inheritedNonRoot": "Group rules (blank inherits parent)",
           "global": "Global",
