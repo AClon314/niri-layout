@@ -44,6 +44,7 @@ import {
   layerOfNode,
   nextPipeLabel,
   nextRootPipeLabel,
+  parentOf,
   parentPipeOf,
   pathOf,
   resolvePaneCloseable,
@@ -120,6 +121,8 @@ export type PipeTraitPatch =
   | { trait: "label"; value: string | null }
   | { trait: "color"; value: string | null }
   | { trait: "ungroupable"; value: boolean | null }
+  | { trait: "floatable"; value: boolean | null }
+  | { trait: "popoutable"; value: boolean | null }
   | { trait: "flow"; value: "scroll" | "tabs" | null }
   | { trait: "gap"; value: GapValue | null }
   | { trait: "stripPosition"; value: StripPosition | null }
@@ -218,6 +221,7 @@ export type LayoutCommand =
   | { type: "set-node-size"; nodeId: NodeId; size: Size | null }
   | { type: "set-pane-closeable"; paneId: PaneId; closeable: boolean }
   | { type: "set-pipe-traits"; pipeId: PipeId; patches: readonly PipeTraitPatch[] }
+  | { type: "set-pipe-flow-axis"; pipeId: PipeId; flowAxis: Axis }
   | { type: "set-resize-mode"; mode: ResizeMode; pipeId?: PipeId }
   | { type: "set-title-double-click"; mode: TitleDoubleClickAction; pipeId?: PipeId }
   | { type: "set-drag-out-popout"; popout: DragOutPopoutAction; pipeId?: PipeId }
@@ -544,6 +548,7 @@ export function isHiddenCommand(doc: LayoutDoc, command: LayoutCommand): boolean
     case "resize-pair":
       return isNodeInHiddenScope(doc, command.firstId) && isNodeInHiddenScope(doc, command.secondId);
     case "set-pipe-traits":
+    case "set-pipe-flow-axis":
     case "remove-pipe":
       return isNodeInHiddenScope(doc, command.pipeId);
     case "dissolve-pipe": {
@@ -621,7 +626,10 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         return "move-pane: cannot move a node into itself";
       }
       const sourceParent = parentPipeOf(doc, command.paneId);
-      if (sourceParent && !resolvePipeUngroupable(sourceParent) && command.parentId !== sourceParent.id) {
+      if (
+        hasProtectedAncestorPipe(doc, command.paneId) &&
+        command.parentId !== sourceParent?.id
+      ) {
         return "move-pane: source pipe does not allow moving children out";
       }
       if (command.keepSourcePipe !== undefined && typeof command.keepSourcePipe !== "boolean") {
@@ -633,8 +641,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (!isPlacedPane(doc, command.paneId)) {
         return `wrap-pane: unknown or detached pane ${command.paneId}`;
       }
-      const sourceParent = parentPipeOf(doc, command.paneId);
-      if (sourceParent && !resolvePipeUngroupable(sourceParent)) {
+      if (hasProtectedAncestorPipe(doc, command.paneId)) {
         return "wrap-pane: source pipe does not allow moving children out";
       }
       const parent = getNode(doc, command.parentId);
@@ -678,8 +685,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         if (!isPlacedPane(doc, paneId)) {
           return `group-panes: unknown or detached pane ${paneId}`;
         }
-        const sourceParent = parentPipeOf(doc, paneId);
-        if (sourceParent && !resolvePipeUngroupable(sourceParent)) {
+        if (hasProtectedAncestorPipe(doc, paneId)) {
           return "group-panes: source pipe does not allow moving children out";
         }
       }
@@ -825,6 +831,8 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "label",
         "color",
         "ungroupable",
+        "floatable",
+        "popoutable",
         "flow",
         "gap",
         "stripPosition",
@@ -901,6 +909,18 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
               value === null || typeof value === "boolean"
                 ? null
                 : "set-pipe-traits: ungroupable must be boolean or null";
+            break;
+          case "floatable":
+            error =
+              value === null || typeof value === "boolean"
+                ? null
+                : "set-pipe-traits: floatable must be boolean or null";
+            break;
+          case "popoutable":
+            error =
+              value === null || typeof value === "boolean"
+                ? null
+                : "set-pipe-traits: popoutable must be boolean or null";
             break;
           case "flow":
             error =
@@ -1006,6 +1026,14 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
             break;
         }
         if (error) return error;
+      }
+      return null;
+    }
+    case "set-pipe-flow-axis": {
+      const pipe = getPipe(doc, command.pipeId);
+      if (!pipe) return `set-pipe-flow-axis: unknown pipe ${command.pipeId}`;
+      if (command.flowAxis !== "x" && command.flowAxis !== "y") {
+        return 'set-pipe-flow-axis: flowAxis must be "x" | "y"';
       }
       return null;
     }
@@ -1197,7 +1225,10 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       if (isAncestor(doc, command.pipeId, command.parentId) || command.pipeId === command.parentId) {
         return "move-pipe: cannot move a pipe into itself";
       }
-      if (!resolvePipeUngroupable(sourceParent) && command.parentId !== sourceParent.id) {
+      if (
+        hasProtectedAncestorPipe(doc, command.pipeId) &&
+        command.parentId !== sourceParent.id
+      ) {
         return "move-pipe: source pipe does not allow moving children out";
       }
       if (command.keepSourcePipe !== undefined && typeof command.keepSourcePipe !== "boolean") {
@@ -1533,6 +1564,19 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       ) {
         return `remove-stack: stack ${command.stackId} is not owned by a pipe or pane`;
       }
+      for (const paneId of collectSubtreePaneIds(doc.nodes, command.stackId)) {
+        const pane = getPane(doc, paneId);
+        if (pane && !resolvePaneCloseable(pane)) {
+          return "remove-stack: stack contains a non-closeable pane";
+        }
+      }
+      for (const id of collectSubtreeIds(doc.nodes, command.stackId)) {
+        if (id === command.stackId) continue;
+        const node = doc.nodes[id];
+        if (node?.kind === "pipe" && !resolvePipeUngroupable(node)) {
+          return "remove-stack: stack contains a protected pipe";
+        }
+      }
       return null;
     }
     case "insert-stack-item": {
@@ -1570,8 +1614,21 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
     case "remove-stack-item": {
       const stack = getStack(doc, command.stackId);
       if (!stack) return `remove-stack-item: unknown stack ${command.stackId}`;
-      if (!stack.items.some((entry) => entry.id === command.itemId)) {
+      const item = stack.items.find((entry) => entry.id === command.itemId);
+      if (!item) {
         return `remove-stack-item: unknown item ${command.itemId}`;
+      }
+      for (const paneId of collectSubtreePaneIds(doc.nodes, item.nodeId)) {
+        const pane = getPane(doc, paneId);
+        if (pane && !resolvePaneCloseable(pane)) {
+          return "remove-stack-item: item contains a non-closeable pane";
+        }
+      }
+      for (const id of collectSubtreeIds(doc.nodes, item.nodeId)) {
+        const node = doc.nodes[id];
+        if (node?.kind === "pipe" && !resolvePipeUngroupable(node)) {
+          return "remove-stack-item: item contains a protected pipe";
+        }
       }
       return null;
     }
@@ -1690,6 +1747,8 @@ export function describeCommand(command: LayoutCommand): string {
       );
       return `set-pipe-traits ${command.pipeId} ${parts.join(" ")}`;
     }
+    case "set-pipe-flow-axis":
+      return `set-pipe-flow-axis ${command.pipeId} ${command.flowAxis}`;
     case "set-resize-mode":
       return `set-resize-mode ${command.mode}`;
     case "set-title-double-click":
@@ -1894,6 +1953,8 @@ function applyCommandInternal(
       for (const patch of command.patches) next = setPipeTrait(next, command.pipeId, patch);
       return next;
     }
+    case "set-pipe-flow-axis":
+      return setPipeFlowAxis(doc, command.pipeId, command.flowAxis);
     case "set-resize-mode":
       return setResizeMode(doc, command.mode, command.pipeId);
     case "set-title-double-click":
@@ -2475,6 +2536,14 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
       if (value === null || value === true) delete next.ungroupable;
       else if (value === false) next.ungroupable = false;
       break;
+    case "floatable":
+      if (value === null || value === true) delete next.floatable;
+      else if (value === false) next.floatable = false;
+      break;
+    case "popoutable":
+      if (value === null || value === true) delete next.popoutable;
+      else if (value === false) next.popoutable = false;
+      break;
     case "flow": {
       const flow = value as "scroll" | "tabs" | null;
       if (flow === null) {
@@ -2659,6 +2728,8 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
     (pipe.label ?? null) === (next.label ?? null) &&
     (pipe.color ?? null) === (next.color ?? null) &&
     pipe.ungroupable === next.ungroupable &&
+    pipe.floatable === next.floatable &&
+    pipe.popoutable === next.popoutable &&
     pipe.flow === next.flow &&
     pipe.gap === next.gap &&
     pipe.stripPosition === next.stripPosition &&
@@ -2689,6 +2760,24 @@ function sameOptionalInputPriority(
     return (a ?? null) === (b ?? null);
   }
   return sameInputPriority(a, b);
+}
+
+function setPipeFlowAxis(doc: LayoutDoc, pipeId: PipeId, flowAxis: Axis): LayoutDoc {
+  const pipe = getPipe(doc, pipeId);
+  if (!pipe) return doc;
+  if (pipe.flowAxis === flowAxis) return doc;
+  const oldAxis = pipe.flowAxis;
+  const nodes: Record<NodeId, LayoutNode> = {
+    ...doc.nodes,
+    [pipeId]: { ...pipe, flowAxis },
+  };
+  for (const childId of pipe.children) {
+    const child = doc.nodes[childId];
+    if (!child) continue;
+    if (child.size === undefined && child.crossSize === undefined) continue;
+    nodes[childId] = clearSizeIfCrossAxis(child, oldAxis, flowAxis);
+  }
+  return { ...doc, nodes };
 }
 
 function setInheritedTraitValue(
@@ -3729,6 +3818,18 @@ function forgetWorkingNode(nodes: Record<NodeId, LayoutNode>, nodeId: NodeId): v
   if (!index) return;
   index.parents.delete(nodeId);
   index.positions.delete(nodeId);
+}
+
+function hasProtectedAncestorPipe(doc: LayoutDoc, nodeId: NodeId): boolean {
+  const seen = new Set<NodeId>([nodeId]);
+  let cursor = parentOf(doc, nodeId);
+  while (cursor !== null && !seen.has(cursor)) {
+    seen.add(cursor);
+    const node = doc.nodes[cursor];
+    if (node?.kind === "pipe" && !resolvePipeUngroupable(node)) return true;
+    cursor = parentOf(doc, cursor);
+  }
+  return false;
 }
 
 function isPlacedPane(doc: LayoutDoc, paneId: PaneId | null | undefined): boolean {

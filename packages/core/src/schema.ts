@@ -39,6 +39,8 @@ export type SchemaFieldKind =
   | "stackId"
   | "closeable"
   | "ungroupable"
+  | "floatable"
+  | "popoutable"
   | "nonNegative"
   | "size"
   | "crossSize"
@@ -155,6 +157,8 @@ export const PANE_FIELDS: readonly SchemaField[] = [
   { key: "crossSize", kind: "crossSize" },
   { key: "stackId", kind: "stackId" },
   { key: "closeable", kind: "closeable" },
+  { key: "floatable", kind: "floatable" },
+  { key: "popoutable", kind: "popoutable" },
 ];
 
 /** Optional stack node fields (kind + id + items are structural). */
@@ -220,6 +224,8 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "dragBackend", kind: "dragBackend" },
   { key: "inputPriority", kind: "inputPriority" },
   { key: "ungroupable", kind: "ungroupable" },
+  { key: "floatable", kind: "floatable" },
+  { key: "popoutable", kind: "popoutable" },
 ];
 
 /** All inheritable pipe trait field names (valid only on Pipe nodes). */
@@ -329,6 +335,8 @@ export function fieldValidationError(
     case "detached":
     case "closeable":
     case "ungroupable":
+    case "floatable":
+    case "popoutable":
       return typeof value === "boolean" ? null : "expected boolean";
     case "layerName":
       return isLayerName(value) ? null : "expected a non-empty trimmed string";
@@ -667,6 +675,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
     case "visible":
     case "closeable":
     case "ungroupable":
+    case "floatable":
+    case "popoutable":
       return value === false ? false : undefined;
     case "detached":
       return value === true ? true : undefined;
@@ -775,7 +785,11 @@ export function serializePaneRecord(pane: Pane): Record<string, unknown> {
   for (const field of PANE_FIELDS) {
     const value = (pane as unknown as Record<string, unknown>)[field.key];
     if (value === undefined) continue;
-    if (field.kind === "closeable") {
+    if (
+      field.kind === "closeable" ||
+      field.kind === "floatable" ||
+      field.kind === "popoutable"
+    ) {
       if (value === false) out[field.key] = false;
       continue;
     }
@@ -795,7 +809,11 @@ export function serializePipeRecord(pipe: Pipe): Record<string, unknown> {
   for (const field of PIPE_FIELDS) {
     const value = (pipe as unknown as Record<string, unknown>)[field.key];
     if (value === undefined) continue;
-    if (field.kind === "ungroupable") {
+    if (
+      field.kind === "ungroupable" ||
+      field.kind === "floatable" ||
+      field.kind === "popoutable"
+    ) {
       if (value === false) out[field.key] = false;
       continue;
     }

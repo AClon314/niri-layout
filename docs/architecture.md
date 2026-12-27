@@ -27,10 +27,19 @@ audits and research notes live in [`UX.md`](./UX.md).
   targets + `MoveNodeAdapter`, linked layers in `#layers`).
 - **Protection & `_` hidden-prefix self-hosting**:
   `Pipe.ungroupable?: boolean` (default `true` omitted; `false` blocks
-  ungroup/dissolve/drag-out) and `Pane.closeable?: boolean` (default `true`
-  omitted; `false` blocks `remove-pane` and close UI) let protected meta
-  structures live cleanly inside `LayoutDoc` (`buildSettingsPipeModel` →
-  `_settings`). Any layer, node, or stack item whose ID starts with `_`
+  ungroup/dissolve/drag-out/removing stacks with non-closeable panes),
+  `Pane.closeable?: boolean` (default `true` omitted; `false` blocks
+  `remove-pane`/`remove-stack`/`remove-stack-item`), and
+  `floatable?`/`popoutable?` (default `true` omitted; `false` blocks
+  floating/pop-out on pane/pipe, inheriting through ancestor pipes and
+  propagating up from protected descendants via `resolveNodeFloatable` /
+  `resolveNodePopoutable`) let protected meta structures live cleanly inside
+  `LayoutDoc` (`buildSettingsPipeModel` → `_settings`, and core
+  `buildSettingsLayoutDoc` for a genuine validated protected settings doc).
+  `set-pipe-flow-axis` switches a pipe between `x`/`y` (non-inherited,
+  undoable) and clears incompatible direct-child size/crossSize fields.
+  Global/pipe-scoped layer-manager rows and command planning are unified in
+  `packages/core/src/layerManager.ts` (`createLayerManagerDataSource`). Any layer, node, or stack item whose ID starts with `_`
   (`isHiddenId`) is hidden by default in UI lists (`Show hidden (_)` toggle in
   both settings Tabs tree and `#layers`), excluded from undo/redo and export by
   default (`syncHidden: false`, `isHiddenCommand`, `preserveHiddenEntities`,

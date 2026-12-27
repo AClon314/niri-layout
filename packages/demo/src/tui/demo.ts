@@ -29,6 +29,7 @@ import {
   repair,
   resolveLayerWindow,
   resolveLayerWorld,
+  resolveNodeFloatable,
   resolveResizeMode,
   resolveUiPreferences,
   rootBranchInsertIndex,
@@ -950,12 +951,18 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
     const doc = history.doc;
     const node = doc.nodes[nodeId];
     if (!node) return false;
+    if (!resolveNodeFloatable(doc, nodeId)) return false;
     const carrier = nextCarrierIds(doc);
-    const plan = planBranchDetach(doc, nodeId, {
-      layerId: carrier.layerId,
-      rootId: carrier.rootId,
-      label: "floating",
-    });
+    const plan = planBranchDetach(
+      doc,
+      nodeId,
+      {
+        layerId: carrier.layerId,
+        rootId: carrier.rootId,
+        label: "floating",
+      },
+      { mode: "float" },
+    );
     if (!plan || !plan.origin.activePaneId) return false;
     const stage = resolveTuiStage(doc, {
       cols,
@@ -1029,13 +1036,17 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
       if (!doc.nodes[nodeId]) return false;
       const layer = layerOfNode(doc, nodeId);
       if (layer && resolveLayerWindow(layer) !== null) return dockFloatingLayer(layer.id);
+      if (!resolveNodeFloatable(doc, nodeId)) return false;
       return floatNodeFromLayout(nodeId);
     }
     const doc = history.doc;
     const active = activeLayer(doc);
     if (active && resolveLayerWindow(active) !== null) return dockFloatingLayer(active.id);
     const paneId = activeLayer(doc)?.activePaneId ?? null;
-    if (paneId) return floatNodeFromLayout(paneId);
+    if (paneId) {
+      if (!resolveNodeFloatable(doc, paneId)) return false;
+      return floatNodeFromLayout(paneId);
+    }
     notify(tx("demo.notifications.selectPane", "Select a pane first."));
     return false;
   };

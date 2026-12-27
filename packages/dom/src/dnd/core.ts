@@ -17,6 +17,7 @@ import {
   isRootPipe,
   parentPipeOf,
   resolveInputPriority,
+  resolveNodePopoutable,
   resolvePipeUngroupable,
   siblingPipeLabels,
   type LayoutDoc,
@@ -658,7 +659,7 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     stateLastX = pointerX;
     stateLastY = pointerY;
     const detachPopout =
-      target?.kind === "detach"
+      target?.kind === "detach" && resolveNodePopoutable(host.getDoc(), state.nodeId)
         ? resolveEffectiveDragOutPopout(host.getDoc(), undefined, state.sourcePipeId)
         : "none";
     const detachPopoutKind = detachPopout === "none" ? null : detachPopout;
@@ -911,11 +912,9 @@ export function createDragCore(options: DragCoreOptions): DragCore {
     const lockedParent = lockedSourceParentId(host.getDoc(), state.nodeId);
     if (target.kind === "detach") {
       if (lockedParent !== null) return;
-      const popout = resolveEffectiveDragOutPopout(
-        host.getDoc(),
-        undefined,
-        state.sourcePipeId,
-      );
+      const popout = resolveNodePopoutable(host.getDoc(), state.nodeId)
+        ? resolveEffectiveDragOutPopout(host.getDoc(), undefined, state.sourcePipeId)
+        : "none";
       if (popout !== "none") {
         let handled: boolean | void = false;
         try {

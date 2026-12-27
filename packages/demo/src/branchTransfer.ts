@@ -17,6 +17,8 @@ import {
   isLayerInteractive,
   isLayerLive,
   layerOfNode,
+  resolveNodeFloatable,
+  resolveNodePopoutable,
   resolvePipeTraits,
   sameInputPriority,
   type Axis,
@@ -67,6 +69,8 @@ export interface BranchCarrier {
 export interface BranchDetachOptions {
   /** 覆盖默认活动窗格（pop-out 取层 activePaneId；浮动默认取分支首 pane）。 */
   activePaneId?: PaneId | null;
+  /** Protection mode (`float` checks floatable, `popout` checks popoutable). */
+  mode?: "float" | "popout";
 }
 
 export interface BranchDetachPlan {
@@ -129,6 +133,10 @@ export function planBranchDetach(
 ): BranchDetachPlan | null {
   const node = getNode(doc, nodeId);
   if (!node || node.kind === "stack") return null;
+  const mode = options.mode ?? "float";
+  if (mode === "popout" ? !resolveNodePopoutable(doc, nodeId) : !resolveNodeFloatable(doc, nodeId)) {
+    return null;
+  }
   const position = findNodePosition(doc, nodeId);
   if (!position) return null;
   const layerOfSource = layerOfNode(doc, nodeId);
@@ -252,7 +260,7 @@ export function planActiveRootBranchDetach(
     cursorId = parent.id;
     position = parentPos;
   }
-  return planBranchDetach(doc, cursorId, carrier, { activePaneId });
+  return planBranchDetach(doc, cursorId, carrier, { activePaneId, mode: "popout" });
 }
 
 function crossSizeRestoreCommand(

@@ -7,14 +7,11 @@
  * panel. Every mutation goes through undoable core `LayoutCommand`s.
  */
 import {
-  createPane,
-  createStack,
   isStackItemVisible,
   resolveStackItemFollow,
   resolveStackItemOpacity,
   resolveStackItemPointerEvents,
   validateCommand,
-  type LayoutCommand,
   type LayoutDoc,
   type NodeId,
   type StackItem,
@@ -133,113 +130,15 @@ export function stackItemOf(
   return { stack, item: stack.items[index]!, index };
 }
 
-function uniqueNodeId(doc: LayoutDoc, prefix: string): NodeId {
-  let n = 1;
-  while (doc.nodes[`${prefix}-${n}`]) n += 1;
-  return `${prefix}-${n}`;
-}
-
-function uniqueItemId(doc: LayoutDoc, stack: StackNode, prefix: string): string {
-  let n = 1;
-  while (
-    stack.items.some((entry) => entry.id === `${prefix}-${n}`) ||
-    doc.nodes[`${prefix}-${n}`]
-  ) {
-    n += 1;
-  }
-  return `${prefix}-${n}`;
-}
-
-/** Plan insertion of an empty scoped StackNode into `pipeId`. */
-export function planAddScopedStack(
-  doc: LayoutDoc,
-  pipeId: NodeId,
-  t: SettingsTranslate,
-): { command: LayoutCommand; stackId: NodeId } | null {
-  const pipe = doc.nodes[pipeId];
-  if (!pipe || pipe.kind !== "pipe") return null;
-  const stackId = uniqueNodeId(doc, "stack");
-  const stack = createStack(stackId, [], {
-    label: t("dom.settings.layers.newStackLabel"),
-  });
-  const command: LayoutCommand = {
-    type: "insert-stack",
-    parentId: pipeId,
-    stack,
-  };
-  if (validateCommand(doc, command) !== null) return null;
-  return { command, stackId };
-}
-
-/** Plan attaching an empty overlay StackNode to a pane (`Pane.stackId`). */
-export function planAttachOverlayStack(
-  doc: LayoutDoc,
-  paneId: NodeId,
-  t: SettingsTranslate,
-): { command: LayoutCommand; stackId: NodeId } | null {
-  const pane = doc.nodes[paneId];
-  if (!pane || pane.kind !== "pane") return null;
-  if (pane.stackId !== undefined) return null;
-  const stackId = uniqueNodeId(doc, "overlay");
-  const stack = createStack(stackId, [], {
-    label: t("dom.settings.layers.overlayStackLabel"),
-  });
-  const command: LayoutCommand = {
-    type: "insert-stack",
-    parentId: paneId,
-    stack,
-  };
-  if (validateCommand(doc, command) !== null) return null;
-  return { command, stackId };
-}
-
-/** Plan adding a fresh overlay pane item to `stackId`. */
-export function planAddStackItem(
-  doc: LayoutDoc,
-  stackId: NodeId,
-  t: SettingsTranslate,
-): { command: LayoutCommand; paneId: NodeId; itemId: string } | null {
-  const stack = doc.nodes[stackId];
-  if (!stack || stack.kind !== "stack") return null;
-  const paneId = uniqueNodeId(doc, "stack-pane");
-  const itemId = uniqueItemId(doc, stack, "stack-item");
-  const pane = createPane({
-    id: paneId,
-    title: t("dom.settings.layers.newItemTitle"),
-  });
-  const command: LayoutCommand = {
-    type: "insert-stack-item",
-    stackId,
-    item: { id: itemId, nodeId: paneId },
-    nodes: { [paneId]: pane },
-  };
-  if (validateCommand(doc, command) !== null) return null;
-  return { command, paneId, itemId };
-}
-
-/** Plan moving a stack item one step in visual tree order (`+1` = up/top). */
-export function planMoveStackItem(
-  doc: LayoutDoc,
-  stackId: NodeId,
-  itemId: string,
-  direction: 1 | -1,
-): LayoutCommand | null {
-  const entry = stackItemOf(doc, stackId, itemId);
-  if (!entry) return null;
-  const target = Math.max(
-    0,
-    Math.min(entry.stack.items.length - 1, entry.index + direction),
-  );
-  if (target === entry.index) return null;
-  const command: LayoutCommand = {
-    type: "move-stack-item",
-    stackId,
-    itemId,
-    index: target,
-  };
-  if (validateCommand(doc, command) !== null) return null;
-  return command;
-}
+export {
+  planAddScopedStack,
+  planAddStackItem,
+  planAttachOverlayStack,
+  planMoveStackItem,
+  planRemoveStack,
+  planRemoveStackItem,
+  planSetStackItem,
+} from "@niri-layout/core";
 
 export interface RenderSettingsLayersOptions {
   doc: LayoutDoc;

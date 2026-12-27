@@ -51,6 +51,9 @@ export type LayerId = string;
 /** Which axis is free to flow (and scroll) inside a pipe. */
 export type Axis = "x" | "y";
 
+/** Pipe tab/scroll flow mode. */
+export type PipeFlow = "scroll" | "tabs";
+
 /** Which edge of a pipe hosts its tab strip. */
 export type StripPosition = "bottom" | "top" | "left" | "right";
 
@@ -418,6 +421,14 @@ export const DEFAULT_PIPE_UNGROUPABLE = true;
 /** Default pane closeability (omitted when `true`, explicit `false` blocks removal). */
 export const DEFAULT_PANE_CLOSEABLE = true;
 
+/** Default floatability protection (omitted when `true`, explicit `false` blocks floating). */
+export const DEFAULT_PANE_FLOATABLE = true;
+export const DEFAULT_PIPE_FLOATABLE = true;
+
+/** Default popoutability protection (omitted when `true`, explicit `false` blocks pop-out). */
+export const DEFAULT_PANE_POPOUTABLE = true;
+export const DEFAULT_PIPE_POPOUTABLE = true;
+
 /**
  * How a node claims space along its parent's `flowAxis`:
  * - `number` 固定像素
@@ -459,6 +470,10 @@ export interface Pane {
   stackId?: NodeId;
   /** Whether the pane may be closed/removed. Omitted = `true`; `false` prevents closing. */
   closeable?: boolean;
+  /** Whether the pane may be floated into a window layer. Omitted = `true`; `false` blocks floating. */
+  floatable?: boolean;
+  /** Whether the pane may be popped out to an external surface. Omitted = `true`; `false` blocks pop-out. */
+  popoutable?: boolean;
 }
 
 /**
@@ -484,7 +499,7 @@ export interface Pipe {
    * (`"scroll"` at a layer root); `null` = reset to the schema default
    * `"scroll"`, stopping inheritance; explicit value overrides descendants.
    */
-  flow?: "scroll" | "tabs" | null;
+  flow?: PipeFlow | null;
   minSize?: number;
   /**
    * Tab-group name (`pipeName`). Always present and non-empty on documents
@@ -568,6 +583,10 @@ export interface Pipe {
    * out to another pipe (in-pipe reordering remains allowed).
    */
   ungroupable?: boolean;
+  /** Whether the pipe may be floated into a window layer. Omitted = `true`; `false` blocks floating (and descendants). */
+  floatable?: boolean;
+  /** Whether the pipe may be popped out to an external surface. Omitted = `true`; `false` blocks pop-out (and descendants). */
+  popoutable?: boolean;
 }
 
 /** Resolve whether a pipe can be dissolved/ungrouped and have children moved out (default `true`). */
@@ -582,6 +601,97 @@ export function resolvePaneCloseable(
   pane: Pick<Pane, "closeable"> | null | undefined,
 ): boolean {
   return pane?.closeable !== false;
+}
+
+/** Resolve whether a pane can be floated into a window layer (default `true`). */
+export function resolvePaneFloatable(
+  pane: Pick<Pane, "floatable"> | null | undefined,
+): boolean {
+  return pane?.floatable !== false;
+}
+
+/** Resolve whether a pane can be popped out to an external surface (default `true`). */
+export function resolvePanePopoutable(
+  pane: Pick<Pane, "popoutable"> | null | undefined,
+): boolean {
+  return pane?.popoutable !== false;
+}
+
+/** Resolve whether a pipe can be floated into a window layer (default `true`). */
+export function resolvePipeFloatable(
+  pipe: Pick<Pipe, "floatable"> | null | undefined,
+): boolean {
+  return pipe?.floatable !== false;
+}
+
+/** Resolve whether a pipe can be popped out to an external surface (default `true`). */
+export function resolvePipePopoutable(
+  pipe: Pick<Pipe, "popoutable"> | null | undefined,
+): boolean {
+  return pipe?.popoutable !== false;
+}
+
+type NodeProtectionKind = "floatable" | "popoutable";
+
+function nodeExplicitProtectionDisallows(
+  node: LayoutNode,
+  kind: NodeProtectionKind,
+): boolean {
+  if (node.kind === "pane") {
+    return kind === "floatable" ? node.floatable === false : node.popoutable === false;
+  }
+  if (node.kind === "pipe") {
+    const own = kind === "floatable" ? node.floatable === false : node.popoutable === false;
+    return own;
+  }
+  return false;
+}
+
+function nodeDisallowsProtection(
+  node: LayoutNode,
+  kind: NodeProtectionKind,
+): boolean {
+  if (nodeExplicitProtectionDisallows(node, kind)) return true;
+  return node.kind === "pipe" && node.ungroupable === false;
+}
+
+function resolveNodeProtection(
+  doc: LayoutDoc,
+  nodeId: NodeId,
+  kind: NodeProtectionKind,
+): boolean {
+  const node = doc.nodes[nodeId];
+  if (!node) return true;
+  if (nodeExplicitProtectionDisallows(node, kind)) return false;
+  let cursor: NodeId | null = parentOf(doc, nodeId);
+  const seen = new Set<NodeId>([nodeId]);
+  while (cursor !== null && !seen.has(cursor)) {
+    seen.add(cursor);
+    const ancestor = doc.nodes[cursor];
+    if (ancestor && ancestor.kind === "pipe" && nodeDisallowsProtection(ancestor, kind)) {
+      return false;
+    }
+    cursor = parentOf(doc, cursor);
+  }
+  if (node.kind === "pipe") {
+    const descendants = collectSubtreeIds(doc.nodes, nodeId);
+    for (const id of descendants) {
+      if (id === nodeId) continue;
+      const descendant = doc.nodes[id];
+      if (descendant && nodeDisallowsProtection(descendant, kind)) return false;
+    }
+  }
+  return true;
+}
+
+/** Resolve whether a node may be floated, honoring node/ancestor/descendant protection. */
+export function resolveNodeFloatable(doc: LayoutDoc, nodeId: NodeId): boolean {
+  return resolveNodeProtection(doc, nodeId, "floatable");
+}
+
+/** Resolve whether a node may be popped out, honoring node/ancestor/descendant protection. */
+export function resolveNodePopoutable(doc: LayoutDoc, nodeId: NodeId): boolean {
+  return resolveNodeProtection(doc, nodeId, "popoutable");
 }
 
 /** True when a layer/stack-item/node id uses the `_` hidden-entity prefix convention. */
@@ -1034,6 +1144,8 @@ export interface PaneInput {
   crossSize?: CrossSize;
   stackId?: NodeId;
   closeable?: boolean;
+  floatable?: boolean;
+  popoutable?: boolean;
 }
 
 export interface StackItemInput {
@@ -1063,7 +1175,7 @@ export interface PipeInput {
   kind: "pipe";
   id?: PipeId;
   flowAxis: Axis;
-  flow?: "scroll" | "tabs" | null;
+  flow?: PipeFlow | null;
   size?: Size;
   crossSize?: CrossSize;
   minSize?: number;
@@ -1085,6 +1197,8 @@ export interface PipeInput {
   dragBackend?: DocDragBackend | null;
   inputPriority?: InputPriority | null;
   ungroupable?: boolean;
+  floatable?: boolean;
+  popoutable?: boolean;
   children?: NodeInput[];
 }
 
@@ -1158,7 +1272,7 @@ export function createPane(input: PaneInput): Pane {
 export function createPipe(input: {
   id?: PipeId;
   flowAxis: Axis;
-  flow?: "scroll" | "tabs" | null;
+  flow?: PipeFlow | null;
   size?: Size;
   crossSize?: CrossSize;
   minSize?: number;
@@ -1180,6 +1294,8 @@ export function createPipe(input: {
   dragBackend?: DocDragBackend | null;
   inputPriority?: InputPriority | null;
   ungroupable?: boolean;
+  floatable?: boolean;
+  popoutable?: boolean;
   children?: NodeId[];
 }): Pipe {
   const pipe = sanitizePipeRecord(
@@ -1509,7 +1625,7 @@ export function layerOfRootPipe(doc: LayoutDoc, pipeId: NodeId): Layer | null {
 
 /** Resolved, inherited attributes of a pipe. Never stored on the node. */
 export interface ResolvedPipeTraits {
-  flow: "scroll" | "tabs";
+  flow: PipeFlow;
   /** Effective gap token, or `null` to use the layout root default gap. */
   gap: GapValue | null;
   /** Effective tab-strip edge. */

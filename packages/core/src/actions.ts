@@ -10,7 +10,7 @@ import {
   isLayerLive,
   resolvePipeTraits,
 } from "./doc.ts";
-import type { LayerId, LayoutDoc, PaneId, StripPosition } from "./doc.ts";
+import type { Axis, LayerId, LayoutDoc, PaneId, StripPosition } from "./doc.ts";
 import {
   moveCommandFor,
   movePipeCommandFor,
@@ -35,6 +35,7 @@ export type LayoutAction =
   | { type: "close-pane" }
   | { type: "close-pipe" }
   | { type: "toggle-pipe-flow" }
+  | { type: "set-pipe-flow-axis"; flowAxis: Axis }
   | { type: "cycle-pipe-meta"; presets: readonly LayoutPipeMetaPreset[] }
   | { type: "cycle-strip-position"; order?: readonly StripPosition[] }
   | { type: "focus-relative-layer"; step: -1 | 1 }
@@ -133,6 +134,17 @@ export function planLayoutAction(
       return {
         commands: [{ type: "set-pipe-traits", pipeId: pipe.id, patches: [{ trait: "flow", value: flow }] }],
         label: `set-pipe-flow ${pipe.id} ${flow}`,
+      };
+    }
+    case "set-pipe-flow-axis": {
+      const pipe = activePipeOf(doc);
+      if (!pipe) return { commands: [], reason: "no pipe for the active pane" };
+      if (pipe.flowAxis === action.flowAxis) {
+        return { commands: [], reason: `no-op: flowAxis already ${action.flowAxis}` };
+      }
+      return {
+        commands: [{ type: "set-pipe-flow-axis", pipeId: pipe.id, flowAxis: action.flowAxis }],
+        label: `set-pipe-flow-axis ${pipe.id} ${action.flowAxis}`,
       };
     }
     case "cycle-pipe-meta": {

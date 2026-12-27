@@ -10,7 +10,6 @@
  */
 import {
   activeLayer,
-  createPipe,
   describeCommand,
   firstPaneInSubtree,
   getStack,
@@ -21,7 +20,6 @@ import {
   isLayerWindowMaximized,
   isLayerWindowMinimized,
   isStackItemVisible,
-  nextRootPipeLabel,
   resolveLayerFollow,
   resolveLayerOpacity,
   resolvePipeTraits,
@@ -32,6 +30,10 @@ import {
   resolveStackItemOpacity,
   resolveStackItemPointerEvents,
   resolveStackItemWindow,
+  planDuplicateLayer,
+  planGroupLayers,
+  planNewLayer,
+  planUngroupLayer,
   validateCommand,
   applyCommand,
   type Layer,
@@ -43,7 +45,6 @@ import {
   type LayoutGeometry,
   type LayoutTreeRow,
   type NodeId,
-  type LayoutNode,
   type StackItem,
   type StackItemPatch,
 } from "@niri-layout/core";
@@ -417,14 +418,6 @@ export function copyLayerId(doc: Pick<LayoutDoc, "layers" | "nodes">, sourceId: 
   return `${base}-${index}`;
 }
 
-function allocateUniqueId(prefix: string, used: Set<string>): string {
-  let index = 1;
-  while (used.has(`${prefix}-${index}`)) index += 1;
-  const id = `${prefix}-${index}`;
-  used.add(id);
-  return id;
-}
-
 /**
  * Map selection when the previously selected layer disappears: keep current
  * selection if it still exists, otherwise prefer the active layer, then the
@@ -527,212 +520,7 @@ export function deriveLayerRowStates(
   });
 }
 
-/**
- * Plan a `group-layers` command with deterministic unique `group-N` / `stack-N`
- * ids, or `null` when the target layers cannot be grouped.
- */
-export function planGroupLayers(
-  doc: LayoutDoc,
-  layerIds: readonly LayerId[],
-  name?: string,
-): Extract<LayoutCommand, { type: "group-layers" }> | null {
-  if (!Array.isArray(layerIds) || layerIds.length === 0) return null;
-  const used = new Set<string>([
-    ...doc.layers.map((layer) => layer.id),
-    ...Object.keys(doc.nodes),
-  ]);
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind === "stack") {
-      for (const item of node.items) used.add(item.id);
-    }
-  }
-  const groupLayerId = allocateUniqueId("group", used);
-  const stackId = allocateUniqueId("stack", used);
-  const trimmedName = typeof name === "string" ? name.trim() : "";
-  const command: Extract<LayoutCommand, { type: "group-layers" }> = {
-    type: "group-layers",
-    layerIds: [...layerIds],
-    groupLayerId,
-    stackId,
-    ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
-  };
-  return validateCommand(doc, command) === null ? command : null;
-}
-
-/** Plan an `ungroup-layers` command for a layer group, or `null` when invalid. */
-export function planUngroupLayer(
-  doc: LayoutDoc,
-  layerId: LayerId,
-): Extract<LayoutCommand, { type: "ungroup-layers" }> | null {
-  const command: Extract<LayoutCommand, { type: "ungroup-layers" }> = {
-    type: "ungroup-layers",
-    layerId,
-  };
-  return validateCommand(doc, command) === null ? command : null;
-}
-
-/** Build a single insert-layer command for a fresh empty layer. */
-export function planNewLayer(
-  doc: Pick<LayoutDoc, "layers" | "nodes" | "activeLayerId">,
-  options: {
-    viewportWidth?: number;
-    viewportHeight?: number;
-    gap?: number;
-  } = {},
-): NewLayerPlan {
-  const viewportWidth =
-    typeof options.viewportWidth === "number" &&
-    Number.isFinite(options.viewportWidth) &&
-    options.viewportWidth > 0
-      ? options.viewportWidth
-      : DEFAULT_LAYER_VIEWPORT.width;
-  const gap =
-    typeof options.gap === "number" && Number.isFinite(options.gap)
-      ? options.gap
-      : NEW_LAYER_WORLD_GAP;
-
-  const live = doc.layers.filter(isLayerLive);
-  let world: LayerWorld = { x: 0, y: 0 };
-  if (live.length > 0) {
-    let right = Number.NEGATIVE_INFINITY;
-    let top = Number.POSITIVE_INFINITY;
-    for (const layer of live) {
-      const origin = resolveLayerWorld(layer);
-      right = Math.max(right, origin.x + viewportWidth);
-      top = Math.min(top, origin.y);
-    }
-    if (Number.isFinite(right) && Number.isFinite(top)) {
-      world = { x: Math.round(right + gap), y: Math.round(top) };
-    }
-  }
-
-  const used = new Set<string>([...doc.layers.map((layer) => layer.id), ...Object.keys(doc.nodes)]);
-  const layerId = allocateUniqueId("layer", used);
-  const rootId = allocateUniqueId("pipe", used);
-  const root = createPipe({
-    id: rootId,
-    flowAxis: "x",
-    label: nextRootPipeLabel(doc.nodes as Record<NodeId, LayoutNode>),
-  });
-  const layer: Layer = { id: layerId, rootId, activePaneId: null };
-  if (world.x !== 0 || world.y !== 0) layer.world = { ...world };
-  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
-    type: "insert-layer",
-    layer,
-    nodes: { [rootId]: root },
-    index: newLayerInsertionIndex(doc),
-  };
-  return { layerId, rootId, world, command };
-}
-
-function remapLayerSubtree(
-  doc: LayoutDoc,
-  rootId: NodeId,
-  reservedIds?: Iterable<NodeId>,
-): {
-  rootId: NodeId;
-  nodes: Record<NodeId, LayoutNode>;
-  idMap: Map<NodeId, NodeId>;
-} {
-  const used = new Set<string>([
-    ...Object.keys(doc.nodes),
-    ...doc.layers.map((layer) => layer.id),
-  ]);
-  if (reservedIds) for (const id of reservedIds) used.add(id);
-  const counters = { pane: 0, pipe: 0, stack: 0 };
-  const allocate = (kind: "pane" | "pipe" | "stack"): NodeId => {
-    const prefix =
-      kind === "pane" ? "copy-pane-" : kind === "pipe" ? "copy-pipe-" : "copy-stack-";
-    let index = counters[kind];
-    let candidate = "";
-    do {
-      index += 1;
-      candidate = `${prefix}${index}`;
-    } while (used.has(candidate));
-    counters[kind] = index;
-    used.add(candidate);
-    return candidate;
-  };
-  const idMap = new Map<NodeId, NodeId>();
-  const visit = (id: NodeId): void => {
-    const node = doc.nodes[id];
-    if (!node || idMap.has(id)) return;
-    idMap.set(id, allocate(node.kind));
-    if (node.kind === "pipe") {
-      for (const childId of node.children) visit(childId);
-    } else if (node.kind === "stack") {
-      for (const item of node.items) visit(item.nodeId);
-    } else if (node.kind === "pane" && node.stackId) {
-      visit(node.stackId);
-    }
-  };
-  visit(rootId);
-  const nodes: Record<NodeId, LayoutNode> = {};
-  for (const [oldId, newId] of idMap) {
-    const node = doc.nodes[oldId];
-    if (!node) continue;
-    if (node.kind === "pipe") {
-      const children = node.children
-        .map((childId) => idMap.get(childId))
-        .filter((childId): childId is NodeId => childId !== undefined);
-      nodes[newId] = { ...node, id: newId, children };
-    } else if (node.kind === "stack") {
-      const items = node.items
-        .map((item) => {
-          const mappedNodeId = idMap.get(item.nodeId);
-          return mappedNodeId ? { ...item, nodeId: mappedNodeId } : null;
-        })
-        .filter((item): item is NonNullable<typeof item> => item !== null);
-      nodes[newId] = { ...node, id: newId, items };
-    } else {
-      const mappedStackId = node.stackId ? idMap.get(node.stackId) : undefined;
-      nodes[newId] =
-        mappedStackId !== undefined
-          ? { ...node, id: newId, stackId: mappedStackId }
-          : { ...node, id: newId };
-    }
-  }
-  return { rootId, nodes, idMap };
-}
-
-/** Build a single insert-layer command cloning a layer tree with fresh ids. */
-export function planDuplicateLayer(
-  doc: LayoutDoc,
-  sourceLayerId: LayerId,
-  options: { reservedIds?: Iterable<NodeId> } = {},
-): DuplicateLayerPlan | null {
-  const source = doc.layers.find((layer) => layer.id === sourceLayerId);
-  if (!source) return null;
-  const sourceRoot = doc.nodes[source.rootId];
-  if (!sourceRoot || sourceRoot.kind !== "pipe") return null;
-  const { nodes, idMap } = remapLayerSubtree(doc, source.rootId, options.reservedIds);
-  const rootId = idMap.get(source.rootId);
-  if (!rootId || !nodes[rootId]) return null;
-  const mappedActive = source.activePaneId ? idMap.get(source.activePaneId) ?? null : null;
-  const firstPane = [...idMap.entries()].find(([oldId]) => doc.nodes[oldId]?.kind === "pane");
-  const activePaneId = mappedActive ?? firstPane?.[1] ?? null;
-  const layerId = copyLayerId(doc, sourceLayerId);
-  const nextLayer: Layer = { id: layerId, rootId, activePaneId };
-  if (source.name && source.name.trim().length > 0) {
-    nextLayer.name = `${source.name.trim()} copy`;
-  }
-  if (source.visible === false) nextLayer.visible = false;
-  if (source.opacity !== undefined) nextLayer.opacity = source.opacity;
-  if (source.pointerEvents === "none") nextLayer.pointerEvents = "none";
-  if (source.follow === false) nextLayer.follow = false;
-  if (source.world) nextLayer.world = { x: source.world.x, y: source.world.y };
-  const sourceWindow = resolveLayerWindow(source);
-  if (sourceWindow) nextLayer.window = { ...sourceWindow };
-  const sourceIndex = doc.layers.findIndex((layer) => layer.id === sourceLayerId);
-  const command: Extract<LayoutCommand, { type: "insert-layer" }> = {
-    type: "insert-layer",
-    layer: nextLayer,
-    nodes,
-    index: sourceIndex + 1,
-  };
-  if (validateCommand(doc, command) !== null) return null;
-  return { layerId, rootId, activePaneId, command };
-}
+export { planDuplicateLayer, planGroupLayers, planNewLayer, planUngroupLayer };
 
 /**
  * Build the move-layer command that puts `layerId` at a visual (top→bottom)

@@ -47,6 +47,8 @@ import {
   resolveInputPriority,
   resolveLayerPointerEvents,
   resolveLayerWindow,
+  resolveNodeFloatable,
+  resolveNodePopoutable,
   resolvePipeTraits,
   resolveUiPreferences,
   rootBranchInsertIndex,
@@ -1097,12 +1099,18 @@ function floatNodeFromLayout(nodeId: NodeId): boolean {
   const doc = history.doc;
   const node = getNode(doc, nodeId);
   if (!node) return false;
+  if (!resolveNodeFloatable(doc, nodeId)) return false;
   const carrier = nextFloatingCarrierIds(doc);
-  const plan = planBranchDetach(doc, nodeId, {
-    layerId: carrier.layerId,
-    rootId: carrier.rootId,
-    label: "floating",
-  });
+  const plan = planBranchDetach(
+    doc,
+    nodeId,
+    {
+      layerId: carrier.layerId,
+      rootId: carrier.rootId,
+      label: "floating",
+    },
+    { mode: "float" },
+  );
   if (!plan || !plan.origin.activePaneId) return false;
   const bounds = initialFloatingBounds(nodeId);
   const camera = handle.controls.getCamera();
@@ -1159,13 +1167,17 @@ function toggleFloatingNode(nodeId?: NodeId): boolean {
     if (!getNode(doc, nodeId)) return false;
     const layer = layerOfNode(doc, nodeId);
     if (layer && resolveLayerWindow(layer) !== null) return dockFloatingLayer(layer.id);
+    if (!resolveNodeFloatable(doc, nodeId)) return false;
     return floatNodeFromLayout(nodeId);
   }
   const doc = history.doc;
   const active = activeLayerOf(doc);
   if (active && resolveLayerWindow(active) !== null) return dockFloatingLayer(active.id);
   const paneId = activePaneIdOf(doc);
-  if (paneId) return floatNodeFromLayout(paneId);
+  if (paneId) {
+    if (!resolveNodeFloatable(doc, paneId)) return false;
+    return floatNodeFromLayout(paneId);
+  }
   notify(t("demo.notifications.selectPane"), "warn");
   return false;
 }
@@ -2173,6 +2185,11 @@ function openPopout(kind: SurfaceKind, previousActivePaneId?: PaneId | null): bo
   const existing = [...surfaces.entries()].find(([, record]) => record.popout);
   if (existing) closeSurface(existing[0]);
 
+  const branchActivePane = activeLayer(history.doc)?.activePaneId ?? null;
+  if (branchActivePane && !resolveNodePopoutable(history.doc, branchActivePane)) {
+    notify(t("demo.notifications.selectPane"), "warn");
+    return false;
+  }
   const carrier = uniquePopoutLayerId(history.doc);
   const plan = planActiveRootBranchDetach(history.doc, {
     layerId: carrier.layerId,

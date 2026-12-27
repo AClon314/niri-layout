@@ -8,8 +8,8 @@
 
 ```text
 Layer (z 栈；每层 rootId 指向 Pipe 或 StackNode 图层组，可独立弹窗 PiP / 独立窗口 / 新标签)
-  ├─ Pipe (flowAxis x|y；scroll 堆叠滚动 或 tabs 仅显示当前 tab；ungroupable?)
-  │    ├─ Pane（叶子窗格；closeable?，可选 stackId 附着窗格内叠加栈）
+  ├─ Pipe (flowAxis x|y；scroll 堆叠滚动 或 tabs 仅显示当前 tab；ungroupable?/floatable?/popoutable?)
+  │    ├─ Pane（叶子窗格；closeable?/floatable?/popoutable?，可选 stackId 附着窗格内叠加栈）
   │    ├─ Pipe（嵌套标签组）
   │    └─ StackNode（嵌套 z 堆叠容器）
   └─ StackNode（PS 风格图层组：items[] 按底→顶堆叠，支持 follow 跟随或钉住父滚动框/相机）
@@ -98,9 +98,9 @@ const handle = mountLayout(document.querySelector<HTMLElement>("#layout")!, {
 | --- | --- |
 | **Layer** | z 栈中的独立工作空间：`id`、`rootId`（`Pipe` 或 `StackNode` 图层组）、`activePaneId`、`visible?`（省略=true）、`detached?`、`name?`（trim 非空，省略回退 id）、`opacity?`（0..1，默认 1 省略）、`pointerEvents?`（`"auto" \| "none"`，默认 auto 省略；`none` = 鼠标穿透/锁定）、`follow?`（`boolean`，省略=true 随画布相机平移；`false` 钉住视口/HUD 且不计入 `canvasBounds`，仍可显式移动）、`world?`（`{x,y}`，默认 0,0 省略，画布世界坐标）、`window?`（`{width,height,state?}`，省略 = 画布图层；`state` 省略=normal、`"minimized"`/`"maximized"`）。`layers` 数组顺序即 z（底→顶）；live = `visible !== false && !detached && !minimized`；interactive = live 且 `pointerEvents !== "none"`。`activeLayerId` 必须指向 interactive live 层，文档至少保留一个 interactive live 层；只有它接收输入。隐藏层保留 DOM/状态但 `data-layer-hidden`、`inert`、`aria-hidden`、不可见且不命中；穿透层保持可见但 `pointer-events:none`、不接收输入/焦点、不计入 active 回退候选，也不触发 `focus-layer`/相对层切换。无 `Layer.style`（视觉样式由 host/CSS 管理）。 |
 | **Window Layer（内置窗口图层）** | 带 `Layer.window` 的一等图层（不是独立文档/包）：`window.width`/`height` 是 normal 恢复尺寸（positive finite），省略 `state` = normal；`maximized` 由 DOM 钉在当前视口、`minimized` 不 live/不交互且不参与 canvas bounds，但保留 DOM/状态；位置由 `Layer.world` 决定，层级由 `layers` 顺序决定。省略 `window` = 全画布/视口图层。全无 interactive live 层时 `ensureInteractiveLiveLayer` 会把顶层窗口恢复 normal 并保留尺寸。 |
-| **Pipe** | 同时是标签组与滚动隧道：`flowAxis: "x" \| "y"`，`flow: "scroll" \| "tabs"`，`label`（`pipeName`，默认 root `niri` / 嵌套 `Group N`），`color`，`children`，`ungroupable?`（默认 true 省略；`false` 阻止拆组/解散/拖出子项，用于受保护容器如 `_settings`）。横向 root 永远显示 strip；非 root pipe 在 `children.length > 1` 时显示 strip。 |
+| **Pipe** | 同时是标签组与滚动隧道：`flowAxis: "x" \| "y"`，`flow: "scroll" \| "tabs"`，`label`（`pipeName`，默认 root `niri` / 嵌套 `Group N`），`color`，`children`，`ungroupable?`（默认 true 省略；`false` 阻止拆组/解散/拖出子项，用于受保护容器如 `_settings`）、`floatable?`/`popoutable?`（默认 true 省略；`false` 禁止浮动/弹窗并沿祖先/后代传播保护）。横向 root 永远显示 strip；非 root pipe 在 `children.length > 1` 时显示 strip。 |
 | **StackNode** | 解耦的 z 堆叠容器（`kind: "stack"`）：`items: StackItem[]`（`id`/`nodeId`/`name?`/`visible?`/`opacity?`/`pointerEvents?`/`follow?`/`world?`）、`activeItemId`。可作为顶层 `Layer.rootId`（PS 风格图层组）、嵌套在 `Pipe.children` 内，或通过 `Pane.stackId` 附着在窗格内部；嵌套在可滚动容器内时 `follow: true` 随内容滚动、`follow: false` 钉住容器视框。 |
-| **Pane** | 叶子窗格：`title`、`paneType`（宿主自定义字符串）、`size`、`crossSize`、`minWidth`/`minHeight`、`closeable?`（默认 true 省略；`false` 禁止关闭/移除）、`stackId?`（可选窗格内 `StackNode` 叠加栈）。 |
+| **Pane** | 叶子窗格：`title`、`paneType`（宿主自定义字符串）、`size`、`crossSize`、`minWidth`/`minHeight`、`closeable?`（默认 true 省略；`false` 禁止关闭/移除）、`floatable?`/`popoutable?`（默认 true 省略；`false` 禁止浮动/弹窗）、`stackId?`（可选窗格内 `StackNode` 叠加栈）。 |
 | **`_` 隐藏前缀约定** | id 以 `_` 开头（`isHiddenId`）的图层/节点/栈项默认对用户隐藏（如 `_settings`、`_layers`）；`LayoutHistory` 默认 `syncHidden: false`（隐藏对象命令不进撤销栈、`stripHiddenFromDoc` 导出时剔除，undo/redo 经 `preserveHiddenEntities` 保留其状态），开启 `setSyncHidden(true)` 后统一纳入撤销与导出。 |
 | **Size** | `size` 沿父 pipe `flowAxis`：`number \| "fit" \| "fill"`；省略时使用父 pipe 的 `defaultLength`。`crossSize` 沿交叉轴：`number \| "fit" \| "fill" \| CSS 长度`（x 父默认 `100cqmin`，y 父默认 `"fill"`）。 |
 | **Strip** | `stripPosition: "bottom" \| "top" \| "left" \| "right"`（默认 bottom）；strip 厚度与 `scrollPadding` 从盒中扣除后得到 `NodeBox.inner`。 |
@@ -215,7 +215,7 @@ searchLayoutTreeAsync(doc, { scope, query, limit?, chunkSize?, maxVisited?, sign
 - 节点/树：`insert-pane`、`remove-pane`、`move-pane`、`wrap-pane`、`group-panes`、`insert-pipe`、`remove-pipe`、`dissolve-pipe`、`move-pipe`
 - 堆叠与图层组：`group-layers`、`ungroup-layers`、`insert-stack`、`remove-stack`、`insert-stack-item`、`remove-stack-item`、`move-stack-item`、`set-stack-item`
 - 焦点/尺寸：`focus-pane`、`resize-node`、`resize-nodes`、`resize-pair`、`set-node-size`（`size: null` 清除显式 size）
-- Pipe traits：`set-pipe-traits { pipeId, patches: PipeTraitPatch[] }`（多 trait 原子修改；支持 `{ trait, inherit: true }`）
+- Pipe traits：`set-pipe-traits { pipeId, patches: PipeTraitPatch[] }`（多 trait 原子修改；支持 `{ trait, inherit: true }`）；`set-pipe-flow-axis { pipeId, flowAxis: "x"\|"y" }`（非继承，清理直接子项跨轴尺寸，可撤销）
 - Pipe trait 快捷命令（可选 `pipeId?`，省略=活动 root pipe）/整文档：`set-resize-mode`、`set-title-double-click`、`set-drag-out-popout`、`set-drag-backend`、`set-single-tabs-bar`、`set-double-click-interval`、`set-long-press-duration`、`set-input-priority`、`set-ui-preferences`（历史中立）、`reset-layout`（用目标文档整份替换，可 undo/redo，恢复出厂设置走此原语）
 - 分支导入：`insert-branch { parentId, index, rootId, nodes }`（校验整棵子树、所有节点 id 已由 `remapBranchIds` 在目标文档中分配且无冲突；普通可撤销命令）
 - 图层：`insert-layer`（可带 `index`，默认追加顶部；校验并规范化 `name`/`opacity`/`pointerEvents`/`follow`/`world`/`window`，hidden/through/minimized 插入不抢 active）、`remove-layer`、`move-layer`、`focus-layer`、`set-layer-visible`、`set-layer-detached`、`set-layer-name`、`set-layer-opacity`、`set-layer-pointer-events`、`set-layer-follow`（`follow: boolean`，省略=true）、`set-layer-world`、`set-layer-window`（`window: LayerWindow|null`）、`set-layer-window-state`（`normal|minimized|maximized`）（最后 interactive live 层的锁定/隐藏/分离/最小化/移除被拒绝；`focus-layer`/相对层切换跳过 hidden/detached/pointer-through/minimized；`focus-pane` 可更新非交互层自身 activePaneId）
@@ -224,6 +224,13 @@ searchLayoutTreeAsync(doc, { scope, query, limit?, chunkSize?, maxVisited?, sign
 `LayoutDoc` 是纯可序列化数据；滚动偏移、fill/expand、settings 打开状态、presentation/打印预览、画布相机、快捷键、Mod+ 修饰键偏好、语言等 runtime/host 状态不进文档（拖拽后端偏好是 pipe 继承 trait `dragBackend`）；demo 的 JSON 导出信封在顶层额外携带全量 `shortcuts` 与 `modifierKey`。`LayoutDoc.ui` 只保存白名单 UI 偏好；`isHistoryNeutralCommand` 仅标记 `set-ui-preferences`。
 
 分支 payload 是自包含纯 JSON 子树快照（`format:"niri-layout/branch"`, `version:1`, `layoutVersion`），含 pane/pipe 字段与全部 16 个 traits，不含 layers/document 字段/ui/runtime 状态；解析校验拒绝未知/document 字段、原型污染键、悬空/重复/环/共享引用、超字节/节点数/深度限制。`planBranchImport` 只产 `insert-branch` + 可选 `focus-pane` 命令；id 按 preorder 确定性分配 `import-pane-N`/`import-pipe-N`，跳过目标文档已有 id，并支持 `reservedIds`（`remapBranchIds` 选项 / `planBranchImport` target）避让宿主其它切片中的节点。
+
+### 保护/管理层/Settings 文档辅助（core）
+
+- `resolvePaneFloatable` / `resolvePanePopoutable` / `resolvePipeFloatable` / `resolvePipePopoutable` / `resolveNodeFloatable` / `resolveNodePopoutable`：解析 `floatable`/`popoutable` 与 `ungroupable` 的节点/祖先/后代保护。
+- `createLayerManagerDataSource(getDoc, scope)`：统一全局/pipe-scoped 图层管理器数据源（`getRows` 基于 `iterateLayoutTree` + `takeTreePage`，`planAction` 统一层/堆叠/节点命令，严格作用域隔离）；并集中导出 `planNewLayer` / `planDuplicateLayer` / `planDeleteLayer` / `planGroupLayers` / `planUngroupLayer` / `planMoveLayer` / `planLayerOpacity` / `planLayerRename` / `planActivateLayer` 及堆叠 planners。
+- `buildSettingsLayoutDoc(options)`：构建受保护（`ungroupable/floatable/popoutable/closeable: false`）且 `validate` 零错误的设置面板 `LayoutDoc`。
+- `set-pipe-flow-axis` i18n：`dom.settings.fields.flowAxis/flowAxisX/flowAxisY`。
 
 ## `@niri-layout/dom` API
 

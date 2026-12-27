@@ -294,7 +294,11 @@ export function validateBranchNodes(
           }
           const reason = fieldValidationError(field, value);
           if (reason) return fail(`${path}.${field.key}: ${reason}`);
-          if (field.kind === "closeable") {
+          if (
+            field.kind === "closeable" ||
+            field.kind === "floatable" ||
+            field.kind === "popoutable"
+          ) {
             if (value === false) clean[field.key] = false;
           } else {
             clean[field.key] = value;
@@ -363,7 +367,11 @@ export function validateBranchNodes(
         }
         const reason = fieldValidationError(field, value);
         if (reason) return fail(`${path}.${field.key}: ${reason}`);
-        if (field.kind === "ungroupable") {
+        if (
+          field.kind === "ungroupable" ||
+          field.kind === "floatable" ||
+          field.kind === "popoutable"
+        ) {
           if (value === false) clean[field.key] = false;
         } else {
           clean[field.key] = value;
