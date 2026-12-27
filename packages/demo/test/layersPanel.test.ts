@@ -1332,5 +1332,6 @@ describe("global layers unified lazy tree and pane-style header", () => {
     expect(section).toContain(".layer-tree-more");
     expect(section).toContain(".layer-tree-gear .nl-icon-gear");
     expect(section).toMatch(/\.layer-tree-gear \.nl-icon-gear[\s\S]*min-width:\s*15px/);
+    expect(section).toMatch(/\.layer-tree-gear \.nl-icon-gear[\s\S]*overflow:\s*visible/);
   });
 });

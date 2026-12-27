@@ -2549,6 +2549,7 @@ body.popout-body {
   height: calc(var(--layout-font-size, 12px) * 1.35);
   min-width: 15px;
   min-height: 15px;
+  overflow: visible;
   pointer-events: none;
 }
 

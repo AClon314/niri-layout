@@ -1186,11 +1186,11 @@ function createGearIcon(ownerDocument: Document): Element {
     ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg")
     : ownerDocument.createElement("svg");
   svg.setAttribute("class", "nl-icon-gear");
-  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.45");
+  svg.setAttribute("stroke-width", "1.9");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   const path = useSvg
@@ -1198,9 +1198,16 @@ function createGearIcon(ownerDocument: Document): Element {
     : ownerDocument.createElement("path");
   path.setAttribute(
     "d",
-    "M6.45 1.75h3.1l.38 1.62c.36.13.7.3 1.02.5l1.45-.8 2.2 2.2-.8 1.45c.2.32.37.66.5 1.02l1.62.38v3.1l-1.62.38a5.5 5.5 0 0 1-.5 1.02l.8 1.45-2.2 2.2-1.45-.8a5.5 5.5 0 0 1-1.02.5l-.38 1.62h-3.1l-.38-1.62a5.5 5.5 0 0 1-1.02-.5l-1.45.8-2.2-2.2.8-1.45a5.5 5.5 0 0 1-.5-1.02l-1.62-.38v-3.1l1.62-.38c.13-.36.3-.7.5-1.02l-.8-1.45 2.2-2.2 1.45.8c.32-.2.66-.37 1.02-.5l.38-1.62ZM8 5.15a2.85 2.85 0 1 0 0 5.7a2.85 2.85 0 1 0 0-5.7",
+    "M9.95 6.04L10.59 3.11L13.41 3.11L14.05 6.04L14.76 6.34L17.29 4.72L19.28 6.71L17.66 9.24L17.96 9.95L20.89 10.59L20.89 13.41L17.96 14.05L17.66 14.76L19.28 17.29L17.29 19.28L14.76 17.66L14.05 17.96L13.41 20.89L10.59 20.89L9.95 17.96L9.24 17.66L6.71 19.28L4.72 17.29L6.34 14.76L6.04 14.05L3.11 13.41L3.11 10.59L6.04 9.95L6.34 9.24L4.72 6.71L6.71 4.72L9.24 6.34Z",
   );
+  const hole = useSvg
+    ? ownerDocument.createElementNS("http://www.w3.org/2000/svg", "circle")
+    : ownerDocument.createElement("circle");
+  hole.setAttribute("cx", "12");
+  hole.setAttribute("cy", "12");
+  hole.setAttribute("r", "3");
   svg.appendChild(path);
+  svg.appendChild(hole);
   return svg;
 }
 

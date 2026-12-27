@@ -2476,6 +2476,7 @@ export const LAYOUT_STYLES = `
   height: calc(var(--layout-font-size) * 1.35);
   min-width: 15px;
   min-height: 15px;
+  overflow: visible;
   pointer-events: none;
 }
 .nl-root .nl-pipe-settings-tree-toggle {

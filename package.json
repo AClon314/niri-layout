@@ -20,6 +20,7 @@
     "build": "bun run --cwd packages/core build && bun run --cwd packages/i18n build && bun run --cwd packages/shell build && bun run --cwd packages/dom build && bun run --cwd packages/tui build && bun run --cwd packages/fresh build"
   },
   "devDependencies": {
+    "@microsoft/tui-test": "0.1.1",
     "@playwright/test": "^1.56.0",
     "bun-types": "^1.3.0",
     "fast-check": "^4.3.0",

@@ -33,13 +33,15 @@ test("gear icon is a crisp SVG >= 15px and the flat form lets a nested pipe over
       tag: el.tagName.toLowerCase(),
       viewBox: el.getAttribute("viewBox"),
       paths: el.querySelectorAll("path").length,
+      circles: el.querySelectorAll("circle").length,
       width: rect.width,
       height: rect.height,
     };
   });
   expect(gearInfo.tag).toBe("svg");
-  expect(gearInfo.viewBox).toBe("0 0 16 16");
+  expect(gearInfo.viewBox).toBe("0 0 24 24");
   expect(gearInfo.paths).toBeGreaterThanOrEqual(1);
+  expect(gearInfo.circles).toBeGreaterThanOrEqual(1);
   expect(gearInfo.width).toBeGreaterThanOrEqual(15);
   expect(gearInfo.height).toBeGreaterThanOrEqual(15);
 
