@@ -2,6 +2,14 @@
 
 > 当前版本保持 **`0.1.0`**，尚未执行 npm publish。已完成项不堆积。
 
+## 专题架构设计文档（研讨定稿 / 待排期）
+
+- [ ] **通用跨运行时终端鼠标与输入事件 npm 包**（QuickJS + Node.js/Bun、SGR 1006 / X10 / CSI-u、Tree-Shaking）：[`docs/TODO.terminal-mouse-pkg.md`](./docs/TODO.terminal-mouse-pkg.md)
+- [ ] **终端 ANSI 机制选型与 TUI 生态评估**（零依赖自研 vs `pi-tui` / `opentui` 等对比及借鉴项）：[`docs/TODO.ansi-and-tui-ecosystem.md`](./docs/TODO.ansi-and-tui-ecosystem.md)
+- [ ] **Fresh TUI 宿主适配独立 npm 包规划**（`term-cell` + `fresh-tui` 双层拆包与 Fresh 0.5.13 边界）：[`docs/TODO.fresh-tui-pkg.md`](./docs/TODO.fresh-tui-pkg.md)
+- [ ] **竖向 Pipe「均分 ↔ 追加」自适应布局（议题 A）**（布局时整份对齐冻结 + `fillMinLength` trait 规格）：[`docs/TODO.vertical-fill-split.md`](./docs/TODO.vertical-fill-split.md)
+- [ ] **跨运行时 P2P 插件与 Modding 架构（议题 B）**（Tier 0/1/2 安全模型、Cordis 生命周期、三平面管线与 `niri ↔ gpen` 路线）：[`docs/TODO.p2p-plugin-system.md`](./docs/TODO.p2p-plugin-system.md)
+
 ## 发布与集成（开放）
 
 - [ ] **M8 发布窗口**：六个发布包（core/dom/i18n/shell/tui/fresh；DOM shell/CodeMirror 与 TUI ansi/shell 作为子路径）`bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令与 `packages/demo/dist-fresh` 不随发布。
