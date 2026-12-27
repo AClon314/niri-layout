@@ -17,6 +17,7 @@ import {
   createLayout,
   createPane,
   createPipe,
+  createStack,
   describeCommand,
   deserialize,
   findNodePosition,
@@ -25,6 +26,7 @@ import {
   getPipe,
   getStack,
   insertionCommands,
+  isAncestor,
   isGapValue,
   isLayerInteractive,
   isLayerLive,
@@ -48,6 +50,7 @@ import {
   resolveInputPriority,
   resolveLongPressDuration,
   resolveTitleDoubleClick,
+  resolveLayerFollow,
   resolveLayerWindow,
   resolveLayerWorld,
   resolveLayoutKey,
@@ -76,7 +79,12 @@ import {
 } from "@niri-layout/core";
 import { createI18n, type I18n } from "@niri-layout/i18n";
 import { CellGrid, type TuiFrame, type TuiRect } from "./frame.ts";
-import { resolveTuiStage, type TuiStageMetrics } from "./metrics.ts";
+import {
+  projectNodeBoxToStage,
+  resolveTuiStage,
+  rootStripPositionOf,
+  type TuiStageMetrics,
+} from "./metrics.ts";
 import { renderLayoutToGrid, type TuiRenderResult } from "./render.ts";
 import { resolveTuiTheme, type TuiDensityName, type TuiTheme, type TuiThemeName } from "./theme.ts";
 import type {
@@ -105,8 +113,9 @@ import {
   LOCALE_OPTIONS,
   MODIFIER_OPTIONS,
   RESIZE_MODE_OPTIONS,
-  SETTINGS_TABS,
   STRIP_POSITION_OPTIONS,
+  availableSettingsTabs,
+  computeEmbeddedSettingsBox,
   THEME_OPTIONS,
   TITLE_DOUBLE_CLICK_OPTIONS,
   buildSettingsRows,
@@ -117,6 +126,7 @@ import {
   traitInitialEditBuffer,
   type SettingsHistoryProvider,
   type SettingsOverlayProviders,
+  type SettingsEmbeddedPanel,
   type SettingsOverlayState,
   type SettingsPreferenceProvider,
   type SettingsRow,
@@ -127,6 +137,7 @@ import {
 } from "./overlays/settings.ts";
 import {
   buildLayerRows,
+  clampLayersOffset,
   collectStackIdsForExpansion,
   createLayersOverlayState,
   groupCandidateLayers,
@@ -249,7 +260,7 @@ export interface TuiLayoutHandle {
   overlays: TuiLayoutOverlays;
 }
 
-type DragKind = "pane" | "resize" | "window-move" | "window-resize" | "alt-middle";
+type DragKind = "pane" | "resize" | "mod-resize" | "window-move" | "window-resize" | "alt-middle";
 
 interface PaneDropPlan {
   commands: LayoutCommand[];
@@ -285,6 +296,15 @@ interface ResizeDragState extends ActiveDragBase {
   previewSize?: number;
 }
 
+interface ModResizeDragState extends ActiveDragBase {
+  kind: "mod-resize";
+  nodeId: NodeId;
+  parentId: NodeId;
+  startWidth: number;
+  startHeight: number;
+  previewCommands: LayoutCommand[];
+}
+
 interface WindowMoveDragState extends ActiveDragBase {
   kind: "window-move";
   layerId: LayerId;
@@ -311,6 +331,7 @@ interface AltMiddleDragState extends ActiveDragBase {
 type ActiveDrag =
   | PaneDragState
   | ResizeDragState
+  | ModResizeDragState
   | WindowMoveDragState
   | WindowResizeDragState
   | AltMiddleDragState;
@@ -327,6 +348,7 @@ interface PointerDownState {
   hit: TuiHitTarget | null;
   potential: DragKind | null;
   potentialHit: TuiHitTarget | null;
+  dragSourceId?: NodeId;
 }
 
 function finiteOr(value: unknown, fallback: number): number {
@@ -463,6 +485,10 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   let layerRenameSelected = false;
   let dragPreview: { col: number; row: number; label: string } | null = null;
   let dropIndicator: TuiDropIndicator | null = null;
+  let layersTitleDrag:
+    | { startCol: number; startRow: number; startOffsetX: number; startOffsetY: number }
+    | null = null;
+  let resizeFlash: { nodeId: NodeId; expires: number } | null = null;
 
   const currentDoc = (): LayoutDoc => internalHistory.doc;
   const resolvedThemeName = (): TuiThemeName => {
@@ -480,6 +506,165 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     return densityOption;
   };
   const currentTheme = (): TuiTheme => resolveTuiTheme(resolvedThemeName(), systemDark);
+
+  function modifierEventActive(event: {
+    alt?: boolean;
+    ctrl?: boolean;
+    meta?: boolean;
+  }): boolean {
+    if (modifierKey === null) return false;
+    if (modifierKey === "Alt") return event.alt === true;
+    if (modifierKey === "Control") return event.ctrl === true;
+    return event.meta === true;
+  }
+
+  function deepestNodeAt(doc: LayoutDoc, hit: TuiHitTarget | null): NodeId | null {
+    if (!hit) return null;
+    const candidates: Array<NodeId | null | undefined> = [
+      hit.paneId,
+      hit.nodeId,
+      hit.pipeId,
+    ];
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const node = doc.nodes[candidate];
+      if (node && (node.kind === "pane" || node.kind === "pipe")) return node.id;
+    }
+    return null;
+  }
+
+  function pipeMaxScroll(box: { flowAxis: Axis | null; contentWidth: number; contentHeight: number; inner: { width: number; height: number } }): number {
+    const axis = box.flowAxis ?? "x";
+    return Math.max(
+      0,
+      axis === "x"
+        ? box.contentWidth - box.inner.width
+        : box.contentHeight - box.inner.height,
+    );
+  }
+
+  function paneBodyCells(doc: LayoutDoc, paneId: NodeId, stage: TuiStageMetrics): { width: number; height: number } | null {
+    const box = computeGeometry(doc, stage.layoutOptions).byId.get(paneId);
+    if (!box || box.kind !== "pane") return null;
+    const body = box.body ?? {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+    };
+    return {
+      width: Math.max(1, Math.round(body.width / stage.cellWidthPx)),
+      height: Math.max(1, Math.round(body.height / stage.cellHeightPx)),
+    };
+  }
+
+  function paneContentLineCount(
+    doc: LayoutDoc,
+    paneId: NodeId,
+    width: number,
+    height: number,
+    scrollTop = 0,
+  ): number {
+    const pane = doc.nodes[paneId];
+    if (!pane || pane.kind !== "pane") return 0;
+    const layer = activeLayer(doc) ?? doc.layers[doc.layers.length - 1] ?? {
+      id: "layer",
+      rootId: paneId,
+      activePaneId: paneId,
+    };
+    if (!hooks?.renderPaneLines) {
+      return 3;
+    }
+    try {
+      const lines = hooks.renderPaneLines({
+        pane,
+        layer,
+        width,
+        height,
+        active: layer.activePaneId === pane.id,
+        exclusive: inputExclusive && layer.activePaneId === pane.id,
+        scrollTop,
+        theme: currentTheme(),
+        density: resolvedDensityName(),
+        i18n,
+      });
+      if (lines) return lines.length;
+    } catch {
+      // Host hook failures fall back to default pane content height.
+    }
+    return 3;
+  }
+
+  function maxPaneScrollPx(doc: LayoutDoc, paneId: NodeId, stage: TuiStageMetrics): number {
+    const cells = paneBodyCells(doc, paneId, stage);
+    if (!cells) return 0;
+    const currentPx = paneScrollOffsets.get(paneId) ?? 0;
+    const rows = paneContentLineCount(
+      doc,
+      paneId,
+      cells.width,
+      cells.height,
+      currentPx,
+    );
+    const maxRows = Math.max(0, rows - cells.height);
+    return maxRows * stage.cellHeightPx;
+  }
+
+  function clampScrollState(doc: LayoutDoc = currentDoc()): void {
+    const stage = stageMetrics(doc);
+    const geometry = computeGeometry(doc, stage.layoutOptions);
+    for (const [pipeId, value] of [...scrollOffsets]) {
+      const box = geometry.byId.get(pipeId);
+      if (!box || box.kind !== "pipe") {
+        scrollOffsets.delete(pipeId);
+        continue;
+      }
+      const max = pipeMaxScroll(box);
+      const next = clamp(value, 0, max);
+      if (next === 0) scrollOffsets.delete(pipeId);
+      else scrollOffsets.set(pipeId, next);
+    }
+    for (const [paneId, value] of [...paneScrollOffsets]) {
+      const max = maxPaneScrollPx(doc, paneId, stage);
+      const next = clamp(value, 0, max);
+      if (next === 0) paneScrollOffsets.delete(paneId);
+      else paneScrollOffsets.set(paneId, next);
+    }
+  }
+
+  function layersOptionsNow(doc: LayoutDoc = currentDoc()): { stripPosition: StripPosition } {
+    return { stripPosition: rootStripPositionOf(doc) };
+  }
+
+  function embeddedSettingsPanelNow(doc: LayoutDoc = currentDoc()): SettingsEmbeddedPanel | undefined {
+    if (!settingsState.open || !settingsState.pipeId) return undefined;
+    const pipeId = settingsState.pipeId;
+    const pipe = getPipe(doc, pipeId);
+    if (!pipe) return undefined;
+    const stage = stageMetrics(doc);
+    const geometry = computeGeometry(doc, stage.layoutOptions);
+    const box = geometry.byId.get(pipeId);
+    if (!box) return undefined;
+    const layer = doc.layers.find((entry) => entry.id === box.layerId) ?? activeLayer(doc);
+    const layerGeom = layer ? geometry.layerById.get(layer.id) : undefined;
+    if (!layer || !layerGeom) return undefined;
+    const maximized = isLayerWindowMaximized(layer);
+    const follow = resolveLayerFollow(layer);
+    const originX = maximized ? 0 : follow ? layerGeom.frame.x - camera.x : layerGeom.frame.x;
+    const originY = maximized ? 0 : follow ? layerGeom.frame.y - camera.y : layerGeom.frame.y;
+    const innerRect = projectNodeBoxToStage(box.inner, stage, originX, originY);
+    const traits = resolvePipeTraits(doc, pipeId);
+    const panelBox = computeEmbeddedSettingsBox(
+      innerRect,
+      traits.stripPosition,
+      stage.stageRect,
+    );
+    return {
+      box: panelBox,
+      stripPosition: traits.stripPosition,
+      flow: traits.flow,
+    };
+  }
 
   function stageMetrics(doc: LayoutDoc = currentDoc()): TuiStageMetrics {
     const base: TuiRenderOptions = {
@@ -549,6 +734,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     if (settingsState.open && !settingsState.pipeId) settingsState.open = false;
     if (layersState.open) syncLayerSelection(doc);
     clampCameraNow();
+    clampScrollState(doc);
   }
 
   function historyProvider(): SettingsHistoryProvider {
@@ -677,11 +863,18 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function setShowHiddenValue(value: boolean): void {
     showHidden = value;
     settingsState.showHidden = value;
+    settingsState.tabsTreeReady = false;
+    settingsState.layersTreeReady = false;
     layersState.showHidden = value;
     if (value && layersState.open) {
+      const all = collectStackIdsForExpansion(currentDoc(), true);
       layersState.expandedStacks = new Set([
         ...layersState.expandedStacks,
-        ...collectStackIdsForExpansion(currentDoc(), true),
+        ...all,
+      ]);
+      layersState.expandedIds = new Set([
+        ...layersState.expandedIds,
+        ...all,
       ]);
     }
   }
@@ -890,6 +1083,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
 
   function normalizeTabId(tabId: string | undefined): SettingsTabId {
     switch (tabId) {
+      case "layers": return "layers";
       case "preferences":
       case "fields": return "preferences";
       case "history": return "history";
@@ -903,19 +1097,34 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   }
 
   function openPipeSettings(pipeId: NodeId, tabId?: string): boolean {
-    const pipe = getPipe(currentDoc(), pipeId);
+    const doc = currentDoc();
+    const pipe = getPipe(doc, pipeId);
     if (!pipe) return false;
     settingsState.open = true;
     settingsState.pipeId = pipe.id;
-    settingsState.activeTab = normalizeTabId(tabId);
+    const requested = normalizeTabId(tabId);
+    settingsState.activeTab = availableSettingsTabs(doc, pipe.id).some(
+      (tab) => tab.id === requested,
+    )
+      ? requested
+      : "tabs";
     settingsState.selectedIndex = 0;
     settingsState.scrollTop = 0;
     settingsState.showHidden = showHidden;
     settingsState.editingField = null;
     settingsState.capturingShortcutId = null;
     settingsState.importError = null;
+    settingsState.tabsExpanded = new Set<string>();
+    settingsState.layersExpanded = new Set<string>();
+    settingsState.tabsTreeReady = false;
+    settingsState.layersTreeReady = false;
+    settingsState.tabsPageLimit = 60;
+    settingsState.layersPageLimit = 60;
+    settingsState.tabsSearch = "";
+    settingsState.layersSearch = "";
     layersState.open = false;
     layersState.renamingLayerId = null;
+    layersState.searchEditing = false;
     helpState.open = false;
     return true;
   }
@@ -932,7 +1141,15 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     layersState.open = true;
     layersState.showHidden = showHidden;
     layersState.renamingLayerId = null;
-    layersState.expandedStacks = collectStackIdsForExpansion(doc, layersState.showHidden);
+    layersState.searchEditing = false;
+    const expandedStacks = collectStackIdsForExpansion(doc, layersState.showHidden);
+    layersState.expandedStacks = expandedStacks;
+    const expandedIds = new Set<string>(expandedStacks);
+    for (const layer of doc.layers) {
+      const root = doc.nodes[layer.rootId];
+      if (root?.kind === "stack") expandedIds.add(layer.id);
+    }
+    layersState.expandedIds = expandedIds;
     settingsState.open = false;
     settingsState.editingField = null;
     helpState.open = false;
@@ -943,6 +1160,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     layersState.open = false;
     layersState.renamingLayerId = null;
     layersState.renameBuffer = "";
+    layersState.searchEditing = false;
   }
 
   function toggleLayers(): void {
@@ -1003,8 +1221,32 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     return applyCommands(doc, [{ type: "resize-nodes", sizes }], stage.commandBounds).doc;
   }
 
+  function resizeCrosshairNodeIds(doc: LayoutDoc): NodeId[] {
+    const ids: NodeId[] = [];
+    const addNode = (nodeId: NodeId | undefined): void => {
+      if (!nodeId) return;
+      let target = nodeId;
+      const node = doc.nodes[target];
+      if (node && node.kind !== "pane") {
+        target = firstPaneInSubtree(doc, target) ?? target;
+      }
+      if (doc.nodes[target]?.kind === "pane" && !ids.includes(target)) ids.push(target);
+    };
+    if (activeDrag && (activeDrag.kind === "resize" || activeDrag.kind === "mod-resize")) {
+      addNode(activeDrag.nodeId);
+      if (activeDrag.kind === "resize" && activeDrag.mode === "split" && activeDrag.nextNodeId) {
+        addNode(activeDrag.nextNodeId);
+      }
+    } else if (resizeFlash) {
+      if (now() <= resizeFlash.expires) addNode(resizeFlash.nodeId);
+      else resizeFlash = null;
+    }
+    return ids;
+  }
+
   function render(): TuiFrame {
     const doc = currentDoc();
+    clampScrollState(doc);
     const stage = stageMetrics(doc);
     let renderDoc = doc;
     if (activeDrag && activeDrag.kind !== "pane" && activeDrag.kind !== "alt-middle") {
@@ -1033,6 +1275,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       camera,
       scrollOffsets,
       paneScrollOffsets,
+      settingsPipeId: settingsState.open ? settingsState.pipeId : null,
+      resizeCrosshair: resizeCrosshairNodeIds(doc),
       inputExclusive,
       showHidden,
       modTargetId,
@@ -1080,9 +1324,31 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       );
       renderHelpOverlay(grid, cols, rows, helpState, hitMap, theme, i18n, shortcuts);
     } else if (settingsState.open) {
-      renderSettingsOverlay(grid, cols, rows, doc, settingsState, hitMap, theme, i18n, settingsProviders());
+      renderSettingsOverlay(
+        grid,
+        cols,
+        rows,
+        doc,
+        settingsState,
+        hitMap,
+        theme,
+        i18n,
+        settingsProviders(),
+        embeddedSettingsPanelNow(doc),
+      );
     } else if (layersState.open) {
-      renderLayersOverlay(grid, cols, rows, doc, layersState, hitMap, theme, i18n, layersProviders());
+      renderLayersOverlay(
+        grid,
+        cols,
+        rows,
+        doc,
+        layersState,
+        hitMap,
+        theme,
+        i18n,
+        layersProviders(),
+        layersOptionsNow(doc),
+      );
     }
     if (toast) {
       if (now() <= toast.expires) renderToast(grid, cols, rows, toast.message, theme);
@@ -1271,7 +1537,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   function beginDrag(kind: DragKind, down: PointerDownState, event: TuiPointerEvent, hit: TuiHitTarget): boolean {
     const doc = currentDoc();
     if (kind === "pane") {
-      const nodeId = hit.nodeId ?? hit.paneId ?? null;
+      const nodeId = down.dragSourceId ?? hit.nodeId ?? hit.paneId ?? null;
       if (!nodeId || !doc.nodes[nodeId]) return false;
       activeDrag = {
         kind: "pane",
@@ -1320,6 +1586,33 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         previewCommands: [],
       };
       dragPreview = { col: event.col, row: event.row, label: `${field === "crossSize" ? "cross" : "size"} ${Math.round(startExtent)}` };
+      return true;
+    }
+    if (kind === "mod-resize") {
+      const nodeId = down.dragSourceId ?? hit.nodeId ?? hit.paneId ?? null;
+      if (!nodeId) return false;
+      const node = doc.nodes[nodeId];
+      const pos = findNodePosition(doc, nodeId);
+      const parent = pos ? getPipe(doc, pos.parentId) : null;
+      const geometry = geometryNow(doc);
+      const box = geometry.byId.get(nodeId);
+      if (!node || !pos || !parent || !box) return false;
+      activeDrag = {
+        kind: "mod-resize",
+        startCol: down.col,
+        startRow: down.row,
+        moved: false,
+        nodeId,
+        parentId: parent.id,
+        startWidth: box.width,
+        startHeight: box.height,
+        previewCommands: [],
+      };
+      dragPreview = {
+        col: event.col,
+        row: event.row,
+        label: `resize ${Math.round(box.width)}×${Math.round(box.height)}`,
+      };
       return true;
     }
     if (kind === "window-move") {
@@ -1440,6 +1733,55 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       dragPreview = { col: event.col, row: event.row, label: `size ${Math.round(size)}` };
       return;
     }
+    if (drag.kind === "mod-resize") {
+      const doc = currentDoc();
+      const node = doc.nodes[drag.nodeId];
+      const parent = getPipe(doc, drag.parentId);
+      if (!node || !parent) return;
+      const geometry = geometryNow(doc);
+      const parentBox = geometry.byId.get(parent.id);
+      const bounds = stage.commandBounds;
+      const widthDelta = dc * stage.cellWidthPx;
+      const heightDelta = dr * stage.cellHeightPx;
+      const flowAxis = parent.flowAxis;
+      const crossAxis: Axis = flowAxis === "x" ? "y" : "x";
+      const flowLimits = nodeSizeLimits(node, flowAxis, bounds);
+      const crossLimits = nodeSizeLimits(node, crossAxis, bounds);
+      const parentCross =
+        parentBox && flowAxis === "x"
+          ? parentBox.inner.height
+          : parentBox?.inner.width ?? Number.POSITIVE_INFINITY;
+      let desiredSize: number;
+      let desiredCross: number;
+      if (flowAxis === "x") {
+        desiredSize = drag.startWidth + widthDelta;
+        desiredCross = drag.startHeight + heightDelta;
+      } else {
+        desiredSize = drag.startHeight + heightDelta;
+        desiredCross = drag.startWidth + widthDelta;
+      }
+      const size = Math.round(
+        clamp(desiredSize, flowLimits.min, Math.min(flowLimits.max, flowLimits.max)),
+      );
+      const crossSize = Math.round(
+        clamp(
+          desiredCross,
+          crossLimits.min,
+          Math.min(crossLimits.max, parentCross),
+        ),
+      );
+      drag.previewCommands = [
+        { type: "resize-nodes", sizes: [{ nodeId: drag.nodeId, size, crossSize }] },
+      ];
+      const nextWidth = flowAxis === "x" ? size : crossSize;
+      const nextHeight = flowAxis === "x" ? crossSize : size;
+      dragPreview = {
+        col: event.col,
+        row: event.row,
+        label: `resize ${nextWidth}×${nextHeight}`,
+      };
+      return;
+    }
     if (drag.kind === "window-move") {
       const layer = getLayer(currentDoc(), drag.layerId);
       if (!layer) return;
@@ -1535,6 +1877,12 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       }
       return true;
     }
+    if (drag.kind === "mod-resize") {
+      if (drag.moved && drag.previewCommands.length > 0) {
+        commit(drag.previewCommands, `resize-node ${drag.nodeId}`);
+      }
+      return true;
+    }
     if (drag.kind === "window-move") {
       if (drag.moved && drag.previewCommands.length > 0) commit(drag.previewCommands, `move-window ${drag.layerId}`);
       return true;
@@ -1576,7 +1924,14 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const desired = Math.round(Math.max(limits.min, Math.min(Math.min(limits.max, parentCross), current + step)));
       const command: LayoutCommand = { type: "resize-nodes", sizes: [{ nodeId, crossSize: desired }] };
       if (validateCommand(doc, command) !== null) return false;
-      return commit([command], `resize-cross ${nodeId}`);
+      const changed = commit([command], `resize-cross ${nodeId}`);
+      if (changed) {
+        resizeFlash = {
+          nodeId: doc.nodes[nodeId]?.kind === "pane" ? nodeId : firstPaneInSubtree(doc, nodeId) ?? nodeId,
+          expires: now() + 1500,
+        };
+      }
+      return changed;
     }
     const axis = parent.flowAxis;
     const current = axis === "x" ? box.width : box.height;
@@ -1584,7 +1939,37 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     const desired = Math.round(Math.max(limits.min, Math.min(limits.max, current + step)));
     const command: LayoutCommand = { type: "resize-node", nodeId, size: desired };
     if (validateCommand(doc, command) !== null) return false;
-    return commit([command], `resize-node ${nodeId}`);
+    const changed = commit([command], `resize-node ${nodeId}`);
+    if (changed) {
+      resizeFlash = {
+        nodeId: doc.nodes[nodeId]?.kind === "pane" ? nodeId : firstPaneInSubtree(doc, nodeId) ?? nodeId,
+        expires: now() + 1500,
+      };
+    }
+    return changed;
+  }
+
+  function flashResizeForCommands(doc: LayoutDoc, commands: readonly LayoutCommand[]): void {
+    let nodeId: NodeId | null = null;
+    for (const command of commands) {
+      if (command.type === "resize-node") {
+        nodeId = command.nodeId;
+        break;
+      }
+      if (command.type === "resize-nodes") {
+        nodeId = command.sizes[0]?.nodeId ?? null;
+        if (nodeId) break;
+      }
+      if (command.type === "resize-pair") {
+        nodeId = command.firstId;
+        break;
+      }
+    }
+    if (!nodeId) return;
+    const target = doc.nodes[nodeId]?.kind === "pane"
+      ? nodeId
+      : firstPaneInSubtree(doc, nodeId) ?? nodeId;
+    resizeFlash = { nodeId: target, expires: now() + 1500 };
   }
 
   function doubleClickSplitter(hit: TuiHitTarget): boolean {
@@ -1826,7 +2211,11 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   }
 
   function setSettingsTab(tab: SettingsTabId): void {
-    settingsState.activeTab = tab;
+    const doc = currentDoc();
+    const available = availableSettingsTabs(doc, settingsState.pipeId);
+    settingsState.activeTab = available.some((entry) => entry.id === tab)
+      ? tab
+      : "tabs";
     settingsState.selectedIndex = 0;
     settingsState.scrollTop = 0;
     settingsState.editingField = null;
@@ -1858,6 +2247,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       settingsState,
       settingsProviders(),
       i18n,
+      embeddedSettingsPanelNow(),
     );
     if (settingsState.selectedIndex < settingsState.scrollTop) {
       settingsState.scrollTop = settingsState.selectedIndex;
@@ -1872,7 +2262,19 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     let buffer = row.value ?? "";
     if (row.id === "keys-filter") buffer = settingsState.keyFilter;
     else if (row.id === "import-buffer") buffer = settingsState.importBuffer;
-    else if (row.id.startsWith("global:")) {
+    else if (row.id === "settings-search") {
+      buffer =
+        settingsState.activeTab === "layers"
+          ? settingsState.layersSearch
+          : settingsState.tabsSearch;
+    } else if (row.id.startsWith("meta:")) {
+      const parts = row.id.split(":");
+      const pipeId = parts[1] ?? settingsState.pipeId;
+      const field = parts[2];
+      const pipe = pipeId ? getPipe(currentDoc(), pipeId) : null;
+      if (pipe && field === "label") buffer = pipe.label ?? "";
+      else if (pipe && field === "color") buffer = pipe.color ?? "";
+    } else if (row.id.startsWith("global:")) {
       const field = row.id.slice("global:".length);
       if (field === "doubleClickInterval") buffer = String(resolveDoubleClickInterval(currentDoc()));
       else if (field === "longPressDuration") {
@@ -1904,6 +2306,39 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     if (id === "import-buffer") {
       settingsState.importBuffer = buffer;
       settingsState.editingField = null;
+      return true;
+    }
+    if (id === "settings-search") {
+      if (settingsState.activeTab === "layers") settingsState.layersSearch = buffer;
+      else settingsState.tabsSearch = buffer;
+      settingsState.editingField = null;
+      settingsState.selectedIndex = 0;
+      settingsState.scrollTop = 0;
+      return true;
+    }
+    if (id.startsWith("meta:")) {
+      const parts = id.split(":");
+      const pipeId = parts[1] ?? settingsState.pipeId;
+      const field = parts[2];
+      if (!pipeId || (field !== "label" && field !== "color")) return false;
+      if (!getPipe(currentDoc(), pipeId)) return false;
+      const trimmed = buffer.trim();
+      const command: LayoutCommand = {
+        type: "set-pipe-traits",
+        pipeId,
+        patches: [
+          {
+            trait: field,
+            value: trimmed.length > 0 ? trimmed : null,
+          } as Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number],
+        ],
+      };
+      if (validateCommand(currentDoc(), command) !== null) {
+        showToast("Invalid value");
+        return false;
+      }
+      settingsState.editingField = null;
+      commit([command], `set-pipe-${field}`);
       return true;
     }
     if (id.startsWith("global:")) {
@@ -2126,6 +2561,21 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       setLocalePreference(next);
       return true;
     }
+    if (field === "dragPreview") {
+      const current = resolveUiPreferences(currentDoc()).dragPreview;
+      const next = current === "label" ? "element" : "label";
+      return commit(
+        [{ type: "set-ui-preferences", patch: { dragPreview: next } }],
+        "set-ui-drag-preview",
+      );
+    }
+    if (field === "flush") {
+      const current = resolveUiPreferences(currentDoc()).flush;
+      return commit(
+        [{ type: "set-ui-preferences", patch: { flush: !current } }],
+        "set-ui-flush",
+      );
+    }
     return false;
   }
 
@@ -2149,6 +2599,226 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       case "settings-add-pane": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
         return addPaneToPipe(pipeId);
+      }
+      case "settings-open-root": {
+        const layer = activeLayer(doc) ?? doc.layers[doc.layers.length - 1];
+        let rootId = layer && getPipe(doc, layer.rootId) ? layer.rootId : null;
+        if (!rootId) {
+          for (const entry of [...doc.layers].reverse()) {
+            if (getPipe(doc, entry.rootId)) {
+              rootId = entry.rootId;
+              break;
+            }
+          }
+        }
+        return rootId ? openPipeSettings(rootId, "tabs") : false;
+      }
+      case "settings-node-open-pipe": {
+        const pipeId =
+          typeof meta.pipeId === "string"
+            ? meta.pipeId
+            : typeof meta.nodeId === "string"
+              ? meta.nodeId
+              : null;
+        if (!pipeId || !getPipe(doc, pipeId)) return false;
+        return openPipeSettings(pipeId, "tabs");
+      }
+      case "settings-tree-toggle": {
+        const scope = meta.scope === "layers" ? "layers" : "tabs";
+        const keys: string[] = [];
+        for (const candidate of [meta.rowKey, meta.id, meta.nodeId]) {
+          if (typeof candidate === "string" && candidate.length > 0 && !keys.includes(candidate)) {
+            keys.push(candidate);
+          }
+        }
+        if (keys.length === 0) return false;
+        const set =
+          scope === "layers" ? settingsState.layersExpanded : settingsState.tabsExpanded;
+        const expanded = keys.some((key) => set.has(key));
+        if (expanded) {
+          for (const key of keys) set.delete(key);
+        } else {
+          for (const key of keys) set.add(key);
+        }
+        return true;
+      }
+      case "settings-tree-load-more": {
+        if (meta.scope === "layers") settingsState.layersPageLimit += 60;
+        else settingsState.tabsPageLimit += 60;
+        return true;
+      }
+      case "settings-search-edit": {
+        const row = settingsRowsNow().find((entry) => entry.id === "settings-search");
+        return row ? startSettingsEdit(row) : false;
+      }
+      case "settings-add-group": {
+        const pipeId =
+          typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        const target = pipeId ? getPipe(doc, pipeId) : null;
+        if (!target) return false;
+        const groupId = nextUniqueNodeId(doc, "group");
+        const newPipe = createPipe({
+          id: groupId,
+          flowAxis: target.flowAxis === "x" ? "y" : "x",
+          label: nextPipeLabel(doc.nodes),
+          children: [],
+        });
+        const command: LayoutCommand = {
+          type: "insert-pipe",
+          pipe: newPipe,
+          parentId: target.id,
+          index: target.children.length,
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `insert-pipe ${groupId}`);
+      }
+      case "settings-layers-add-stack": {
+        const pipeId =
+          typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        const target = pipeId ? getPipe(doc, pipeId) : null;
+        if (!target) return false;
+        const stackId = nextUniqueNodeId(doc, "stack");
+        const stack = createStack(stackId, []);
+        const command: LayoutCommand = {
+          type: "insert-stack",
+          parentId: target.id,
+          stack,
+          index: target.children.length,
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        const changed = commit([command], `insert-stack ${stackId}`);
+        if (changed) {
+          settingsState.layersExpanded.add(stackId);
+          settingsState.layersExpanded.add(`${"node"}:${stackId}`);
+        }
+        return changed;
+      }
+      case "settings-layer-eye": {
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
+        if (!stackId || !itemId) return false;
+        const stack = getStack(doc, stackId);
+        const item = stack?.items.find((entry) => entry.id === itemId);
+        if (!item) return false;
+        const command: LayoutCommand = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { visible: item.visible === false },
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `toggle-stack-visible ${itemId}`);
+      }
+      case "settings-layer-lock": {
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
+        if (!stackId || !itemId) return false;
+        const stack = getStack(doc, stackId);
+        const item = stack?.items.find((entry) => entry.id === itemId);
+        if (!item) return false;
+        const command: LayoutCommand = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { pointerEvents: item.pointerEvents === "none" ? "auto" : "none" },
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `toggle-stack-lock ${itemId}`);
+      }
+      case "settings-layer-follow": {
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
+        if (!stackId || !itemId) return false;
+        const stack = getStack(doc, stackId);
+        const item = stack?.items.find((entry) => entry.id === itemId);
+        if (!item) return false;
+        const command: LayoutCommand = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch: { follow: !(item.follow !== false) },
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `toggle-stack-follow ${itemId}`);
+      }
+      case "settings-layer-opacity-dec":
+      case "settings-layer-opacity-inc": {
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
+        if (!stackId || !itemId) return false;
+        const stack = getStack(doc, stackId);
+        const item = stack?.items.find((entry) => entry.id === itemId);
+        if (!item) return false;
+        const current = typeof item.opacity === "number" ? item.opacity : 1;
+        const delta = action === "settings-layer-opacity-dec" ? -0.1 : 0.1;
+        const next = clamp(Math.round((current + delta) * 100), 0, 100);
+        const patch = { opacity: next >= 100 ? null : next / 100 };
+        const command: LayoutCommand = {
+          type: "set-stack-item",
+          stackId,
+          itemId,
+          patch,
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `stack-opacity ${itemId} ${next}%`);
+      }
+      case "settings-layer-reorder-up":
+      case "settings-layer-reorder-down": {
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
+        if (!stackId || !itemId) return false;
+        const stack = getStack(doc, stackId);
+        if (!stack) return false;
+        const index = stack.items.findIndex((entry) => entry.id === itemId);
+        if (index < 0) return false;
+        const next = index + (action === "settings-layer-reorder-up" ? -1 : 1);
+        if (next < 0 || next >= stack.items.length) return false;
+        const command: LayoutCommand = {
+          type: "move-stack-item",
+          stackId,
+          itemId,
+          index: next,
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `move-stack-item ${itemId}`);
+      }
+      case "settings-layer-remove": {
+        const treeKind =
+          typeof meta.treeKind === "string" ? meta.treeKind : null;
+        const nodeId =
+          typeof meta.nodeId === "string" ? meta.nodeId : null;
+        const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
+        const itemId = typeof meta.itemId === "string" ? meta.itemId : null;
+        if (stackId && itemId) {
+          const command: LayoutCommand = { type: "remove-stack-item", stackId, itemId };
+          if (validateCommand(doc, command) !== null) return false;
+          return commit([command], `remove-stack-item ${itemId}`);
+        }
+        if (treeKind === "pane" || (nodeId && doc.nodes[nodeId]?.kind === "pane")) {
+          return closePaneById(nodeId);
+        }
+        if (treeKind === "pipe" || (nodeId && doc.nodes[nodeId]?.kind === "pipe")) {
+          const pipe = nodeId ? getPipe(doc, nodeId) : null;
+          if (!pipe || isRootPipe(doc, nodeId ?? "") || !resolvePipeUngroupable(pipe)) {
+            return false;
+          }
+          const command: LayoutCommand = { type: "remove-pipe", pipeId: pipe.id };
+          if (validateCommand(doc, command) !== null) return false;
+          return commit([command], `remove-pipe ${pipe.id}`);
+        }
+        return false;
+      }
+      case "settings-layer-remove-stack": {
+        const stackId =
+          typeof meta.stackId === "string"
+            ? meta.stackId
+            : typeof meta.nodeId === "string"
+              ? meta.nodeId
+              : null;
+        if (!stackId) return false;
+        const command: LayoutCommand = { type: "remove-stack", stackId };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `remove-stack ${stackId}`);
       }
       case "settings-node-focus": {
         if (typeof meta.paneId === "string") return focusPaneById(meta.paneId);
@@ -2208,6 +2878,19 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         };
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `inherit ${trait}`);
+      }
+      case "settings-pipe-meta-reset": {
+        const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        const field = meta.field === "color" ? "color" : meta.field === "label" ? "label" : null;
+        if (!pipeId || !field) return false;
+        type TraitPatch = Extract<LayoutCommand, { type: "set-pipe-traits" }>["patches"][number];
+        const command: LayoutCommand = {
+          type: "set-pipe-traits",
+          pipeId,
+          patches: [{ trait: field, value: null } as TraitPatch],
+        };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `reset-pipe-${field}`);
       }
       case "settings-reset-defaults":
         resetDefaults();
@@ -2347,8 +3030,29 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       closePipeSettings();
       return true;
     }
+    if (key === "/" && !event.ctrl && !event.meta && !event.alt) {
+      const row = settingsRowsNow().find((entry) => entry.id === "settings-search");
+      return row ? startSettingsEdit(row) : true;
+    }
+    if ((key === "s" || key === "g") && !event.ctrl && !event.meta && !event.alt) {
+      const row = settingsRowsNow()[settingsState.selectedIndex];
+      const pipeId =
+        typeof row?.meta?.pipeId === "string" && row.meta?.treeKind === "pipe"
+          ? row.meta.pipeId
+          : null;
+      if (pipeId && getPipe(currentDoc(), pipeId)) {
+        return openPipeSettings(pipeId, "tabs");
+      }
+    }
+    if (key === "Backspace" || key === "Delete") {
+      const row = settingsRowsNow()[settingsState.selectedIndex];
+      if (row?.action === "settings-trait" && row.meta?.explicit === true && !row.editable) {
+        return handleSettingsAction("settings-trait-reset", { ...(row.meta ?? {}) });
+      }
+    }
     if (key === "Tab") {
-      const tabs = SETTINGS_TABS.map((tab) => tab.id);
+      const tabs = availableSettingsTabs(currentDoc(), settingsState.pipeId).map((tab) => tab.id);
+      if (tabs.length === 0) return true;
       const index = Math.max(0, tabs.indexOf(settingsState.activeTab));
       const next = tabs[(index + (event.shift ? -1 : 1) + tabs.length) % tabs.length]!;
       setSettingsTab(next);
@@ -2359,7 +3063,15 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       return true;
     }
     if (key === "PageUp" || key === "PageDown") {
-      const metrics = settingsOverlayMetrics(cols, rows, currentDoc(), settingsState, settingsProviders(), i18n);
+      const metrics = settingsOverlayMetrics(
+        cols,
+        rows,
+        currentDoc(),
+        settingsState,
+        settingsProviders(),
+        i18n,
+        embeddedSettingsPanelNow(),
+      );
       moveSettingsSelection((key === "PageDown" ? 1 : -1) * Math.max(1, metrics.contentRows - 1));
       return true;
     }
@@ -2370,7 +3082,15 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         .filter((entry) => isSelectableSettingsRow(entry.row));
       if (selectable.length > 0) {
         settingsState.selectedIndex = key === "Home" ? selectable[0]!.index : selectable[selectable.length - 1]!.index;
-        const metrics = settingsOverlayMetrics(cols, rows, currentDoc(), settingsState, settingsProviders(), i18n);
+        const metrics = settingsOverlayMetrics(
+        cols,
+        rows,
+        currentDoc(),
+        settingsState,
+        settingsProviders(),
+        i18n,
+        embeddedSettingsPanelNow(),
+      );
         settingsState.scrollTop = key === "Home" ? 0 : Math.max(0, settingsState.selectedIndex - metrics.contentRows + 1);
       }
       return true;
@@ -2439,10 +3159,12 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       action === row.action &&
       row.editable &&
       (action === "settings-trait" ||
+        action === "settings-pipe-meta" ||
         action === "settings-cycle-global" ||
         action === "settings-cycle-pref" ||
         action === "settings-key-filter" ||
-        action === "settings-import-edit")
+        action === "settings-import-edit" ||
+        action === "settings-search-edit")
     ) {
       return startSettingsEdit(row);
     }
@@ -2481,10 +3203,85 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       case "layers-toggle-group": {
         const stackId = typeof meta.stackId === "string" ? meta.stackId : null;
         if (!stackId) return false;
-        if (layersState.expandedStacks.has(stackId)) layersState.expandedStacks.delete(stackId);
-        else layersState.expandedStacks.add(stackId);
+        if (typeof meta.layerId === "string") {
+          layersState.expandedIds.add(meta.layerId);
+        }
+        const expand = !layersState.expandedStacks.has(stackId);
+        if (expand) {
+          layersState.expandedStacks.add(stackId);
+          layersState.expandedIds.add(stackId);
+          layersState.expandedIds.add(`${"node"}:${stackId}`);
+        } else {
+          layersState.expandedStacks.delete(stackId);
+          layersState.expandedIds.delete(stackId);
+          layersState.expandedIds.delete(`${"node"}:${stackId}`);
+        }
         return true;
       }
+      case "layers-toggle-node": {
+        const key =
+          (typeof meta.rowKey === "string" && meta.rowKey) ||
+          (typeof meta.treeKey === "string" && meta.treeKey) ||
+          row?.treeKey ||
+          null;
+        if (!key) return false;
+        if (layersState.expandedIds.has(key)) layersState.expandedIds.delete(key);
+        else layersState.expandedIds.add(key);
+        if (row?.stackId && layersState.expandedIds.has(row.stackId)) {
+          layersState.expandedStacks.add(row.stackId);
+        }
+        return true;
+      }
+      case "layers-toggle-node-id": {
+        const key = typeof meta.nodeId === "string" ? meta.nodeId : null;
+        if (!key) return false;
+        if (layersState.expandedIds.has(key)) layersState.expandedIds.delete(key);
+        else layersState.expandedIds.add(key);
+        return true;
+      }
+      case "layers-load-more":
+        layersState.pageLimit += 60;
+        return true;
+      case "layers-search-edit":
+        layersState.searchEditing = true;
+        return true;
+      case "layers-open-node": {
+        if (!row) return false;
+        const target = row.paneId ?? row.nodeId;
+        return focusFirstPaneOf(target);
+      }
+      case "layers-open-pipe-settings": {
+        const pipeId =
+          typeof meta.pipeId === "string"
+            ? meta.pipeId
+            : row?.treeKind === "pipe"
+              ? row.nodeId
+              : null;
+        if (!pipeId || !getPipe(doc, pipeId)) return false;
+        return openPipeSettings(pipeId, "tabs");
+      }
+      case "layers-close-node": {
+        if (!row) return false;
+        if (row.treeKind === "pane" || (row.nodeId && doc.nodes[row.nodeId]?.kind === "pane")) {
+          return closePaneById(row.paneId ?? row.nodeId);
+        }
+        if (row.treeKind === "pipe" || (row.nodeId && doc.nodes[row.nodeId]?.kind === "pipe")) {
+          const pipe = getPipe(doc, row.nodeId);
+          if (!pipe || isRootPipe(doc, pipe.id) || !resolvePipeUngroupable(pipe)) return false;
+          const command: LayoutCommand = { type: "remove-pipe", pipeId: pipe.id };
+          if (validateCommand(doc, command) !== null) return false;
+          return commit([command], `remove-pipe ${pipe.id}`);
+        }
+        if (row.treeKind === "stack" || row.stackId) {
+          const stackId = row.treeKind === "stack" ? row.nodeId : row.stackId!;
+          const command: LayoutCommand = { type: "remove-stack", stackId };
+          if (validateCommand(doc, command) !== null) return false;
+          return commit([command], `remove-stack ${stackId}`);
+        }
+        return false;
+      }
+      case "layers-close-node-disabled":
+        return false;
       case "layers-eye": {
         if (!row) return false;
         if (row.kind === "child" && row.stackId && row.itemId) {
@@ -2604,6 +3401,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (changed) syncLayerSelection();
           return changed;
         }
+        if (row.kind === "child" && row.treeKind) {
+          return handleLayersAction("layers-close-node", { rowId: row.rowId });
+        }
         if (row.detached) {
           showToast("Close the pop-out window before deleting this layer");
           return false;
@@ -2641,6 +3441,9 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           if (layer) {
             layersState.expandedStacks.add(layer.rootId);
             layersState.expandedStacks.add(command.stackId);
+            layersState.expandedIds.add(layer.id);
+            layersState.expandedIds.add(layer.rootId);
+            layersState.expandedIds.add(command.stackId);
           }
           layersState.selectedLayerId = command.groupLayerId;
           layersState.selectedNodeId = command.stackId;
@@ -2726,6 +3529,33 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
 
   function handleLayersKey(event: TuiKeyEvent): boolean {
     const key = normalizeKeyName(event.key);
+    if (layersState.searchEditing) {
+      if (key === "Escape") {
+        layersState.searchEditing = false;
+        return true;
+      }
+      if (key === "Enter") {
+        layersState.searchEditing = false;
+        layersState.scrollTop = 0;
+        return true;
+      }
+      if (key === "Backspace") {
+        layersState.query = Array.from(layersState.query).slice(0, -1).join("");
+        layersState.scrollTop = 0;
+        return true;
+      }
+      if (key === " ") {
+        layersState.query += " ";
+        layersState.scrollTop = 0;
+        return true;
+      }
+      if (!event.ctrl && !event.meta && !event.alt && Array.from(key).length === 1) {
+        layersState.query += event.text ?? key;
+        layersState.scrollTop = 0;
+        return true;
+      }
+      return true;
+    }
     if (layersState.renamingLayerId) {
       if (key === "Escape") {
         layersState.renamingLayerId = null;
@@ -2764,9 +3594,14 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       closeLayers();
       return true;
     }
+    if (key === "/" && !event.ctrl && !event.meta && !event.alt) {
+      layersState.searchEditing = true;
+      layersState.renamingLayerId = null;
+      return true;
+    }
     const doc = currentDoc();
     const layerRows = buildLayerRows(doc, layersState, layersProviders());
-    const metrics = layersOverlayMetrics(cols, rows, doc, layersState, layersProviders());
+    const metrics = layersOverlayMetrics(cols, rows, doc, layersState, layersProviders(), layersOptionsNow(doc));
     const foundIndex = layerRows.findIndex((row) => row.rowId === layersState.selectedLayerId);
     const currentIndex = foundIndex < 0 ? 0 : foundIndex;
     const selectIndex = (index: number): void => {
@@ -2804,22 +3639,25 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       return true;
     }
     if (key === "ArrowLeft" || key === "ArrowRight") {
-      if (selected?.group) {
-        const stackId = selected.kind === "layer"
-          ? (() => {
-              const layer = getLayer(doc, selected.layerId);
-              return layer ? getStack(doc, layer.rootId)?.id ?? null : null;
-            })()
-          : doc.nodes[selected.nodeId]?.kind === "stack"
-            ? selected.nodeId
-            : selected.stackId ?? null;
-        if (stackId) {
-          const wantExpanded = key === "ArrowRight";
-          const expanded = layersState.expandedStacks.has(stackId);
-          if (wantExpanded !== expanded) {
-            if (expanded) layersState.expandedStacks.delete(stackId);
-            else layersState.expandedStacks.add(stackId);
+      if (selected?.hasChildren) {
+        const wantExpanded = key === "ArrowRight";
+        const keyId = selected.treeKey ?? null;
+        if (selected.treeKind === "layer") {
+          if (wantExpanded) layersState.expandedIds.add(selected.layerId);
+          else layersState.expandedIds.delete(selected.layerId);
+        } else if (selected.treeKind === "stack" && selected.stackId) {
+          if (wantExpanded) {
+            layersState.expandedStacks.add(selected.stackId);
+            layersState.expandedIds.add(selected.stackId);
+            layersState.expandedIds.add(`${"node"}:${selected.stackId}`);
+          } else {
+            layersState.expandedStacks.delete(selected.stackId);
+            layersState.expandedIds.delete(selected.stackId);
+            layersState.expandedIds.delete(`${"node"}:${selected.stackId}`);
           }
+        } else if (keyId) {
+          if (wantExpanded) layersState.expandedIds.add(keyId);
+          else layersState.expandedIds.delete(keyId);
         }
       }
       return true;
@@ -2893,12 +3731,20 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       return true;
     }
     if (settingsState.open) {
-      const metrics = settingsOverlayMetrics(cols, rows, currentDoc(), settingsState, settingsProviders(), i18n);
+      const metrics = settingsOverlayMetrics(
+        cols,
+        rows,
+        currentDoc(),
+        settingsState,
+        settingsProviders(),
+        i18n,
+        embeddedSettingsPanelNow(),
+      );
       settingsState.scrollTop = clamp(settingsState.scrollTop + step, 0, metrics.maxScroll);
       return true;
     }
     if (layersState.open) {
-      const metrics = layersOverlayMetrics(cols, rows, currentDoc(), layersState, layersProviders());
+      const metrics = layersOverlayMetrics(cols, rows, currentDoc(), layersState, layersProviders(), layersOptionsNow());
       layersState.scrollTop = clamp(layersState.scrollTop + step, 0, metrics.maxScroll);
       return true;
     }
@@ -2965,7 +3811,10 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
             type: "resize",
             delta: (resolved.grow ? 1 : -1) * 60 * resolved.factor,
           });
-          if (plan.commands.length > 0) commit(plan.commands, plan.label);
+          if (plan.commands.length > 0) {
+            const changed = commit(plan.commands, plan.label);
+            if (changed) flashResizeForCommands(currentDoc(), plan.commands);
+          }
           return true;
         }
       }
@@ -3064,6 +3913,80 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     return handlePointerClick(event);
   }
 
+  function stepModHierarchy(doc: LayoutDoc, hit: TuiHitTarget | null, direction: -1 | 1): boolean {
+    const current =
+      modTargetId ??
+      deepestNodeAt(doc, hit) ??
+      activePaneIdOf(doc) ??
+      activePipeIdOf(doc);
+    if (!current) return false;
+    const currentDocNode = doc.nodes[current];
+    if (!currentDocNode) return false;
+    if (direction < 0) {
+      // Scroll up → shallower ancestor, stopping at a root's direct child.
+      const parent = parentPipeOf(doc, current);
+      if (!parent) return true;
+      if (isRootPipe(doc, parent.id)) return true;
+      modTargetId = parent.id;
+      return true;
+    }
+    // Scroll down → deeper descendant (toward active pane / first child).
+    if (currentDocNode.kind === "pane") return true;
+    if (currentDocNode.kind === "pipe") {
+      if (currentDocNode.children.length === 0) return true;
+      const activePane = activePaneIdOf(doc);
+      let nextId: NodeId | null = null;
+      if (activePane && isAncestor(doc, currentDocNode.id, activePane)) {
+        for (const childId of currentDocNode.children) {
+          if (childId === activePane || isAncestor(doc, childId, activePane)) {
+            nextId = childId;
+            break;
+          }
+        }
+      }
+      if (!nextId) {
+        nextId =
+          currentDocNode.children.find((childId) => Boolean(doc.nodes[childId])) ?? null;
+      }
+      if (!nextId) return true;
+      const childNode = doc.nodes[nextId];
+      if (childNode?.kind === "pipe" || childNode?.kind === "pane") {
+        modTargetId = nextId;
+      } else {
+        const pane = firstPaneInSubtree(doc, nextId);
+        if (pane) modTargetId = pane;
+      }
+      return true;
+    }
+    if (currentDocNode.kind === "stack") {
+      const activePane = activePaneIdOf(doc);
+      for (let index = currentDocNode.items.length - 1; index >= 0; index -= 1) {
+        const item = currentDocNode.items[index]!;
+        const node = doc.nodes[item.nodeId];
+        if (!node) continue;
+        if (
+          activePane &&
+          (item.nodeId === activePane || isAncestor(doc, item.nodeId, activePane))
+        ) {
+          if (node.kind === "pane" || node.kind === "pipe") modTargetId = node.id;
+          else {
+            const pane = firstPaneInSubtree(doc, node.id);
+            if (pane) modTargetId = pane;
+          }
+          return true;
+        }
+      }
+      const first = currentDocNode.items.at(-1)?.nodeId;
+      if (first) {
+        const pane =
+          doc.nodes[first]?.kind === "pane" ? first : firstPaneInSubtree(doc, first);
+        if (pane) modTargetId = pane;
+      }
+      return true;
+    }
+    return true;
+  }
+
   function handlePointerEvent(event: TuiPointerEvent): boolean {
     if (event.kind === "wheel") {
       if (handleOverlayWheel(event)) return true;
@@ -3072,6 +3995,38 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       const result = ensureRender();
       const hit = result.hitMap.hitTest(event.col, event.row);
       const doc = currentDoc();
+      const wheelDelta = (event.deltaY ?? 0) || (event.deltaX ?? 0);
+      if (
+        capabilities.pointer === "full" &&
+        modifierEventActive(event) &&
+        wheelDelta !== 0
+      ) {
+        if (stepModHierarchy(doc, hit, wheelDelta < 0 ? -1 : 1)) return true;
+      }
+      const stage = stageMetrics(doc);
+      const deltaY = event.deltaY ?? 0;
+      const paneId =
+        hit?.paneId ??
+        (hit?.nodeId && doc.nodes[hit.nodeId]?.kind === "pane"
+          ? hit.nodeId
+          : null);
+      if (paneId && deltaY !== 0) {
+        const cells = paneBodyCells(doc, paneId, stage);
+        if (cells) {
+          const current = paneScrollOffsets.get(paneId) ?? 0;
+          const rows = paneContentLineCount(doc, paneId, cells.width, cells.height, current);
+          const maxPx = Math.max(0, rows - cells.height) * stage.cellHeightPx;
+          if (maxPx > 0) {
+            const step = Math.sign(deltaY) * stage.cellHeightPx * Math.max(1, Math.abs(deltaY));
+            const next = clamp(current + step, 0, maxPx);
+            if (next !== current) {
+              if (next === 0) paneScrollOffsets.delete(paneId);
+              else paneScrollOffsets.set(paneId, next);
+              return true;
+            }
+          }
+        }
+      }
       let pipeId: NodeId | null = hit?.pipeId ?? null;
       if (!pipeId && hit?.paneId) pipeId = parentPipeOf(doc, hit.paneId)?.id ?? null;
       if (!pipeId && hit?.nodeId) pipeId = parentPipeOf(doc, hit.nodeId)?.id ?? null;
@@ -3079,18 +4034,31 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       if (!pipeId) return false;
       const pipe = getPipe(doc, pipeId);
       if (!pipe) return false;
-      const stage = stageMetrics(doc);
       const delta = pipe.flowAxis === "x"
         ? (event.deltaX ?? event.deltaY ?? 0)
         : (event.deltaY ?? event.deltaX ?? 0);
       if (delta === 0) return false;
       const cell = pipe.flowAxis === "x" ? stage.cellWidthPx : stage.cellHeightPx;
-      scrollOffsets.set(pipeId, Math.max(0, (scrollOffsets.get(pipeId) ?? 0) + delta * cell * 3));
+      const box = computeGeometry(doc, stage.layoutOptions).byId.get(pipeId);
+      const max = box && box.kind === "pipe" ? pipeMaxScroll(box) : 0;
+      const next = clamp((scrollOffsets.get(pipeId) ?? 0) + delta * cell * 3, 0, max);
+      if (next === 0) scrollOffsets.delete(pipeId);
+      else scrollOffsets.set(pipeId, next);
       return true;
     }
     if (event.kind === "down") {
       if (settingsState.open || layersState.open || helpState.open) {
         const hit = ensureRender().hitMap.hitTest(event.col, event.row);
+        if (layersState.open && hit?.action === "layers-drag-title") {
+          layersTitleDrag = {
+            startCol: event.col,
+            startRow: event.row,
+            startOffsetX: layersState.offsetX,
+            startOffsetY: layersState.offsetY,
+          };
+          pointerDown = null;
+          return true;
+        }
         pointerDown = {
           col: event.col,
           row: event.row,
@@ -3110,8 +4078,30 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       if (resolveInputPriority(currentDoc()).gestures[0] !== "layout") return false;
       const result = ensureRender();
       const hit = result.hitMap.hitTest(event.col, event.row);
+      const doc = currentDoc();
       const button = event.button ?? "left";
       if (button === "right") {
+        if (capabilities.pointer === "full" && modifierEventActive(event)) {
+          const target = modTargetId ?? deepestNodeAt(doc, hit);
+          if (target && doc.nodes[target]) {
+            pointerDown = {
+              col: event.col,
+              row: event.row,
+              time: now(),
+              button,
+              alt: event.alt === true,
+              ctrl: event.ctrl === true,
+              shift: event.shift === true,
+              meta: event.meta === true,
+              hit,
+              potential: "mod-resize",
+              potentialHit: hit,
+              dragSourceId: target,
+            };
+            suppressExplicitClick = false;
+            return true;
+          }
+        }
         const id = hit?.nodeId ?? hit?.paneId ?? null;
         if (id) {
           pickedNodeId = pickedNodeId === id ? null : id;
@@ -3120,11 +4110,29 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         return false;
       }
       let potential: DragKind | null = null;
-      if (capabilities.pointer === "full" && button === "left" && hit) {
+      let dragSourceId: NodeId | undefined;
+      const modLeft =
+        capabilities.pointer === "full" &&
+        button === "left" &&
+        !pickedNodeId &&
+        modifierEventActive(event) &&
+        Boolean(hit) &&
+        (hit!.kind === "pane-body" ||
+          hit!.kind === "pane-title" ||
+          hit!.kind === "strip-tab" ||
+          hit!.kind === "strip-drag");
+      if (modLeft && hit) {
+        const source = modTargetId ?? deepestNodeAt(doc, hit);
+        if (source && doc.nodes[source]) {
+          potential = "pane";
+          dragSourceId = source;
+        }
+      }
+      if (!potential && capabilities.pointer === "full" && button === "left" && hit) {
         if ((hit.kind === "pane-title" || hit.kind === "strip-tab") && !pickedNodeId) potential = "pane";
         else if (hit.kind === "splitter-flow" || hit.kind === "splitter-cross") potential = "resize";
         else if (hit.kind === "strip-drag" && hit.layerId) {
-          const layer = getLayer(currentDoc(), hit.layerId);
+          const layer = getLayer(doc, hit.layerId);
           const win = layer ? resolveLayerWindow(layer) : null;
           if (win && win.state !== "minimized" && win.state !== "maximized") potential = "window-move";
         } else if (hit.kind === "window-resize") potential = "window-resize";
@@ -3142,11 +4150,26 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         hit,
         potential,
         potentialHit: hit,
+        ...(dragSourceId ? { dragSourceId } : {}),
       };
       suppressExplicitClick = false;
       return true;
     }
     if (event.kind === "move") {
+      if (layersTitleDrag) {
+        const dx = event.col - layersTitleDrag.startCol;
+        const dy = event.row - layersTitleDrag.startRow;
+        const clampedOffset = clampLayersOffset(
+          cols,
+          rows,
+          layersTitleDrag.startOffsetX + dx,
+          layersTitleDrag.startOffsetY + dy,
+        );
+        layersState.offsetX = clampedOffset.offsetX;
+        layersState.offsetY = clampedOffset.offsetY;
+        render();
+        return true;
+      }
       if (activeDrag) {
         updateDrag(event);
         render();
@@ -3163,11 +4186,25 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           }
         }
       }
-      if (event.alt && capabilities.pointer !== "none" && !settingsState.open && !layersState.open && !helpState.open) {
+      if (
+        modifierEventActive(event) &&
+        capabilities.pointer === "full" &&
+        !settingsState.open &&
+        !layersState.open &&
+        !helpState.open &&
+        resolveInputPriority(currentDoc()).gestures[0] === "layout"
+      ) {
+        const doc = currentDoc();
         const hit = ensureRender().hitMap.hitTest(event.col, event.row);
-        const id = hit?.paneId ?? hit?.nodeId ?? null;
-        if (id !== modTargetId) {
-          modTargetId = id && currentDoc().nodes[id] ? id : null;
+        const deepest = deepestNodeAt(doc, hit);
+        let next = deepest;
+        if (modTargetId && deepest && doc.nodes[modTargetId]) {
+          if (modTargetId === deepest || isAncestor(doc, modTargetId, deepest)) {
+            next = modTargetId;
+          }
+        }
+        if (next !== modTargetId) {
+          modTargetId = next && doc.nodes[next] ? next : null;
           return true;
         }
       } else if (modTargetId) {
@@ -3177,6 +4214,11 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       return false;
     }
     if (event.kind === "up") {
+      if (layersTitleDrag) {
+        layersTitleDrag = null;
+        pointerDown = null;
+        return true;
+      }
       if (activeDrag) {
         const handled = finishDrag(true);
         pointerDown = null;
@@ -3273,6 +4315,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       cols = Math.max(1, Math.floor(finiteOr(event.cols, cols)));
       rows = Math.max(1, Math.floor(finiteOr(event.rows, rows)));
       clampCameraNow();
+      clampScrollState();
       return true;
     }
     if (event.type === "key") return handleKeyEvent(event);
@@ -3284,6 +4327,11 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         } else {
           settingsState.editingField.buffer += event.text;
         }
+        return true;
+      }
+      if (layersState.open && layersState.searchEditing) {
+        layersState.query += event.text;
+        layersState.scrollTop = 0;
         return true;
       }
       if (layersState.open && layersState.renamingLayerId) {
@@ -3342,9 +4390,14 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
     }
     if (settingsState.open && !settingsState.pipeId) settingsState.open = false;
     if (layersState.open) {
+      const expanded = collectStackIdsForExpansion(doc, layersState.showHidden);
       layersState.expandedStacks = new Set([
         ...layersState.expandedStacks,
-        ...collectStackIdsForExpansion(doc, layersState.showHidden),
+        ...expanded,
+      ]);
+      layersState.expandedIds = new Set([
+        ...layersState.expandedIds,
+        ...expanded,
       ]);
       syncLayerSelection(doc);
     }
@@ -3452,6 +4505,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       cols = Math.max(1, Math.floor(finiteOr(nextCols, cols)));
       rows = Math.max(1, Math.floor(finiteOr(nextRows, rows)));
       clampCameraNow();
+      clampScrollState();
     },
     render,
     getLastRender: () => lastRender,
@@ -3461,6 +4515,8 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       destroyed = true;
       activeDrag = null;
       pointerDown = null;
+      layersTitleDrag = null;
+      resizeFlash = null;
       dropIndicator = null;
       dragPreview = null;
       scrollOffsets.clear();

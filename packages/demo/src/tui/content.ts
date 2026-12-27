@@ -71,11 +71,13 @@ function fitLines(
   width: number,
   height: number,
 ): TuiStyledRun[][] {
-  const maxRows = Math.max(1, Math.floor(height));
+  void height;
   const maxCols = Math.max(1, Math.floor(width));
   const out: TuiStyledRun[][] = [];
-  for (let index = 0; index < lines.length && out.length < maxRows; index += 1) {
-    out.push(clipRuns(lines[index] ?? [], maxCols));
+  // Keep all content lines so tall panes overflow and support internal
+  // paneScrollOffsets scrolling; the renderer clips to the visible body.
+  for (const line of lines) {
+    out.push(clipRuns(line, maxCols));
   }
   return out;
 }

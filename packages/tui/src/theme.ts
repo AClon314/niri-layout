@@ -29,6 +29,10 @@ export interface TuiTheme {
   readonly surface: TuiRgb;
   readonly paneBg: TuiRgb;
   readonly paneBgActive: TuiRgb;
+  /** Subtle surface used for every pane title bar (inactive). */
+  readonly paneHeaderBg: TuiRgb;
+  /** Subtle surface used for the active pane title bar. */
+  readonly paneHeaderBgActive: TuiRgb;
   readonly fg: TuiRgb;
   readonly muted: TuiRgb;
   readonly border: TuiRgb;
@@ -323,12 +327,18 @@ function buildTheme(name: TuiThemeName, seed: ThemeSeed): TuiTheme {
   const warn = oklchToRgb(dark ? 0.8 : 0.66, 0.15, 78);
   const ok = oklchToRgb(dark ? 0.74 : 0.56, 0.15, 148);
   const shadow: TuiRgb = dark ? [0, 0, 0] : mixRgb(bg, fg, 0.18);
+  // Header bars use a subtle tinted surface distinct from the pane body,
+  // derived purely from the seeded OKLCH tokens (no raw color literals).
+  const paneHeaderBg = mixRgb(paneBg, fg, dark ? 0.1 : 0.06);
+  const paneHeaderBgActive = mixRgb(paneHeaderBg, accent, seed.paneActiveMix);
   return {
     name,
     bg,
     surface: seedRgb(seed.surface),
     paneBg,
     paneBgActive: mixRgb(paneBg, accent, seed.paneActiveMix),
+    paneHeaderBg,
+    paneHeaderBgActive,
     fg,
     muted: seedRgb(seed.muted),
     border,

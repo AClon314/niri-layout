@@ -1,8 +1,9 @@
 /**
  * Built-in PS-style Layers panel overlay (`_layers`), mirroring the demo's
- * headless layer stack: topmost first, groups expanded recursively, per-row
- * visibility/lock/follow/link/opacity controls, inline rename and footer
- * actions. Pure document planning + cell-grid rendering.
+ * headless layer stack: topmost first, lazy tree down through Pipe → Pane →
+ * StackNode → StackItem, per-row visibility/lock/follow/link/opacity controls,
+ * inline rename and footer actions. Moving the pane-style title bar drags the
+ * floating HUD only (never interacts with the layout beneath).
  */
 import {
   activeLayer,
@@ -15,6 +16,7 @@ import {
   isLayerWindowMaximized,
   isLayerWindowMinimized,
   isStackItemVisible,
+  iterateLayoutTree,
   nextRootPipeLabel,
   resolveLayerFollow,
   resolveLayerOpacity,
@@ -25,16 +27,18 @@ import {
   resolveStackItemOpacity,
   resolveStackItemPointerEvents,
   resolveStackItemWindow,
+  takeTreePage,
   validateCommand,
   type LayoutCommand,
   type LayoutDoc,
   type LayoutNode,
+  type LayoutTreeRow,
   type Layer,
   type LayerId,
   type LayerWindow,
   type NodeId,
   type StackItem,
-  type StackNode,
+  type StripPosition,
 } from "@niri-layout/core";
 import type { I18n } from "@niri-layout/i18n";
 import type { CellGrid, TuiRect } from "../frame.ts";
@@ -42,13 +46,24 @@ import type { TuiHitMap } from "../types.ts";
 import type { TuiTheme } from "../theme.ts";
 import { stringDisplayWidth, truncateDisplay } from "../width.ts";
 
+export const LAYERS_PANEL_PAGE_SIZE = 60;
+
 export interface LayersOverlayState {
   open: boolean;
   selectedLayerId: LayerId | null;
   selectedNodeId: NodeId | null;
   scrollTop: number;
   showHidden: boolean;
+  /** Legacy stack expansion set kept in sync with `expandedIds`. */
   expandedStacks: Set<NodeId>;
+  /** Lazy tree expanded row ids/keys (`layer:*`, `node:*`, item ids). */
+  expandedIds: Set<string>;
+  pageLimit: number;
+  query: string;
+  searchEditing: boolean;
+  /** Floating HUD offset from the centered base, clamped to viewport. */
+  offsetX: number;
+  offsetY: number;
   renamingLayerId: LayerId | null;
   renameBuffer: string;
 }
@@ -56,6 +71,10 @@ export interface LayersOverlayState {
 export interface LayersOverlayProviders {
   moveLinkedLayers?: ReadonlySet<LayerId> | readonly LayerId[];
   syncHidden?: boolean;
+}
+
+export interface LayersOverlayRenderOptions {
+  stripPosition?: StripPosition;
 }
 
 export function createLayersOverlayState(): LayersOverlayState {
@@ -66,6 +85,12 @@ export function createLayersOverlayState(): LayersOverlayState {
     scrollTop: 0,
     showHidden: false,
     expandedStacks: new Set<NodeId>(),
+    expandedIds: new Set<string>(),
+    pageLimit: LAYERS_PANEL_PAGE_SIZE,
+    query: "",
+    searchEditing: false,
+    offsetX: 0,
+    offsetY: 0,
     renamingLayerId: null,
     renameBuffer: "",
   };
@@ -78,6 +103,7 @@ export interface LayerRowView {
   kind: LayerRowKind;
   layerId: LayerId;
   nodeId: NodeId;
+  paneId?: NodeId;
   stackId?: NodeId;
   itemId?: LayerId;
   depth: number;
@@ -102,6 +128,12 @@ export interface LayerRowView {
   hiddenId: boolean;
   item?: StackItem;
   layer?: Layer;
+  /** Lazy tree metadata. */
+  treeKey?: string;
+  treeKind?: LayoutTreeRow["kind"];
+  hasChildren?: boolean;
+  closeable?: boolean;
+  ungroupable?: boolean;
 }
 
 function finiteOr(value: number | undefined, fallback: number): number {
@@ -150,79 +182,88 @@ function stackItemName(doc: LayoutDoc, item: StackItem): string {
   return item.id;
 }
 
-export function buildLayerRows(
+function effectiveExpandedIds(
   doc: LayoutDoc,
-  state: Pick<LayersOverlayState, "showHidden" | "expandedStacks">,
-  providers: LayersOverlayProviders = {},
-): LayerRowView[] {
-  const rows: LayerRowView[] = [];
-  const linked = linkedSetOf(providers.moveLinkedLayers);
-  const showHidden = state.showHidden;
-  const visual = [...doc.layers].reverse().filter(
-    (layer) => showHidden || !isHiddenId(layer.id),
-  );
-  const visitStack = (
-    stack: StackNode,
-    parentLayer: Layer,
-    depth: number,
-  ): void => {
-    const expanded = state.expandedStacks.has(stack.id);
-    if (!expanded) return;
-    for (const item of stack.items) {
-      if (!showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId))) continue;
-      const node = doc.nodes[item.nodeId];
-      if (!node) continue;
-      const window = resolveStackItemWindow(item);
-      const name = stackItemName(doc, item);
-      rows.push({
-        rowId: item.id,
-        kind: "child",
-        layerId: parentLayer.id,
-        nodeId: item.nodeId,
-        stackId: stack.id,
-        itemId: item.id,
-        depth,
-        name,
-        displayName: name,
-        active: isLayerWindowMaximized(item) ? false : stack.activeItemId === item.id,
-        visible: isStackItemVisible(item),
-        hidden: !isStackItemVisible(item),
-        locked: resolveStackItemPointerEvents(item) === "none",
-        follow: resolveStackItemFollow(item),
-        linked: linked.has(item.id),
-        detached: false,
-        interactive: isLayerInteractive(parentLayer) && isStackItemVisible(item),
-        minimized: window?.state === "minimized",
-        maximized: window?.state === "maximized",
-        window,
-        group: node.kind === "stack",
-        expanded: node.kind === "stack" ? state.expandedStacks.has(node.id) : false,
-        childCount: node.kind === "stack" ? node.items.length : 0,
-        opacity: resolveStackItemOpacity(item),
-        opacityPercent: Math.round(resolveStackItemOpacity(item) * 100),
-        hiddenId: isHiddenId(item.id) || isHiddenId(item.nodeId),
-        item,
-      });
-      if (node.kind === "stack") {
-        visitStack(node, parentLayer, depth + 1);
-      }
+  state: Pick<LayersOverlayState, "expandedIds" | "expandedStacks"> & {
+    expandedIds?: Set<string>;
+    expandedStacks?: Set<NodeId>;
+  },
+): Set<string> {
+  const expanded = new Set<string>(state.expandedIds ?? []);
+  for (const stackId of state.expandedStacks ?? []) {
+    expanded.add(stackId);
+    expanded.add(`${"node"}:${stackId}`);
+  }
+  // Group layers (root StackNode) auto-expand when their stack is expanded so
+  // the layer's stack items stay reachable (mirrors the legacy layer panel).
+  for (const layer of doc.layers) {
+    const root = doc.nodes[layer.rootId];
+    if (root?.kind === "stack" && (expanded.has(root.id) || expanded.has(layer.id))) {
+      expanded.add(layer.id);
     }
-  };
-  for (const layer of visual) {
+  }
+  return expanded;
+}
+
+function collectLayerTreePage(
+  doc: LayoutDoc,
+  state: LayersOverlayState,
+): { rows: LayoutTreeRow[]; hasMore: boolean } {
+  const limit = Math.max(
+    1,
+    Math.floor(Number.isFinite(state.pageLimit) ? state.pageLimit : LAYERS_PANEL_PAGE_SIZE),
+  );
+  const scope = { kind: "global-layers" } as const;
+  const showHidden = state.showHidden;
+  const query = typeof state.query === "string" ? state.query.trim().toLowerCase() : "";
+  if (query.length > 0) {
+    const filtered = (function* (): Generator<LayoutTreeRow> {
+      const iter = iterateLayoutTree(doc, {
+        scope,
+        expandAll: true,
+        ...(showHidden ? { showHidden: true } : {}),
+      });
+      for (const row of iter) {
+        const paneId =
+          row.kind === "pane" ? row.id : row.kind === "stack-item" ? row.paneId : undefined;
+        const pane = paneId ? doc.nodes[paneId] : undefined;
+        const paneType = pane?.kind === "pane" ? pane.paneType ?? "" : "";
+        const haystack = `${row.label}\n${row.id}\n${paneType}`.toLowerCase();
+        if (haystack.includes(query)) yield row;
+      }
+    })();
+    return takeTreePage(filtered, limit);
+  }
+  const iter = iterateLayoutTree(doc, {
+    scope,
+    expandedIds: effectiveExpandedIds(doc, state),
+    ...(showHidden ? { showHidden: true } : {}),
+  });
+  return takeTreePage(iter, limit);
+}
+
+function rowFromTree(
+  doc: LayoutDoc,
+  row: LayoutTreeRow,
+  linked: Set<LayerId>,
+): LayerRowView | null {
+  const layer = row.layerId
+    ? doc.layers.find((entry) => entry.id === row.layerId)
+    : undefined;
+  if (!layer) return null;
+  if (row.kind === "layer") {
     const rootStack = getStack(doc, layer.rootId);
     const visible = isLayerVisible(layer);
     const window = resolveLayerWindow(layer);
     const linkedRow = !layer.detached && linked.has(layer.id);
-    const expanded = rootStack ? state.expandedStacks.has(rootStack.id) : false;
-    const displayName = typeof layer.name === "string" && layer.name.trim()
-      ? layer.name.trim()
-      : layer.id;
-    rows.push({
+    const displayName = row.label;
+    return {
       rowId: layer.id,
       kind: "layer",
       layerId: layer.id,
       nodeId: layer.rootId,
-      depth: 0,
+      ...(rootStack ? { stackId: rootStack.id } : {}),
+      depth: row.depth,
       name: displayName,
       displayName,
       active: doc.activeLayerId === layer.id,
@@ -236,15 +277,127 @@ export function buildLayerRows(
       minimized: isLayerWindowMinimized(layer),
       maximized: isLayerWindowMaximized(layer),
       window,
-      group: Boolean(rootStack),
-      expanded,
-      childCount: rootStack ? rootStack.items.length : 0,
+      group: row.hasChildren,
+      expanded: row.expanded,
+      childCount: row.childCount,
       opacity: resolveLayerOpacity(layer),
       opacityPercent: Math.round(resolveLayerOpacity(layer) * 100),
       hiddenId: isHiddenId(layer.id),
       layer,
-    });
-    if (rootStack) visitStack(rootStack, layer, 1);
+      treeKey: row.key,
+      treeKind: row.kind,
+      hasChildren: row.hasChildren,
+      closeable: row.closeable,
+      ungroupable: row.ungroupable,
+    };
+  }
+  if (row.kind === "stack-item" && row.stackId) {
+    const stack = getStack(doc, row.stackId);
+    const item = stack?.items.find((entry) => entry.id === row.id);
+    const node = item ? doc.nodes[item.nodeId] : undefined;
+    if (!item) return null;
+    const window = resolveStackItemWindow(item);
+    const visible = isStackItemVisible(item);
+    const linkedRow = linked.has(item.id);
+    const name = row.label || stackItemName(doc, item);
+    return {
+      rowId: row.key,
+      kind: "child",
+      layerId: layer.id,
+      nodeId: item.nodeId,
+      ...(node?.kind === "pane" ? { paneId: node.id } : {}),
+      stackId: row.stackId,
+      itemId: item.id,
+      depth: row.depth,
+      name,
+      displayName: name,
+      active: isLayerWindowMaximized(item)
+        ? false
+        : doc.activeLayerId === layer.id && row.active,
+      visible,
+      hidden: !visible,
+      locked: resolveStackItemPointerEvents(item) === "none",
+      follow: resolveStackItemFollow(item),
+      linked: linkedRow,
+      detached: false,
+      interactive: isLayerInteractive(layer) && visible,
+      minimized: window?.state === "minimized",
+      maximized: window?.state === "maximized",
+      window,
+      group: row.hasChildren,
+      expanded: row.expanded,
+      childCount: row.childCount,
+      opacity: resolveStackItemOpacity(item),
+      opacityPercent: Math.round(resolveStackItemOpacity(item) * 100),
+      hiddenId: isHiddenId(item.id) || isHiddenId(item.nodeId),
+      item,
+      layer,
+      treeKey: row.key,
+      treeKind: row.kind,
+      hasChildren: row.hasChildren,
+      closeable: row.closeable,
+      ungroupable: row.ungroupable,
+    };
+  }
+  const node = doc.nodes[row.id];
+  if (!node) return null;
+  const active = row.kind === "pane" ? row.active : row.activePath;
+  const displayName = row.label;
+  return {
+    rowId: row.key,
+    kind: "child",
+    layerId: layer.id,
+    nodeId: row.id,
+    ...(row.kind === "pane" ? { paneId: row.id } : {}),
+    ...(row.kind === "stack" ? { stackId: row.id } : row.stackId ? { stackId: row.stackId } : {}),
+    depth: row.depth,
+    name: displayName,
+    displayName,
+    active,
+    visible: row.visible,
+    hidden: !row.visible,
+    locked: false,
+    follow: true,
+    linked: false,
+    detached: false,
+    interactive: isLayerInteractive(layer),
+    minimized: false,
+    maximized: false,
+    window: null,
+    group: row.hasChildren,
+    expanded: row.expanded,
+    childCount: row.childCount,
+    opacity: 1,
+    opacityPercent: 100,
+    hiddenId: isHiddenId(row.id),
+    layer,
+    treeKey: row.key,
+    treeKind: row.kind,
+    hasChildren: row.hasChildren,
+    closeable: row.closeable,
+    ungroupable: row.ungroupable,
+  };
+}
+
+export function buildLayerRows(
+  doc: LayoutDoc,
+  state: Pick<LayersOverlayState, "showHidden" | "expandedStacks"> &
+    Partial<Pick<LayersOverlayState, "expandedIds" | "pageLimit" | "query">>,
+  providers: LayersOverlayProviders = {},
+): LayerRowView[] {
+  const pageState = {
+    showHidden: state.showHidden,
+    expandedStacks: state.expandedStacks,
+    expandedIds: state.expandedIds ?? new Set<string>(),
+    pageLimit: state.pageLimit ?? LAYERS_PANEL_PAGE_SIZE,
+    query: state.query ?? "",
+  } as LayersOverlayState;
+  const linked = linkedSetOf(providers.moveLinkedLayers);
+  const page = collectLayerTreePage(doc, pageState);
+  const rows: LayerRowView[] = [];
+  for (const treeRow of page.rows) {
+    const mapped = rowFromTree(doc, treeRow, linked);
+    if (mapped) rows.push(mapped);
   }
   return rows;
 }
@@ -252,10 +405,10 @@ export function buildLayerRows(
 export function layerRowLineText(row: LayerRowView): string {
   const indent = "  ".repeat(row.depth);
   const active = row.active ? "●" : " ";
-  const eye = row.visible ? "◉" : "○";
-  const lock = row.locked ? "⊘" : "·";
-  const follow = row.follow ? "↔" : "⇱";
-  const link = row.linked ? "L" : "·";
+  const eye = row.visible ? "●" : "○";
+  const lock = row.locked ? "🔒" : "·";
+  const follow = row.follow ? "⚓" : "↕";
+  const link = row.linked ? "[M]" : "[ ]";
   const toggle = row.group ? (row.expanded ? "▾" : "▸") : " ";
   const badges: string[] = [];
   if (row.active) badges.push("ACTIVE");
@@ -276,16 +429,113 @@ export interface LayersOverlayMetrics {
   listHeight: number;
   rows: LayerRowView[];
   maxScroll: number;
+  hasMore: boolean;
+  headerY: number;
+  closeRect: TuiRect;
+  searchY: number;
+  propsY: number;
+  footerY: number;
+  metaY: number;
+  listTop: number;
 }
 
-function panelBox(cols: number, rows: number): TuiRect {
-  const width = Math.max(24, Math.min(Math.max(1, cols - 2), 84));
-  const height = Math.max(8, Math.min(Math.max(8, rows - 2), 28));
+function panelDimensions(cols: number, rows: number): { width: number; height: number; baseX: number; baseY: number } {
+  const maxWidth = Math.max(1, cols);
+  const maxHeight = Math.max(1, rows);
+  const width = Math.max(1, Math.min(maxWidth, Math.max(24, Math.min(Math.max(1, cols - 2), 84))));
+  const height = Math.max(1, Math.min(maxHeight, Math.max(8, Math.min(Math.max(1, rows - 2), 28))));
   return {
-    x: Math.max(0, Math.floor((cols - width) / 2)),
-    y: Math.max(0, Math.floor((rows - height) / 2)),
     width,
     height,
+    baseX: Math.max(0, Math.floor((cols - width) / 2)),
+    baseY: Math.max(0, Math.floor((rows - height) / 2)),
+  };
+}
+
+/** Clamp the floating HUD offset so the panel stays within the viewport. */
+export function clampLayersOffset(
+  cols: number,
+  rows: number,
+  offsetX: number,
+  offsetY: number,
+): { offsetX: number; offsetY: number } {
+  const { width, height, baseX, baseY } = panelDimensions(cols, rows);
+  const minX = -baseX;
+  const maxX = Math.max(minX, cols - width - baseX);
+  const minY = -baseY;
+  const maxY = Math.max(minY, rows - height - baseY);
+  return {
+    offsetX: Math.min(maxX, Math.max(minX, Math.round(finiteOr(offsetX, 0)))),
+    offsetY: Math.min(maxY, Math.max(minY, Math.round(finiteOr(offsetY, 0)))),
+  };
+}
+
+function panelBox(cols: number, rows: number, state: Pick<LayersOverlayState, "offsetX" | "offsetY">): TuiRect {
+  const dims = panelDimensions(cols, rows);
+  const offset = clampLayersOffset(cols, rows, state.offsetX, state.offsetY);
+  return {
+    x: dims.baseX + offset.offsetX,
+    y: dims.baseY + offset.offsetY,
+    width: dims.width,
+    height: dims.height,
+  };
+}
+
+function layersLayout(
+  box: TuiRect,
+  stripPosition: StripPosition | undefined,
+  listLength: number,
+): Omit<LayersOverlayMetrics, "rows" | "hasMore"> {
+  const headerAtBottom = stripPosition === "bottom";
+  const left = box.x + 2;
+  const width = Math.max(1, box.width - 4);
+  const closeRect: TuiRect = {
+    x: box.x + box.width - 4,
+    y: box.y + 1,
+    width: 3,
+    height: 1,
+  };
+  let headerY: number;
+  let searchY: number;
+  let propsY: number;
+  let footerY: number;
+  let metaY: number;
+  let listTop: number;
+  let listBottom: number;
+  if (headerAtBottom) {
+    headerY = box.y + box.height - 2;
+    footerY = Math.max(box.y + 1, headerY - 1);
+    metaY = Math.max(box.y + 1, footerY - 1);
+    searchY = box.y + 1;
+    propsY = Math.min(metaY, box.y + 2);
+    listTop = propsY + 1;
+    listBottom = metaY;
+  } else {
+    headerY = box.y + 1;
+    searchY = Math.min(box.y + box.height - 2, headerY + 1);
+    propsY = Math.min(box.y + box.height - 2, searchY + 1);
+    footerY = box.y + box.height - 2;
+    metaY = Math.max(box.y + 1, footerY - 1);
+    listTop = Math.min(propsY + 1, metaY);
+    listBottom = metaY;
+  }
+  closeRect.y = headerY;
+  const listHeight = Math.max(1, listBottom - listTop);
+  const maxScroll = Math.max(0, listLength - listHeight);
+  void left;
+  void width;
+  return {
+    box,
+    contentTop: listTop,
+    listHeight,
+    maxScroll,
+    headerY,
+    closeRect,
+    searchY,
+    propsY,
+    footerY,
+    metaY,
+    listTop,
   };
 }
 
@@ -295,18 +545,18 @@ export function layersOverlayMetrics(
   doc: LayoutDoc,
   state: LayersOverlayState,
   providers: LayersOverlayProviders = {},
+  options: LayersOverlayRenderOptions = {},
 ): LayersOverlayMetrics {
-  const box = panelBox(cols, rows);
-  const contentTop = box.y + 2;
-  const listHeight = Math.max(1, box.height - 5);
-  const list = buildLayerRows(doc, state, providers);
-  return {
-    box,
-    contentTop,
-    listHeight,
-    rows: list,
-    maxScroll: Math.max(0, list.length - listHeight),
-  };
+  const box = panelBox(cols, rows, state);
+  const linked = linkedSetOf(providers.moveLinkedLayers);
+  const page = collectLayerTreePage(doc, state);
+  const rowsList: LayerRowView[] = [];
+  for (const treeRow of page.rows) {
+    const mapped = rowFromTree(doc, treeRow, linked);
+    if (mapped) rowsList.push(mapped);
+  }
+  const layout = layersLayout(box, options.stripPosition, rowsList.length);
+  return { ...layout, rows: rowsList, hasMore: page.hasMore };
 }
 
 export function renderLayersOverlay(
@@ -319,9 +569,21 @@ export function renderLayersOverlay(
   theme: TuiTheme,
   i18n: I18n,
   providers: LayersOverlayProviders = {},
+  options: LayersOverlayRenderOptions = {},
 ): LayersOverlayMetrics {
-  const metrics = layersOverlayMetrics(cols, rows, doc, state, providers);
-  const { box, contentTop, listHeight, rows: list } = metrics;
+  const metrics = layersOverlayMetrics(cols, rows, doc, state, providers, options);
+  const {
+    box,
+    contentTop,
+    listHeight,
+    rows: list,
+    headerY,
+    closeRect,
+    searchY,
+    propsY,
+    footerY,
+    metaY,
+  } = metrics;
   const tr = (key: string, fallback: string): string => {
     const value = i18n.t(key);
     return value === key ? fallback : value;
@@ -333,33 +595,72 @@ export function renderLayersOverlay(
     meta: { overlay: "layers" },
   });
   grid.fill(box, " ", { fg: theme.fg, bg: theme.overlayBg });
-  grid.box(box, { fg: theme.overlayBorder, bg: theme.overlayBg }, "double");
+  grid.box(box, { fg: theme.borderActive, bg: theme.overlayBg }, "single");
 
+  // Unified pane-style title bar (same surface tokens as pane headers),
+  // aligned to the root strip position.
+  grid.fill(
+    { x: box.x + 1, y: headerY, width: Math.max(0, box.width - 2), height: 1 },
+    " ",
+    { fg: theme.fg, bg: theme.paneHeaderBg },
+  );
   const title = truncateDisplay(
     ` ${tr("demo.layers.title", "Layers")} (${doc.layers.length}) `,
-    Math.max(0, box.width - 6),
+    Math.max(0, box.width - 8),
     "…",
   );
-  grid.text(box.x + 2, box.y, title, {
+  grid.text(box.x + 2, headerY, title, {
     fg: theme.accent,
-    bg: theme.overlayBg,
+    bg: theme.paneHeaderBg,
     bold: true,
-  });
-  const closeRect: TuiRect = { x: box.x + box.width - 4, y: box.y, width: 3, height: 1 };
-  grid.text(closeRect.x, closeRect.y, "[×]", { fg: theme.danger, bg: theme.overlayBg, bold: true });
+  }, Math.max(0, box.width - 8));
   hitMap.add({
     kind: "overlay",
-    rect: closeRect,
+    rect: {
+      x: box.x + 1,
+      y: headerY,
+      width: Math.max(1, closeRect.x - (box.x + 1)),
+      height: 1,
+    },
+    action: "layers-drag-title",
+    meta: { overlay: "layers" },
+  });
+  const alignedClose: TuiRect = { ...closeRect, y: headerY };
+  grid.text(alignedClose.x, alignedClose.y, "[×]", {
+    fg: theme.danger,
+    bg: theme.paneHeaderBg,
+    bold: true,
+  });
+  hitMap.add({
+    kind: "overlay",
+    rect: alignedClose,
     action: "layers-close",
     meta: { overlay: "layers" },
   });
 
-  // Selected-layer properties summary.
+  // Inline search filter row.
+  const searchLabel = state.searchEditing
+    ? ` / [${state.query}▏]`
+    : ` / ${state.query || tr("demo.layers.search.placeholder", "search…")}`;
+  grid.text(
+    box.x + 2,
+    searchY,
+    truncateDisplay(searchLabel, Math.max(0, box.width - 4), "…"),
+    { fg: theme.fg, bg: theme.overlayBg, bold: state.searchEditing },
+    Math.max(0, box.width - 4),
+  );
+  hitMap.add({
+    kind: "overlay",
+    rect: { x: box.x + 2, y: searchY, width: Math.max(1, box.width - 4), height: 1 },
+    action: "layers-search-edit",
+    meta: { overlay: "layers" },
+  });
+
+  // Selected-layer properties summary + opacity controls.
   const selectedRow =
     list.find((row) => row.rowId === state.selectedLayerId) ??
     list.find((row) => row.kind === "layer" && row.active) ??
     list[0];
-  const propsY = box.y + 1;
   if (selectedRow) {
     const summary = `${selectedRow.name} · ${selectedRow.opacityPercent}%${selectedRow.window ? " · WIN" : ""}${selectedRow.minimized ? " · MIN" : ""}${selectedRow.maximized ? " · MAX" : ""}${selectedRow.group ? " · GROUP" : ""}`;
     grid.text(
@@ -416,6 +717,9 @@ export function renderLayersOverlay(
           rowId: row.rowId,
           layerId: row.layerId,
           nodeId: row.nodeId,
+          treeKey: row.treeKey,
+          treeKind: row.treeKind,
+          ...(row.paneId ? { paneId: row.paneId } : {}),
           ...(row.stackId ? { stackId: row.stackId } : {}),
           ...(row.itemId ? { itemId: row.itemId } : {}),
           rowIndex,
@@ -431,39 +735,34 @@ export function renderLayersOverlay(
         const baseStyle = { fg: row.hidden ? theme.muted : theme.fg, bg };
         let x = contentLeft;
 
-        // Indentation.
-        const indentWidth = Math.min(row.depth * 2, Math.max(0, contentWidth - 16));
-        grid.text(x, y, " ".repeat(indentWidth), baseStyle);
-        x += indentWidth;
+        // Indented tree lines (depth guides + connector).
+        const indentWidth = Math.min(Math.max(0, row.depth) * 2, Math.max(0, contentWidth - 18));
+        if (indentWidth > 0) {
+          const prefix = "│ ".repeat(Math.max(1, Math.floor(indentWidth / 2))).slice(0, indentWidth);
+          grid.text(x, y, prefix, { fg: theme.border, bg }, indentWidth);
+          x += indentWidth;
+        }
 
-        // Group expand / collapse toggle. Child rows that are themselves
-        // nested StackNodes toggle their own node id; top-level group layers
-        // toggle their root stack id.
-        if (row.group) {
-          const nestedStackId =
-            row.kind === "child" && doc.nodes[row.nodeId]?.kind === "stack"
-              ? row.nodeId
-              : null;
-          const layer = row.kind === "layer"
-            ? doc.layers.find((entry) => entry.id === row.layerId)
-            : null;
-          const stackId =
-            nestedStackId ??
-            (layer ? getStack(doc, layer.rootId)?.id ?? null : row.stackId ?? null);
-          if (stackId) {
-            const toggleX = x;
-            grid.text(toggleX, y, row.expanded ? "▾" : "▸", {
-              fg: theme.accent,
-              bg,
-              bold: true,
-            }, 1);
-            hitMap.add({
-              kind: "overlay",
-              rect: { x: toggleX, y, width: 1, height: 1 },
-              action: "layers-toggle-group",
-              meta: { ...rowMeta, stackId },
-            });
-          }
+        if (row.hasChildren) {
+          const toggleAction =
+            row.treeKind === "stack" && row.stackId
+              ? "layers-toggle-group"
+              : "layers-toggle-node";
+          const toggleMeta = {
+            ...rowMeta,
+            ...(row.treeKind === "stack" && row.stackId ? { stackId: row.stackId } : {}),
+          };
+          grid.text(x, y, row.expanded ? "▾" : "▸", {
+            fg: theme.accent,
+            bg,
+            bold: true,
+          }, 1);
+          hitMap.add({
+            kind: "overlay",
+            rect: { x, y, width: 1, height: 1 },
+            action: toggleAction,
+            meta: toggleMeta,
+          });
           x += 1;
         } else {
           x += 1;
@@ -472,9 +771,10 @@ export function renderLayersOverlay(
         const addControl = (
           text: string,
           action: string,
-          width = 1,
+          metaOverride: Record<string, unknown> = rowMeta,
         ): void => {
           if (x >= contentRight) return;
+          const width = Math.max(1, stringDisplayWidth(text));
           grid.text(x, y, truncateDisplay(text, width, "…"), {
             fg: theme.accent,
             bg,
@@ -484,30 +784,52 @@ export function renderLayersOverlay(
             kind: "overlay",
             rect: { x, y, width, height: 1 },
             action,
-            meta: rowMeta,
+            meta: metaOverride,
           });
           x += width;
         };
-        addControl(row.visible ? "◉" : "○", "layers-eye");
-        addControl(row.locked ? "⊘" : "·", "layers-lock");
-        addControl(row.follow ? "↔" : "⇱", "layers-follow");
-        addControl(row.linked ? "L" : "·", "layers-draggable");
-        grid.text(x, y, " ", baseStyle);
-        x += 1;
 
-        // Right-side opacity controls.
+        const isLayerRow = row.kind === "layer";
+        const isStackItemRow = row.treeKind === "stack-item" && Boolean(row.stackId && row.itemId);
+        if (isLayerRow || isStackItemRow) {
+          addControl(row.visible ? "●" : "○", "layers-eye");
+          addControl(row.locked ? "🔒" : "·", "layers-lock");
+          addControl(row.follow ? "⚓" : "↕", "layers-follow");
+          if (isLayerRow) addControl(row.linked ? "[M]" : "[ ]", "layers-draggable");
+          grid.text(x, y, " ", baseStyle);
+          x += 1;
+        } else {
+          if (row.treeKind === "pipe") {
+            addControl("[⚙]", "layers-open-pipe-settings", {
+              ...rowMeta,
+              pipeId: row.nodeId,
+            });
+          }
+          addControl("[Open]", "layers-open-node", {
+            ...rowMeta,
+            ...(row.paneId ? { paneId: row.paneId } : {}),
+          });
+          const disabledClose = row.closeable === false;
+          addControl(
+            disabledClose ? "[×]" : "[×]",
+            disabledClose ? "layers-close-node-disabled" : "layers-close-node",
+            { ...rowMeta, closeable: !disabledClose },
+          );
+        }
+
+        // Right-side opacity controls for layer/stack-item rows.
         const opacityWidth = 12;
         let rightX = Math.max(x, contentRight - opacityWidth);
-        const minusX = rightX;
-        const valueX = minusX + 3;
-        const plusX = valueX + 5;
-        if (rightX > x) {
-          grid.text(minusX, y, "[-]", { fg: theme.accent, bg });
+        if ((isLayerRow || isStackItemRow) && rightX > x) {
+          const minusX = rightX;
+          const valueX = minusX + 3;
+          const plusX = valueX + 5;
+          grid.text(minusX, y, "←", { fg: theme.accent, bg, bold: true });
           grid.text(valueX, y, `${row.opacityPercent}%`.padStart(4, " "), {
             fg: theme.fg,
             bg,
           }, 5);
-          grid.text(plusX, y, "[+]", { fg: theme.accent, bg });
+          grid.text(plusX, y, "→", { fg: theme.accent, bg, bold: true });
           hitMap.add({
             kind: "overlay",
             rect: { x: minusX, y, width: 3, height: 1 },
@@ -526,6 +848,8 @@ export function renderLayersOverlay(
             action: "layers-opacity-plus",
             meta: rowMeta,
           });
+        } else {
+          rightX = contentRight;
         }
 
         const nameAreaEnd = Math.max(x, rightX - 1);
@@ -548,9 +872,7 @@ export function renderLayersOverlay(
           Math.max(0, Math.floor(nameAreaWidth * 0.6)),
         );
         const nameWidth = Math.max(0, nameAreaWidth - badgeWidth);
-        const shownBadge = badgeText
-          ? truncateDisplay(badgeText, badgeWidth, "…")
-          : "";
+        const shownBadge = badgeText ? truncateDisplay(badgeText, badgeWidth, "…") : "";
         const shownName = truncateDisplay(nameText, nameWidth, "…");
         const nameStyle = {
           fg: renaming ? theme.accent : row.active ? theme.accent : row.hidden ? theme.muted : theme.fg,
@@ -559,10 +881,7 @@ export function renderLayersOverlay(
         };
         grid.text(x, y, shownName, nameStyle, nameWidth);
         if (badgeWidth > 0) {
-          grid.text(x + nameWidth, y, shownBadge, {
-            fg: theme.muted,
-            bg,
-          }, badgeWidth);
+          grid.text(x + nameWidth, y, shownBadge, { fg: theme.muted, bg }, badgeWidth);
         }
         hitMap.add({
           kind: "overlay",
@@ -579,19 +898,20 @@ export function renderLayersOverlay(
     },
   );
 
-  // Footer: action buttons row + meta toggles row.
-  const footerY = box.y + box.height - 3;
-  const metaY = box.y + box.height - 2;
   const selected = selectedRow;
   const linked = linkedSetOf(providers.moveLinkedLayers);
+  const selectedLayerRow =
+    selected && selected.kind === "layer"
+      ? doc.layers.find((entry) => entry.id === selected.layerId)
+      : null;
   const groupCandidates =
     linked.size > 0
       ? [...linked].filter((id) => {
           const layer = doc.layers.find((entry) => entry.id === id);
           return Boolean(layer && layer.detached !== true);
         })
-      : selected && selected.kind === "layer" && selected.layer && selected.layer.detached !== true
-        ? [selected.layerId]
+      : selectedLayerRow && selectedLayerRow.detached !== true
+        ? [selectedLayerRow.id]
         : [];
   const canGroup = groupCandidates.length > 0 &&
     validateCommand(doc, {
@@ -601,26 +921,24 @@ export function renderLayersOverlay(
       stackId: `${groupCandidates[0]}-stack-preview`,
     }) === null;
   const canUngroup = Boolean(
-    selected &&
-      selected.kind === "layer" &&
-      selected.layer &&
-      getStack(doc, selected.layer.rootId) &&
-      validateCommand(doc, { type: "ungroup-layers", layerId: selected.layerId }) === null,
+    selectedLayerRow &&
+      getStack(doc, selectedLayerRow.rootId) &&
+      validateCommand(doc, { type: "ungroup-layers", layerId: selectedLayerRow.id }) === null,
   );
   const canDelete = Boolean(
-    selected &&
-      selected.kind === "layer" &&
-      !selected.detached &&
-      validateCommand(doc, { type: "remove-layer", layerId: selected.layerId }) === null,
+    selectedLayerRow &&
+      !selectedLayerRow.detached &&
+      validateCommand(doc, { type: "remove-layer", layerId: selectedLayerRow.id }) === null,
   );
-  const canDuplicate = Boolean(selected && selected.kind === "layer" && !selected.layer?.detached);
-  const canMoveUp = Boolean(selected && selected.kind === "layer" && doc.layers.indexOf(selected.layer!) < doc.layers.length - 1);
-  const canMoveDown = Boolean(selected && selected.kind === "layer" && doc.layers.indexOf(selected.layer!) > 0);
+  const canDuplicate = Boolean(selectedLayerRow && !selectedLayerRow.detached);
+  const layerIndex = selectedLayerRow ? doc.layers.indexOf(selectedLayerRow) : -1;
+  const canMoveUp = Boolean(selectedLayerRow && layerIndex < doc.layers.length - 1);
+  const canMoveDown = Boolean(selectedLayerRow && layerIndex > 0);
 
   const footerButtons: Array<{ label: string; action: string; enabled: boolean }> = [
     { label: tr("demo.layers.new", "New"), action: "layers-new", enabled: true },
-    { label: tr("demo.layers.duplicate", "Duplicate"), action: "layers-duplicate", enabled: canDuplicate },
-    { label: tr("demo.layers.delete", "Delete"), action: "layers-delete", enabled: canDelete },
+    { label: tr("demo.layers.duplicate", "Dup"), action: "layers-duplicate", enabled: canDuplicate },
+    { label: tr("demo.layers.delete", "Del"), action: "layers-delete", enabled: canDelete },
     { label: "Up", action: "layers-move-up", enabled: canMoveUp },
     { label: "Down", action: "layers-move-down", enabled: canMoveDown },
     { label: tr("demo.layers.group", "Group"), action: "layers-group", enabled: canGroup },
@@ -685,6 +1003,22 @@ export function renderLayersOverlay(
       kind: "overlay",
       rect: { x: mx, y: metaY, width: syncWidth, height: 1 },
       action: "layers-toggle-sync-hidden",
+      meta: { overlay: "layers" },
+    });
+    mx += syncWidth + 2;
+  }
+  if (metrics.hasMore && mx < contentRight) {
+    const moreText = "[ Load more ]";
+    const moreWidth = Math.min(stringDisplayWidth(moreText), contentRight - mx);
+    grid.text(mx, metaY, truncateDisplay(moreText, moreWidth, "…"), {
+      fg: theme.accent,
+      bg: theme.overlayBg,
+      bold: true,
+    }, moreWidth);
+    hitMap.add({
+      kind: "overlay",
+      rect: { x: mx, y: metaY, width: Math.max(1, moreWidth), height: 1 },
+      action: "layers-load-more",
       meta: { overlay: "layers" },
     });
   }

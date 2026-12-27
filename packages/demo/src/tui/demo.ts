@@ -1439,7 +1439,7 @@ export function createTuiDemo(options: TuiDemoOptions): TuiDemoHandle {
       runs.push({ text: ` · PICK: ${picked}`, fg: theme.warn, bg: theme.surface, bold: true });
     }
     runs.push({
-      text: " · Alt+T · Alt+V · Alt+L · F1",
+      text: " · Alt+T · Alt+V · Alt+Shift+L · F1",
       fg: theme.muted,
     });
     grid.withClip(rect, () => {

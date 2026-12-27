@@ -5,7 +5,7 @@
  */
 import type { TuiFrame } from "../frame.ts";
 import type { TuiEvent } from "../types.ts";
-import { parseAnsiInput } from "./input.ts";
+import { createAnsiInputParser } from "./input.ts";
 import {
   ANSI_CLEAR_SCREEN,
   ANSI_DISABLE_MOUSE_SGR,
@@ -138,6 +138,7 @@ export function createAnsiTerminalDriver(
   const defaultDiffOnly = options.diffOnly !== false;
   let started = false;
   let needsFullRedraw = true;
+  const inputParser = createAnsiInputParser();
 
   const readSize = (): { cols: number; rows: number } => {
     const cols =
@@ -160,7 +161,8 @@ export function createAnsiTerminalDriver(
     const text = decodeChunk(chunk);
     if (text.length === 0) return;
     options.onData?.(text);
-    const events = parseAnsiInput(text);
+    const events = inputParser.feed(text);
+    if (events.length === 0) return;
     options.onEvents?.(events);
     options.onEvent?.(events);
     options.onInput?.(events);
@@ -213,6 +215,7 @@ export function createAnsiTerminalDriver(
       if (started) return;
       started = true;
       needsFullRedraw = true;
+      inputParser.reset();
       attach();
       attachOutput();
       input?.setEncoding?.("utf8");

@@ -256,8 +256,10 @@ describe("layout rendering — pipes and panes", () => {
             id: "root",
             flowAxis: "y",
             children: [
-              { kind: "pane", id: "a", title: "A", size: 200 },
-              { kind: "pane", id: "b", title: "B", size: 200 },
+              { kind: "pane", id: "a", title: "A", size: 300 },
+              { kind: "pane", id: "b", title: "B", size: 300 },
+              { kind: "pane", id: "c", title: "C", size: 300 },
+              { kind: "pane", id: "d", title: "D", size: 300 },
             ],
           },
         },
@@ -279,9 +281,18 @@ describe("layout rendering — pipes and panes", () => {
       cols: 80,
       rows: 28,
       paneScrollOffsets: new Map([["a", 20]]),
+      hooks: {
+        renderPaneLines: (ctx) => {
+          if (ctx.pane.id !== "a") return undefined;
+          return Array.from({ length: 24 }, (_, index) => [
+            { text: `row-${index}` },
+          ]);
+        },
+      },
     });
     expect(content.grid.toPlainText()).not.toBe(base.grid.toPlainText());
-    expect(content.grid.toPlainText().includes("type: pane")).toBe(true);
+    expect(content.grid.toPlainText()).toContain("row-1");
+    expect(content.grid.toPlainText()).not.toContain("row-0\n");
   });
 });
 

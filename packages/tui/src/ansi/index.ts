@@ -8,7 +8,11 @@ export {
   frameToAnsi,
   type FrameToAnsiOptions,
 } from "./render.ts";
-export { parseAnsiInput } from "./input.ts";
+export {
+  createAnsiInputParser,
+  parseAnsiInput,
+  type AnsiInputParser,
+} from "./input.ts";
 export {
   createAnsiTerminalDriver,
   type AnsiInputLike,

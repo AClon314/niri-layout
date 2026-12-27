@@ -222,6 +222,10 @@ export interface TuiRenderOptions {
   camera?: CanvasCamera;
   scrollOffsets?: ReadonlyMap<NodeId, number>;
   paneScrollOffsets?: ReadonlyMap<NodeId, number>;
+  /** Pipe whose embedded settings panel is open (highlights its gear chip). */
+  settingsPipeId?: NodeId | null;
+  /** Pane node ids currently showing an in-pane resize crosshair overlay. */
+  resizeCrosshair?: readonly NodeId[] | null;
   inputExclusive?: boolean;
   showHidden?: boolean;
   modTargetId?: NodeId | null;

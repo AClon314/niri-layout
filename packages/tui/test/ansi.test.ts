@@ -4,6 +4,7 @@ import {
   ANSI_ENABLE_MOUSE_SGR,
   ANSI_ENTER_ALT_SCREEN,
   ANSI_LEAVE_ALT_SCREEN,
+  createAnsiInputParser,
   createAnsiTerminalDriver,
   frameToAnsi,
   parseAnsiInput,
@@ -313,5 +314,80 @@ describe("createAnsiTerminalDriver", () => {
     const count = streams.written.length;
     driver.stop();
     expect(streams.written.length).toBe(count);
+  });
+});
+
+
+describe("streaming ANSI parser + legacy X10 mouse", () => {
+  test("buffers incomplete SGR 1006 mouse sequence across chunk boundaries", () => {
+    const parser = createAnsiInputParser();
+    expect(parser.feed("\u001b[<0;")).toEqual([]);
+    expect(parser.pending.length).toBeGreaterThan(0);
+    expect(parser.feed("5;6")).toEqual([]);
+    expect(parser.feed("M")).toEqual([
+      { type: "pointer", kind: "down", col: 4, row: 5, button: "left" },
+    ]);
+    expect(parser.pending).toBe("");
+    expect(parser.feed("hello")).toEqual([{ type: "text", text: "hello" }]);
+    expect(parser.feed("\u001b")).toEqual([]);
+    expect(parser.flush()).toEqual([{ type: "key", key: "escape" }]);
+  });
+
+  test("parses legacy X10/normal mouse CSI M cb cx cy (and split chunks)", () => {
+    const x10 = "\u001b[M" + String.fromCharCode(32) + String.fromCharCode(37) + String.fromCharCode(38);
+    expect(parseAnsiInput(x10)).toEqual([
+      { type: "pointer", kind: "down", col: 4, row: 5, button: "left" },
+    ]);
+    const parser = createAnsiInputParser();
+    const first = parser.feed(x10.slice(0, 4));
+    expect(first).toEqual([]);
+    expect(parser.feed(x10.slice(4))).toEqual([
+      { type: "pointer", kind: "down", col: 4, row: 5, button: "left" },
+    ]);
+    // Wheel up legacy: cb = 32 + 64 -> raw 96; col 1 row 1.
+    const wheel = "\u001b[M" + String.fromCharCode(96) + String.fromCharCode(33) + String.fromCharCode(33);
+    expect(parseAnsiInput(wheel)).toEqual([
+      { type: "pointer", kind: "wheel", col: 0, row: 0, button: "none", deltaY: -1 },
+    ]);
+  });
+
+  test("terminal driver keeps split mouse chunks across data events", () => {
+    const written: string[] = [];
+    const listeners: Array<(chunk: string) => void> = [];
+    const input = {
+      isTTY: true,
+      setRawMode() {},
+      setEncoding() {},
+      resume() {},
+      pause() {},
+      on(_event: "data", listener: (chunk: string) => void) {
+        listeners.push(listener);
+      },
+      off() {},
+    };
+    const output = {
+      isTTY: true,
+      columns: 80,
+      rows: 24,
+      write(data: string) {
+        written.push(data);
+      },
+      on() {},
+      off() {},
+    };
+    const events: unknown[] = [];
+    const driver = createAnsiTerminalDriver({
+      input,
+      output,
+      onInput: (list) => events.push(...list),
+    });
+    for (const listener of listeners) listener("\u001b[<64;2");
+    expect(events).toEqual([]);
+    for (const listener of listeners) listener(";2M");
+    expect(events).toEqual([
+      { type: "pointer", kind: "wheel", col: 1, row: 1, button: "none", deltaY: -1 },
+    ]);
+    driver.stop();
+    void written;
   });
 });

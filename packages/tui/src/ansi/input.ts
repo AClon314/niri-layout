@@ -136,6 +136,57 @@ function parseSgrMouse(params: string, final: string): TuiPointerEvent | null {
   };
 }
 
+function parseLegacyMouse(
+  cbRaw: number,
+  cxRaw: number,
+  cyRaw: number,
+): TuiPointerEvent | null {
+  const cb = cbRaw - 32;
+  if (!Number.isFinite(cb) || !Number.isFinite(cxRaw) || !Number.isFinite(cyRaw)) return null;
+  const col = Math.max(0, Math.floor(cxRaw) - 32 - 1);
+  const row = Math.max(0, Math.floor(cyRaw) - 32 - 1);
+  const mods = mouseMods(cb);
+  const wheel = (cb & 64) !== 0;
+  const motion = (cb & 32) !== 0;
+  const buttonBits = cb & 3;
+  if (wheel) {
+    const event: TuiPointerEvent = {
+      type: "pointer",
+      kind: "wheel",
+      col,
+      row,
+      button: "none",
+      ...mods,
+    };
+    if (buttonBits === 0) event.deltaY = -1;
+    else if (buttonBits === 1) event.deltaY = 1;
+    else if (buttonBits === 2) event.deltaX = -1;
+    else if (buttonBits === 3) event.deltaX = 1;
+    return event;
+  }
+  if (motion) {
+    return {
+      type: "pointer",
+      kind: "move",
+      col,
+      row,
+      button: mouseButtonFromBits(buttonBits),
+      ...mods,
+    };
+  }
+  if (buttonBits === 3) {
+    return { type: "pointer", kind: "up", col, row, button: "none", ...mods };
+  }
+  return {
+    type: "pointer",
+    kind: "down",
+    col,
+    row,
+    button: mouseButtonFromBits(buttonBits),
+    ...mods,
+  };
+}
+
 const F_KEYS: Record<number, string> = {
   1: "f1",
   2: "f2",
@@ -333,16 +384,25 @@ function processSs3(ch: string, events: TuiEvent[]): void {
   }
 }
 
-/** Parse a raw terminal input chunk into TUI events. Pure function. */
-export function parseAnsiInput(data: string): TuiEvent[] {
+interface ParseBufferResult {
+  events: TuiEvent[];
+  /** Number of code units consumed; the remainder is an incomplete sequence. */
+  consumed: number;
+}
+
+function parseInputBuffer(data: string, atEnd: boolean): ParseBufferResult {
   const events: TuiEvent[] = [];
-  if (typeof data !== "string" || data.length === 0) return events;
+  if (typeof data !== "string" || data.length === 0) return { events, consumed: 0 };
   let textBuffer = "";
   const flushText = (): void => {
     if (textBuffer.length > 0) {
       events.push({ type: "text", text: textBuffer });
       textBuffer = "";
     }
+  };
+  const incomplete = (index: number): ParseBufferResult => {
+    flushText();
+    return { events, consumed: index };
   };
 
   let index = 0;
@@ -351,9 +411,15 @@ export function parseAnsiInput(data: string): TuiEvent[] {
     if (code === undefined) break;
     const ch = String.fromCodePoint(code);
 
+    // Hold a trailing UTF-16 high surrogate until the next chunk arrives.
+    if (!atEnd && code >= 0xd800 && code <= 0xdbff && index + 1 >= data.length) {
+      return incomplete(index);
+    }
+
     if (code === 0x1b) {
       flushText();
       if (index + 1 >= data.length) {
+        if (!atEnd) return incomplete(index);
         events.push(keyEvent("escape"));
         index += 1;
         continue;
@@ -367,14 +433,31 @@ export function parseAnsiInput(data: string): TuiEvent[] {
           cursor += 1;
         }
         if (cursor >= data.length) {
+          if (!atEnd) return incomplete(index);
           events.push(keyEvent("escape"));
           index += 1;
           continue;
         }
         const params = data.slice(index + 2, cursor);
-        const final = data[cursor]!;
+        const finalChar = data[cursor]!;
+        // Legacy X10/normal mouse: CSI M Cb Cx Cy (3 raw bytes after final M).
+        if (finalChar === "M" && params === "") {
+          if (cursor + 3 >= data.length) {
+            if (!atEnd) return incomplete(index);
+            events.push(keyEvent("escape"));
+            index += 1;
+            continue;
+          }
+          const cb = data.charCodeAt(cursor + 1);
+          const cx = data.charCodeAt(cursor + 2);
+          const cy = data.charCodeAt(cursor + 3);
+          const pointer = parseLegacyMouse(cb, cx, cy);
+          if (pointer) events.push(pointer);
+          index = cursor + 4;
+          continue;
+        }
         // Bracketed paste: ESC[200~ ... ESC[201~
-        if (final === "~" && params.split(";")[0] === "200") {
+        if (finalChar === "~" && params.split(";")[0] === "200") {
           const endMarker = "\u001b[201~";
           const end = data.indexOf(endMarker, cursor + 1);
           if (end >= 0) {
@@ -382,43 +465,49 @@ export function parseAnsiInput(data: string): TuiEvent[] {
             if (pasted.length > 0) events.push({ type: "text", text: pasted });
             index = end + endMarker.length;
           } else {
+            if (!atEnd) return incomplete(index);
             const rest = data.slice(cursor + 1);
             if (rest.length > 0) events.push({ type: "text", text: rest });
             index = data.length;
           }
           continue;
         }
-        processCsi(params, final, events);
+        processCsi(params, finalChar, events);
         index = cursor + 1;
         continue;
       }
       if (next === "]") {
         // OSC response: skip until BEL or ST.
         let cursor = index + 2;
+        let terminated = false;
         while (cursor < data.length) {
           const cc = data.charCodeAt(cursor);
           if (cc === 7) {
             cursor += 1;
+            terminated = true;
             break;
           }
           if (cc === 0x1b && data[cursor + 1] === "\\") {
             cursor += 2;
+            terminated = true;
             break;
           }
           cursor += 1;
         }
+        if (!terminated && !atEnd) return incomplete(index);
         index = cursor;
         continue;
       }
       if (next === "O") {
-        const ss3 = data[index + 2];
-        if (ss3 !== undefined) {
-          processSs3(ss3, events);
-          index += 3;
-        } else {
+        if (index + 2 >= data.length) {
+          if (!atEnd) return incomplete(index);
           events.push(keyEvent("escape"));
           index += 1;
+          continue;
         }
+        const ss3 = data[index + 2]!;
+        processSs3(ss3, events);
+        index += 3;
         continue;
       }
       // Alt + printable character.
@@ -482,5 +571,51 @@ export function parseAnsiInput(data: string): TuiEvent[] {
     index += ch.length;
   }
   flushText();
-  return events;
+  return { events, consumed: data.length };
+}
+
+/** Parse a raw terminal input chunk into TUI events. Pure function. */
+export function parseAnsiInput(data: string): TuiEvent[] {
+  return parseInputBuffer(data, true).events;
+}
+
+export interface AnsiInputParser {
+  /** Feed a decoded chunk and return all fully-parsed events. */
+  feed(chunk: string): TuiEvent[];
+  /** Flush any held incomplete sequence (e.g. a lone trailing Escape). */
+  flush(): TuiEvent[];
+  /** Drop any buffered partial sequence. */
+  reset(): void;
+  /** Currently buffered incomplete sequence (empty when fully consumed). */
+  readonly pending: string;
+}
+
+/**
+ * Stateful streaming input parser: buffers incomplete escape/CSI/SGR/OSC and
+ * bracketed-paste sequences across arbitrary chunk boundaries instead of
+ * splitting or dropping them.
+ */
+export function createAnsiInputParser(): AnsiInputParser {
+  let buffer = "";
+  return {
+    feed(chunk: string): TuiEvent[] {
+      if (typeof chunk !== "string" || chunk.length === 0) return [];
+      buffer += chunk;
+      const result = parseInputBuffer(buffer, false);
+      buffer = buffer.slice(result.consumed);
+      return result.events;
+    },
+    flush(): TuiEvent[] {
+      if (buffer.length === 0) return [];
+      const result = parseInputBuffer(buffer, true);
+      buffer = buffer.slice(result.consumed);
+      return result.events;
+    },
+    reset(): void {
+      buffer = "";
+    },
+    get pending(): string {
+      return buffer;
+    },
+  };
 }

@@ -343,7 +343,7 @@ describe("TUI demo localization and preferences", () => {
   });
 
   test("settings preferences show resolved auto values and reset defaults is undoable", () => {
-    const demo = createDemo({ cols: 140, rows: 40, locale: "auto" });
+    const demo = createDemo({ cols: 140, rows: 90, locale: "auto" });
     demo.getLayoutHandle().controls.setTheme("auto");
     demo.getLayoutHandle().controls.setDensity("auto");
     demo.runAction("settings");

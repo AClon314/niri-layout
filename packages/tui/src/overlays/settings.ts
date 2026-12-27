@@ -3,35 +3,44 @@
  * keys / import), mirroring the DOM settings panel headlessly.
  */
 import {
+  activeLayer,
   activePipeOf,
   defaultPipeTraits,
   getPane,
   getPipe,
   getStack,
-  isHiddenId,
   isRootPipe,
+  iterateLayoutTree,
   nextId,
   nodeDisplayTitle,
-  resolvePaneCloseable,
   resolveParentPipeTraits,
   resolvePipeTraits,
   resolvePipeUngroupable,
   resolveUiPreferences,
   serialize,
+  takeTreePage,
   type LayoutDoc,
   type LayoutModifier,
+  type LayoutTreeRow,
+  type LayoutTreeScope,
   type NodeId,
   type Pipe,
-  type StackNode,
+  type StripPosition,
 } from "@niri-layout/core";
 import type { I18n } from "@niri-layout/i18n";
 import type { CellGrid, TuiRect } from "../frame.ts";
 import type { TuiHitMap } from "../types.ts";
-import type { TuiTheme } from "../theme.ts";
+import { resolvePipeAccentRgb, type TuiRgb, type TuiTheme } from "../theme.ts";
 import type { TuiDensityName, TuiThemeName } from "../theme.ts";
 import { stringDisplayWidth, truncateDisplay } from "../width.ts";
 
-export type SettingsTabId = "tabs" | "preferences" | "history" | "keys" | "import";
+export type SettingsTabId =
+  | "tabs"
+  | "layers"
+  | "preferences"
+  | "history"
+  | "keys"
+  | "import";
 
 export interface SettingsOverlayState {
   open: boolean;
@@ -45,6 +54,15 @@ export interface SettingsOverlayState {
   capturingShortcutId?: string | null;
   importBuffer: string;
   importError?: string | null;
+  /** Expanded rows for the lazy pipe-tabs tree. */
+  tabsExpanded: Set<string>;
+  layersExpanded: Set<string>;
+  tabsTreeReady: boolean;
+  layersTreeReady: boolean;
+  tabsPageLimit: number;
+  layersPageLimit: number;
+  tabsSearch: string;
+  layersSearch: string;
 }
 
 export interface SettingsHistoryEntryView {
@@ -106,11 +124,23 @@ export interface SettingsOverlayProviders {
 
 export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; labelKey: string; fallback: string }> = [
   { id: "tabs", labelKey: "dom.settings.tabs.list", fallback: "tabs" },
+  { id: "layers", labelKey: "dom.settings.tabs.layers", fallback: "layers" },
   { id: "preferences", labelKey: "dom.settings.tabs.fields", fallback: "preferences" },
   { id: "history", labelKey: "demo.historyPane.tag", fallback: "history" },
   { id: "keys", labelKey: "demo.settingsTabs.keys.label", fallback: "keys" },
   { id: "import", labelKey: "demo.settingsTabs.import.label", fallback: "import json" },
 ];
+
+/** Root pipes expose every tab; nested pipes only tabs/layers/preferences. */
+export function availableSettingsTabs(
+  doc: LayoutDoc,
+  pipeId: NodeId | null | undefined,
+): ReadonlyArray<{ id: SettingsTabId; labelKey: string; fallback: string }> {
+  if (pipeId && isRootPipe(doc, pipeId)) return SETTINGS_TABS;
+  return SETTINGS_TABS.filter(
+    (tab) => tab.id === "tabs" || tab.id === "layers" || tab.id === "preferences",
+  );
+}
 
 export type SettingsRowKind =
   | "header"
@@ -204,6 +234,14 @@ export function createSettingsOverlayState(): SettingsOverlayState {
     capturingShortcutId: null,
     importBuffer: "",
     importError: null,
+    tabsExpanded: new Set<string>(),
+    layersExpanded: new Set<string>(),
+    tabsTreeReady: false,
+    layersTreeReady: false,
+    tabsPageLimit: 60,
+    layersPageLimit: 60,
+    tabsSearch: "",
+    layersSearch: "",
   };
 }
 
@@ -277,19 +315,356 @@ export function traitInitialEditBuffer(
 }
 
 export function rootPipeIdOf(doc: LayoutDoc, fallbackId?: NodeId): NodeId | null {
+  const active = activeLayer(doc) ?? doc.layers[doc.layers.length - 1];
+  if (active && getPipe(doc, active.rootId)) return active.rootId;
   if (fallbackId && getPipe(doc, fallbackId)) return fallbackId;
   const pipe = activePipeOf(doc);
-  if (pipe) return pipe.id;
-  const activeRoot = doc.nodes[activePipeOf(doc)?.id ?? ""];
-  void activeRoot;
-  const layer = doc.layers.find((entry) => entry.id === doc.activeLayerId);
-  if (layer && getPipe(doc, layer.rootId)) return layer.rootId;
-  const root = doc.layers.at(-1)?.rootId;
-  return root && getPipe(doc, root) ? root : null;
+  if (pipe && isRootPipe(doc, pipe.id)) return pipe.id;
+  for (const layer of [...doc.layers].reverse()) {
+    if (getPipe(doc, layer.rootId)) return layer.rootId;
+  }
+  return null;
 }
 
 function targetPipeOf(doc: LayoutDoc, state: SettingsOverlayState): Pipe | null {
   return getPipe(doc, state.pipeId) ?? getPipe(doc, rootPipeIdOf(doc));
+}
+
+function collectAllTreeIds(
+  doc: LayoutDoc,
+  scope: LayoutTreeScope,
+  showHidden: boolean,
+): Set<string> {
+  const expanded = new Set<string>();
+  const iter = iterateLayoutTree(doc, {
+    scope,
+    expandAll: true,
+    ...(showHidden ? { showHidden: true } : {}),
+  });
+  for (const row of iter) {
+    if (row.hasChildren) {
+      expanded.add(row.id);
+      expanded.add(row.key);
+    }
+  }
+  return expanded;
+}
+
+function treePageFor(
+  doc: LayoutDoc,
+  scope: LayoutTreeScope,
+  expanded: Set<string>,
+  showHidden: boolean,
+  pageLimit: number,
+  query: string,
+): { rows: LayoutTreeRow[]; hasMore: boolean } {
+  const limit = Math.max(1, Math.floor(Number.isFinite(pageLimit) ? pageLimit : 60));
+  const trimmed = query.trim().toLowerCase();
+  if (trimmed.length > 0) {
+    const filtered = (function* (): Generator<LayoutTreeRow> {
+      const iter = iterateLayoutTree(doc, {
+        scope,
+        expandAll: true,
+        ...(showHidden ? { showHidden: true } : {}),
+      });
+      for (const row of iter) {
+        const paneId =
+          row.kind === "pane"
+            ? row.id
+            : row.kind === "stack-item"
+              ? row.paneId
+              : undefined;
+        const pane = paneId ? doc.nodes[paneId] : undefined;
+        const paneType = pane?.kind === "pane" ? pane.paneType ?? "" : "";
+        const haystack = `${row.label}\n${row.id}\n${paneType}`.toLowerCase();
+        if (haystack.includes(trimmed)) yield row;
+      }
+    })();
+    return takeTreePage(filtered, limit);
+  }
+  const iter = iterateLayoutTree(doc, {
+    scope,
+    expandedIds: expanded,
+    ...(showHidden ? { showHidden: true } : {}),
+  });
+  return takeTreePage(iter, limit);
+}
+
+function treeRowNodeId(doc: LayoutDoc, row: LayoutTreeRow): NodeId {
+  if (row.kind === "stack-item" && row.stackId) {
+    const stack = getStack(doc, row.stackId);
+    const item = stack?.items.find((entry) => entry.id === row.id);
+    if (item) return item.nodeId;
+  }
+  return row.id;
+}
+
+function treeRowButtons(
+  doc: LayoutDoc,
+  row: LayoutTreeRow,
+  scope: "tabs" | "layers",
+): SettingsInlineAction[] {
+  const buttons: SettingsInlineAction[] = [];
+  if (row.hasChildren) {
+    buttons.push({
+      label: row.expanded ? "▾" : "▸",
+      action: "settings-tree-toggle",
+      meta: { scope, id: row.id, rowKey: row.key },
+    });
+  }
+  if (scope === "tabs") {
+    if (row.kind === "pipe") {
+      if (!isRootPipe(doc, row.id)) {
+        buttons.push({
+          label: "⚙",
+          action: "settings-node-open-pipe",
+          meta: { pipeId: row.id },
+        });
+        buttons.push({
+          label: "Open",
+          action: "settings-node-focus",
+          meta: { nodeId: row.id, pipeId: row.id },
+        });
+        buttons.push({
+          label: "Ungroup",
+          action: "settings-node-dissolve",
+          meta: { pipeId: row.id },
+          disabled: !row.ungroupable,
+        });
+        buttons.push({
+          label: "×",
+          action: "settings-node-close",
+          meta: { nodeId: row.id, kind: "pipe", pipeId: row.id },
+          disabled: !row.closeable,
+        });
+      }
+    } else if (row.kind === "pane") {
+      buttons.push({
+        label: "Open",
+        action: "settings-node-focus",
+        meta: { nodeId: row.id, paneId: row.id },
+      });
+      buttons.push({
+        label: "×",
+        action: "settings-node-close",
+        meta: { nodeId: row.id, kind: "pane", paneId: row.id },
+        disabled: !row.closeable,
+      });
+    } else if (row.kind === "stack-item") {
+      const nodeId = treeRowNodeId(doc, row);
+      buttons.push({
+        label: "Open",
+        action: "settings-node-focus",
+        meta: {
+          nodeId,
+          ...(row.paneId ? { paneId: row.paneId } : {}),
+        },
+      });
+      buttons.push({
+        label: "×",
+        action: "settings-node-close",
+        meta: { nodeId, kind: doc.nodes[nodeId]?.kind === "pipe" ? "pipe" : "pane" },
+        disabled: !row.closeable,
+      });
+    } else if (row.kind === "stack") {
+      buttons.push({
+        label: "Open",
+        action: "settings-node-focus",
+        meta: { nodeId: row.id },
+      });
+    }
+    return buttons;
+  }
+
+  // Pipe-scoped layers manager controls.
+  const rowMeta = {
+    scope,
+    rowKey: row.key,
+    rowId: row.id,
+    layerId: row.layerId ?? undefined,
+    nodeId: treeRowNodeId(doc, row),
+    stackId: row.kind === "stack" ? row.id : row.stackId,
+    itemId: row.kind === "stack-item" ? row.id : undefined,
+    treeKind: row.kind,
+  };
+  if (row.kind === "stack-item" && row.stackId) {
+    const stack = getStack(doc, row.stackId);
+    const item = stack?.items.find((entry) => entry.id === row.id);
+    if (item) {
+      const visible = item.visible !== false;
+      const locked = item.pointerEvents === "none";
+      const follow = item.follow !== false;
+      const opacity = typeof item.opacity === "number" ? item.opacity : 1;
+      buttons.push(
+        {
+          label: visible ? "●" : "○",
+          action: "settings-layer-eye",
+          meta: rowMeta,
+        },
+        {
+          label: locked ? "🔒" : "·",
+          action: "settings-layer-lock",
+          meta: rowMeta,
+        },
+        {
+          label: follow ? "⚓" : "↕",
+          action: "settings-layer-follow",
+          meta: rowMeta,
+        },
+        {
+          label: "←",
+          action: "settings-layer-opacity-dec",
+          meta: { ...rowMeta, opacity },
+        },
+        {
+          label: "→",
+          action: "settings-layer-opacity-inc",
+          meta: { ...rowMeta, opacity },
+        },
+        {
+          label: "↑",
+          action: "settings-layer-reorder-up",
+          meta: rowMeta,
+        },
+        {
+          label: "↓",
+          action: "settings-layer-reorder-down",
+          meta: rowMeta,
+        },
+        {
+          label: "×",
+          action: "settings-layer-remove",
+          meta: rowMeta,
+          disabled: !row.closeable,
+        },
+      );
+    }
+    return buttons;
+  }
+  if (row.kind === "stack") {
+    buttons.push({
+      label: "×",
+      action: "settings-layer-remove-stack",
+      meta: { ...rowMeta, stackId: row.id },
+    });
+    return buttons;
+  }
+  if (row.kind === "pane") {
+    buttons.push({
+      label: "Open",
+      action: "settings-node-focus",
+      meta: { nodeId: row.id, paneId: row.id },
+    });
+    buttons.push({
+      label: "×",
+      action: "settings-layer-remove",
+      meta: { ...rowMeta, treeKind: "pane" },
+      disabled: !row.closeable,
+    });
+    return buttons;
+  }
+  if (row.kind === "pipe") {
+    if (!isRootPipe(doc, row.id)) {
+      buttons.push({
+        label: "⚙",
+        action: "settings-node-open-pipe",
+        meta: { pipeId: row.id },
+      });
+      buttons.push({
+        label: "Open",
+        action: "settings-node-focus",
+        meta: { nodeId: row.id, pipeId: row.id },
+      });
+      buttons.push({
+        label: "×",
+        action: "settings-layer-remove",
+        meta: { ...rowMeta, treeKind: "pipe" },
+        disabled: !row.ungroupable,
+      });
+    }
+  }
+  return buttons;
+}
+
+function buildTreeRows(
+  doc: LayoutDoc,
+  pipe: Pipe,
+  state: SettingsOverlayState,
+  scopeKind: "tabs" | "layers",
+  i18n: I18n,
+): SettingsRow[] {
+  const isTabs = scopeKind === "tabs";
+  const ready = isTabs ? state.tabsTreeReady : state.layersTreeReady;
+  const scope: LayoutTreeScope =
+    scopeKind === "tabs"
+      ? { kind: "pipe-tabs", pipeId: pipe.id }
+      : { kind: "pipe-layers", pipeId: pipe.id };
+  if (!ready) {
+    const next = collectAllTreeIds(doc, scope, state.showHidden);
+    if (isTabs) {
+      state.tabsExpanded = next;
+      state.tabsTreeReady = true;
+    } else {
+      state.layersExpanded = next;
+      state.layersTreeReady = true;
+    }
+  }
+  const expandedSet = isTabs ? state.tabsExpanded : state.layersExpanded;
+  const pageLimit = isTabs ? state.tabsPageLimit : state.layersPageLimit;
+  const query = isTabs ? state.tabsSearch : state.layersSearch;
+  const page = treePageFor(doc, scope, expandedSet, state.showHidden, pageLimit, query);
+  const rows: SettingsRow[] = [];
+  for (const row of page.rows) {
+    const triangle = row.hasChildren ? (row.expanded ? "▾" : "▸") : "•";
+    let value: string;
+    if (row.kind === "pipe") {
+      value = `group · ${row.childCount}`;
+    } else if (row.kind === "pane") {
+      const node = doc.nodes[row.id];
+      value = `pane · ${node?.kind === "pane" ? node.paneType ?? "custom" : "custom"}`;
+    } else if (row.kind === "stack") {
+      value = `stack · ${row.childCount}`;
+    } else {
+      value = `item · ${row.childCount}`;
+    }
+    const nodeId = treeRowNodeId(doc, row);
+    const action =
+      row.kind === "stack" || row.kind === "stack-item"
+        ? "settings-node-focus"
+        : row.kind === "pane"
+          ? "settings-node-focus"
+          : row.kind === "pipe" && !isRootPipe(doc, row.id)
+            ? "settings-node-focus"
+            : undefined;
+    rows.push({
+      id: `${scopeKind}:${row.key}`,
+      kind: "node",
+      label: `${triangle} ${row.label}`,
+      value,
+      indent: Math.max(0, row.depth) * (isTabs ? 1 : 1),
+      ...(action ? { action } : {}),
+      meta:
+        row.kind === "pane"
+          ? { nodeId: row.id, paneId: row.id, treeKind: row.kind }
+          : {
+              nodeId,
+              pipeId: row.kind === "pipe" ? row.id : undefined,
+              rowKey: row.key,
+              treeKind: row.kind,
+            },
+      buttons: treeRowButtons(doc, row, scopeKind),
+    });
+  }
+  if (page.hasMore) {
+    rows.push({
+      id: `${scopeKind}:load-more`,
+      kind: "button",
+      label: tr(i18n, "dom.settings.tree.loadMore", "Load more"),
+      action: "settings-tree-load-more",
+      meta: { scope: scopeKind },
+    });
+  }
+  return rows;
 }
 
 function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, i18n: I18n): SettingsRow[] {
@@ -301,6 +676,7 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
     value: state.showHidden ? "[x]" : "[ ]",
     action: "settings-toggle-hidden",
   });
+  const root = isRootPipe(doc, pipe.id);
   rows.push({
     id: "add-pane",
     kind: "button",
@@ -308,7 +684,13 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
     action: "settings-add-pane",
     meta: { pipeId: pipe.id },
   });
-  const root = isRootPipe(doc, pipe.id);
+  rows.push({
+    id: "add-group",
+    kind: "button",
+    label: `+ ${tr(i18n, "dom.settings.actions.addGroup", "Group")}`,
+    action: "settings-add-group",
+    meta: { pipeId: pipe.id },
+  });
   if (!root) {
     const ungroupable = resolvePipeUngroupable(pipe);
     rows.push({
@@ -320,109 +702,51 @@ function buildTabsRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, 
       disabled: !ungroupable,
     });
   }
-  const walkPipe = (current: Pipe, indent: number): void => {
-    for (const childId of current.children) {
-      if (!state.showHidden && isHiddenId(childId)) continue;
-      const child = doc.nodes[childId];
-      if (!child) continue;
-      if (child.kind === "pane") {
-        const closeable = resolvePaneCloseable(child);
-        rows.push({
-          id: `pane:${child.id}`,
-          kind: "node",
-          label: child.title?.trim() || child.id,
-          value: `pane · ${child.paneType ?? "custom"}`,
-          indent,
-          action: "settings-node-focus",
-          meta: { nodeId: child.id, paneId: child.id, pipeId: current.id },
-          buttons: [
-            {
-              label: "×",
-              action: "settings-node-close",
-              meta: { nodeId: child.id, kind: "pane", paneId: child.id, pipeId: current.id },
-              disabled: !closeable,
-            },
-          ],
-        });
-      } else if (child.kind === "pipe") {
-        const ungroupable = resolvePipeUngroupable(child);
-        rows.push({
-          id: `pipe:${child.id}`,
-          kind: "node",
-          label: nodeDisplayTitle(doc, child.id),
-          value: `group · ${child.flowAxis === "x" ? "horizontal" : "vertical"}`,
-          indent,
-          action: "settings-node-focus",
-          meta: { nodeId: child.id, pipeId: child.id },
-          buttons: [
-            {
-              label: "Ungroup",
-              action: "settings-node-dissolve",
-              meta: { pipeId: child.id },
-              disabled: !ungroupable,
-            },
-            {
-              label: "×",
-              action: "settings-node-close",
-              meta: { nodeId: child.id, kind: "pipe", pipeId: child.id },
-              disabled: !ungroupable,
-            },
-          ],
-        });
-        walkPipe(child, indent + 2);
-      } else if (child.kind === "stack") {
-        rows.push({
-          id: `stack:${child.id}`,
-          kind: "node",
-          label: child.label ?? child.id,
-          value: `stack · ${child.items.length}`,
-          indent,
-          action: "settings-node-focus",
-          meta: { nodeId: child.id, pipeId: current.id },
-        });
-        walkStack(child, indent + 2);
-      }
-    }
-  };
-  const walkStack = (stack: StackNode, indent: number): void => {
-    for (const item of stack.items) {
-      if (!state.showHidden && (isHiddenId(item.id) || isHiddenId(item.nodeId))) continue;
-      const node = doc.nodes[item.nodeId];
-      if (!node) continue;
-      if (node.kind === "pane") {
-        const closeable = resolvePaneCloseable(node);
-        rows.push({
-          id: `pane:${node.id}`,
-          kind: "node",
-          label: item.name?.trim() || node.title?.trim() || node.id,
-          value: `pane · ${node.paneType ?? "custom"}`,
-          indent,
-          action: "settings-node-focus",
-          meta: { nodeId: node.id, paneId: node.id, pipeId: stack.id },
-          buttons: [
-            {
-              label: "×",
-              action: "settings-node-close",
-              meta: { nodeId: node.id, kind: "pane", paneId: node.id },
-              disabled: !closeable,
-            },
-          ],
-        });
-      } else if (node.kind === "pipe") {
-        walkPipe(node, indent);
-      } else if (node.kind === "stack") {
-        walkStack(node, indent + 2);
-      }
-    }
-  };
-  walkPipe(pipe, 0);
-  if (rows.length <= (root ? 2 : 3)) {
+  rows.push({
+    id: "settings-search",
+    kind: "field",
+    label: "/",
+    value: state.tabsSearch || tr(i18n, "dom.settings.search.placeholder", "(filter)"),
+    action: "settings-search-edit",
+    editable: true,
+  });
+  const treeRows = buildTreeRows(doc, pipe, state, "tabs", i18n);
+  rows.push(...treeRows);
+  if (treeRows.length === 0) {
     rows.push({
       id: "empty-note",
       kind: "text",
       label: tr(i18n, "dom.settings.empty", "No panes here yet. Click + Pane."),
     });
   }
+  return rows;
+}
+
+function buildLayersRows(doc: LayoutDoc, pipe: Pipe, state: SettingsOverlayState, i18n: I18n): SettingsRow[] {
+  const rows: SettingsRow[] = [];
+  rows.push({
+    id: "show-hidden",
+    kind: "checkbox",
+    label: tr(i18n, "dom.settings.footer.showHidden", "Show hidden (_)"),
+    value: state.showHidden ? "[x]" : "[ ]",
+    action: "settings-toggle-hidden",
+  });
+  rows.push({
+    id: "layers-add-stack",
+    kind: "button",
+    label: tr(i18n, "dom.settings.layers.addStack", "+ Stack"),
+    action: "settings-layers-add-stack",
+    meta: { pipeId: pipe.id },
+  });
+  rows.push({
+    id: "settings-search",
+    kind: "field",
+    label: "/",
+    value: state.layersSearch || tr(i18n, "dom.settings.search.placeholder", "(filter)"),
+    action: "settings-search-edit",
+    editable: true,
+  });
+  rows.push(...buildTreeRows(doc, pipe, state, "layers", i18n));
   return rows;
 }
 
@@ -443,7 +767,7 @@ function traitLabel(i18n: I18n, trait: SettingsTraitName): string {
     longPressDuration: ["dom.settings.fields.longPressDuration", "Long-press delay (ms)"],
     dragOutPopout: ["dom.settings.fields.dragOutPopout", "Pop-out mode"],
     dragBackend: ["dom.settings.fields.dragBackend", "Drag engine"],
-    inputPriority: ["dom.settings.fields.inputPriorityShortcuts", "Input priority"],
+    inputPriority: ["dom.settings.fields.inputPriority", "Input priority"],
   };
   const [key, fallback] = map[trait];
   return tr(i18n, key, fallback);
@@ -459,6 +783,48 @@ function buildPreferencesRows(
   const root = isRootPipe(doc, pipe.id);
   const parentTraits = resolveParentPipeTraits(doc, pipe.id);
   const traits = resolvePipeTraits(doc, pipe.id);
+  // Label + Color are pipe identity fields shown at the top of the same flat
+  // list (no section headers or dividers).
+  rows.push({
+    id: `meta:${pipe.id}:label`,
+    kind: "field",
+    label: tr(i18n, "dom.settings.fields.label", "Label"),
+    value: pipe.label ?? "",
+    action: "settings-pipe-meta",
+    meta: { pipeId: pipe.id, field: "label", explicit: pipe.label !== undefined },
+    editable: true,
+    ...(pipe.label !== undefined
+      ? {
+          buttons: [
+            {
+              label: "↺",
+              action: "settings-pipe-meta-reset",
+              meta: { pipeId: pipe.id, field: "label" },
+            },
+          ],
+        }
+      : {}),
+  });
+  rows.push({
+    id: `meta:${pipe.id}:color`,
+    kind: "field",
+    label: tr(i18n, "dom.settings.fields.color", "Group color"),
+    value: pipe.color ?? "",
+    action: "settings-pipe-meta",
+    meta: { pipeId: pipe.id, field: "color", explicit: pipe.color !== undefined },
+    editable: true,
+    ...(pipe.color !== undefined
+      ? {
+          buttons: [
+            {
+              label: "↺",
+              action: "settings-pipe-meta-reset",
+              meta: { pipeId: pipe.id, field: "color" },
+            },
+          ],
+        }
+      : {}),
+  });
   // Unified flat inheritable traits list: no Global/Pipe or defaults section
   // split remains. Root host preferences append at the end of the same list.
   for (const trait of SETTINGS_TRAITS) {
@@ -469,7 +835,7 @@ function buildPreferencesRows(
       : defaultPipeTraits()[trait];
     let display = traitValueLabel(trait, resolved);
     if (!root && !explicit) {
-      display = `${fmtInherited(i18n, traitValueLabel(trait, inheritedValue))} · ${display}`;
+      display = `inherit (${traitValueLabel(trait, resolved)}) · ${fmtInherited(i18n, traitValueLabel(trait, inheritedValue))}`;
     } else if (!explicit) {
       display = `${display} (default)`;
     }
@@ -505,7 +871,8 @@ function buildPreferencesRows(
   if (root) {
     const pref = providers.preferences;
     const ui = resolveUiPreferences(doc);
-    const themeValue = pref?.theme ?? ui.theme;
+    const prefUi = ui;
+    const themeValue = pref?.theme ?? prefUi.theme;
     const resolvedTheme = pref?.resolvedTheme ?? (themeValue === "auto" ? "day" : themeValue);
     rows.push({
       id: "pref:theme",
@@ -516,7 +883,7 @@ function buildPreferencesRows(
       meta: { field: "theme" },
       cycle: true,
     });
-    const densityValue = pref?.density ?? ui.density;
+    const densityValue = pref?.density ?? prefUi.density;
     const resolvedDensity = pref?.resolvedDensity ?? (densityValue === "auto" ? "default" : densityValue);
     rows.push({
       id: "pref:density",
@@ -536,6 +903,24 @@ function buildPreferencesRows(
       value: fmtAuto(i18n, localeValue, resolvedLocale),
       action: "settings-cycle-pref",
       meta: { field: "locale" },
+      cycle: true,
+    });
+    rows.push({
+      id: "pref:dragPreview",
+      kind: "field",
+      label: tr(i18n, "demo.preferences.dragPreview", "Drag preview"),
+      value: ui.dragPreview,
+      action: "settings-cycle-pref",
+      meta: { field: "dragPreview" },
+      cycle: true,
+    });
+    rows.push({
+      id: "pref:flush",
+      kind: "field",
+      label: "Flush",
+      value: ui.flush ? "on" : "off",
+      action: "settings-cycle-pref",
+      meta: { field: "flush" },
       cycle: true,
     });
     rows.push({
@@ -720,9 +1105,15 @@ export function buildSettingsRows(
   } as Pick<I18n, "t">) as I18n;
   const pipe = targetPipeOf(doc, state);
   if (!pipe) return [];
-  switch (state.activeTab) {
+  const available = availableSettingsTabs(doc, pipe.id);
+  const activeTab = available.some((tab) => tab.id === state.activeTab)
+    ? state.activeTab
+    : "tabs";
+  switch (activeTab) {
     case "tabs":
       return buildTabsRows(doc, pipe, state, activeI18n);
+    case "layers":
+      return buildLayersRows(doc, pipe, state, activeI18n);
     case "preferences":
       return buildPreferencesRows(doc, pipe, providers, activeI18n);
     case "history":
@@ -749,6 +1140,12 @@ export function visibleSettingsRows(
   );
 }
 
+export interface SettingsEmbeddedPanel {
+  box: TuiRect;
+  stripPosition?: StripPosition;
+  flow?: "scroll" | "tabs";
+}
+
 export interface SettingsOverlayMetrics {
   box: TuiRect;
   contentRows: number;
@@ -767,6 +1164,64 @@ function modalBox(cols: number, rows: number): TuiRect {
   };
 }
 
+function clampBox(value: number, min: number, max: number): number {
+  if (max < min) return min;
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Compute the embedded settings panel box inside/anchored to the target
+ * pipe's inner rect, docked adjacent to its strip side. Never a centered modal.
+ */
+export function computeEmbeddedSettingsBox(
+  inner: TuiRect,
+  stripPosition: StripPosition,
+  viewport: TuiRect,
+): TuiRect {
+  const vpX = viewport.x;
+  const vpY = viewport.y;
+  const vpW = Math.max(1, viewport.width);
+  const vpH = Math.max(1, viewport.height);
+  const maxW = Math.max(1, vpW - 2);
+  const maxH = Math.max(1, vpH - 2);
+  const minW = Math.min(maxW, 44);
+  const minH = Math.min(maxH, 14);
+  const innerW = Math.max(0, inner.width);
+  const innerH = Math.max(0, inner.height);
+  if (stripPosition === "left" || stripPosition === "right") {
+    const desiredW = Math.round(Math.max(innerW, 1) * 0.55);
+    const width = clampBox(Math.max(desiredW, minW), Math.min(minW, maxW), maxW);
+    const height = clampBox(Math.max(innerH, minH), Math.min(minH, maxH), maxH);
+    const rawX = stripPosition === "left" ? inner.x : inner.x + innerW - width;
+    const x = clampBox(rawX, vpX, Math.max(vpX, vpX + vpW - width));
+    const y = clampBox(inner.y, vpY, Math.max(vpY, vpY + vpH - height));
+    return { x, y, width, height };
+  }
+  const minWidth = Math.min(minW, maxW);
+  const width = clampBox(
+    Math.max(innerW > 0 ? Math.min(innerW, maxW) : minWidth, minWidth),
+    minWidth,
+    maxW,
+  );
+  const desiredH = Math.round(Math.max(innerH, 1) * 0.6);
+  const height = clampBox(Math.max(desiredH, minH), Math.min(minH, maxH), maxH);
+  const x = clampBox(inner.x, vpX, Math.max(vpX, vpX + vpW - width));
+  const rawY = stripPosition === "bottom" ? inner.y + innerH - height : inner.y;
+  const y = clampBox(rawY, vpY, Math.max(vpY, vpY + vpH - height));
+  return { x, y, width, height };
+}
+
+function isVerticalTabRail(
+  stripPosition: StripPosition | undefined,
+  box: TuiRect,
+): boolean {
+  return (
+    (stripPosition === "left" || stripPosition === "right") &&
+    box.height >= 12 &&
+    box.width >= 48
+  );
+}
+
 export function settingsOverlayMetrics(
   cols: number,
   rows: number,
@@ -774,9 +1229,11 @@ export function settingsOverlayMetrics(
   state: SettingsOverlayState,
   providers: SettingsOverlayProviders = {},
   i18n?: I18n,
+  embedded?: SettingsEmbeddedPanel,
 ): SettingsOverlayMetrics {
-  const box = modalBox(cols, rows);
-  const contentRows = Math.max(1, box.height - 4);
+  const box = embedded ? embedded.box : modalBox(cols, rows);
+  const vertical = isVerticalTabRail(embedded?.stripPosition, box);
+  const contentRows = Math.max(1, box.height - (vertical ? 3 : 4));
   const list = buildSettingsRows(doc, state, providers, i18n);
   return {
     box,
@@ -786,7 +1243,7 @@ export function settingsOverlayMetrics(
   };
 }
 
-function tabLabel(i18n: I18n, tab: (typeof SETTINGS_TABS)[number]): string {
+function tabLabel(i18n: I18n, tab: { labelKey: string; fallback: string }): string {
   return tr(i18n, tab.labelKey, tab.fallback);
 }
 
@@ -824,33 +1281,47 @@ export function renderSettingsOverlay(
   theme: TuiTheme,
   i18n: I18n,
   providers: SettingsOverlayProviders = {},
+  embedded?: SettingsEmbeddedPanel,
 ): SettingsOverlayMetrics {
-  const metrics = settingsOverlayMetrics(cols, rows, doc, state, providers, i18n);
+  const metrics = settingsOverlayMetrics(
+    cols,
+    rows,
+    doc,
+    state,
+    providers,
+    i18n,
+    embedded,
+  );
   const { box, contentRows } = metrics;
   const pipe = targetPipeOf(doc, state);
-  hitMap.add({
-    kind: "overlay",
-    rect: { x: 0, y: 0, width: cols, height: rows },
-    action: "settings-backdrop",
-    meta: { overlay: "settings" },
-  });
+  const accent: TuiRgb = pipe
+    ? resolvePipeAccentRgb(pipe.color, theme)
+    : theme.accent;
   grid.fill(box, " ", { fg: theme.fg, bg: theme.overlayBg });
-  grid.box(box, { fg: theme.overlayBorder, bg: theme.overlayBg }, "double");
+  grid.box(box, { fg: accent, bg: theme.overlayBg }, "single");
 
-  const title = truncateDisplay(
-    ` ${tr(i18n, "dom.settings.ariaLabel", "Layout settings")}: ${pipe ? nodeDisplayTitle(doc, pipe.id) : "—"} `,
-    Math.max(0, box.width - 6),
-    "…",
-  );
+  // Crisp pane-style header bar with target pipe accent.
+  const headerBg = theme.paneHeaderBg;
+  if (box.width >= 2) {
+    grid.fill(
+      { x: box.x + 1, y: box.y, width: Math.max(0, box.width - 2), height: 1 },
+      " ",
+      { fg: theme.fg, bg: headerBg },
+    );
+  }
+  const titleRaw = ` Settings: ${tr(i18n, "dom.settings.ariaLabel", "Layout settings")} · ${
+    pipe ? nodeDisplayTitle(doc, pipe.id) : "—"
+  } `;
+  const title = truncateDisplay(titleRaw, Math.max(0, box.width - 6), "…");
   grid.text(box.x + 2, box.y, title, {
-    fg: theme.accent,
-    bg: theme.overlayBg,
+    fg: accent,
+    bg: headerBg,
     bold: true,
-  });
+  }, Math.max(0, box.width - 6));
   const closeRect: TuiRect = { x: box.x + box.width - 4, y: box.y, width: 3, height: 1 };
   grid.text(closeRect.x, closeRect.y, "[×]", {
     fg: theme.danger,
-    bg: theme.overlayBg,
+    bg: headerBg,
     bold: true,
   });
   hitMap.add({
@@ -859,30 +1330,99 @@ export function renderSettingsOverlay(
     action: "settings-close",
     meta: { overlay: "settings" },
   });
-
-  // Tab bar.
-  const tabRow = box.y + 1;
-  let tabX = box.x + 2;
-  const tabRight = box.x + box.width - 2;
-  for (const tab of SETTINGS_TABS) {
-    if (tabX >= tabRight) break;
-    const active = tab.id === state.activeTab;
-    const text = `[${tabLabel(i18n, tab)}]`;
-    const shown = truncateDisplay(text, tabRight - tabX, "…");
-    if (!shown) break;
-    const width = Math.max(1, stringDisplayWidth(shown));
-    grid.text(tabX, tabRow, shown, {
-      fg: active ? theme.bg : theme.muted,
-      bg: active ? theme.accent : theme.overlayBg,
-      bold: active,
-    }, width);
+  if (pipe && !isRootPipe(doc, pipe.id)) {
+    const rootRect: TuiRect = {
+      x: Math.max(box.x + 2, closeRect.x - 8),
+      y: box.y,
+      width: Math.min(6, Math.max(1, closeRect.x - (box.x + 2))),
+      height: 1,
+    };
+    grid.text(
+      rootRect.x,
+      rootRect.y,
+      truncateDisplay("[Root]", rootRect.width, "…"),
+      { fg: theme.accent, bg: headerBg, bold: true },
+      rootRect.width,
+    );
     hitMap.add({
       kind: "overlay",
-      rect: { x: tabX, y: tabRow, width, height: 1 },
-      action: "settings-tab",
-      meta: { tab: tab.id, overlay: "settings" },
+      rect: rootRect,
+      action: "settings-open-root",
+      meta: { overlay: "settings" },
     });
-    tabX += width + 1;
+  }
+
+  const tabs = availableSettingsTabs(doc, pipe?.id);
+  const activeTab = tabs.some((tab) => tab.id === state.activeTab)
+    ? state.activeTab
+    : tabs[0]?.id ?? "tabs";
+  const verticalRail = isVerticalTabRail(embedded?.stripPosition, box);
+  let contentLeft: number;
+  let contentWidth: number;
+  const contentTop = box.y + (verticalRail ? 1 : 2);
+  if (verticalRail) {
+    const railWidth = Math.max(
+      6,
+      Math.min(
+        16,
+        Math.max(...tabs.map((tab) => stringDisplayWidth(`[${tabLabel(i18n, tab)}]`))) + 1,
+      ),
+    );
+    let railY = box.y + 1;
+    for (const tab of tabs) {
+      if (railY >= box.y + box.height - 1) break;
+      const active = tab.id === activeTab;
+      const label = truncateDisplay(`[${tabLabel(i18n, tab)}]`, railWidth, "…");
+      const width = Math.max(1, stringDisplayWidth(label));
+      if (active) {
+        grid.fill(
+          { x: box.x + 1, y: railY, width: railWidth, height: 1 },
+          " ",
+          { fg: theme.bg, bg: accent, bold: true },
+        );
+      }
+      grid.text(box.x + 1, railY, label, {
+        fg: active ? theme.bg : theme.muted,
+        bg: active ? accent : theme.overlayBg,
+        bold: active,
+      }, railWidth);
+      hitMap.add({
+        kind: "overlay",
+        rect: { x: box.x + 1, y: railY, width: railWidth, height: 1 },
+        action: "settings-tab",
+        meta: { tab: tab.id, overlay: "settings" },
+      });
+      railY += 1;
+      void width;
+    }
+    contentLeft = box.x + 1 + railWidth + 1;
+    contentWidth = Math.max(1, box.x + box.width - 1 - contentLeft);
+  } else {
+    const tabRow = box.y + 1;
+    let tabX = box.x + 2;
+    const tabRight = box.x + box.width - 2;
+    for (const tab of tabs) {
+      if (tabX >= tabRight) break;
+      const active = tab.id === activeTab;
+      const text = `[${tabLabel(i18n, tab)}]`;
+      const shown = truncateDisplay(text, tabRight - tabX, "…");
+      if (!shown) break;
+      const width = Math.max(1, stringDisplayWidth(shown));
+      grid.text(tabX, tabRow, shown, {
+        fg: active ? theme.bg : theme.muted,
+        bg: active ? accent : theme.overlayBg,
+        bold: active,
+      }, width);
+      hitMap.add({
+        kind: "overlay",
+        rect: { x: tabX, y: tabRow, width, height: 1 },
+        action: "settings-tab",
+        meta: { tab: tab.id, overlay: "settings" },
+      });
+      tabX += width + 1;
+    }
+    contentLeft = box.x + 2;
+    contentWidth = Math.max(1, box.width - 4);
   }
 
   const list = metrics.rows;
@@ -890,14 +1430,11 @@ export function renderSettingsOverlay(
     ? Math.max(0, Math.min(list.length - 1, Math.floor(state.selectedIndex)))
     : 0;
   const scroll = Math.max(0, Math.min(metrics.maxScroll, Math.floor(state.scrollTop)));
-  const contentTop = box.y + 2;
-  const contentLeft = box.x + 2;
-  const contentWidth = Math.max(1, box.width - 4);
   const editingId = state.editingField?.id ?? null;
   const editingBuffer = state.editingField?.buffer ?? "";
 
   grid.withClip(
-    { x: box.x + 1, y: contentTop, width: Math.max(0, box.width - 2), height: contentRows },
+    { x: contentLeft, y: contentTop, width: contentWidth, height: contentRows },
     () => {
       for (let line = 0; line < contentRows; line += 1) {
         const rowIndex = scroll + line;
@@ -913,7 +1450,7 @@ export function renderSettingsOverlay(
           );
         }
         const baseStyle = {
-          fg: row.disabled ? theme.muted : row.kind === "header" ? theme.accent : theme.fg,
+          fg: row.disabled ? theme.muted : row.kind === "header" ? accent : theme.fg,
           bg: selected ? theme.tabActiveBg : theme.overlayBg,
           ...(row.kind === "header" || selected ? { bold: true } : {}),
         };
@@ -941,7 +1478,7 @@ export function renderSettingsOverlay(
           bx -= width;
           if (bx < contentLeft + mainWidth) break;
           const style = {
-            fg: button.disabled ? theme.muted : theme.accent,
+            fg: button.disabled ? theme.muted : accent,
             bg: selected ? theme.tabActiveBg : theme.overlayBg,
             bold: !button.disabled,
           };
@@ -965,21 +1502,18 @@ export function renderSettingsOverlay(
         }
 
         if (row.action && !row.disabled) {
-          const rowRect: TuiRect = {
-            x: contentLeft,
-            y,
-            width: Math.max(1, Math.min(contentWidth, mainWidth > 0 ? mainWidth : contentWidth)),
-            height: 1,
-          };
-          if (state.activeTab === "tabs" || !row.buttons || row.buttons.length === 0) {
-            if (!row.buttons || row.buttons.length === 0) {
-              rowRect.width = contentWidth;
-            }
-          }
-          if (!row.buttons || row.buttons.length === 0) rowRect.width = contentWidth;
+          const hitWidth =
+            !row.buttons || row.buttons.length === 0
+              ? contentWidth
+              : Math.max(1, mainWidth > 0 ? mainWidth : contentWidth);
           hitMap.add({
             kind: "overlay",
-            rect: rowRect,
+            rect: {
+              x: contentLeft,
+              y,
+              width: Math.max(1, Math.min(contentWidth, hitWidth)),
+              height: 1,
+            },
             action: row.action,
             meta: {
               ...(row.meta ?? {}),
@@ -996,7 +1530,9 @@ export function renderSettingsOverlay(
   const hintRow = box.y + box.height - 2;
   if (hintRow > contentTop + contentRows - 1) {
     const hint = truncateDisplay(
-      " Tab/Shift+Tab tabs · ↑↓ select · Enter act · ←→ cycle · F2 edit · Esc close ",
+      verticalRail
+        ? " / search · ↑↓ select · Enter act · Esc close "
+        : " / search · Tab tabs · ↑↓ select · Enter act · ←→ cycle · Esc close ",
       Math.max(0, box.width - 4),
       "…",
     );
@@ -1010,12 +1546,13 @@ export function renderSettingsOverlay(
     const thumbRow =
       contentTop + Math.round((scroll / metrics.maxScroll) * Math.max(0, trackHeight - 1));
     grid.putChar(box.x + box.width - 1, thumbRow, "█", {
-      fg: theme.accent,
+      fg: accent,
       bg: theme.overlayBg,
     });
   }
   void getPane;
   void getStack;
   void nextId;
+  void activeTab;
   return metrics;
 }

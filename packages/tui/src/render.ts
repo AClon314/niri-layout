@@ -147,6 +147,8 @@ interface PaintContext {
   hooks: TuiRenderOptions["hooks"];
   scrollOffsets: ReadonlyMap<NodeId, number>;
   paneScrollOffsets: ReadonlyMap<NodeId, number>;
+  settingsPipeId: NodeId | null;
+  resizeCrosshair: readonly NodeId[];
   cellWidthPx: number;
   cellHeightPx: number;
   originX: number;
@@ -397,7 +399,7 @@ function renderPane(
     };
   }
 
-  const titleBg = active ? ctx.theme.tabActiveBg : ctx.theme.stripBg;
+  const titleBg = active ? ctx.theme.paneHeaderBgActive : ctx.theme.paneHeaderBg;
   const titleFg = active
     ? exclusive
       ? ctx.theme.exclusive
@@ -538,7 +540,12 @@ function renderPane(
     addHit(ctx, target, clip);
     const glyphStyle: TuiStyle = {
       ...titleBase,
-      fg: button.kind === "pane-close" ? ctx.theme.danger : titleFg,
+      fg:
+        button.kind === "pane-close"
+          ? active
+            ? ctx.theme.danger
+            : ctx.theme.muted
+          : titleFg,
     };
     if (verticalTitle) {
       ctx.grid.text(rect.x, rect.y, button.glyph, glyphStyle, rect.width);
@@ -600,8 +607,11 @@ function renderPane(
       lines = undefined;
     }
     const contentLines = lines ?? defaultPaneLines(pane, box);
-    const scrollRows = Math.round(
-      (ctx.paneScrollOffsets.get(pane.id) ?? 0) / ctx.cellHeightPx,
+    const maxScrollRows = Math.max(0, contentLines.length - bodyRect.height);
+    const scrollRows = clampNumber(
+      Math.round((ctx.paneScrollOffsets.get(pane.id) ?? 0) / ctx.cellHeightPx),
+      0,
+      maxScrollRows,
     );
     ctx.grid.withClip(bodyRect, () => {
       for (let index = 0; index < contentLines.length; index += 1) {
@@ -692,7 +702,13 @@ function renderPipe(
   if (isEmptyRect(boxRect)) return;
 
   const axis: Axis = box.flowAxis ?? pipe.flowAxis ?? "x";
-  const scrollOffset = ctx.scrollOffsets.get(pipe.id) ?? 0;
+  const maxScroll = Math.max(
+    0,
+    axis === "x"
+      ? box.contentWidth - box.inner.width
+      : box.contentHeight - box.inner.height,
+  );
+  const scrollOffset = clampNumber(ctx.scrollOffsets.get(pipe.id) ?? 0, 0, maxScroll);
   const childShiftX = shift.shiftX - (axis === "x" ? scrollOffset : 0);
   const childShiftY = shift.shiftY - (axis === "y" ? scrollOffset : 0);
 
@@ -713,7 +729,7 @@ function renderPipe(
   renderPipeSplitters(ctx, pipe, box, axis, childShiftX, childShiftY, innerClip, boxRect);
 
   if (box.stripRect && box.stripPosition) {
-    renderStrip(ctx, pipe, box, box.stripPosition, shift.shiftX, shift.shiftY, clip);
+    renderStrip(ctx, pipe, box, box.stripPosition, shift.shiftX, shift.shiftY, clip, boxRect);
   }
 }
 
@@ -862,10 +878,14 @@ function renderStrip(
   shiftX: number,
   shiftY: number,
   clip: TuiRect,
+  boxRect: TuiRect,
 ): void {
   if (!box.stripRect) return;
   const stripRect = projectRect(ctx, box.stripRect, shiftX, shiftY);
-  const visible = intersectRect(stripRect, clip);
+  const visible = intersectRect(
+    intersectRect(intersectRect(stripRect, clip), boxRect),
+    ctx.stageRect,
+  );
   if (isEmptyRect(visible)) return;
 
   const accent = resolvePipeAccentRgb(box.color ?? pipe.color, ctx.theme);
@@ -875,28 +895,6 @@ function renderStrip(
   };
   ctx.grid.withClip(visible, () => {
     ctx.grid.fill(stripRect, " ", stripStyle);
-    // A subtle accent edge along the content-facing side of the strip.
-    const accentStyle: TuiStyle = { fg: accent, bg: ctx.theme.stripBg };
-    if (stripPosition === "bottom") {
-      for (let x = stripRect.x; x < stripRect.x + stripRect.width; x += 1) {
-        ctx.grid.putChar(x, stripRect.y, "─", accentStyle);
-      }
-    } else if (stripPosition === "top") {
-      const y = stripRect.y + stripRect.height - 1;
-      for (let x = stripRect.x; x < stripRect.x + stripRect.width; x += 1) {
-        ctx.grid.putChar(x, y, "─", accentStyle);
-      }
-    } else if (stripPosition === "left") {
-      const x = stripRect.x + stripRect.width - 1;
-      for (let y = stripRect.y; y < stripRect.y + stripRect.height; y += 1) {
-        ctx.grid.putChar(x, y, "│", accentStyle);
-      }
-    } else {
-      for (let y = stripRect.y; y < stripRect.y + stripRect.height; y += 1) {
-        ctx.grid.putChar(stripRect.x, y, "│", accentStyle);
-      }
-    }
-
     // Whole strip is a drag surface; individual controls register later.
     addHit(
       ctx,
@@ -908,8 +906,22 @@ function renderStrip(
         pipeId: pipe.id,
         action: "drag-strip",
       },
-      clip,
+      visible,
     );
+
+    const horizontal = stripPosition === "top" || stripPosition === "bottom";
+    // Colored accent bar / pipe badge: a crisp edge tick plus a 1-cell badge
+    // so text is never jammed against an accent line.
+    const accentStyle: TuiStyle = { fg: accent, bg: ctx.theme.stripBg, bold: true };
+    if (horizontal && stripRect.height >= 2) {
+      const edgeRow = stripRect.y + stripRect.height - 1;
+      for (let x = stripRect.x; x < stripRect.x + stripRect.width; x += 1) {
+        ctx.grid.putChar(x, edgeRow, "─", accentStyle);
+      }
+    }
+    if (stripRect.width >= 1 && stripRect.height >= 1) {
+      ctx.grid.putChar(stripRect.x, stripRect.y, horizontal ? "▍" : "▀", accentStyle);
+    }
 
     const label =
       pipe.label ?? box.label ?? nodeDisplayTitle(ctx.doc, pipe.id) ?? pipe.id;
@@ -928,13 +940,15 @@ function renderStrip(
         pipe.children.find((id) => Boolean(ctx.doc.nodes[id])) ?? null;
     }
 
+    const settingsActive = ctx.settingsPipeId === pipe.id;
     const items: StripItem[] = [];
     items.push({
       kind: "strip-settings",
-      text: `[⚙] ${label}`,
+      text: `⚙ ${label}`,
       pipeId: pipe.id,
       nodeId: pipe.id,
       action: "open-settings",
+      active: settingsActive,
     });
     for (const childId of pipe.children) {
       if (!ctx.showHidden && isHiddenId(childId)) continue;
@@ -962,32 +976,68 @@ function renderStrip(
       action: "new-pane",
     });
 
-    const vertical = stripPosition === "left" || stripPosition === "right";
-    if (!vertical) {
+    if (horizontal) {
       const row = stripRect.y;
-      let cursorX = stripRect.x;
-      const rightEdge = stripRect.x + stripRect.width;
-      for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
-        const item = items[itemIndex]!;
+      const leftEdge = stripRect.x + 1;
+      const rightEdge =
+        stripRect.x + stripRect.width - (stripRect.width >= 6 ? 1 : 0);
+      // Crisp right boundary separation for adjacent sibling strips.
+      if (stripRect.width >= 6) {
+        const sepX = stripRect.x + stripRect.width - 1;
+        for (let y = stripRect.y; y < stripRect.y + stripRect.height; y += 1) {
+          const isBottomEdge = stripRect.height >= 2 && y === stripRect.y + stripRect.height - 1;
+          ctx.grid.putChar(
+            sepX,
+            y,
+            isBottomEdge ? "┴" : "│",
+            isBottomEdge ? accentStyle : { fg: ctx.theme.border, bg: ctx.theme.stripBg },
+          );
+        }
+      }
+      let cursorX = leftEdge;
+      let first = true;
+      const separator = (): void => {
+        if (cursorX >= rightEdge) return;
+        if (cursorX + 1 < rightEdge) {
+          ctx.grid.putChar(cursorX, row, " ", stripStyle);
+          cursorX += 1;
+          ctx.grid.putChar(cursorX, row, "│", { fg: ctx.theme.border, bg: ctx.theme.stripBg });
+          cursorX += 1;
+        } else {
+          ctx.grid.putChar(cursorX, row, "│", { fg: ctx.theme.border, bg: ctx.theme.stripBg });
+          cursorX += 1;
+        }
+      };
+      for (const item of items) {
         if (cursorX >= rightEdge) break;
+        if (!first) separator();
+        if (cursorX >= rightEdge) break;
+        first = false;
         const remaining = rightEdge - cursorX;
-        const isLast = itemIndex === items.length - 1;
-        const itemBudget = isLast ? remaining : Math.max(1, remaining - 1);
-        const closeReserve = item.closeable ? 1 : 0;
-        const textBudget = Math.max(0, itemBudget - closeReserve);
-        const shown = truncateDisplay(item.text, textBudget, "");
-        const shownWidth = stringDisplayWidth(shown);
-        const used = shownWidth + (item.closeable ? 1 : 0);
-        if (used <= 0) continue;
-        const itemRect: TuiRect = {
-          x: cursorX,
-          y: stripRect.y,
-          width: used,
-          height: stripRect.height,
-        };
         if (item.kind === "strip-tab") {
+          const closeCols = item.closeable ? 1 : 0;
+          const textBudget = Math.max(0, remaining - closeCols);
+          if (textBudget <= 0) break;
+          let shown: string;
+          if (item.closeable) {
+            // Always preserve at least one space before the close affordance.
+            const titleBudget = Math.max(1, textBudget - 1);
+            shown = truncateDisplay(` ${item.text}`, titleBudget, "…") + " ";
+          } else {
+            shown = truncateDisplay(` ${item.text} `, textBudget, "…");
+          }
+          const shownWidth = stringDisplayWidth(shown);
+          if (shownWidth <= 0) break;
+          const used = shownWidth + closeCols;
+          if (used > remaining) break;
           const chipBg = item.active ? ctx.theme.tabActiveBg : ctx.theme.tabBg;
           const chipFg = item.active ? ctx.theme.tabActiveFg : ctx.theme.muted;
+          const itemRect: TuiRect = {
+            x: cursorX,
+            y: stripRect.y,
+            width: used,
+            height: Math.max(1, stripRect.height - 1),
+          };
           ctx.grid.fill(itemRect, " ", { fg: chipFg, bg: chipBg });
           ctx.grid.text(
             cursorX,
@@ -1000,25 +1050,23 @@ function renderStrip(
             },
             textBudget,
           );
-          if (shownWidth > 0) {
-            addHit(
-              ctx,
-              {
-                kind: "strip-tab",
-                rect: {
-                  x: cursorX,
-                  y: stripRect.y,
-                  width: shownWidth,
-                  height: stripRect.height,
-                },
-                layerId: ctx.layer.id,
-                nodeId: item.nodeId ?? item.pipeId,
-                ...(item.paneId ? { paneId: item.paneId } : {}),
-                pipeId: item.pipeId,
+          addHit(
+            ctx,
+            {
+              kind: "strip-tab",
+              rect: {
+                x: cursorX,
+                y: stripRect.y,
+                width: shownWidth,
+                height: stripRect.height,
               },
-              clip,
-            );
-          }
+              layerId: ctx.layer.id,
+              nodeId: item.nodeId ?? item.pipeId,
+              ...(item.paneId ? { paneId: item.paneId } : {}),
+              pipeId: item.pipeId,
+            },
+            visible,
+          );
           if (item.closeable) {
             const closeX = cursorX + shownWidth;
             const closeRect: TuiRect = {
@@ -1031,7 +1079,11 @@ function renderStrip(
               closeX,
               row,
               "×",
-              { fg: ctx.theme.danger, bg: chipBg },
+              {
+                fg: item.active ? ctx.theme.danger : ctx.theme.muted,
+                bg: chipBg,
+                ...(item.active ? { bold: true } : {}),
+              },
               1,
             );
             addHit(
@@ -1045,22 +1097,44 @@ function renderStrip(
                 pipeId: item.pipeId,
                 action: "close-pane",
               },
-              clip,
+              visible,
             );
           }
+          cursorX += used;
         } else {
           const isSettings = item.kind === "strip-settings";
-          const itemFg = isSettings ? accent : ctx.theme.accent;
+          const active = item.active === true;
+          const raw = isSettings
+            ? ` ${item.text} `
+            : item.kind === "strip-add"
+              ? ` ${item.text} `
+              : ` ${item.text} `;
+          const shown = truncateDisplay(raw, remaining, "…");
+          const shownWidth = Math.max(1, stringDisplayWidth(shown));
+          const used = Math.min(remaining, shownWidth);
+          const bg = active ? accent : ctx.theme.stripBg;
+          const fg = active
+            ? ctx.theme.bg
+            : isSettings
+              ? accent
+              : ctx.theme.accent;
+          if (active) {
+            ctx.grid.fill(
+              { x: cursorX, y: stripRect.y, width: used, height: Math.max(1, stripRect.height - 1) },
+              " ",
+              { fg, bg, bold: true },
+            );
+          }
           ctx.grid.text(
             cursorX,
             row,
-            shown,
+            truncateDisplay(raw, used, "…"),
             {
-              fg: itemFg,
-              bg: ctx.theme.stripBg,
-              ...(isSettings ? { bold: true } : {}),
+              fg,
+              bg,
+              ...(isSettings || active ? { bold: true } : {}),
             },
-            textBudget,
+            used,
           );
           addHit(
             ctx,
@@ -1069,43 +1143,65 @@ function renderStrip(
               rect: {
                 x: cursorX,
                 y: stripRect.y,
-                width: Math.max(1, shownWidth),
+                width: used,
                 height: stripRect.height,
               },
               layerId: ctx.layer.id,
               nodeId: item.nodeId ?? item.pipeId,
               pipeId: item.pipeId,
               ...(item.action ? { action: item.action } : {}),
+              ...(active ? { meta: { settingsOpen: true } } : {}),
             },
-            clip,
+            visible,
           );
+          cursorX += used;
         }
-        cursorX += Math.max(1, used);
-        if (itemIndex < items.length - 1 && cursorX < rightEdge) cursorX += 1;
       }
     } else {
-      // Vertical rail: stack text characters down the strip, one item after another.
-      let cursorY = stripRect.y;
-      const bottomEdge = stripRect.y + stripRect.height;
+      // Vertical rail: stack padded text rows with separators; keep the ×
+      // affordance separated by a blank row from the title.
       const railWidth = stripRect.width;
+      const topEdge = stripRect.y + 1;
+      const bottomEdge =
+        stripRect.y + stripRect.height - (stripRect.height >= 6 ? 1 : 0);
+      if (stripRect.height >= 6) {
+        ctx.grid.putChar(stripRect.x, stripRect.y + stripRect.height - 1, "─", accentStyle);
+      }
+      let cursorY = topEdge;
+      let first = true;
       for (const item of items) {
         if (cursorY >= bottomEdge) break;
-        const chars = Array.from(item.text);
-        const rowsNeeded = chars.length + (item.closeable ? 1 : 0);
+        if (!first && cursorY < bottomEdge) {
+          ctx.grid.text(stripRect.x, cursorY, "│", { fg: ctx.theme.border, bg: ctx.theme.stripBg }, railWidth);
+          cursorY += 1;
+        }
+        if (cursorY >= bottomEdge) break;
+        first = false;
+        const isTab = item.kind === "strip-tab";
+        const isSettings = item.kind === "strip-settings";
+        const active = item.active === true;
+        const textRows = Array.from(` ${item.text} `);
+        const closeRows = item.closeable ? 2 : 0;
+        const rowsNeeded = textRows.length + closeRows;
         const availableRows = bottomEdge - cursorY;
         const shownRows = Math.min(rowsNeeded, availableRows);
         if (shownRows <= 0) break;
-        const isTab = item.kind === "strip-tab";
         const chipBg = isTab
           ? item.active
             ? ctx.theme.tabActiveBg
             : ctx.theme.tabBg
-          : ctx.theme.stripBg;
+          : active
+            ? accent
+            : ctx.theme.stripBg;
         const chipFg = isTab
           ? item.active
             ? ctx.theme.tabActiveFg
             : ctx.theme.muted
-          : ctx.theme.accent;
+          : active
+            ? ctx.theme.bg
+            : isSettings
+              ? accent
+              : ctx.theme.accent;
         const itemRect: TuiRect = {
           x: stripRect.x,
           y: cursorY,
@@ -1113,24 +1209,25 @@ function renderStrip(
           height: shownRows,
         };
         ctx.grid.fill(itemRect, " ", { fg: chipFg, bg: chipBg });
+        const bodyRows = item.closeable ? Math.max(0, shownRows - closeRows) : shownRows;
         let rowOffset = 0;
-        const textRows = item.closeable ? Math.max(0, shownRows - 1) : shownRows;
-        for (let ci = 0; ci < chars.length && rowOffset < textRows; ci += 1) {
+        for (let ci = 0; ci < textRows.length && rowOffset < bodyRows; ci += 1) {
           ctx.grid.text(
             stripRect.x,
             cursorY + rowOffset,
-            chars[ci]!,
+            textRows[ci]!,
             {
               fg: chipFg,
               bg: chipBg,
               ...(isTab && item.active ? { bold: true } : {}),
+              ...(isSettings && active ? { bold: true } : {}),
             },
             railWidth,
           );
           rowOffset += 1;
         }
-        if (item.kind === "strip-tab") {
-          const titleRows = Math.max(1, textRows);
+        if (isTab) {
+          const titleRows = Math.max(1, bodyRows);
           addHit(
             ctx,
             {
@@ -1146,15 +1243,19 @@ function renderStrip(
               ...(item.paneId ? { paneId: item.paneId } : {}),
               pipeId: item.pipeId,
             },
-            clip,
+            visible,
           );
-          if (item.closeable && shownRows > textRows) {
-            const closeY = cursorY + textRows;
+          if (item.closeable && shownRows >= rowsNeeded) {
+            const closeY = cursorY + bodyRows + 1;
             ctx.grid.text(
               stripRect.x,
               closeY,
               "×",
-              { fg: ctx.theme.danger, bg: chipBg },
+              {
+                fg: item.active ? ctx.theme.danger : ctx.theme.muted,
+                bg: chipBg,
+                ...(item.active ? { bold: true } : {}),
+              },
               railWidth,
             );
             addHit(
@@ -1173,7 +1274,7 @@ function renderStrip(
                 pipeId: item.pipeId,
                 action: "close-pane",
               },
-              clip,
+              visible,
             );
           }
         } else {
@@ -1186,8 +1287,9 @@ function renderStrip(
               nodeId: item.nodeId ?? item.pipeId,
               pipeId: item.pipeId,
               ...(item.action ? { action: item.action } : {}),
+              ...(active ? { meta: { settingsOpen: true } } : {}),
             },
-            clip,
+            visible,
           );
         }
         cursorY += shownRows;
@@ -1461,6 +1563,71 @@ function renderDock(
   return hits;
 }
 
+function drawResizeCrosshair(
+  grid: CellGrid,
+  nodeRects: Map<NodeId, TuiRect>,
+  geometry: LayoutGeometry,
+  nodeId: NodeId,
+  theme: TuiTheme,
+): void {
+  const rect = nodeRects.get(nodeId);
+  if (!rect || rect.width < 4 || rect.height < 4) return;
+  const inner: TuiRect = {
+    x: rect.x + 1,
+    y: rect.y + 1,
+    width: rect.width - 2,
+    height: rect.height - 2,
+  };
+  if (inner.width < 3 || inner.height < 3) return;
+  const midX = inner.x + Math.floor((inner.width - 1) / 2);
+  const midY = inner.y + Math.floor((inner.height - 1) / 2);
+  const lineStyle: TuiStyle = { fg: theme.accent, bold: true };
+  const tickStyle: TuiStyle = { fg: theme.accent, bold: true };
+  // Horizontal dashed line + left/right end ticks.
+  for (let x = inner.x; x < inner.x + inner.width; x += 1) {
+    if (x === midX) continue;
+    grid.putChar(x, midY, "┄", lineStyle);
+  }
+  grid.putChar(inner.x, midY, "├", tickStyle);
+  grid.putChar(inner.x + inner.width - 1, midY, "┤", tickStyle);
+  // Vertical dashed line + top/bottom end ticks.
+  for (let y = inner.y; y < inner.y + inner.height; y += 1) {
+    if (y === midY) continue;
+    grid.putChar(midX, y, "┆", lineStyle);
+  }
+  grid.putChar(midX, inner.y, "┬", tickStyle);
+  grid.putChar(midX, inner.y + inner.height - 1, "┴", tickStyle);
+  grid.putChar(midX, midY, "┼", { fg: theme.accent, bold: true });
+
+  const box = geometry.byId.get(nodeId);
+  const widthPx = Math.round(box?.width ?? inner.width * 10);
+  const heightPx = Math.round(box?.height ?? inner.height * 20);
+  const pillRaw = ` ${widthPx} × ${heightPx} `;
+  const maxPillWidth = Math.max(1, inner.width);
+  const pillText = truncateDisplay(pillRaw, maxPillWidth, "…");
+  const pillWidth = Math.max(1, Math.min(maxPillWidth, stringDisplayWidth(pillText)));
+  if (pillWidth <= 0) return;
+  // Offset the dimension pill slightly from center so it never hides ┼.
+  const pillX = clampNumber(
+    midX + 2,
+    inner.x,
+    Math.max(inner.x, inner.x + inner.width - pillWidth),
+  );
+  const pillY = midY > inner.y ? midY - 1 : Math.min(midY + 1, inner.y + inner.height - 1);
+  grid.fill(
+    { x: pillX, y: pillY, width: pillWidth, height: 1 },
+    " ",
+    { fg: theme.bg, bg: theme.accent, bold: true },
+  );
+  grid.text(
+    pillX,
+    pillY,
+    pillText,
+    { fg: theme.bg, bg: theme.accent, bold: true },
+    pillWidth,
+  );
+}
+
 // --- entry points --------------------------------------------------------
 
 interface PaintedLayout {
@@ -1545,6 +1712,8 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
     i18n,
     scrollOffsets: options.scrollOffsets ?? new Map<NodeId, number>(),
     paneScrollOffsets: options.paneScrollOffsets ?? new Map<NodeId, number>(),
+    settingsPipeId: options.settingsPipeId ?? null,
+    resizeCrosshair: options.resizeCrosshair ?? [],
     cellWidthPx,
     cellHeightPx,
     nodeRects: new Map<NodeId, TuiRect>(),
@@ -1595,6 +1764,13 @@ function paintLayout(doc: LayoutDoc, options: TuiRenderOptions): PaintedLayout {
       layerId: layer.id,
       action: "restore-window",
     });
+  }
+
+  // In-pane resize crosshair overlay (drawn above panes, below mod/drag chrome).
+  if (baseContext.resizeCrosshair.length > 0) {
+    for (const nodeId of baseContext.resizeCrosshair) {
+      drawResizeCrosshair(grid, baseContext.nodeRects, geometry, nodeId, theme);
+    }
   }
 
   // Mod+ target highlight.

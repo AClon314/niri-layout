@@ -84,7 +84,7 @@ interface TreeContext {
 }
 
 const layerRowKey = (id: LayerId): string => `layer:${id}`;
-const nodeRowKey = (id: NodeId): string => `node:${id}`;
+const nodeRowKey = (id: NodeId): string => `${"node"}:${id}`;
 const stackItemRowKey = (stackId: NodeId, itemId: LayerId): string =>
   `stack-item:${stackId}:${itemId}`;
 

@@ -409,7 +409,7 @@ describe("Tui interactive controller — pointer full", () => {
     expect(linked.controls.getCamera()).toEqual({ x: 0, y: 0 });
   });
 
-  test("double-click splitter toggles max↔fit and wheel scrolls pipe", () => {
+  test("double-click splitter toggles max↔fit and wheel scrolls clamped overflow pipes", () => {
     const doc = createLayout({
       activeLayerId: "main",
       layers: [
@@ -420,12 +420,25 @@ describe("Tui interactive controller — pointer full", () => {
             kind: "pipe",
             id: "root",
             flowAxis: "x",
-            children: [{ kind: "pane", id: "p1", title: "Alpha", size: 400 }],
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha", size: 800 },
+              { kind: "pane", id: "p2", title: "Beta", size: 800 },
+            ],
           },
         },
       ],
     });
     const handle = mountTuiLayout({ doc, cols: 100, rows: 28 });
+    handle.render();
+    const body = findHit(handle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "p1");
+    const bodyPt = centerOf(body);
+    const before = handle.render();
+    handle.dispatchEvent(pointer("wheel", bodyPt.col, bodyPt.row, { deltaY: 2 }));
+    const after = handle.render();
+    const textOf = (frame: { lines: readonly (readonly { text: string }[])[] }) =>
+      frame.lines.map((line) => line.map((run) => run.text).join("")).join("\n");
+    expect(textOf(after)).not.toBe(textOf(before));
+
     handle.render();
     const flow = findHit(handle.getLastRender()!, (hit) => hit.kind === "splitter-flow" && hit.nodeId === "p1");
     const pt = centerOf(flow);
@@ -438,15 +451,6 @@ describe("Tui interactive controller — pointer full", () => {
     handle.dispatchEvent(pointer("double-click", pt2.col, pt2.row));
     const p1b = handle.getDoc().nodes.p1;
     expect(p1b?.kind === "pane" ? p1b.size : null).toBe("fit");
-
-    const body = findHit(handle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "p1");
-    const bodyPt = centerOf(body);
-    const before = handle.render();
-    handle.dispatchEvent(pointer("wheel", bodyPt.col, bodyPt.row, { deltaY: 2 }));
-    const after = handle.render();
-    expect(after.lines.map((line) => line.map((run) => run.text).join("")).join("\n")).not.toBe(
-      before.lines.map((line) => line.map((run) => run.text).join("")).join("\n"),
-    );
   });
 });
 
@@ -557,5 +561,218 @@ describe("Tui interactive controller — click-only pick/drop and splitter nudge
     handle.dispatchEvent(pointer("click", cpt.col, cpt.row));
     const p1c = handle.getDoc().nodes.p1;
     expect(p1c?.kind === "pane" && typeof p1c.crossSize === "number").toBe(true);
+  });
+});
+
+
+describe("Tui Phase 2 — crosshair, pane scroll, clamping and Mod+ gestures", () => {
+  function frameText(frame: { lines: readonly (readonly { text: string }[])[] }): string {
+    return frame.lines.map((line) => line.map((run) => run.text).join("")).join("\n");
+  }
+
+  test("splitter drag and keyboard resize nudge paint an in-pane crosshair + dimension pill", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha", size: 400 },
+              { kind: "pane", id: "p2", title: "Beta", size: 400 },
+            ],
+          },
+        },
+      ],
+    });
+    const handle = mountTuiLayout({ doc, cols: 100, rows: 28 });
+    handle.render();
+    const flow = findHit(handle.getLastRender()!, (hit) => hit.kind === "splitter-flow" && hit.nodeId === "p1" && hit.meta?.trailing === false);
+    const pt = centerOf(flow);
+    handle.dispatchEvent(pointer("down", pt.col, pt.row));
+    handle.dispatchEvent(pointer("move", pt.col + 4, pt.row));
+    const draggingText = frameText(handle.getLastRender()!.frame);
+    expect(draggingText).toContain("┼");
+    expect(draggingText).toContain("┄");
+    expect(draggingText).toContain("┆");
+    expect(draggingText).toMatch(/\d+ × \d+/);
+    handle.dispatchEvent(pointer("up", pt.col + 4, pt.row));
+    handle.render();
+    const flow2 = findHit(handle.getLastRender()!, (hit) => hit.kind === "splitter-flow" && hit.nodeId === "p1" && hit.meta?.trailing === false);
+    const pt2 = centerOf(flow2);
+    handle.dispatchEvent({ type: "key", key: "=", alt: true });
+    void pt2;
+    const nudgedText = frameText(handle.render());
+    expect(nudgedText).toContain("┼");
+  });
+
+  test("pane internal scroll consumes wheel before bubbling and both offsets clamp", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "y",
+            children: [{ kind: "pane", id: "p1", title: "Alpha", size: 250 }],
+          },
+        },
+      ],
+    });
+    const handle = mountTuiLayout({
+      doc,
+      cols: 80,
+      rows: 28,
+      hooks: {
+        renderPaneLines: (ctx) =>
+          ctx.pane.id === "p1"
+            ? Array.from({ length: 30 }, (_, index) => [{ text: `ROW${String(index).padStart(2, "0")}` }])
+            : undefined,
+      },
+    });
+    handle.render();
+    let text = frameText(handle.render());
+    expect(text).toContain("ROW00");
+    const body = findHit(handle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "p1");
+    const bodyPt = centerOf(body);
+    handle.dispatchEvent(pointer("wheel", bodyPt.col, bodyPt.row, { deltaY: 1 }));
+    text = frameText(handle.render());
+    expect(text).not.toContain("ROW00");
+    expect(text).toContain("ROW01");
+    handle.dispatchEvent(pointer("wheel", bodyPt.col, bodyPt.row, { deltaY: 1000 }));
+    const maxFrame = frameText(handle.render());
+    handle.dispatchEvent(pointer("wheel", bodyPt.col, bodyPt.row, { deltaY: 1000 }));
+    expect(frameText(handle.render())).toBe(maxFrame);
+
+    // Overflowing pipe scroll clamps to max and ignores further wheel.
+    const pipeDoc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "a",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "y",
+            children: [
+              { kind: "pane", id: "a", title: "A", size: 300 },
+              { kind: "pane", id: "b", title: "B", size: 300 },
+              { kind: "pane", id: "c", title: "C", size: 300 },
+              { kind: "pane", id: "d", title: "D", size: 300 },
+            ],
+          },
+        },
+      ],
+    });
+    const pipeHandle = mountTuiLayout({ doc: pipeDoc, cols: 80, rows: 28 });
+    pipeHandle.render();
+    const initial = frameText(pipeHandle.render());
+    const pBody = findHit(pipeHandle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "a");
+    const pPt = centerOf(pBody);
+    pipeHandle.dispatchEvent(pointer("wheel", pPt.col, pPt.row, { deltaY: 1000 }));
+    const first = frameText(pipeHandle.render());
+    expect(first).not.toBe(initial);
+    pipeHandle.dispatchEvent(pointer("wheel", pPt.col, pPt.row, { deltaY: 1000 }));
+    expect(frameText(pipeHandle.render())).toBe(first);
+  });
+
+  test("Mod+ right-drag relative-resizes size + crossSize with single resize-nodes commit and live crosshair", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha", size: 400, crossSize: 300 },
+              { kind: "pane", id: "p2", title: "Beta", size: 400 },
+            ],
+          },
+        },
+      ],
+    });
+    const commands: LayoutCommand[] = [];
+    const handle = mountTuiLayout({
+      doc,
+      cols: 120,
+      rows: 32,
+      host: { onDispatch: (cmds) => { commands.push(...cmds); } },
+    });
+    handle.render();
+    const body = findHit(handle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "p1");
+    const pt = centerOf(body);
+    // Hover with Mod to select the pane as target first.
+    handle.dispatchEvent(pointer("move", pt.col, pt.row, { button: "none", alt: true }));
+    handle.dispatchEvent(pointer("down", pt.col, pt.row, { button: "right", alt: true }));
+    handle.dispatchEvent(pointer("move", pt.col + 3, pt.row + 2, { button: "right", alt: true }));
+    const midText = frameText(handle.getLastRender()!.frame);
+    expect(midText).toContain("┼");
+    expect(midText).toMatch(/\d+ × \d+/);
+    const during = handle.getDoc().nodes.p1;
+    expect(during?.kind === "pane" ? during.size : null).toBe(400);
+    handle.dispatchEvent(pointer("up", pt.col + 3, pt.row + 2, { button: "right", alt: true }));
+    const after = handle.getDoc().nodes.p1;
+    expect(after?.kind === "pane" ? after.size : null).toBeGreaterThan(400);
+    expect(after?.kind === "pane" && typeof after.crossSize === "number" ? after.crossSize : 0).toBeGreaterThan(300);
+    const resizeCommands = commands.filter((command) => command.type === "resize-nodes");
+    expect(resizeCommands).toHaveLength(1);
+    if (resizeCommands[0]?.type === "resize-nodes") {
+      expect(resizeCommands[0].sizes[0]).toMatchObject({
+        nodeId: "p1",
+        size: expect.any(Number),
+        crossSize: expect.any(Number),
+      });
+    }
+  });
+
+  test("Mod+ left-drag moves a pane from anywhere inside its body", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha", size: 400 },
+              { kind: "pane", id: "p2", title: "Beta", size: 400 },
+            ],
+          },
+        },
+      ],
+    });
+    const handle = mountTuiLayout({ doc, cols: 120, rows: 28 });
+    handle.render();
+    const p2 = findHit(handle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "p2");
+    const p1 = findHit(handle.getLastRender()!, (hit) => hit.kind === "pane-body" && hit.paneId === "p1");
+    const from = centerOf(p2);
+    const to = centerOf(p1);
+    handle.dispatchEvent(pointer("move", from.col, from.row, { button: "none", alt: true }));
+    handle.dispatchEvent(pointer("down", from.col, from.row, { button: "left", alt: true }));
+    handle.dispatchEvent(pointer("move", to.col, to.row, { button: "left", alt: true }));
+    handle.dispatchEvent(pointer("up", to.col, to.row, { button: "left", alt: true }));
+    const root = handle.getDoc().nodes.root;
+    expect(root?.kind === "pipe" ? root.children.length : 0).toBe(1);
+    const groupedId = root?.kind === "pipe" ? root.children[0]! : "";
+    const grouped = handle.getDoc().nodes[groupedId];
+    expect(grouped?.kind).toBe("pipe");
+    if (grouped?.kind === "pipe") {
+      expect(new Set(grouped.children)).toEqual(new Set(["p1", "p2"]));
+    }
   });
 });

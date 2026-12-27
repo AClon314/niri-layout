@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
+  applyCommands,
   createLayout,
+  createPane,
+  createStack,
   resolveLayerWorld,
   resolveLayerWindow,
   validateCommand,
   type LayoutDoc,
 } from "@niri-layout/core";
 import {
+  buildSettingsRows,
+  createSettingsOverlayState,
   mountTuiLayout,
   type TuiHitTarget,
   type TuiLayoutHandle,
@@ -180,6 +185,7 @@ describe("Settings overlay", () => {
     const prefCalls: string[] = [];
     const handle = mount({
       doc: settingsDoc(),
+      rows: 90,
       host: {
         preferences: {
           theme: "auto",
@@ -688,5 +694,367 @@ describe("Built-in chrome overlays: help, empty hint, toast, dock", () => {
     const layer = handle.getDoc().layers.find((entry) => entry.id === "win")!;
     expect(resolveLayerWindow(layer)?.state).toBeUndefined();
     expect(handle.getDoc().activeLayerId).toBe("win");
+  });
+});
+
+
+describe("Embedded pipe settings panel (Phase 2)", () => {
+  function embeddedDoc(): LayoutDoc {
+    return createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            label: "niri",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha" },
+              {
+                kind: "pipe",
+                id: "group",
+                flowAxis: "y",
+                label: "Group",
+                stripPosition: "top",
+                size: "fill",
+                children: [
+                  { kind: "pane", id: "p2", title: "Beta" },
+                  { kind: "pane", id: "p3", title: "Gamma" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+
+  test("docks inside the target pipe above/below its strip and highlights its gear", () => {
+    const handle = mount({ doc: embeddedDoc(), cols: 120, rows: 40 });
+    expect(handle.overlays.openPipeSettings("root", "tabs")).toBe(true);
+    let text = renderText(handle);
+    expect(text).toContain("Settings:");
+    expect(text).toContain("Layout settings");
+    expect(text).toContain("⚙ niri");
+    const result = handle.getLastRender()!;
+    const all = result.hitMap.all();
+    const close = all.find((hit) => hit.action === "settings-close")!;
+    const rootStrip = all.find((hit) => hit.kind === "strip-settings" && hit.pipeId === "root")!;
+    expect(close.rect.y).toBeLessThan(rootStrip.rect.y);
+    const gear = all.find((hit) => hit.kind === "strip-settings" && hit.pipeId === "root")!;
+    expect(gear.meta?.settingsOpen).toBe(true);
+    const tabIds = all
+      .filter((hit) => hit.action === "settings-tab")
+      .map((hit) => hit.meta?.tab);
+    expect(tabIds).toEqual(["tabs", "layers", "preferences", "history", "keys", "import"]);
+
+    // Top-strip nested pipe: panel docks below its strip.
+    expect(handle.overlays.openPipeSettings("group", "tabs")).toBe(true);
+    renderText(handle);
+    const groupResult = handle.getLastRender()!;
+    const groupClose = groupResult.hitMap.all().find((hit) => hit.action === "settings-close")!;
+    const groupStrip = groupResult.hitMap.all().find(
+      (hit) => hit.kind === "strip-drag" && hit.pipeId === "group",
+    )!;
+    expect(groupClose.rect.y).toBeGreaterThan(groupStrip.rect.y);
+  });
+
+  test("non-root pipes hide history/keys/import and offer [Root] action", () => {
+    const handle = mount({ doc: embeddedDoc(), cols: 120, rows: 40 });
+    expect(handle.overlays.openPipeSettings("group", "history")).toBe(true);
+    expect(handle.overlays.getSettingsState().activeTab).toBe("tabs");
+    renderText(handle);
+    const all = handle.getLastRender()!.hitMap.all();
+    const tabIds = all
+      .filter((hit) => hit.action === "settings-tab")
+      .map((hit) => hit.meta?.tab);
+    expect(tabIds).toEqual(["tabs", "layers", "preferences"]);
+    expect(all.some((hit) => hit.action === "settings-open-root")).toBe(true);
+    scanClick(handle, (hit) => hit.action === "settings-open-root");
+    expect(handle.overlays.getSettingsState().pipeId).toBe("root");
+    renderText(handle);
+    const rootTabs = handle.getLastRender()!.hitMap
+      .all()
+      .filter((hit) => hit.action === "settings-tab")
+      .map((hit) => hit.meta?.tab);
+    expect(rootTabs).toContain("history");
+  });
+
+  test("lazy tabs tree expands/collapses branches and paginates with Load more", () => {
+    const handle = mount({ doc: embeddedDoc(), cols: 120, rows: 40 });
+    handle.overlays.openPipeSettings("root", "tabs");
+    let text = renderText(handle);
+    expect(text).toContain("Beta");
+    expect(text).toContain("Gamma");
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-tree-toggle" &&
+        hit.meta?.scope === "tabs" &&
+        (hit.meta?.id === "group" || hit.meta?.rowKey === "node:group"),
+    );
+    renderText(handle);
+    expect(
+      handle
+        .getLastRender()!
+        .hitMap.all()
+        .some((hit) => hit.action === "settings-node-focus" && hit.meta?.nodeId === "p2"),
+    ).toBe(false);
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settings-tree-toggle" &&
+        hit.meta?.scope === "tabs" &&
+        (hit.meta?.id === "group" || hit.meta?.rowKey === "node:group"),
+    );
+    renderText(handle);
+    expect(
+      handle
+        .getLastRender()!
+        .hitMap.all()
+        .some((hit) => hit.action === "settings-node-focus" && hit.meta?.nodeId === "p2"),
+    ).toBe(true);
+
+    // Pagination: >60 children expose a Load more row on the scrolled tail.
+    const children = Array.from({ length: 65 }, (_, index) => ({
+      kind: "pane" as const,
+      id: `p${index}`,
+      title: `Pane${index}`,
+    }));
+    const bigDoc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p0",
+          root: { kind: "pipe", id: "bigroot", flowAxis: "x", label: "big", children },
+        },
+      ],
+    });
+    const big = mount({ doc: bigDoc, cols: 120, rows: 90 });
+    big.overlays.openPipeSettings("bigroot", "tabs");
+    big.dispatchEvent({ type: "key", key: "End" });
+    big.render();
+    expect(big.getLastRender()!.hitMap.all().some((hit) => hit.action === "settings-tree-load-more")).toBe(true);
+    scanClick(big, (hit) => hit.action === "settings-tree-load-more");
+    const state = big.overlays.getSettingsState();
+    expect(state.tabsPageLimit).toBeGreaterThan(60);
+    // Pure row builder also reports load more at the default page size.
+    const pureState = createSettingsOverlayState();
+    pureState.open = true;
+    pureState.pipeId = "bigroot";
+    pureState.activeTab = "tabs";
+    const rows = buildSettingsRows(bigDoc, pureState);
+    expect(rows.some((row) => row.action === "settings-tree-load-more")).toBe(true);
+  });
+
+  test("pipe-scoped layers tab manages stacks/items strictly inside the target pipe", () => {
+    const base = embeddedDoc();
+    const withStack = applyCommands(base, [
+      {
+        type: "insert-stack-item",
+        stackId: (() => {
+          const group = base.nodes.group;
+          if (group?.kind !== "pipe") throw new Error("missing group");
+          return "stack-in-group";
+        })(),
+        item: { id: "si1", nodeId: "sp1", name: "LayerItem" },
+        nodes: { sp1: createPane({ id: "sp1", title: "StackPane" }) },
+      },
+    ]).doc;
+    void withStack;
+    // Insert a real stack first, then an item inside it.
+    const stacked = applyCommands(base, [
+      {
+        type: "insert-stack",
+        parentId: "group",
+        stack: createStack("stack-in-group", []),
+      },
+      {
+        type: "insert-stack-item",
+        stackId: "stack-in-group",
+        item: { id: "si1", nodeId: "sp1", name: "LayerItem" },
+        nodes: { sp1: createPane({ id: "sp1", title: "StackPane" }) },
+      },
+    ]).doc;
+    const handle = mount({ doc: stacked, cols: 140, rows: 60 });
+    expect(handle.overlays.openPipeSettings("group", "layers")).toBe(true);
+    let text = renderText(handle);
+    expect(text).toContain("LayerItem");
+    const all = handle.getLastRender()!.hitMap.all();
+    expect(all.some((hit) => hit.meta?.nodeId === "p1" || hit.meta?.paneId === "p1")).toBe(false);
+    const actions = new Set(all.map((hit) => hit.action));
+    for (const action of [
+      "settings-layer-eye",
+      "settings-layer-lock",
+      "settings-layer-follow",
+      "settings-layer-opacity-dec",
+      "settings-layer-opacity-inc",
+      "settings-layer-reorder-down",
+      "settings-layer-remove",
+    ]) {
+      expect(actions.has(action)).toBe(true);
+    }
+    scanClick(handle, (hit) => hit.action === "settings-layer-eye");
+    const stack = handle.getDoc().nodes["stack-in-group"];
+    expect(stack?.kind === "stack" ? stack.items[0]?.visible : undefined).toBe(false);
+    scanClick(handle, (hit) => hit.action === "settings-layer-opacity-dec");
+    const stackAfter = handle.getDoc().nodes["stack-in-group"];
+    expect(stackAfter?.kind === "stack" ? stackAfter.items[0]?.opacity : undefined).toBe(0.9);
+    scanClick(handle, (hit) => hit.action === "settings-layers-add-stack");
+    const group = handle.getDoc().nodes.group;
+    expect(group?.kind === "pipe" ? group.children.some((id) => handle.getDoc().nodes[id]?.kind === "stack") : false).toBe(true);
+  });
+
+  test("root preferences include Label/Color + 16 traits + host prefs and non-root inherits", () => {
+    const handle = mount({ doc: embeddedDoc(), cols: 140, rows: 120 });
+    handle.overlays.openPipeSettings("root", "preferences");
+    const text = renderText(handle);
+    expect(text).toContain("Group name");
+    expect(text).toContain("Group color");
+    expect(text).toContain("Flow:");
+    expect(text).toContain("Input priority:");
+    expect(text).toContain("Theme");
+    expect(text).toContain("Drag preview");
+    expect(text).toContain("Flush");
+    expect(text).toContain("Reset all");
+    expect(text).not.toContain("— traits —");
+    // Non-root shows inherit(...) when trait omitted.
+    handle.overlays.openPipeSettings("group", "preferences");
+    const childText = renderText(handle);
+    expect(childText).toContain("inherit (");
+  });
+});
+
+describe("Global layers panel lazy tree + HUD drag", () => {
+  function treeDoc(): LayoutDoc {
+    return createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          name: "Main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "x",
+            label: "niri",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha" },
+              {
+                kind: "pipe",
+                id: "group",
+                flowAxis: "y",
+                label: "Group",
+                children: [{ kind: "pane", id: "p2", title: "Beta" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+
+  test("expands layer → pipe → pane lazily and search filters", () => {
+    const handle = mount({ doc: treeDoc(), cols: 120, rows: 40 });
+    handle.overlays.openLayers();
+    let text = renderText(handle);
+    expect(text).toContain("Main");
+    expect(
+      handle
+        .getLastRender()!
+        .hitMap.all()
+        .some((hit) => hit.action === "layers-select" && hit.meta?.nodeId === "p1"),
+    ).toBe(false);
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "layers-toggle-node" &&
+        (hit.meta?.layerId === "main" || hit.meta?.treeKey === "layer:main"),
+    );
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "layers-toggle-node" &&
+        hit.meta?.treeKey === "node:root",
+    );
+    text = renderText(handle);
+    expect(
+      handle
+        .getLastRender()!
+        .hitMap.all()
+        .some((hit) => hit.action === "layers-select" && hit.meta?.nodeId === "p1"),
+    ).toBe(true);
+    expect(text).toContain("Group");
+    // Nested pipe row has settings + open + close actions.
+    const all = handle.getLastRender()!.hitMap.all();
+    expect(all.some((hit) => hit.action === "layers-open-pipe-settings")).toBe(true);
+    expect(all.some((hit) => hit.action === "layers-open-node")).toBe(true);
+    // Search filter
+    handle.dispatchEvent({ type: "key", key: "/" });
+    handle.dispatchEvent({ type: "text", text: "Beta" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    text = renderText(handle);
+    expect(text).toContain("Beta");
+    expect(
+      handle
+        .getLastRender()!
+        .hitMap.all()
+        .some((hit) => hit.action === "layers-select" && hit.meta?.nodeId === "p1"),
+    ).toBe(false);
+  });
+
+  test("dragging the title bar moves only the floating HUD and clamps to viewport", () => {
+    const handle = mount({ doc: treeDoc(), cols: 100, rows: 40 });
+    handle.overlays.openLayers();
+    handle.render();
+    const beforeDoc = JSON.stringify(handle.getDoc());
+    const beforeClose = handle.getLastRender()!.hitMap
+      .all()
+      .find((hit) => hit.action === "layers-close")!;
+    const dragHit = handle.getLastRender()!.hitMap
+      .all()
+      .find((hit) => hit.action === "layers-drag-title")!;
+    const cx = dragHit.rect.x + Math.floor(dragHit.rect.width / 2);
+    const cy = dragHit.rect.y;
+    handle.dispatchEvent({ type: "pointer", kind: "down", col: cx, row: cy, button: "left" });
+    handle.dispatchEvent({ type: "pointer", kind: "move", col: cx + 3, row: cy - 2, button: "left" });
+    handle.dispatchEvent({ type: "pointer", kind: "up", col: cx + 3, row: cy - 2, button: "left" });
+    const state = handle.overlays.getLayersState();
+    expect(state.offsetX).toBe(3);
+    expect(state.offsetY).toBe(-2);
+    expect(JSON.stringify(handle.getDoc())).toBe(beforeDoc);
+    handle.render();
+    const afterClose = handle.getLastRender()!.hitMap
+      .all()
+      .find((hit) => hit.action === "layers-close")!;
+    expect(afterClose.rect.x).toBe(beforeClose.rect.x + 3);
+    expect(afterClose.rect.y).toBe(beforeClose.rect.y - 2);
+
+    // Extreme drag clamps to viewport bounds.
+    const drag2 = handle.getLastRender()!.hitMap
+      .all()
+      .find((hit) => hit.action === "layers-drag-title")!;
+    const x2 = drag2.rect.x + Math.floor(drag2.rect.width / 2);
+    const y2 = drag2.rect.y;
+    handle.dispatchEvent({ type: "pointer", kind: "down", col: x2, row: y2, button: "left" });
+    handle.dispatchEvent({ type: "pointer", kind: "move", col: x2 + 1000, row: y2 + 1000, button: "left" });
+    handle.dispatchEvent({ type: "pointer", kind: "up", col: x2 + 1000, row: y2 + 1000, button: "left" });
+    const clamped = handle.overlays.getLayersState();
+    expect(clamped.offsetX).toBeLessThan(1000);
+    expect(clamped.offsetY).toBeLessThan(1000);
+    handle.render();
+    const boxClose = handle.getLastRender()!.hitMap
+      .all()
+      .find((hit) => hit.action === "layers-close")!;
+    expect(boxClose.rect.x).toBeGreaterThanOrEqual(0);
+    expect(boxClose.rect.y).toBeGreaterThanOrEqual(0);
+    expect(boxClose.rect.x + boxClose.rect.width).toBeLessThanOrEqual(100);
+    expect(boxClose.rect.y + boxClose.rect.height).toBeLessThanOrEqual(40);
+    expect(JSON.stringify(handle.getDoc())).toBe(beforeDoc);
   });
 });
