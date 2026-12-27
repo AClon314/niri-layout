@@ -7,6 +7,7 @@
     "packages/*/src/**/*.ts",
     "packages/*/test/**/*.ts",
     "packages/*/e2e/**/*.ts",
+    "packages/demo/e2e-tui/**/*.ts",
     "packages/demo/*.ts"
   ]
 }

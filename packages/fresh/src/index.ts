@@ -34,6 +34,7 @@ export {
 } from "./frame.ts";
 export {
   DEFAULT_FRESH_MODE_BINDINGS,
+  freshKeySpec,
   freshKeyToTuiEvent,
   freshMouseClickToTuiEvent,
   freshMouseScrollToTuiEvent,

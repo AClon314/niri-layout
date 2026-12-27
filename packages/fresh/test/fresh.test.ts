@@ -12,6 +12,7 @@ import {
 } from "@niri-layout/tui";
 import {
   DEFAULT_FRESH_MODE_BINDINGS,
+  freshKeySpec,
   freshKeyToTuiEvent,
   freshMouseClickToTuiEvent,
   freshMouseScrollToTuiEvent,
@@ -684,6 +685,30 @@ describe("Fresh input translation", () => {
     expect(freshKeyToTuiEvent("A")).toEqual({ type: "key", key: "A" });
   });
 
+  test("freshKeySpec converts logical specs to Fresh 0.5.13 compact chords", () => {
+    expect(freshKeySpec("Alt+t")).toBe("A-t");
+    expect(freshKeySpec("Alt+Shift+l")).toBe("A-S-l");
+    expect(freshKeySpec("Ctrl+Shift+Enter")).toBe("C-S-Enter");
+    expect(freshKeySpec("Ctrl+Space")).toBe("C-Space");
+    expect(freshKeySpec("Alt+Minus")).toBe("A-Minus");
+    expect(freshKeySpec("Alt++")).toBe("A-Plus");
+    expect(freshKeySpec("Meta+d")).toBe("M-d");
+    expect(freshKeySpec("Alt+Left")).toBe("A-Left");
+    expect(freshKeySpec("BackTab")).toBe("BackTab");
+    expect(freshKeySpec("F1")).toBe("F1");
+    expect(freshKeySpec("?")).toBe("?");
+    expect(freshKeySpec("A")).toBe("A");
+    // Already-compact specs remain valid and idempotent.
+    expect(freshKeySpec("C-S-Left")).toBe("C-S-Left");
+    expect(freshKeySpec(freshKeySpec("Alt+Shift+h"))).toBe("A-S-h");
+    expect(freshKeyToTuiEvent("A-S-l")).toEqual({
+      type: "key",
+      key: "l",
+      alt: true,
+      shift: true,
+    });
+  });
+
   test("DEFAULT_FRESH_MODE_BINDINGS covers core navigation, shortcuts and printable input", () => {
     const byKey = new Map(DEFAULT_FRESH_MODE_BINDINGS.map((binding) => [binding.freshKey, binding]));
     expect(byKey.get("Up")?.event.key).toBe("ArrowUp");
@@ -763,6 +788,12 @@ describe("mountTuiInFresh integration", () => {
     expect(buffer.name).toBe("*niri-layout*");
     expect(buffer.mode).toBe("niri-layout-mode");
     expect(editor.modes.has("niri-layout-mode")).toBe(true);
+    const modeKeys = (editor.modes.get("niri-layout-mode") ?? []).map((entry) => entry[0] ?? "");
+    expect(modeKeys).toContain("A-t");
+    expect(modeKeys).toContain("C-S-Enter");
+    expect(modeKeys).toContain("C-Space");
+    expect(modeKeys.every((key) => !/^(Alt|Ctrl|Shift|Meta)\+/.test(key))).toBe(true);
+    expect(new Set(modeKeys).size).toBe(modeKeys.length);
     expect(buffer.writes).toBe(0);
     expect(session.getLineTexts().length).toBe(36);
     expect(buffer.content).toContain("Alpha");
@@ -837,7 +868,7 @@ describe("mountTuiInFresh integration", () => {
     const before = paneCount();
     const writesBefore = buffer.writes;
 
-    expect(editor.invokeKey("Alt+t")).toBe(true);
+    expect(editor.invokeKey("A-t")).toBe(true);
     expect(paneCount()).toBe(before + 1);
     expect(buffer.writes).toBe(writesBefore + 1);
 
@@ -851,7 +882,7 @@ describe("mountTuiInFresh integration", () => {
     expect(editor.invokeKey("Esc")).toBe(true);
     expect(app.overlays.isHelpOpen()).toBe(false);
 
-    expect(editor.invokeKey("Alt+z")).toBe(true);
+    expect(editor.invokeKey("A-z")).toBe(true);
     expect(paneCount()).toBe(before);
     expect(session.isClosed()).toBe(false);
   });
@@ -1016,7 +1047,7 @@ describe("mountTuiInFresh integration", () => {
       col: 0,
       row: 0,
     });
-    expect(editor.invokeKey("Alt+t")).toBe(false);
+    expect(editor.invokeKey("A-t")).toBe(false);
     expect(buffer.writes).toBe(writesBeforeClose);
     expect(closeCalls).toBe(1);
   });
@@ -1141,7 +1172,7 @@ describe("mountTuiInFresh integration", () => {
       col: 0,
       row: 0,
     });
-    expect(editor.invokeKey("Alt+t")).toBe(false);
+    expect(editor.invokeKey("A-t")).toBe(false);
     expect(session.refresh()).toBe(false);
     expect(session.dispatchEvent({ type: "key", key: "x" })).toBe(false);
     session.resize(90, 30);

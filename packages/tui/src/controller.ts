@@ -475,6 +475,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
   let lastRender: TuiRenderResult | null = null;
   let lastRenderDoc: LayoutDoc | null = null;
   let previousGrid: CellGrid | null = null;
+  let previewRenderDepth = 0;
   let destroyed = false;
 
   let activeDrag: ActiveDrag | null = null;
@@ -634,6 +635,15 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
 
   function layersOptionsNow(doc: LayoutDoc = currentDoc()): { stripPosition: StripPosition } {
     return { stripPosition: rootStripPositionOf(doc) };
+  }
+
+  function renderPreview(): TuiFrame {
+    previewRenderDepth += 1;
+    try {
+      return render();
+    } finally {
+      previewRenderDepth -= 1;
+    }
   }
 
   function embeddedSettingsPanelNow(doc: LayoutDoc = currentDoc()): SettingsEmbeddedPanel | undefined {
@@ -1355,7 +1365,12 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
       else toast = null;
     }
     const frame = grid.toFrame(previousGrid ?? undefined);
-    previousGrid = grid;
+    // Preview renders inside pointer handling compute a frame for immediate
+    // observation, but when no host onRender consumes it the next explicit
+    // render() (e.g. the ANSI CLI's outer render) must still carry the dirty
+    // rows. Only advance the diff baseline when the frame is delivered, or on
+    // an explicit non-preview render.
+    if (previewRenderDepth === 0 || host?.onRender) previousGrid = grid;
     result.frame = frame;
     lastRender = result;
     lastRenderDoc = doc;
@@ -4167,12 +4182,12 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         );
         layersState.offsetX = clampedOffset.offsetX;
         layersState.offsetY = clampedOffset.offsetY;
-        render();
+        renderPreview();
         return true;
       }
       if (activeDrag) {
         updateDrag(event);
-        render();
+        renderPreview();
         return true;
       }
       if (pointerDown && pointerDown.potential && pointerDown.potentialHit) {
@@ -4181,7 +4196,7 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         if (dc !== 0 || dr !== 0) {
           if (beginDrag(pointerDown.potential, pointerDown, event, pointerDown.potentialHit)) {
             updateDrag(event);
-            render();
+            renderPreview();
             return true;
           }
         }

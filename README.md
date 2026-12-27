@@ -24,7 +24,7 @@ Layer (z 栈；每层 rootId 指向 Pipe 或 StackNode 图层组，可独立弹�
 - `packages/i18n` `@niri-layout/i18n`：纯 JSON 中文/英文词典与零依赖 helper。
 - `packages/shell` `@niri-layout/shell`：零 DOM/零 Node 的无头 JS shell 核心（Host API、runner、状态存储、inspector、补全、launcher/session；仅依赖 core + i18n）。
 - `packages/tui` `@niri-layout/tui`：宿主无关终端渲染包（Unicode 宽度、OKLCH 主题、CellGrid/TuiFrame、全模型布局渲染、TUI hit map；`@niri-layout/tui/ansi` 提供纯 ANSI 帧序列化/输入解析与可选 TTY driver，`@niri-layout/tui/shell` 提供基于 headless shell 的 launcher/REPL 交互；主入口零 Node/DOM/计时器全局）。
-- `packages/fresh` `@niri-layout/fresh`：Fresh 编辑器自定义虚拟缓冲宿主适配（`mountTuiInFresh`、`defineMode` 键位/鼠标/滚动/resize/buffer_closed 桥接、UTF-8 字节列→显示列转换与 `TuiFrame` 样式条目输出；零 Node/DOM/计时器/外部运行时依赖，QuickJS/IIFE 友好）。
+- `packages/fresh` `@niri-layout/fresh`：Fresh 编辑器自定义虚拟缓冲宿主适配（`mountTuiInFresh`、`defineMode` 键位/鼠标/滚动/resize/buffer_closed 桥接、`freshKeySpec` 将逻辑键位转为 Fresh 0.5.13 紧凑 `A-`/`C-`/`S-`/`M-` 键符、UTF-8 字节列→显示列转换与 `TuiFrame` 样式条目输出；零 Node/DOM/计时器/外部运行时依赖，QuickJS/IIFE 友好）。
 - `packages/dom` 子路径 `@niri-layout/dom/shell` / `@niri-layout/dom/codemirror`：可选 DOM shell 编辑面与唯一 CodeMirror 6 适配层（可选 peerDependencies，动态 import；主入口保持隔离）。
 - `packages/demo`：统一验收 demo（Web Vite + Playwright、TUI `bun run tui`、Fresh 插件 `bun run fresh:build`；不发布）。
 
@@ -33,6 +33,8 @@ bun install
 bun run demo        # Web 本地试用，Vite 开发服务器
 bun run tui         # 交互式 TUI demo（--snapshot/--scenario/--theme/--lang）
 bun run fresh:build # 构建 packages/demo/dist-fresh/niri-layout.js（Fresh IIFE 插件）
+bun run e2e:tui     # @microsoft/tui-test 真实 PTY 验收 TUI demo
+bun run e2e:fresh   # fresh:build + 真实 fresh 0.5.13 隔离 XDG PTY E2E
 # 构建 6 个发布包用 bun run build；构建发布包、demo 与 Fresh 插件用 bun run demo:build && bun run fresh:build
 ```
 
@@ -370,7 +372,7 @@ mountLayout(el, {
 - 路线与待办：[`TODO.md`](./TODO.md)
 
 ```bash
-bun run typecheck && bun run test && bun run demo:build && bun run fresh:build && bun run e2e
+bun run typecheck && bun run test && bun run demo:build && bun run fresh:build && bun run e2e && bun run e2e:tui && bun run e2e:fresh
 ```
 
 ## 鸣谢

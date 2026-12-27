@@ -334,10 +334,73 @@ function normalizeKeyBase(rawBase: string): { key: string; extraShift: boolean }
   return { key, extraShift };
 }
 
+const FRESH_KEY_TOKENS: Readonly<Record<string, string>> = {
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  Escape: "Esc",
+  Enter: "Enter",
+  Tab: "Tab",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  PageUp: "PageUp",
+  PageDown: "PageDown",
+  Home: "Home",
+  End: "End",
+  Insert: "Insert",
+  " ": "Space",
+  "-": "Minus",
+  "+": "Plus",
+  "=": "Equal",
+};
+
 /**
- * Parse a Fresh mode key spec (e.g. `"Alt+Shift+h"`, `"C-Enter"`, `"F1"`,
- * `"?"`, `"BackTab"`) into a TUI key event. Modifier prefixes accept both
- * `Ctrl+`/`C-` style notations.
+ * Convert a logical key spec (e.g. `"Alt+Shift+h"`, `"Ctrl+Shift+Enter"`,
+ * `"Alt+Minus"`, or an already-compact Fresh spec like `"C-S-Left"`) into
+ * the compact chord syntax Fresh 0.5.13 mode bindings accept (`A-`, `C-`,
+ * `S-`, `M-` prefixes and named key tokens like `Minus`/`Plus`/`Equal`).
+ *
+ * Fresh rejects verbose `Alt+…`/`Ctrl+…`/`Shift+…` specs, so `defineMode`
+ * receives the converted specs; `freshKeyToTuiEvent` maps either notation.
+ */
+export function freshKeySpec(keySpec: string): string {
+  const spec = typeof keySpec === "string" ? keySpec : "";
+  if (spec.length === 0) return spec;
+  const lowerSpec = spec.toLowerCase();
+  if (lowerSpec === "backtab") return "BackTab";
+  const parsed = stripModifierPrefixes(spec);
+  const normalized = normalizeKeyBase(parsed.rest);
+  const shift = parsed.shift || normalized.extraShift;
+  const hasModifiers = parsed.ctrl || parsed.alt || parsed.meta || shift;
+  if (!hasModifiers) {
+    const token = FRESH_KEY_TOKENS[normalized.key];
+    if (token) return token;
+    if (Array.from(spec).length === 1) return spec;
+    if (/^f([1-9]|1[0-2])$/i.test(spec)) return `F${spec.slice(1)}`;
+    return normalized.key;
+  }
+  let base: string;
+  const token = FRESH_KEY_TOKENS[normalized.key];
+  if (token) {
+    base = token;
+  } else if (normalized.key.length === 1) {
+    base = /^[A-Z]$/.test(normalized.key) ? normalized.key.toLowerCase() : normalized.key;
+  } else {
+    base = normalized.key;
+  }
+  const modifiers: string[] = [];
+  if (parsed.ctrl) modifiers.push("C");
+  if (parsed.alt) modifiers.push("A");
+  if (parsed.meta) modifiers.push("M");
+  if (shift) modifiers.push("S");
+  return `${modifiers.join("-")}-${base}`;
+}
+
+/**
+ * Parse a Fresh mode key spec (e.g. `"Alt+Shift+h"`, `"C-S-Left"`, `"A-s"`,
+ * `"F1"`, `"?"`, `"BackTab"`) into a TUI key event. Modifier prefixes accept
+ * both `Ctrl+`/`Alt+`/`Shift+`/`Meta+` and compact `C-`/`A-`/`S-`/`M-` forms.
  */
 export function freshKeyToTuiEvent(keySpec: string): TuiKeyEvent {
   const spec = typeof keySpec === "string" ? keySpec : "";

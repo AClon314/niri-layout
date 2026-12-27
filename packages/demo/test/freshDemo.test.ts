@@ -613,7 +613,7 @@ describe("Fresh bundled plugin", () => {
         expect(buffer.content).toContain("[Scenario: blender]");
         expect(buffer.content).toContain("Cube");
         expect(editor.statusCalls.at(-1)).toBe("Niri Layout: blender (zh_CN, warm)");
-        expect(editor.invokeKey("Alt+s")).toBe(true);
+        expect(editor.invokeKey("A-s")).toBe(true);
         expect(buffer.content).toContain("布局设置");
       } finally {
         for (const [key, value] of previous) {

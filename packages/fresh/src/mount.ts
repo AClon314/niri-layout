@@ -9,6 +9,7 @@ import type { TuiEvent } from "@niri-layout/tui";
 import { tuiFrameToFreshEntries } from "./frame.ts";
 import {
   DEFAULT_FRESH_MODE_BINDINGS,
+  freshKeySpec,
   freshMouseClickToTuiEvent,
   freshMouseScrollToTuiEvent,
 } from "./input.ts";
@@ -243,8 +244,14 @@ export async function mountTuiInFresh(
   }
 
   // Register keyboard handlers and the Fresh mode before creating the buffer.
+  // Fresh 0.5.13 only accepts compact chords (`A-`, `C-`, `S-`, `M-`), so
+  // normalize logical specs and skip duplicate normalized chords.
   const modeBindings: string[][] = [];
+  const seenFreshKeys = new Set<string>();
   for (const binding of bindings) {
+    const freshKey = freshKeySpec(binding.freshKey);
+    if (freshKey.length === 0 || seenFreshKeys.has(freshKey)) continue;
+    seenFreshKeys.add(freshKey);
     const commandName = claimHandlerName(
       `${handlerPrefix}_${binding.suffix || "key"}`,
     );
@@ -253,7 +260,7 @@ export async function mountTuiInFresh(
       deliver(binding.event);
       return true;
     });
-    modeBindings.push([binding.freshKey, commandName]);
+    modeBindings.push([freshKey, commandName]);
   }
   editor.defineMode(modeName, modeBindings, true, false, inheritNormalBindings, false);
 
