@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { CellGrid } from "../src/index.ts";
+import { ANSI_QUERY_SIXEL_COLORS } from "../src/ansi/index.ts";
 import {
+  createKittyImageCache,
+  detectGraphicsCapabilities,
   encodeBase64,
+  encodeITerm2Image,
   encodeKittyDeleteImages,
   encodeKittyImage,
   encodeSixelImage,
+  renderBrailleImage,
   renderHalfBlockImage,
+  renderQuadrantImage,
+  renderSextantImage,
+  renderSymbolImage,
   type TermRgbaImage,
 } from "../src/image/index.ts";
 
@@ -200,5 +208,346 @@ describe("Unicode half-block rendering", () => {
     const cellRun = frame.lines[1]!.find((run) => run.text.includes("▀"));
     expect(cellRun?.fg).toEqual([133, 10, 15]);
     expect(cellRun?.bg).toEqual([10, 20, 30]);
+  });
+});
+
+
+function pixelImage(
+  width: number,
+  height: number,
+  pixel: (x: number, y: number) => readonly [number, number, number, number],
+): TermRgbaImage {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rgba = pixel(x, y);
+      const offset = (y * width + x) * 4;
+      data[offset] = rgba[0];
+      data[offset + 1] = rgba[1];
+      data[offset + 2] = rgba[2];
+      data[offset + 3] = rgba[3];
+    }
+  }
+  return { width, height, data };
+}
+
+describe("iTerm2 inline image protocol", () => {
+  test("encodes default inline payload with BEL and pure base64", () => {
+    const data = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    const out = encodeITerm2Image(data);
+    expect(out).toBe(`\u001b]1337;File=inline=1;size=7:${encodeBase64(data)}\u0007`);
+    expect(out.startsWith("\u001b]1337;File=inline=1;size=7:")).toBe(true);
+    expect(out.endsWith("\u0007")).toBe(true);
+    expect(encodeITerm2Image(data, { inline: false })).toContain("File=inline=0;");
+  });
+
+  test("encodes name base64, dimensions and aspect ratio flags", () => {
+    const data = new Uint8Array([1, 2, 3]);
+    const out = encodeITerm2Image(data, {
+      name: "图.png",
+      width: 40,
+      height: "50%",
+      preserveAspectRatio: false,
+    });
+    expect(out).toContain(`name=${encodeBase64(new TextEncoder().encode("图.png"))}`);
+    expect(out).toContain("width=40;height=50%");
+    expect(out).toContain("preserveAspectRatio=0:");
+    expect(out).not.toContain("preserveAspectRatio=1");
+    const auto = encodeITerm2Image(data, { width: "auto", preserveAspectRatio: true });
+    expect(auto).toContain("width=auto");
+    expect(auto).toContain("preserveAspectRatio=1");
+    const defaultAspect = encodeITerm2Image(data);
+    expect(defaultAspect).not.toContain("preserveAspectRatio=0");
+  });
+
+  test("supports ST terminator, cursor move and tmux passthrough", () => {
+    const data = new Uint8Array([9, 8, 7]);
+    const st = encodeITerm2Image(data, { st: "st" });
+    expect(st.endsWith("\u001b\\")).toBe(true);
+    expect(st.endsWith("\u0007")).toBe(false);
+
+    const moved = encodeITerm2Image(data, { col: 4, row: 2 });
+    expect(moved.startsWith("\u001b[3;5H\u001b]1337;File=inline=1;")).toBe(true);
+
+    const wrapped = encodeITerm2Image(data, {
+      col: 1,
+      row: 1,
+      st: "st",
+      tmuxPassthrough: true,
+    });
+    expect(wrapped.startsWith("\u001bPtmux;")).toBe(true);
+    expect(wrapped.endsWith("\u001b\\")).toBe(true);
+    expect(wrapped).toContain("\u001b\u001b[2;2H");
+    expect(wrapped).toContain("\u001b\u001b]1337;File=inline=1;");
+    expect(wrapped).toContain("\u001b\u001b\\");
+  });
+});
+
+describe("Unicode symbol renderers", () => {
+  test("quadrant finds solid, top/bottom split, checkerboard and diagonal patterns", () => {
+    const solid = solidImage(2, 2, [255, 0, 0, 255]);
+    const solidGrid = new CellGrid(1, 1);
+    renderQuadrantImage(solidGrid, solid, { x: 0, y: 0, width: 1, height: 1 });
+    expect(solidGrid.toPlainText()).toBe("█");
+    expect(solidGrid.toFrame().lines[0]![0]!.fg).toEqual([255, 0, 0]);
+
+    const topBottom = pixelImage(2, 2, (_x, y) =>
+      y === 0 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const tbGrid = new CellGrid(1, 1);
+    renderQuadrantImage(tbGrid, topBottom, { x: 0, y: 0, width: 1, height: 1 });
+    expect(tbGrid.toPlainText()).toBe("▀");
+    const tbRun = tbGrid.toFrame().lines[0]![0]!;
+    expect(tbRun.fg).toEqual([255, 0, 0]);
+    expect(tbRun.bg).toEqual([0, 0, 255]);
+
+    const checker = pixelImage(2, 2, (x, y) =>
+      (x + y) % 2 === 0 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const checkerGrid = new CellGrid(1, 1);
+    renderQuadrantImage(checkerGrid, checker, { x: 0, y: 0, width: 1, height: 1 });
+    expect(checkerGrid.toPlainText()).toBe("▚");
+    const checkerRun = checkerGrid.toFrame().lines[0]![0]!;
+    expect(checkerRun.fg).toEqual([255, 0, 0]);
+    expect(checkerRun.bg).toEqual([0, 0, 255]);
+
+    const diagonal = pixelImage(2, 2, (x, y) =>
+      x === 0 && y === 0 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const diagGrid = new CellGrid(1, 1);
+    renderQuadrantImage(diagGrid, diagonal, { x: 0, y: 0, width: 1, height: 1 });
+    expect(diagGrid.toPlainText()).toBe("▘");
+  });
+
+  test("sextant handles solid, row split, left/right halves and checkerboard", () => {
+    const solid = solidImage(2, 3, [0, 255, 0, 255]);
+    const solidGrid = new CellGrid(1, 1);
+    renderSextantImage(solidGrid, solid, { x: 0, y: 0, width: 1, height: 1 });
+    expect(solidGrid.toPlainText()).toBe("█");
+
+    const rows = pixelImage(2, 3, (_x, y) =>
+      y === 0 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const rowGrid = new CellGrid(1, 1);
+    renderSextantImage(rowGrid, rows, { x: 0, y: 0, width: 1, height: 1 });
+    expect(rowGrid.toPlainText()).toBe("\u{1fb02}");
+    const rowRun = rowGrid.toFrame().lines[0]![0]!;
+    expect(rowRun.fg).toEqual([255, 0, 0]);
+    expect(rowRun.bg).toEqual([0, 0, 255]);
+
+    const leftHalf = pixelImage(2, 3, (x) =>
+      x === 0 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const leftGrid = new CellGrid(1, 1);
+    renderSextantImage(leftGrid, leftHalf, { x: 0, y: 0, width: 1, height: 1 });
+    expect(leftGrid.toPlainText()).toBe("▌");
+    const rightHalf = pixelImage(2, 3, (x) =>
+      x === 1 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const rightGrid = new CellGrid(1, 1);
+    renderSextantImage(rightGrid, rightHalf, { x: 0, y: 0, width: 1, height: 1 });
+    expect(rightGrid.toPlainText()).toBe("▐");
+
+    const checker = pixelImage(2, 3, (x, y) =>
+      (x + y) % 2 === 0 ? [255, 0, 0, 255] : [0, 0, 255, 255],
+    );
+    const checkerGrid = new CellGrid(1, 1);
+    renderSextantImage(checkerGrid, checker, { x: 0, y: 0, width: 1, height: 1 });
+    expect(checkerGrid.toPlainText()).toBe(String.fromCodePoint(0x1fb17));
+    expect(checkerGrid.toFrame().lines[0]![0]!.fg).toEqual([255, 0, 0]);
+  });
+
+  test("braille thresholds local luminance midpoint and assigns fg/bg means", () => {
+    const solid = solidImage(2, 4, [255, 0, 0, 255]);
+    const solidGrid = new CellGrid(1, 1);
+    renderBrailleImage(solidGrid, solid, { x: 0, y: 0, width: 1, height: 1 });
+    expect(solidGrid.toPlainText()).toBe("\u28ff");
+    const solidRun = solidGrid.toFrame().lines[0]![0]!;
+    expect(solidRun.fg).toEqual([255, 0, 0]);
+    expect(solidRun.bg).toEqual([0, 0, 0]);
+
+    const half = pixelImage(2, 4, (_x, y) =>
+      y < 2 ? [255, 255, 255, 255] : [0, 0, 0, 255],
+    );
+    const halfGrid = new CellGrid(1, 1);
+    renderBrailleImage(halfGrid, half, { x: 0, y: 0, width: 1, height: 1 });
+    expect(halfGrid.toPlainText()).toBe("\u281b");
+    const halfRun = halfGrid.toFrame().lines[0]![0]!;
+    expect(halfRun.fg).toEqual([255, 255, 255]);
+    expect(halfRun.bg).toEqual([0, 0, 0]);
+  });
+
+  test("alpha blending, bounds clamping and renderSymbolImage dispatch", () => {
+    const translucent = pixelImage(1, 1, () => [255, 0, 0, 128]);
+    const quadGrid = new CellGrid(3, 2);
+    renderQuadrantImage(
+      quadGrid,
+      translucent,
+      { x: 1, y: 1, width: 1, height: 1 },
+      { background: [10, 20, 30] },
+    );
+    const lines = quadGrid.toPlainText().split("\n");
+    expect(lines[0]).toBe("   ");
+    expect(lines[1]).toBe(" █ ");
+    const quadRun = quadGrid.toFrame().lines[1]!.find((run) => run.text.includes("█"));
+    expect(quadRun?.fg).toEqual([133, 10, 15]);
+
+    const outOfBounds = new CellGrid(2, 1);
+    renderSextantImage(
+      outOfBounds,
+      solidImage(2, 3, [0, 255, 0, 255]),
+      { x: 1, y: 0, width: 3, height: 1 },
+    );
+    expect(outOfBounds.toPlainText()).toBe(" █");
+
+    const dispSolid = solidImage(1, 2, [255, 0, 0, 255]);
+    const halfGrid = new CellGrid(1, 1);
+    renderSymbolImage(halfGrid, dispSolid, { x: 0, y: 0, width: 1, height: 1 });
+    expect(halfGrid.toPlainText()).toBe("▀");
+    const modeGrid = new CellGrid(1, 1);
+    renderSymbolImage(
+      modeGrid,
+      dispSolid,
+      { x: 0, y: 0, width: 1, height: 1 },
+      { mode: "quadrant" },
+    );
+    expect(modeGrid.toPlainText()).toBe("█");
+    const sextGrid = new CellGrid(1, 1);
+    renderSymbolImage(
+      sextGrid,
+      solidImage(2, 3, [255, 0, 0, 255]),
+      { x: 0, y: 0, width: 1, height: 1 },
+      { mode: "sextant" },
+    );
+    expect(sextGrid.toPlainText()).toBe("█");
+    const brailleGrid = new CellGrid(1, 1);
+    renderSymbolImage(
+      brailleGrid,
+      solidImage(2, 4, [255, 0, 0, 255]),
+      { x: 0, y: 0, width: 1, height: 1 },
+      { mode: "braille" },
+    );
+    expect(brailleGrid.toPlainText()).toBe("\u28ff");
+  });
+});
+
+describe("Kitty image cache", () => {
+  test("uploads once per key and reuses compact placement commands", () => {
+    const cache = createKittyImageCache();
+    const image = solidImage(2, 2, [255, 0, 0, 255]);
+    const first = cache.place("hero", image, { cols: 4, rows: 2 });
+    expect(first.reused).toBe(false);
+    expect(first.id).toBeGreaterThan(0);
+    expect(first.sequence).toContain(`i=${first.id}`);
+    expect(first.sequence).toContain("a=T");
+    expect(first.sequence).toContain(encodeBase64(image.data));
+    expect(cache.has("hero")).toBe(true);
+    expect(cache.size).toBe(1);
+
+    const second = cache.place("hero", image, { cols: 6, quiet: 2, col: 2, row: 1 });
+    expect(second.reused).toBe(true);
+    expect(second.id).toBe(first.id);
+    expect(second.sequence).toBe(
+      `\u001b[2;3H\u001b_Ga=p,i=${first.id},c=6,q=2\u001b\\`,
+    );
+    expect(second.sequence).not.toContain("a=T");
+    expect(second.sequence).not.toContain(encodeBase64(image.data));
+    expect(cache.size).toBe(1);
+
+    const other = cache.place("other", image);
+    expect(other.reused).toBe(false);
+    expect(other.id).not.toBe(first.id);
+    expect(cache.size).toBe(2);
+  });
+
+  test("queues release deletion, flushes clears and clears all", () => {
+    const cache = createKittyImageCache();
+    const image = solidImage(1, 1, [0, 255, 0, 255]);
+    const a = cache.place("a", image);
+    const b = cache.place("b", image);
+    expect(cache.release("missing")).toBe(false);
+    expect(cache.release("a")).toBe(true);
+    expect(cache.release("a")).toBe(false);
+    expect(cache.has("a")).toBe(false);
+    expect(cache.has("b")).toBe(true);
+    expect(cache.size).toBe(1);
+    expect(cache.flushClears()).toBe(`\u001b_Ga=d,d=i,i=${a.id}\u001b\\`);
+    expect(cache.flushClears()).toBe("");
+    expect(cache.release("b")).toBe(true);
+    expect(cache.clearAll()).toBe("\u001b_Ga=d,d=a\u001b\\");
+    expect(cache.size).toBe(0);
+    expect(cache.flushClears()).toBe("");
+    expect(cache.release("b")).toBe(false);
+    void b;
+  });
+});
+
+describe("terminal graphics capability detection", () => {
+  test("detects Kitty, Ghostty, WezTerm, iTerm2, VS Code and xterm addon", () => {
+    expect(detectGraphicsCapabilities({ term: "xterm-kitty" }).preferred).toBe("kitty");
+    expect(detectGraphicsCapabilities({ kittyWindowId: "1" }).preferred).toBe("kitty");
+    expect(detectGraphicsCapabilities({ term: "xterm-ghostty" }).preferred).toBe("kitty");
+    expect(detectGraphicsCapabilities({ termProgram: "ghostty" }).preferred).toBe("kitty");
+
+    const wez = detectGraphicsCapabilities({ termProgram: "WezTerm" });
+    expect(wez.preferred).toBe("kitty");
+    expect(wez.supported).toContain("iterm2");
+    expect(wez.supported).toContain("sixel");
+
+    expect(detectGraphicsCapabilities({ termProgram: "iTerm.app" }).preferred).toBe("iterm2");
+    expect(detectGraphicsCapabilities({ termProgram: "vscode" }).preferred).toBe("iterm2");
+
+    const addon = detectGraphicsCapabilities({ xtermImageAddon: true });
+    expect(addon.preferred).toBe("iterm2");
+    expect(addon.supported).toEqual([
+      "iterm2",
+      "sixel",
+      "sextant",
+      "quadrant",
+      "halfblock",
+      "braille",
+    ]);
+    expect(addon.maxSixelColors).toBe(256);
+  });
+
+  test("detects Sixel terminals and legacy APC-bleeding terminals", () => {
+    for (const term of ["foot", "mlterm", "mintty", "contour", "konsole", "xterm-256color"]) {
+      const caps = detectGraphicsCapabilities({ term });
+      expect(caps.preferred).toBe("sixel");
+      expect(caps.supported).toContain("sixel");
+      expect(caps.bleedsApc).toBe(false);
+    }
+    for (const term of ["linux", "vt100", "dumb", "rxvt", "st-256color"]) {
+      const caps = detectGraphicsCapabilities({ term });
+      expect(caps.bleedsApc).toBe(true);
+      expect(caps.preferred).toBe("halfblock");
+      expect(caps.supported).toContain("quadrant");
+      expect(caps.preferred).not.toBe("kitty");
+    }
+  });
+
+  test("handles Fresh, tmux and Zellij quirks", () => {
+    const fresh = detectGraphicsCapabilities({ fresh: true, term: "xterm-kitty" });
+    expect(fresh.preferred).toBe("halfblock");
+    expect(fresh.supported).toEqual(["halfblock", "quadrant", "sextant", "braille"]);
+    expect(fresh.bleedsApc).toBe(false);
+
+    const tmuxKitty = detectGraphicsCapabilities({ term: "xterm-kitty", tmux: "1" });
+    expect(tmuxKitty.sixelScrollCorrupted).toBe(true);
+    expect(tmuxKitty.preferred).not.toBe("kitty");
+    expect(tmuxKitty.supported).not.toContain("kitty");
+
+    const tmuxXterm = detectGraphicsCapabilities({ term: "xterm-256color", tmux: "/tmp/tmux" });
+    expect(tmuxXterm.sixelScrollCorrupted).toBe(true);
+    expect(tmuxXterm.preferred).toBe("sixel");
+
+    const zellij = detectGraphicsCapabilities({ term: "foot", zellij: "1" });
+    expect(zellij.zellijSixelBroken).toBe(true);
+    expect(zellij.supported).not.toContain("sixel");
+    expect(zellij.preferred).not.toBe("sixel");
+  });
+
+  test("exports the XTSMGRAPHICS Sixel color query constant", () => {
+    expect(ANSI_QUERY_SIXEL_COLORS).toBe("\u001b[?2;1;0S");
   });
 });

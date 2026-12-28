@@ -30,6 +30,9 @@ export const ANSI_ENABLE_KITTY_KEYBOARD = "\u001b[>7u";
 export const ANSI_DISABLE_KITTY_KEYBOARD = "\u001b[<u";
 export const ANSI_QUERY_KITTY_KEYBOARD = "\u001b[?u";
 
+/** XTSMGRAPHICS query for the Sixel color register count. */
+export const ANSI_QUERY_SIXEL_COLORS = "\u001b[?2;1;0S";
+
 export const ANSI_ENABLE_MODIFY_OTHER_KEYS = "\u001b[>4;2m";
 export const ANSI_DISABLE_MODIFY_OTHER_KEYS = "\u001b[>4;0m";
 

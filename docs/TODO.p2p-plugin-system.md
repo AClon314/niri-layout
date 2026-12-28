@@ -34,13 +34,45 @@
 
 ---
 
-## 3. 三层威胁模型与统一协议映射
+## 3. 三层威胁模型、包形态与统一 JSON-RPC 2.0 协议映射
+
+### 3.1 包形态判定：极薄协议发现总线 + 自包含微客户端（混合最优解）
+对比纯「共享 `globalThis` 鸭子类型基底」与纯「每插件自带完整基座走 RPC」：
+- **纯 `globalThis` 共享堆对象**虽省体积且零拷贝，但跨 iframe/Worker/Node 子进程/QuickJS 多 Runtime 立即失效，且对象引用泄漏与越权不可控；
+- **纯重型内置模板**则会放大 IIFE 体积并面临多插件总线主持权问题。
+- **推荐采用 OpenTelemetry API + Android Binder 风格的混合形态**（独立无前缀包，候选命名：`bindlet` / `chiasm` / `dovetail` / `hypha`）：
+  1. **极薄版本化发现入口**：同 Realm（Tier 0）使用 First-Wins 幂等挂载的 `globalThis[Symbol.for("<pkg>.bus/v1")]`（~50 行路由表，任意插件先加载即就绪，无需预装宿主机运行时，亦支持纯类型包鸭子类型接入）；跨 Realm（Tier 2）直接走 `MessagePort` / IPC / 宿主桥，不碰 `globalThis`。
+  2. **自包含微客户端 SDK（零依赖、QuickJS 友好、目标 <5 KB）**：所有控制面与跨 Peer 能力调用统一走 **JSON-RPC 2.0 异步契约**；模仿 Android AIDL `Stub.asInterface()` 的本地直通优化——开发期强制 JSON 克隆防隐式引用泄漏，生产期同进程 `LoopbackTransport` 对冻结/纯数据载荷可免序列化直通；60fps 热路径通过命令流镜像或声明式 `RuleTap` 解决。
+
+### 3.2 为什么以 JSON-RPC 2.0 为线缆层并吸收 MCP 字段约定（而非照搬 MCP）
+- **采用 JSON-RPC 2.0 信封**：`{ jsonrpc: "2.0", id, method, params }` / `{ jsonrpc: "2.0", id, result | error }` / 无 `id` Notification。它在全双工通道上天然 **P2P 对称**（任意一方均可发起 Request/Notification），统一覆盖同进程 `LoopbackTransport` 与跨进程传输。
+- **借用 MCP 兼容字段约定**（使任意 P2P 能力未来可经薄适配器直接暴露为 MCP Tool）：
+  - `initialize` / `capabilities` 握手与能力声明；
+  - `notifications/cancelled`、`notifications/progress`、`notifications/capabilities/changed`；
+  - 方法描述复用 JSON Schema `inputSchema`。
+- **补齐 MCP 缺失的 P2P 关键语义**（不直接引入偏重且 C/S 不对称的 `@modelcontextprotocol/sdk`）：
+  - 在 `_meta` / 扩展字段携带 `leaseId` / `cap`（每连接独立 c-list 整数句柄，类 Android Binder Handle）/ `generation` 代际号；
+  - 双锚 `Lease` 撤销（类 Android `IBinder.linkToDeath`）+ Cordis `Scope` LIFO 级联回收；
+  - 同步 Data-Plane `HookPipeline` + Tier 2 声明式 `RuleTap`。
+
+### 3.3 主流跨应用通信与 Hook 注册/追踪机制借鉴矩阵
+
+| 参考体系 | 通信 / Hook 机制 | 追踪与撤销机制 | 本架构吸收点 |
+| --- | --- | --- | --- |
+| **Android Binder / AIDL / Intent / PendingIntent** | Intent 隐式能力发现；Binder 不可伪造内核句柄；`Stub.asInterface` 同进程直通 / 跨进程 Parcel 透明代理；`PendingIntent` 受限能力票据 | `IBinder.linkToDeath` 进程死亡自动回收；系统独立 `PermissionController` + 防 Tapjacking 遮挡校验 | **核心蓝本**：能力发现 + 同进程/跨进程透明契约 + 双锚 Lease 死亡讣告 + 宿主独立可信弹窗 + `commandTouches` 细粒度票据 |
+| **Android Xposed / LSPosed / Frida** | 方法表/跳板劫持（`before/after/replace`） | LSPosed 作用域白名单；热卸载受限 | 仅吸收 `before/after/replace` 语义心智，**明确淘汰过程式运行时改写**（权限不可判定、跨 Realm 失效） |
+| **Webpack `Tapable`** | 强类型声明式钩子 + `stage`/`before` 拓扑排序 | 独立只读元钩子 `intercept({ register, call, tap })` 审计调用链与耗时 | 拓扑排序 + 只读 `audit`/`intercept` 追踪层 |
+| **Rollup / Vite Plugin Hooks** | `order: "pre" \| "post"` + `first`/`sequential` 策略 | `vite-plugin-inspect` 记录每步插件的输入/输出 diff 链路 | 记录每次 `rewrite` hook 前后的命令 diff（`origin` + `hookId`） |
+| **dsh-cordis（Koishi）** | `inject` / `watch` 响应式能力依赖 | 实时可内省的 `Scope` / Fiber 拓扑树 + LIFO 自动回收 | 生命周期与实时注册表追踪合一 |
+| **Wayland / Fuchsia FIDL** | 纯消息接口 + Registry + Object ID 表 | `WAYLAND_DEBUG=1` 线缆级抓包回放 | 在 JSON-RPC 2.0 总线上挂只读抓包器，实现零侵入全链路 Tracing 与回放 |
+
+### 3.4 三层威胁模型映射
 
 | 维度 | Tier 0：协作同 Realm | Tier 1：SES 加固 Realm | Tier 2：真执行域隔离 |
 | --- | --- | --- | --- |
 | 定位 | 自家插件协作（防意外耦合/泄漏，不防恶意） | 第三方纯逻辑插件（无 DOM） | 第三方全功能插件（不透明 iframe / 子进程 / 多 Runtime） |
-| 发现与传输 | `globalThis[Symbol.for("niri.peer-bus/v1")]` 不可写/不可配置（**开发期强制 JSON 克隆**） | 宿主在 `lockdown()` 前注入 broker endowment | `MessageChannel` / IPC / 宿主桥（不走全局） |
-| Token | 冻结对象 + WeakMap | 不可伪造对象能力引用 | **每连接独立 c-list 整数句柄**（CapTP，跨连接泄露无效） |
+| 发现与传输 | `globalThis[Symbol.for("<pkg>.bus/v1")]` 不可写/不可配置（JSON-RPC 2.0 `LoopbackTransport`，**开发期强制 JSON 克隆**） | 宿主在 `lockdown()` 前注入 broker endowment | `MessageChannel` / IPC / 宿主桥（JSON-RPC 2.0 帧，不走全局） |
+| Token | 冻结对象 + WeakMap | 不可伪造对象能力引用 | **每连接独立 c-list 整数句柄**（CapTP / Android Binder Handle，跨连接泄露无效） |
 | 身份与同意 | `self-declared`（UI 标「未验证」） | `host-assigned` | `origin-verified` / 宿主分配 + 真实 `TrustedPrompt`（双 UI 场景用 6 位 SAS 核对码） |
 
 ---

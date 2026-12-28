@@ -136,6 +136,7 @@ describe("sandboxed runtime execution", () => {
       );
       expect(ansiOut).toContain("ok");
       expect(ansi.ANSI_ENABLE_MOUSE_SGR).toContain("?1006h");
+      expect(ansi.ANSI_QUERY_SIXEL_COLORS).toBe("\u001b[?2;1;0S");
 
       // Image encoders + half-block.
       const image = loaded.get("src/image/index.ts")!;
@@ -149,6 +150,45 @@ describe("sandboxed runtime execution", () => {
       const imageGrid = new core.CellGrid(1, 1);
       image.renderHalfBlockImage(imageGrid, imageInput, { x: 0, y: 0, width: 1, height: 1 });
       expect(imageGrid.toPlainText()).toBe("▀");
+
+      const iterm = image.encodeITerm2Image(new Uint8Array([137, 80, 78, 71]), {
+        name: "x.png",
+        st: "st",
+      });
+      expect(iterm).toContain("1337;File=inline=1;size=4;");
+      expect(iterm.endsWith("\u001b\\")).toBe(true);
+
+      const symbolRect = { x: 0, y: 0, width: 1, height: 1 };
+      for (const [mode, expected] of [
+        ["quadrant", "█"],
+        ["sextant", "█"],
+        ["braille", "\u28ff"],
+      ]) {
+        const symbolGrid = new core.CellGrid(1, 1);
+        image.renderSymbolImage(
+          symbolGrid,
+          { width: 2, height: 4, data: new Uint8Array(32).fill(255) },
+          symbolRect,
+          { mode },
+        );
+        expect(symbolGrid.toPlainText()).toBe(expected);
+      }
+
+      const cache = image.createKittyImageCache();
+      const first = cache.place("k", imageInput, { cols: 2 });
+      expect(first.reused).toBe(false);
+      const second = cache.place("k", imageInput, { cols: 3 });
+      expect(second.reused).toBe(true);
+      expect(second.id).toBe(first.id);
+      expect(second.sequence).toContain(`a=p,i=${first.id}`);
+      expect(cache.release("k")).toBe(true);
+      expect(cache.flushClears()).toContain(`i=${first.id}`);
+      expect(cache.clearAll()).toContain("a=d,d=a");
+
+      const caps = image.detectGraphicsCapabilities({ term: "xterm-kitty" });
+      expect(caps.preferred).toBe("kitty");
+      expect(caps.supported).toContain("halfblock");
+      expect(image.detectGraphicsCapabilities({ term: "foot", zellij: "1" }).zellijSixelBroken).toBe(true);
 
       // Input parser + streaming.
       const input = loaded.get("src/input/index.ts")!;

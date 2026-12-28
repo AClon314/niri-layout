@@ -76,9 +76,121 @@ export function encodeBase64(bytes: Uint8Array): string {
   return out.join("");
 }
 
-type KittyImageInput =
+export type KittyImageInput =
   | TermRgbaImage
   | { format: "png"; data: Uint8Array; width?: number; height?: number };
+
+export interface ITerm2ImageOptions {
+  /** Optional file name; encoded as UTF-8 base64 in `name=`. */
+  name?: string;
+  /** Display width (pixels or CSS-like units such as `"50%"` / `"auto"`). */
+  width?: number | string;
+  /** Display height (pixels or CSS-like units such as `"50%"` / `"auto"`). */
+  height?: number | string;
+  /** Preserve aspect ratio (default true). False emits `preserveAspectRatio=0`. */
+  preserveAspectRatio?: boolean;
+  /** Inline image flag (default true). */
+  inline?: boolean;
+  /** Optional zero-based column for a 1-based CUP move before the OSC. */
+  col?: number;
+  /** Optional zero-based row for a 1-based CUP move before the OSC. */
+  row?: number;
+  /** OSC terminator (default `"bel"`). */
+  st?: "bel" | "st";
+  /** Wrap all ESC sequences in tmux DCS passthrough. */
+  tmuxPassthrough?: boolean;
+}
+
+function utf8Bytes(text: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    let cp = text.charCodeAt(i);
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        cp = 0x10000 + ((cp - 0xd800) << 10) + (next - 0xdc00);
+        i += 1;
+      } else {
+        cp = 0xfffd;
+      }
+    } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+      cp = 0xfffd;
+    }
+    if (cp < 0x80) {
+      bytes.push(cp);
+    } else if (cp < 0x800) {
+      bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    } else if (cp < 0x10000) {
+      bytes.push(
+        0xe0 | (cp >> 12),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f),
+      );
+    } else {
+      bytes.push(
+        0xf0 | (cp >> 18),
+        0x80 | ((cp >> 12) & 0x3f),
+        0x80 | ((cp >> 6) & 0x3f),
+        0x80 | (cp & 0x3f),
+      );
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+function iterm2Dimension(value: number | string): string {
+  if (typeof value === "number") {
+    return String(Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0);
+  }
+  return value;
+}
+
+function wrapTmuxPassthrough(sequence: string): string {
+  return `\u001bPtmux;${sequence.replaceAll("\u001b", "\u001b\u001b")}\u001b\\`;
+}
+
+/**
+ * Encode encoded image bytes (PNG/JPEG/GIF/WebP) as an iTerm2 inline image
+ * OSC 1337 sequence. `@xterm/addon-image` also consumes this format in the
+ * browser, complementing Sixel in xterm.js.
+ */
+export function encodeITerm2Image(
+  data: Uint8Array,
+  options: ITerm2ImageOptions = {},
+): string {
+  const parts: string[] = [
+    `File=inline=${options.inline === false ? 0 : 1}`,
+    `size=${data.length}`,
+  ];
+  if (options.name !== undefined) {
+    parts.push(`name=${encodeBase64(utf8Bytes(options.name))}`);
+  }
+  if (options.width !== undefined) {
+    parts.push(`width=${iterm2Dimension(options.width)}`);
+  }
+  if (options.height !== undefined) {
+    parts.push(`height=${iterm2Dimension(options.height)}`);
+  }
+  if (options.preserveAspectRatio === false) {
+    parts.push("preserveAspectRatio=0");
+  } else if (options.preserveAspectRatio === true) {
+    parts.push("preserveAspectRatio=1");
+  }
+  const terminator = options.st === "st" ? "\u001b\\" : "\u0007";
+  const chunks: string[] = [];
+  if (options.col !== undefined || options.row !== undefined) {
+    const col = Math.max(0, Math.floor(options.col ?? 0));
+    const row = Math.max(0, Math.floor(options.row ?? 0));
+    chunks.push(`\u001b[${row + 1};${col + 1}H`);
+  }
+  chunks.push(
+    `\u001b]1337;${parts.join(";")}:${encodeBase64(data)}${terminator}`,
+  );
+  const sequence = chunks.join("");
+  return options.tmuxPassthrough === true
+    ? wrapTmuxPassthrough(sequence)
+    : sequence;
+}
 
 function isPngInput(
   image: KittyImageInput,
@@ -151,6 +263,118 @@ export function encodeKittyDeleteImages(options: KittyDeleteOptions = {}): strin
     return `\u001b_Ga=d,d=i,i=${Math.floor(options.id)}\u001b\\`;
   }
   return "\u001b_Ga=d,d=a\u001b\\";
+}
+
+export interface KittyPlacement {
+  id: number;
+  sequence: string;
+  reused: boolean;
+}
+
+export interface KittyImageCache {
+  /** Upload a new image or reuse its placement for a previously seen key. */
+  place(
+    key: string,
+    image: KittyImageInput,
+    options?: Omit<KittyImageOptions, "id">,
+  ): KittyPlacement;
+  /** Queue the image id behind `key` for deletion and forget the key. */
+  release(key: string): boolean;
+  /** Emit and drain all queued `encodeKittyDeleteImages({ id })` sequences. */
+  flushClears(): string;
+  /** Forget all cache entries and emit a global image-delete sequence. */
+  clearAll(): string;
+  has(key: string): boolean;
+  readonly size: number;
+}
+
+function encodeKittyPlacement(
+  id: number,
+  options: Omit<KittyImageOptions, "id">,
+): string {
+  const params: string[] = ["a=p", `i=${Math.floor(id)}`];
+  if (options.cols !== undefined) params.push(`c=${Math.max(1, Math.floor(options.cols))}`);
+  if (options.rows !== undefined) params.push(`r=${Math.max(1, Math.floor(options.rows))}`);
+  if (options.quiet !== undefined) params.push(`q=${options.quiet}`);
+  const out: string[] = [];
+  if (options.col !== undefined || options.row !== undefined) {
+    const col = Math.max(0, Math.floor(options.col ?? 0));
+    const row = Math.max(0, Math.floor(options.row ?? 0));
+    out.push(`\u001b[${row + 1};${col + 1}H`);
+  }
+  out.push(`\u001b_G${params.join(",")}\u001b\\`);
+  return out.join("");
+}
+
+/**
+ * Create a Kitty image cache that uploads pixels once per key and reuses the
+ * allocated image id with compact `a=p,i=<id>` placement commands. Released
+ * ids are deleted in batches through `flushClears()`.
+ */
+export function createKittyImageCache(): KittyImageCache {
+  const images = new Map<string, number>();
+  const pendingClears: number[] = [];
+  let nextId = 1;
+
+  const containsId = (id: number): boolean => {
+    for (const existing of images.values()) {
+      if (existing === id) return true;
+    }
+    return false;
+  };
+
+  const allocateId = (): number => {
+    let id = nextId;
+    nextId = id >= 0xffffffff ? 1 : id + 1;
+    while (id === 0 || containsId(id)) {
+      id = nextId;
+      nextId = id >= 0xffffffff ? 1 : id + 1;
+    }
+    return id;
+  };
+
+  return {
+    place(key, image, options = {}) {
+      const existing = images.get(key);
+      if (existing !== undefined) {
+        return {
+          id: existing,
+          sequence: encodeKittyPlacement(existing, options),
+          reused: true,
+        };
+      }
+      const id = allocateId();
+      images.set(key, id);
+      return {
+        id,
+        sequence: encodeKittyImage(image, { ...options, id }),
+        reused: false,
+      };
+    },
+    release(key) {
+      const id = images.get(key);
+      if (id === undefined) return false;
+      images.delete(key);
+      pendingClears.push(id);
+      return true;
+    },
+    flushClears() {
+      if (pendingClears.length === 0) return "";
+      const ids = pendingClears.splice(0, pendingClears.length);
+      return ids.map((id) => encodeKittyDeleteImages({ id })).join("");
+    },
+    clearAll() {
+      images.clear();
+      pendingClears.length = 0;
+      return encodeKittyDeleteImages({ all: true });
+    },
+    has(key) {
+      return images.has(key);
+    },
+    get size() {
+      return images.size;
+    },
+  };
 }
 
 /* ------------------------------------------------------------------------- */
@@ -501,4 +725,546 @@ export function renderHalfBlockImage(
       grid.putChar(rectX + cellX, rectY + cellY, "▀", { fg: top, bg: bottom });
     }
   }
+}
+
+
+/* ------------------------------------------------------------------------- */
+/* Chafa-style Unicode symbol renderers                                      */
+/* ------------------------------------------------------------------------- */
+
+export type SymbolRenderMode = "halfblock" | "quadrant" | "sextant" | "braille";
+
+export interface SymbolImageOptions extends HalfBlockImageOptions {
+  mode?: SymbolRenderMode;
+}
+
+const QUADRANT_CHARS: readonly string[] = [
+  " ", "▘", "▝", "▀",
+  "▖", "▌", "▞", "▛",
+  "▗", "▚", "▐", "▜",
+  "▄", "▙", "▟", "█",
+];
+
+function sampleCellSubpixels(
+  image: TermRgbaImage,
+  rectWidth: number,
+  rectHeight: number,
+  cellX: number,
+  cellY: number,
+  subCols: number,
+  subRows: number,
+  background: TermRgb,
+  out: TermRgb[],
+): void {
+  const imageWidth = image.width;
+  const imageHeight = image.height;
+  const subWidth = rectWidth * subCols;
+  const subHeight = rectHeight * subRows;
+  let index = 0;
+  for (let subY = 0; subY < subRows; subY += 1) {
+    const sy = Math.min(
+      imageHeight - 1,
+      Math.floor(((cellY * subRows + subY + 0.5) * imageHeight) / subHeight),
+    );
+    for (let subX = 0; subX < subCols; subX += 1) {
+      const sx = Math.min(
+        imageWidth - 1,
+        Math.floor(((cellX * subCols + subX + 0.5) * imageWidth) / subWidth),
+      );
+      out[index] = samplePixel(image, sx, sy, background);
+      index += 1;
+    }
+  }
+}
+
+function luminance(color: TermRgb): number {
+  return color[0] * 299 + color[1] * 587 + color[2] * 114;
+}
+
+function popcount(value: number): number {
+  let count = 0;
+  let remaining = value;
+  while (remaining !== 0) {
+    count += remaining & 1;
+    remaining >>>= 1;
+  }
+  return count;
+}
+
+interface PartitionChoice {
+  mask: number;
+  fg: TermRgb;
+  bg: TermRgb;
+}
+
+function choosePartition(samples: readonly TermRgb[]): PartitionChoice {
+  const count = samples.length;
+  let bestMask = 0;
+  let bestFg: TermRgb = [0, 0, 0];
+  let bestBg: TermRgb = [0, 0, 0];
+  let bestError = Number.POSITIVE_INFINITY;
+  let bestPop = -1;
+  let bestFgLum = -1;
+  let bestFgBrighter = false;
+  const totalMasks = 1 << count;
+  for (let mask = 0; mask < totalMasks; mask += 1) {
+    let fr = 0;
+    let fg = 0;
+    let fb = 0;
+    let fn = 0;
+    let br = 0;
+    let bg = 0;
+    let bb = 0;
+    let bn = 0;
+    for (let i = 0; i < count; i += 1) {
+      const color = samples[i]!;
+      if ((mask & (1 << i)) !== 0) {
+        fr += color[0];
+        fg += color[1];
+        fb += color[2];
+        fn += 1;
+      } else {
+        br += color[0];
+        bg += color[1];
+        bb += color[2];
+        bn += 1;
+      }
+    }
+    const bgColor: TermRgb = bn > 0 ? [br / bn, bg / bn, bb / bn] : [0, 0, 0];
+    const fgColor: TermRgb =
+      fn > 0 ? [fr / fn, fg / fn, fb / fn] : [bgColor[0], bgColor[1], bgColor[2]];
+    // Fill an empty background with the foreground mean for a full-cell style.
+    const resolvedBg: TermRgb =
+      bn > 0 ? [bgColor[0], bgColor[1], bgColor[2]] : [fgColor[0], fgColor[1], fgColor[2]];
+    let error = 0;
+    for (let i = 0; i < count; i += 1) {
+      const color = samples[i]!;
+      const target = (mask & (1 << i)) !== 0 ? fgColor : resolvedBg;
+      const dr = color[0] - target[0];
+      const dg = color[1] - target[1];
+      const db = color[2] - target[2];
+      error += dr * dr + dg * dg + db * db;
+    }
+    const pop = popcount(mask);
+    const fgLum = luminance(fgColor);
+    const fgLumRounded = Math.round(fgLum);
+    const fgBrighter = fgLum >= luminance(resolvedBg);
+    let better = false;
+    if (error < bestError - 1e-9) {
+      better = true;
+    } else if (Math.abs(error - bestError) <= 1e-9) {
+      // Prefer brighter foreground, then more filled masks (full block tie).
+      if (fgBrighter !== bestFgBrighter) {
+        better = fgBrighter;
+      } else if (pop !== bestPop) {
+        better = pop > bestPop;
+      } else if (fgLumRounded !== bestFgLum) {
+        better = fgLumRounded > bestFgLum;
+      } else if (mask < bestMask) {
+        better = true;
+      }
+    }
+    if (better) {
+      bestMask = mask;
+      bestFg = [Math.round(fgColor[0]), Math.round(fgColor[1]), Math.round(fgColor[2])];
+      bestBg = [Math.round(resolvedBg[0]), Math.round(resolvedBg[1]), Math.round(resolvedBg[2])];
+      bestError = error;
+      bestPop = pop;
+      bestFgLum = fgLumRounded;
+      bestFgBrighter = fgBrighter;
+    }
+  }
+  return { mask: bestMask, fg: bestFg, bg: bestBg };
+}
+
+function sextantChar(mask: number): string {
+  if (mask <= 0) return " ";
+  if (mask === 21) return "▌";
+  if (mask === 42) return "▐";
+  if (mask === 63) return "█";
+  let index = mask - 1;
+  if (mask > 21) index -= 1;
+  if (mask > 42) index -= 1;
+  return String.fromCodePoint(0x1fb00 + index);
+}
+
+/**
+ * Render an RGBA image with 2x2 quadrant block symbols, choosing the best of
+ * all 16 patterns per cell by minimizing squared RGB error.
+ */
+export function renderQuadrantImage(
+  grid: CellGrid,
+  image: TermRgbaImage,
+  rect: TermRect,
+  options: SymbolImageOptions = {},
+): void {
+  const background = options.background ?? ([0, 0, 0] as const);
+  const rectX = Math.floor(rect.x);
+  const rectY = Math.floor(rect.y);
+  const rectWidth = Math.floor(rect.width);
+  const rectHeight = Math.floor(rect.height);
+  if (rectWidth <= 0 || rectHeight <= 0) return;
+  if (image.width <= 0 || image.height <= 0) return;
+  const samples: TermRgb[] = new Array(4);
+  for (let cellY = 0; cellY < rectHeight; cellY += 1) {
+    for (let cellX = 0; cellX < rectWidth; cellX += 1) {
+      sampleCellSubpixels(
+        image,
+        rectWidth,
+        rectHeight,
+        cellX,
+        cellY,
+        2,
+        2,
+        background,
+        samples,
+      );
+      const choice = choosePartition(samples);
+      grid.putChar(rectX + cellX, rectY + cellY, QUADRANT_CHARS[choice.mask]!, {
+        fg: choice.fg,
+        bg: choice.bg,
+      });
+    }
+  }
+}
+
+/**
+ * Render an RGBA image with 2x3 sextant symbols, choosing the best of all 64
+ * legacy-computing patterns per cell by minimizing squared RGB error.
+ */
+export function renderSextantImage(
+  grid: CellGrid,
+  image: TermRgbaImage,
+  rect: TermRect,
+  options: SymbolImageOptions = {},
+): void {
+  const background = options.background ?? ([0, 0, 0] as const);
+  const rectX = Math.floor(rect.x);
+  const rectY = Math.floor(rect.y);
+  const rectWidth = Math.floor(rect.width);
+  const rectHeight = Math.floor(rect.height);
+  if (rectWidth <= 0 || rectHeight <= 0) return;
+  if (image.width <= 0 || image.height <= 0) return;
+  const samples: TermRgb[] = new Array(6);
+  for (let cellY = 0; cellY < rectHeight; cellY += 1) {
+    for (let cellX = 0; cellX < rectWidth; cellX += 1) {
+      sampleCellSubpixels(
+        image,
+        rectWidth,
+        rectHeight,
+        cellX,
+        cellY,
+        2,
+        3,
+        background,
+        samples,
+      );
+      const choice = choosePartition(samples);
+      grid.putChar(rectX + cellX, rectY + cellY, sextantChar(choice.mask), {
+        fg: choice.fg,
+        bg: choice.bg,
+      });
+    }
+  }
+}
+
+const BRAILLE_BITS: readonly number[] = [
+  0x01, 0x08,
+  0x02, 0x10,
+  0x04, 0x20,
+  0x40, 0x80,
+];
+
+/**
+ * Render an RGBA image with 2x4 braille dot patterns (`U+2800..U+28FF`),
+ * thresholding each cell against its local luminance midpoint.
+ */
+export function renderBrailleImage(
+  grid: CellGrid,
+  image: TermRgbaImage,
+  rect: TermRect,
+  options: SymbolImageOptions = {},
+): void {
+  const background = options.background ?? ([0, 0, 0] as const);
+  const rectX = Math.floor(rect.x);
+  const rectY = Math.floor(rect.y);
+  const rectWidth = Math.floor(rect.width);
+  const rectHeight = Math.floor(rect.height);
+  if (rectWidth <= 0 || rectHeight <= 0) return;
+  if (image.width <= 0 || image.height <= 0) return;
+  const samples: TermRgb[] = new Array(8);
+  for (let cellY = 0; cellY < rectHeight; cellY += 1) {
+    for (let cellX = 0; cellX < rectWidth; cellX += 1) {
+      sampleCellSubpixels(
+        image,
+        rectWidth,
+        rectHeight,
+        cellX,
+        cellY,
+        2,
+        4,
+        background,
+        samples,
+      );
+      let minLum = Number.POSITIVE_INFINITY;
+      let maxLum = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < 8; i += 1) {
+        const lum = luminance(samples[i]!);
+        if (lum < minLum) minLum = lum;
+        if (lum > maxLum) maxLum = lum;
+      }
+      const midpoint = (minLum + maxLum) / 2;
+      let mask = 0;
+      let lr = 0;
+      let lg = 0;
+      let lb = 0;
+      let ln = 0;
+      let dr = 0;
+      let dg = 0;
+      let db = 0;
+      let dn = 0;
+      for (let i = 0; i < 8; i += 1) {
+        const color = samples[i]!;
+        if (luminance(color) >= midpoint) {
+          mask |= BRAILLE_BITS[i]!;
+          lr += color[0];
+          lg += color[1];
+          lb += color[2];
+          ln += 1;
+        } else {
+          dr += color[0];
+          dg += color[1];
+          db += color[2];
+          dn += 1;
+        }
+      }
+      const fg: TermRgb =
+        ln > 0
+          ? [Math.round(lr / ln), Math.round(lg / ln), Math.round(lb / ln)]
+          : [background[0], background[1], background[2]];
+      const bg: TermRgb =
+        dn > 0
+          ? [Math.round(dr / dn), Math.round(dg / dn), Math.round(db / dn)]
+          : [background[0], background[1], background[2]];
+      grid.putChar(
+        rectX + cellX,
+        rectY + cellY,
+        String.fromCodePoint(0x2800 + mask),
+        { fg, bg },
+      );
+    }
+  }
+}
+
+/** Dispatch to the requested Unicode symbol renderer (default half-block). */
+export function renderSymbolImage(
+  grid: CellGrid,
+  image: TermRgbaImage,
+  rect: TermRect,
+  options: SymbolImageOptions = {},
+): void {
+  const mode = options.mode ?? "halfblock";
+  if (mode === "quadrant") {
+    renderQuadrantImage(grid, image, rect, options);
+  } else if (mode === "sextant") {
+    renderSextantImage(grid, image, rect, options);
+  } else if (mode === "braille") {
+    renderBrailleImage(grid, image, rect, options);
+  } else {
+    renderHalfBlockImage(grid, image, rect, options);
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Terminal graphics capability / quirk detection                            */
+/* ------------------------------------------------------------------------- */
+
+export type TermGraphicsProtocol =
+  | "kitty"
+  | "iterm2"
+  | "sixel"
+  | "sextant"
+  | "quadrant"
+  | "halfblock"
+  | "braille"
+  | "none";
+
+/** Explicit environment snapshot; detection never reads ambient globals. */
+export interface TermGraphicsEnv {
+  readonly term?: string;
+  readonly termProgram?: string;
+  readonly termProgramVersion?: string;
+  readonly kittyWindowId?: string;
+  readonly tmux?: string;
+  readonly zellij?: string;
+  readonly wtSession?: string;
+  readonly xtermImageAddon?: boolean;
+  readonly colorterm?: string;
+  readonly fresh?: boolean;
+}
+
+export interface DetectedGraphicsCapabilities {
+  readonly preferred: TermGraphicsProtocol;
+  readonly supported: readonly TermGraphicsProtocol[];
+  readonly bleedsApc: boolean;
+  readonly sixelScrollCorrupted: boolean;
+  readonly zellijSixelBroken: boolean;
+  readonly maxSixelColors: number;
+}
+
+/** Pluggable custom encoder contract (for example a custom WASM backend). */
+export interface TermImageEncoderOptions {
+  cols?: number;
+  rows?: number;
+  maxColors?: number;
+  background?: TermRgb;
+  mode?: SymbolRenderMode;
+}
+
+export interface TermImageEncoder {
+  readonly name?: string;
+  readonly protocol?: TermGraphicsProtocol;
+  encode(image: TermRgbaImage, options?: TermImageEncoderOptions): string;
+  render?(
+    grid: CellGrid,
+    image: TermRgbaImage,
+    rect: TermRect,
+    options?: SymbolImageOptions,
+  ): void;
+}
+
+const FALLBACK_GRAPHICS: readonly TermGraphicsProtocol[] = [
+  "halfblock",
+  "quadrant",
+  "sextant",
+  "braille",
+];
+
+function normalizedEnvValue(value: string | undefined): string {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+function hasEnvValue(value: string | undefined): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Pure detection of inline graphics support and known terminal quirks,
+ * following Chawan's quirk matrix (tmux Sixel scroll corruption, broken
+ * Zellij Sixel, APC-bleeding legacy terminals, Fresh cell-only buffers).
+ */
+export function detectGraphicsCapabilities(
+  env: TermGraphicsEnv,
+): DetectedGraphicsCapabilities {
+  const term = normalizedEnvValue(env.term);
+  const termProgram = normalizedEnvValue(env.termProgram);
+  const tmuxPresent =
+    hasEnvValue(env.tmux) || term === "tmux" || term.startsWith("tmux-");
+  const zellijPresent =
+    hasEnvValue(env.zellij) || term === "zellij" || term.startsWith("zellij-");
+
+  if (env.fresh === true) {
+    return {
+      preferred: "halfblock",
+      supported: ["halfblock", "quadrant", "sextant", "braille"],
+      bleedsApc: false,
+      sixelScrollCorrupted: false,
+      zellijSixelBroken: false,
+      maxSixelColors: 256,
+    };
+  }
+
+  const legacyMinimal =
+    term === "linux" ||
+    term.startsWith("linux-") ||
+    term === "dumb" ||
+    term.startsWith("dumb-") ||
+    term.startsWith("vt100") ||
+    term.startsWith("vt220") ||
+    term.startsWith("vt420") ||
+    term.startsWith("rxvt") ||
+    term.startsWith("urxvt") ||
+    term === "st" ||
+    term.startsWith("st-") ||
+    term.startsWith("st_") ||
+    term.startsWith("st.");
+
+  const isKitty =
+    term === "xterm-kitty" ||
+    term.startsWith("xterm-kitty") ||
+    term === "kitty" ||
+    termProgram === "kitty" ||
+    hasEnvValue(env.kittyWindowId);
+  const isGhostty =
+    term === "xterm-ghostty" ||
+    term.startsWith("xterm-ghostty") ||
+    term === "ghostty" ||
+    termProgram === "ghostty";
+  const isWezTerm = termProgram === "wezterm" || term === "wezterm";
+  const isItermOrVscode =
+    termProgram === "iterm.app" ||
+    termProgram === "iterm2" ||
+    termProgram === "vscode" ||
+    termProgram.startsWith("vscode-");
+  const isSixelTerminal =
+    term.startsWith("foot") ||
+    term.startsWith("mlterm") ||
+    term.startsWith("mintty") ||
+    term.startsWith("contour") ||
+    term.startsWith("konsole") ||
+    term.startsWith("xterm") ||
+    termProgram === "mintty" ||
+    termProgram === "contour" ||
+    termProgram === "konsole" ||
+    termProgram === "foot";
+  const isWindowsTerminal = hasEnvValue(env.wtSession);
+
+  let supported: TermGraphicsProtocol[];
+  let bleedsApc = false;
+
+  if (env.xtermImageAddon === true) {
+    supported = ["iterm2", "sixel", "sextant", "quadrant", "halfblock", "braille"];
+  } else if (isKitty || isGhostty) {
+    supported = ["kitty", ...FALLBACK_GRAPHICS];
+  } else if (isWezTerm) {
+    supported = [
+      "kitty",
+      "iterm2",
+      "sixel",
+      ...FALLBACK_GRAPHICS,
+    ];
+  } else if (isItermOrVscode) {
+    supported = ["iterm2", "sixel", ...FALLBACK_GRAPHICS];
+  } else if (legacyMinimal) {
+    bleedsApc = true;
+    supported = [...FALLBACK_GRAPHICS];
+  } else if (isSixelTerminal) {
+    supported = ["sixel", ...FALLBACK_GRAPHICS];
+  } else if (isWindowsTerminal) {
+    supported = ["sixel", ...FALLBACK_GRAPHICS];
+  } else {
+    supported = [...FALLBACK_GRAPHICS];
+  }
+
+  const zellijSixelBroken = zellijPresent;
+  if (zellijSixelBroken) {
+    supported = supported.filter((protocol) => protocol !== "sixel");
+  }
+
+  const sixelScrollCorrupted = tmuxPresent;
+  if (sixelScrollCorrupted) {
+    // Raw Kitty is disabled through tmux; fall back to the next supported mode.
+    supported = supported.filter((protocol) => protocol !== "kitty");
+  }
+
+  if (supported.length === 0) supported = [...FALLBACK_GRAPHICS];
+  const preferred = supported[0] ?? "none";
+  return {
+    preferred,
+    supported,
+    bleedsApc,
+    sixelScrollCorrupted,
+    zellijSixelBroken,
+    maxSixelColors: 256,
+  };
 }
