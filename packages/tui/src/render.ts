@@ -35,6 +35,7 @@ import {
   type StripPosition,
 } from "@niri-layout/core";
 import { createI18n, type I18n } from "@niri-layout/i18n";
+import { blitGrid as blitGridCells } from "term-surface";
 import {
   CellGrid,
   mergeStyles,
@@ -1971,19 +1972,13 @@ export function blitGrid(
   clip?: TuiRect,
   scopePrefix?: string,
 ): void {
-  const frame = subGrid.toFrame();
   const clipRect: TuiRect = clip ?? {
     x: offsetX,
     y: offsetY,
     width: subGrid.cols,
     height: subGrid.rows,
   };
-  targetGrid.withClip(clipRect, () => {
-    for (let row = 0; row < frame.lines.length; row += 1) {
-      const runs = frame.lines[row] ?? [];
-      targetGrid.runs(offsetX, offsetY + row, runs, subGrid.cols);
-    }
-  });
+  blitGridCells(targetGrid, subGrid, offsetX, offsetY, clipRect);
   for (const target of subHitMap.all()) {
     const translated: TuiRect = {
       x: target.rect.x + offsetX,

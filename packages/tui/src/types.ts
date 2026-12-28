@@ -1,6 +1,7 @@
 /**
- * Public TUI contracts: input events, capabilities, hit testing, pane hooks,
- * render options and frame results. Zero host/runtime dependencies.
+ * Public TUI contracts: layout-specific hit testing, pane hooks, render
+ * options and frame results. Generic terminal event/capability types are
+ * re-exported from the upstream `term-surface` package.
  */
 import type {
   CanvasCamera,
@@ -14,60 +15,16 @@ import type { I18n } from "@niri-layout/i18n";
 import type { CellGrid, TuiRect, TuiStyledRun } from "./frame.ts";
 import type { TuiDensityName, TuiTheme, TuiThemeName } from "./theme.ts";
 
-export type TuiMouseButton = "left" | "middle" | "right" | "none";
-
-export interface TuiKeyEvent {
-  type: "key";
-  key: string;
-  ctrl?: boolean;
-  alt?: boolean;
-  shift?: boolean;
-  meta?: boolean;
-  text?: string;
-}
-
-export interface TuiPointerEvent {
-  type: "pointer";
-  kind: "down" | "move" | "up" | "click" | "double-click" | "wheel";
-  col: number;
-  row: number;
-  button?: TuiMouseButton;
-  deltaX?: number;
-  deltaY?: number;
-  ctrl?: boolean;
-  alt?: boolean;
-  shift?: boolean;
-  meta?: boolean;
-}
-
-export interface TuiTextEvent {
-  type: "text";
-  text: string;
-}
-
-export interface TuiResizeEvent {
-  type: "resize";
-  cols: number;
-  rows: number;
-}
-
-export interface TuiFocusEvent {
-  type: "focus";
-  focused: boolean;
-}
-
-export type TuiEvent =
-  | TuiKeyEvent
-  | TuiPointerEvent
-  | TuiTextEvent
-  | TuiResizeEvent
-  | TuiFocusEvent;
-
-export interface TuiCapabilities {
-  pointer: "none" | "click" | "full";
-  wheelModifiers?: boolean;
-  truecolor?: boolean;
-}
+export type {
+  TuiCapabilities,
+  TuiEvent,
+  TuiFocusEvent,
+  TuiKeyEvent,
+  TuiMouseButton,
+  TuiPointerEvent,
+  TuiResizeEvent,
+  TuiTextEvent,
+} from "term-surface";
 
 export type TuiHitKind =
   | "pane-body"

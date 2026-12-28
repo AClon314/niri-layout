@@ -975,7 +975,71 @@ describe("Embedded pipe settings panel (Phase 2)", () => {
     ).toBe(false);
   });
 
-  test("root preferences include Label/Color + 16 traits + host prefs and non-root inherits", () => {
+  test("fillMinLength trait editing, null/None reset and equalize button work in TUI preferences", () => {
+    const doc = createLayout({
+      activeLayerId: "main",
+      layers: [
+        {
+          id: "main",
+          activePaneId: "p1",
+          root: {
+            kind: "pipe",
+            id: "root",
+            flowAxis: "y",
+            children: [
+              { kind: "pane", id: "p1", title: "Alpha", size: 200 },
+              { kind: "pane", id: "p2", title: "Beta" },
+            ],
+          },
+        },
+      ],
+    });
+    const handle = mount({ doc, cols: 120, rows: 90 });
+    handle.overlays.openPipeSettings("root", "preferences");
+    const initialText = renderText(handle);
+    expect(initialText).toContain("Fill min length");
+    expect(initialText).toContain("33% (≈3)");
+
+    scanClick(
+      handle,
+      (hit) => hit.action === "settingsTrait" && hit.meta?.trait === "fillMinLength",
+    );
+    expect(handle.overlays.getSettingsState().editingField?.id).toBe(
+      "trait:root:fillMinLength",
+    );
+    handle.dispatchEvent({ type: "text", text: "25%" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect((handle.getDoc().nodes.root as { fillMinLength?: unknown }).fillMinLength).toBe("25%");
+    expect(renderText(handle)).toContain("25% (≈4)");
+
+    // Typing "none" sets explicit null (always split); the reset button clears to inherit.
+    scanClick(
+      handle,
+      (hit) => hit.action === "settingsTrait" && hit.meta?.trait === "fillMinLength",
+    );
+    handle.overlays.getSettingsState().editingField!.buffer = "";
+    handle.dispatchEvent({ type: "text", text: "none" });
+    handle.dispatchEvent({ type: "key", key: "Enter" });
+    expect((handle.getDoc().nodes.root as { fillMinLength?: unknown }).fillMinLength).toBeNull();
+    expect(renderText(handle)).toContain("None");
+    scanClick(
+      handle,
+      (hit) =>
+        hit.action === "settingsTraitReset" && hit.meta?.trait === "fillMinLength",
+    );
+    expect(
+      (handle.getDoc().nodes.root as { fillMinLength?: unknown }).fillMinLength,
+    ).toBeUndefined();
+
+    // Equalize is enabled while a direct child has an explicit size; one click clears it.
+    expect(
+      handle.getLastRender()!.hitMap.all().some((hit) => hit.action === "settingsEqualizePipe"),
+    ).toBe(true);
+    scanClick(handle, (hit) => hit.action === "settingsEqualizePipe");
+    expect((handle.getDoc().nodes.p1 as { size?: unknown }).size).toBeUndefined();
+  });
+
+  test("root preferences include Label/Color + 17 traits + host prefs and non-root inherits", () => {
     const handle = mount({ doc: embeddedDoc(), cols: 140, rows: 120 });
     handle.overlays.openPipeSettings("root", "preferences");
     const text = renderText(handle);

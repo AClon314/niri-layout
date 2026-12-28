@@ -1,8 +1,8 @@
 # TODO: 通用跨运行时终端鼠标与输入事件 npm 包
 
-> 状态：调研与设计定稿（未开包）  
+> 状态：**已落地**为无 scope 上游包 [`packages/term-surface`](../packages/term-surface/)（`term-surface`：`.` / `./ansi` / `./image` / `./input` / `./gestures` / `./node` / `./xterm` / `./fresh`；零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径）。`@niri-layout/tui` 已改为依赖并转发 `term-surface`，`@niri-layout/fresh` 已移除并并入 `term-surface/fresh`。  
 > 目标运行时：QuickJS（含 Fresh 编辑器沙箱）、Node.js、Bun、Browser、Web Worker  
-> 关联现状：[`packages/tui/src/ansi/input.ts`](../packages/tui/src/ansi/input.ts)（~622 行，零 Node 依赖）、[`packages/tui/src/ansi/terminal.ts`](../packages/tui/src/ansi/terminal.ts)（~273 行）
+> 关联现状：[`packages/term-surface/src/input/index.ts`](../packages/term-surface/src/input/index.ts)、[`packages/term-surface/src/adapters/node.ts`](../packages/term-surface/src/adapters/node.ts)、[`packages/term-surface/src/adapters/xterm.ts`](../packages/term-surface/src/adapters/xterm.ts)、[`packages/term-surface/src/adapters/fresh/index.ts`](../packages/term-surface/src/adapters/fresh/index.ts)
 
 ---
 
@@ -23,63 +23,47 @@
 
 ---
 
-## 2. 推荐包结构与 Tree-Shaking 边界
+## 2. 落地包结构与 Tree-Shaking 边界
 
-建议设置 `"type": "module"`、`"sideEffects": false`，通过 `exports` 子路径严格隔离纯协议层与运行时驱动层：
+最终包 [`packages/term-surface`](../packages/term-surface/) 使用 `"type": "module"`、`"sideEffects": false`，通过 `exports` 严格隔离纯协议层与运行时适配层：
 
 ```json
 {
   "sideEffects": false,
   "exports": {
-    ".": "./dist/parser.js",
-    "./parser": "./dist/parser.js",
-    "./gestures": "./dist/gestures.js",
-    "./node": "./dist/node.js",
-    "./fresh": "./dist/fresh.js"
+    ".": "./dist/index.js",
+    "./ansi": "./dist/ansi/index.js",
+    "./image": "./dist/image/index.js",
+    "./input": "./dist/input/index.js",
+    "./gestures": "./dist/gestures/index.js",
+    "./node": "./dist/adapters/node.js",
+    "./xterm": "./dist/adapters/xterm.js",
+    "./fresh": "./dist/adapters/fresh/index.js"
   }
 }
 ```
 
 ### 子路径职责
 
-1. **`.` / `./parser`（纯协议层，~350–500 行，100% QuickJS / Browser / Worker / Node / Bun 通用）**
-   - 零 `node:*`、零 `process`、零 `Buffer`、零 `window`/`document`、零全局计时器（`setTimeout`/`setInterval`）；
-   - 流式跨分片输入解析器 `createAnsiInputParser()`（`feed(chunk)` / `flush()` / `reset()` / `pending`），彻底避免 TCP/PTY 分片截断转义序列；
-   - **鼠标协议**：SGR 1006 扩展鼠标（`CSI < Cb;Cx;Cy M|m`，含 Shift/Alt/Ctrl 修饰键、左/中/右/滚轮上下左右、motion/drag 位）、X10 传统鼠标回退（`CSI M cb cx cy`）；
-   - **键盘与控制序列**：CSI-u（Kitty 键盘协议基础形式）、xterm `modifyOtherKeys`、SS3 / 方向键 / 功能键、括号粘贴（`?2004h/l`）、Focus In/Out（`?1004h/l`）、安全跳过 OSC/DCS/APC；
-   - **控制码常量**：`ENABLE_MOUSE_SGR`（`?1000h?1002h?1003h?1006h`）、`ENABLE_MOUSE_BUTTON_MOTION`（面向 `tmux`/`zellij` 降噪）、`DISABLE_MOUSE_SGR`、`ENTER_ALT_SCREEN`、`LEAVE_ALT_SCREEN`、`BEGIN_SYNC_OUTPUT`（`?2026h`）、`END_SYNC_OUTPUT`（`?2026l`）。
-
-2. **`./gestures`（可选纯手势状态机，QuickJS 友好）**
-   - 通过依赖注入 `now: () => number`（不调 `Date.now()` / `setTimeout`），将原始 `down / move / up / wheel` 归一化为：
-     - `click` / `doubleClick`（可配置间隔）；
-     - `dragStart` / `dragMove` / `dragEnd` / `dragCancel`（支持起拖阈值与 Esc 取消）；
-     - 能力分级适配器（`pointer: "none" | "click" | "full"`），便于无拖拽宿主（如 Fresh 0.5.13）自动退化为两步 Pick → Drop。
-
-3. **`./node`（Node.js / Bun 专属 TTY 驱动，QuickJS 打包时完全 Tree-Shake）**
-   - 薄封装 `stdin.setRawMode`、UTF-8 编码、DECSET 鼠标开关启停、`SIGWINCH` 尺寸监听、进程异常退出/信号时自动还原终端模式；
-   - 支持检测 `TMUX` / `ZELLIJ` 环境变量自动降级为 button-motion 模式，避免高频 hover 噪声；
-   - 支持注入自定义 `AnsiInputLike` / `AnsiOutputLike` 流，方便 `@microsoft/tui-test` 或单元测试。
-
-4. **`./fresh`（可选 Fresh 编辑器输入桥）**
-   - 纯函数把 Fresh `mouse_click`（含 UTF-8 字节列 → 显示列转换）、`mouse_scroll`、`mouse_move` 与模式快捷键归一化为同一套 `PointerEvent` / `KeyEvent`。
+1. **`.`（纯基元层，QuickJS / Browser / Worker / Node / Bun 通用）**：Unicode 宽度（ASCII 快路径 + 有界缓存 + 可选 `Intl.Segmenter`）、OKLCH/RGB 颜色、`CellGrid` / 脏行 `TuiFrame` / `blitGrid` 与泛型事件/能力类型。
+2. **`./ansi` + `./input`（纯 ANSI/输入协议）**：`frameToAnsi` 最小 SGR diff/truecolor/OSC 8/同步输出；流式跨分片输入解析（SGR 1006 + X10 鼠标、CSI-u/Kitty/modifyOtherKeys、SS3/tilde、括号粘贴、focus、安全跳过 OSC/DCS/APC）；协议常量。
+3. **`./gestures`**：注入 `now` 时钟的指针手势引擎（click/double-click/drag/capability gating）。
+4. **`./image`**：纯 base64、Kitty Graphics、Sixel、Unicode half-block 渲染。
+5. **`./node`（隔离 TTY 驱动）**：注入/环境流、raw mode、DECSET 鼠标/Kitty/paste/focus 开关、`tmux`/`zellij`/`screen` 自动降级 button-motion、`SIGWINCH`/resize。
+6. **`./xterm` / `./fresh`（隔离宿主适配）**：`mountInXterm`；`mountTuiInFresh` 及 Fresh 帧/输入翻译纯函数（UTF-8 字节列→显示列、`freshKeySpec` 等）。
 
 ---
 
-## 3. 从本仓剥离的改造清单
+## 3. 已完成的剥离与落地
 
-目前 [`packages/tui/src/ansi/input.ts`](../packages/tui/src/ansi/input.ts) 与 [`terminal.ts`](../packages/tui/src/ansi/terminal.ts) 几乎已具备独立形态，仅存在**类型层面**的间接耦合：
+- [x] 独立零依赖、无 scope 类型与纯协议层（`width`/`color`/`frame`/`types` + `ansi`/`input`/`gestures`）
+- [x] `./image`（纯 base64、Kitty Graphics、Sixel、Unicode half-block）
+- [x] 隔离适配子路径：`./node`（TTY 驱动、tmux/zellij 鼠标降级、Kitty/paste/focus 开关）、`./xterm`（`mountInXterm`）、`./fresh`（`mountTuiInFresh`）
+- [x] `@niri-layout/tui` 删除重复 ANSI/input/terminal/frame/width/theme 颜色实现，改为转发 `term-surface`；`@niri-layout/fresh` 移除
+- [x] 自动化测试：Bun/Node 单元、QuickJS/裸 `new Function` 零全局沙箱与打包边界、`@microsoft/tui-test` 真 PTY E2E
 
-- [ ] 将 `TuiKeyEvent` / `TuiPointerEvent` / `TuiTextEvent` / `TuiMouseButton` / `TuiModifiers` 独立为不引用 `@niri-layout/core` 或 `@niri-layout/i18n` 的本地结构类型；
-- [ ] 从 `packages/tui/src/ansi/input.ts` 抽离出纯 `./parser` 与 `./gestures`；
-- [ ] 从 `packages/tui/src/ansi/terminal.ts` 抽离出 `./node`，并增加 `tmux`/`zellij` 鼠标降级选项与可选 Kitty 键盘协议协商（`\x1b[>7u`）；
-- [ ] 建立双运行时自动化测试：
-  - Bun / Node 单元测试（流式任意字节切分 fuzz 测试、SGR 1006 / X10 / CSI-u）；
-  - QuickJS / 裸 `new Function` 零全局沙箱测试 + 打包体积与 tree-shaking 断言（仅引 `./parser` 不含任何 `node:*` 引用）；
-  - `@microsoft/tui-test` 真 PTY 鼠标点击/拖拽/滚轮集成测试。
+## 4. 后续增强（开放）
 
----
-
-## 4. 开放决策
-
-1. **包命名与归属**：归入 `@niri-layout/*` scope（如 `@niri-layout/term-input`），还是作为完全独立开源包（如 `term-pointer` / `ansi-mouse`）由本仓依赖？
-2. **与 `TODO.fresh-tui-pkg.md` 的合并粒度**：是否与 `CellGrid` / `TuiFrame` 放在同一基础包的不同 subpath 下，还是拆成「输入协议包」与「帧渲染基元包」两个独立包？
+- [ ] 将 `packages/term-surface` 抽离为独立 git repo 并评估 npm 发布流程/版本策略
+- [ ] Kitty 键盘协议响应探测（`CSI ?u` / DA 探针协商与回退）
+- [ ] 向 Fresh 上游提议虚拟缓冲级 `mouse_down`/`mouse_move`/`mouse_drag`/`mouse_up` 钩子（突破 click-only）

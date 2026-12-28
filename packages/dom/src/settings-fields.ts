@@ -1,11 +1,14 @@
-import type { GapValue, LayoutCommand, LayoutDoc, NodeId, Pipe } from "@niri-layout/core";
+import type { FillMinLength, GapValue, LayoutCommand, LayoutDoc, NodeId, Pipe } from "@niri-layout/core";
 import {
-  DEFAULT_DEFAULT_LENGTH,
   DEFAULT_NEW_PANE_TYPE,
+  defaultLengthForAxis,
+  defaultPipeTraits,
+  estimateFillVisibleCount,
   isRootPipe,
+  resolveInheritedDefaultLength,
+  resolveInheritedFillMinLength,
   resolveParentPipeTraits,
   resolvePipeTraits,
-  defaultPipeTraits,
 } from "@niri-layout/core";
 import { el } from "./dom.ts";
 import {
@@ -24,6 +27,8 @@ export interface SettingsFieldsContext {
   >;
   paneTypes(): ReadonlyArray<PaneTypeOption>;
   gap: number;
+  /** Optional resolved flow extent/gap for fill-placeholder ≈k hints. */
+  fillEstimate?(pipeId: NodeId): { extent: number; gap: number } | null;
   onCommand(command: LayoutCommand): void;
   render(): void;
   /** Host preferences appended to the root flat form. */
@@ -39,7 +44,10 @@ export function renderPipeFieldsPane(
   let preferencesCleanup: (() => void) | void = undefined;
   const traits = resolvePipeTraits(ctx.doc(), recordId);
   const rootPipe = isRootPipe(ctx.doc(), recordId);
-  const parentTraits = resolveParentPipeTraits(ctx.doc(), recordId) ?? defaultPipeTraits();
+  const parentTraits =
+    resolveParentPipeTraits(ctx.doc(), recordId) ?? defaultPipeTraits(pipe.flowAxis);
+  const inheritedDefaultLength = resolveInheritedDefaultLength(ctx.doc(), recordId);
+  const inheritedFillMinLength = resolveInheritedFillMinLength(ctx.doc(), recordId);
   const unlimited = ctx.t("dom.settings.fields.unlimited");
   const inheritLabel = (value: string): string =>
     ctx.t("dom.settings.fields.inheritPlaceholder", { value });
@@ -450,16 +458,13 @@ export function renderPipeFieldsPane(
     : pipe.defaultLength === undefined
       ? ""
       : pipe.defaultLength === null
-        ? ctx.doc().nodes[recordId]?.kind === "pipe" &&
-          (ctx.doc().nodes[recordId] as Pipe).flowAxis === "x"
-          ? DEFAULT_DEFAULT_LENGTH
-          : "fit"
+        ? defaultLengthForAxis(pipe.flowAxis)
         : pipe.defaultLength;
   const defaultLengthInput = textInput(
     defaultLengthValue,
     rootPipe
       ? ctx.t("dom.settings.fields.defaultLengthPlaceholder")
-      : inheritLabel(parentTraits.defaultLength),
+      : inheritLabel(inheritedDefaultLength),
   );
   defaultLengthInput.setAttribute("list", defaultLengthListId);
   defaultLengthInput.setAttribute("aria-label", ctx.t("dom.settings.fields.defaultLength"));
@@ -477,6 +482,115 @@ export function renderPipeFieldsPane(
   }
   defaultLengthWrap.appendChild(defaultLengthList);
   form.appendChild(defaultLengthWrap);
+  const fillMinLengthListId = `${idBase}-fillminlength-list`;
+  const fillMinLengthValue =
+    pipe.fillMinLength === undefined
+      ? rootPipe
+        ? (traits.fillMinLength ?? "")
+        : ""
+      : pipe.fillMinLength === null
+        ? "∞"
+        : pipe.fillMinLength;
+  const fillEstimateInfo = ctx.fillEstimate?.(recordId) ?? { extent: 0, gap: ctx.gap };
+  const fillPlaceholderFor = (value: FillMinLength | null | undefined): string => {
+    if (value === null) {
+      return ctx.t(
+        rootPipe
+          ? "dom.settings.fields.fillMinLengthDefaultNone"
+          : "dom.settings.fields.fillMinLengthInheritNone",
+      );
+    }
+    const effective = value === undefined ? (traits.fillMinLength ?? "33%") : value;
+    const count = estimateFillVisibleCount(
+      effective,
+      fillEstimateInfo.extent,
+      fillEstimateInfo.gap,
+    );
+    if (count === null) {
+      return rootPipe
+        ? ctx.t("dom.settings.fields.fillMinLengthPlaceholder")
+        : inheritLabel(String(effective));
+    }
+    return ctx.t(
+      rootPipe
+        ? "dom.settings.fields.fillMinLengthDefault"
+        : "dom.settings.fields.fillMinLengthInherit",
+      { value: String(effective), count },
+    );
+  };
+  const fillMinLengthInput = textInput(
+    fillMinLengthValue,
+    rootPipe
+      ? fillPlaceholderFor(traits.fillMinLength)
+      : fillPlaceholderFor(inheritedFillMinLength),
+  );
+  fillMinLengthInput.setAttribute("list", fillMinLengthListId);
+  fillMinLengthInput.setAttribute("aria-label", ctx.t("dom.settings.fields.fillMinLength"));
+  fillMinLengthInput.setAttribute("title", ctx.t("dom.settings.fields.fillMinLengthDescription"));
+  const fillNoneButton = el("button", {
+    className: "nl-pipe-settings-reset-trait nl-pipe-settings-fill-none",
+    text: ctx.t("dom.settings.fields.fillMinLengthNone"),
+    attrs: {
+      type: "button",
+      "data-settings-action": "fillMinLengthNone",
+      "data-settings-fill-none": "true",
+      "data-no-drag": "true",
+      "aria-pressed": traits.fillMinLength === null ? "true" : "false",
+      title: ctx.t("dom.settings.fields.fillMinLengthDescription"),
+    },
+  }) as HTMLButtonElement;
+  const fillMinLengthWrap = fieldRow(
+    "fillMinLength",
+    ctx.t("dom.settings.fields.fillMinLength"),
+    fillMinLengthInput,
+    fillNoneButton,
+  );
+  const fillMinLengthLabel = fillMinLengthWrap.querySelector<HTMLElement>(
+    ".nl-pipe-settings-field-label",
+  );
+  fillMinLengthLabel?.setAttribute(
+    "title",
+    ctx.t("dom.settings.fields.fillMinLengthDescription"),
+  );
+  fillMinLengthWrap.dataset.fillInactive = traits.defaultLength === "fill" ? "false" : "true";
+  const fillMinLengthList = document.createElement("datalist");
+  fillMinLengthList.id = fillMinLengthListId;
+  for (const value of ["50%", "33%", "25%", "20%", "240px", "180px"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    fillMinLengthList.appendChild(option);
+  }
+  fillMinLengthWrap.appendChild(fillMinLengthList);
+  if (traits.defaultLength !== "fill") {
+    fillMinLengthWrap.appendChild(
+      el("p", {
+        className: "nl-pipe-settings-note nl-pipe-settings-fill-inactive-note",
+        text: ctx.t("dom.settings.fields.fillMinLengthInactiveNote"),
+        attrs: { "data-settings-fill-inactive-note": "true" },
+      }),
+    );
+  }
+  form.appendChild(fillMinLengthWrap);
+  const hasExplicitChildSize = pipe.children.some(
+    (childId) => ctx.doc().nodes[childId]?.size !== undefined,
+  );
+  const equalizeButton = el("button", {
+    className: "nl-pipe-settings-btn nl-settings-equalize",
+    text: ctx.t("dom.settings.fields.equalize"),
+    attrs: {
+      type: "button",
+      "data-settings-action": "equalizePipe",
+      "data-settings-equalize": "true",
+      "data-no-drag": "true",
+      title: ctx.t("dom.settings.fields.equalizeTitle"),
+    },
+  }) as HTMLButtonElement;
+  equalizeButton.disabled = !hasExplicitChildSize;
+  form.appendChild(
+    el("div", {
+      className: "nl-pipe-settings-field nl-pipe-settings-equalize-row",
+    }),
+  ).appendChild(equalizeButton);
   const minLengthListId = `${idBase}-minlength-list`;
   const minLengthValue = rootPipe
     ? pipe.minLength === undefined || pipe.minLength === null

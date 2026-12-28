@@ -2380,6 +2380,20 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
           return false;
         }
         patch = { trait, value: raw };
+      } else if (trait === "fillMinLength") {
+        if (
+          raw.toLowerCase() === "none" ||
+          raw.toLowerCase() === "null" ||
+          raw === "∞" ||
+          raw === "无"
+        ) {
+          patch = { trait, value: null };
+        } else if (!isMaxLengthValue(raw)) {
+          showToast("Invalid length value");
+          return false;
+        } else {
+          patch = { trait, value: raw };
+        }
       } else if (trait === "defaultLength") {
         if (!isDefaultLengthValue(raw)) {
           showToast("Invalid default length");
@@ -2914,6 +2928,13 @@ export function mountTuiLayout(options: TuiMountOptions): TuiLayoutHandle {
         };
         if (validateCommand(doc, command) !== null) return false;
         return commit([command], `inherit ${trait}`);
+      }
+      case "settingsEqualizePipe": {
+        const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;
+        if (!pipeId) return false;
+        const command: LayoutCommand = { type: "equalizePipe", pipeId };
+        if (validateCommand(doc, command) !== null) return false;
+        return commit([command], `equalizePipe ${pipeId}`);
       }
       case "settingsPipeMetaReset": {
         const pipeId = typeof meta.pipeId === "string" ? meta.pipeId : settingsState.pipeId;

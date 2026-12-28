@@ -149,14 +149,18 @@ audits and research notes live in [`UX.md`](./UX.md).
   stored `pipeName` remains for when a second child joins.
 - `Pane.paneType?: string` is host-owned metadata. The DOM renderer never
   infers types from titles or ids; demos/hosts resolve pane kinds from it.
-- Pipe inheritable traits (8): `flow`, `gap`, `stripPosition`, `maxLength`,
-  `defaultLength`, `minLength`, `newPaneType`, `autoCloseEmpty`. Omitted = inherit
-  from parent; explicit value overrides; `null` resets:
+- Pipe inheritable traits (17): `flow`, `gap`, `stripPosition`, `maxLength`,
+  `defaultLength`, `fillMinLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
+  `resizeMode`, `titleDoubleClick`, `singleTabsBar`, `doubleClickInterval`,
+  `longPressDuration`, `dragOutPopout`, `dragBackend`, `inputPriority`.
+  Omitted = inherit from parent; explicit value overrides; `null` resets:
   - `flow` → default `"scroll"`; `stripPosition` → `"bottom"`; `maxLength` →
     unlimited (`null`) when explicit, otherwise default cap `"100%"`;
-    `defaultLength` → auto default (root x `"50%"`, vertical pipes `"fit"`);
-    `minLength` → no floor (`null`); `newPaneType` → default `"shell"`;
-    `autoCloseEmpty` → default `true`.
+    `defaultLength` → axis default (root x `"50%"`, vertical `"fill"`, inherited
+    only from same-axis ancestors); `fillMinLength` → soft floor for `fill`
+    children (default `"33%"`, `null` = always split, inherited only from
+    same-axis ancestors); `minLength` → no floor (`null`); `newPaneType` →
+    default `"shell"`; `autoCloseEmpty` → default `true`.
   - `gap` → default `null` = root `--layout-gap` (`LayoutOptions.gap`, density-aware
     8/6/12px). Accepted values are a non-negative finite number or a CSS length
     token (same syntax as `maxLength`: `"0"`, `"8px"`, `"50%"`, `"2cqmin"`,
@@ -177,12 +181,16 @@ audits and research notes live in [`UX.md`](./UX.md).
   than `history.reset`.
   Resolution is cached per immutable doc in `resolvePipeTraits`; all DOM/TUI/
   geometry consumers read the resolved values, not raw pipe fields.
-- **Unified 16 inheritable `Pipe` traits (0.1.0 clean-room model)**: all
+- **Unified 17 inheritable `Pipe` traits (0.1.0 clean-room model)**: all
   formerly document-global settings now live on `Pipe` alongside the earlier
   eight traits and resolve through the same ancestor chain (`pipe → parentPipe
   → … → layer rootPipe`; omitted inherits, explicit overrides, `null` resets to
-  the schema default). The full set is `flow`, `gap`, `stripPosition`,
-  `maxLength`, `defaultLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
+  the schema default). `defaultLength` and `fillMinLength` inherit only from
+  same-axis ancestor pipes (`flowAxis` match); `defaultLength` resets to the
+  axis default (`x` `"50%"`, `y` `"fill"`), `fillMinLength` defaults to `"33%"`
+  and `null` means no soft floor (always split). The full set is `flow`, `gap`,
+  `stripPosition`, `maxLength`, `defaultLength`, `fillMinLength`, `minLength`,
+  `newPaneType`, `autoCloseEmpty`,
   `resizeMode` (`"push"` default | `"split"`), `titleDoubleClick` (`"niri"` default
   | `"web"` | `"screen"`), `singleTabsBar` (default `false`),
   `doubleClickInterval` (ms, default `200`), `longPressDuration` (ms, default
@@ -193,7 +201,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   and `inputPriority` (default `{ shortcuts: ["layout","pane","host"],
   gestures: ["layout","pane","host"] }`). `PIPE_TRAIT_KEYS`,
   `ResolvedPipeTraits`/`PipeTraits`, `defaultPipeTraits`, `resolvePipeTraits`
-  and `resolveParentPipeTraits` cover all 16. `LayoutDoc` no longer stores any
+  and `resolveParentPipeTraits` cover all 17. `LayoutDoc` no longer stores any
   of these fields; its only optional document-level field is `ui` (validation
   rejects legacy top-level globals as unknown fields, repair drops them, branch
   payloads reject them). `resolveResizeMode` / `resolveTitleDoubleClick` /
@@ -206,7 +214,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `setSingleTabsBar`, `setDoubleClickInterval`, `setLongPressDuration`,
   `setDragOutPopout`, `setDragBackend`, `setInputPriority`) accept
   optional `pipeId?` (default active root pipe) and apply the same pipe trait
-  update; `setPipeTraits` supports all 16 with `value`/`null`/`inherit:true`.
+  update; `setPipeTraits` supports all 17 with `value`/`null`/`inherit:true`.
   `createLayout(input)` accepts the old eight top-level keys only as
   convenience defaults written onto initial layer root pipe(s) (defaults
   omitted); they never enter `LayoutDoc`. Geometry boxes carry per-pipe
@@ -255,7 +263,7 @@ audits and research notes live in [`UX.md`](./UX.md).
 - Branch payload protocol (`branch.ts`, pure data): `serializeBranch` snapshots
   a subtree as a self-contained payload
   (`format:"niri-layout/branch"`, `version:1`, `layoutVersion`, `rootKind`,
-  `rootId`, `nodes`) including pane/pipe fields and all 16 traits but excluding layers,
+  `rootId`, `nodes`) including pane/pipe fields and all 17 traits but excluding layers,
   document fields (`ui`) and runtime state. `validateBranchPayload` /
   `parseBranchPayload` reject unknown or document fields, prototype-pollution
   keys, dangling/duplicate/cyclic/shared references, unreachable nodes and
@@ -315,7 +323,21 @@ audits and research notes live in [`UX.md`](./UX.md).
   `"fill"`. Missing `size` uses the pipe's resolved `defaultLength` (% of the
   visible flow extent after strip and scroll padding). `minLength`/`maxLength`
   hard-clamp all flow sizes (min wins over max); fixed/default sizes are also
-  clamped by these traits plus node minimums.
+  clamped by these traits plus node minimums. Vertical pipes default to
+  `defaultLength: "fill"` and `fillMinLength: "33%"`: `fill` children share the
+  available extent equally; when a share would drop below the soft floor
+  `L_eff = max(fillMinLength, minLength, nodeMin)`, geometry freezes `k` complete
+  shares (`k = floor(1/p)` for `%`, adaptive for px/cq/viewport tokens) and
+  appends extra children into scroll overflow without shifting the first `k`
+  heights (percentage tokens mean "N per screen" independent of extent/gap;
+  `fillMinLength: null` disables the soft floor and always splits down to hard
+  minimums; `estimateFillVisibleCount` reports the N-per-screen count).
+  `equalizePipe { pipeId }` clears explicit `size` tokens on direct children so
+  fill/default splitting applies again (undoable, same-ref no-op). Cross-axis
+  wrap/group does not materialize horizontal pane sizes as vertical heights.
+  `defaultLength`/`fillMinLength` inherit only from same-axis ancestors;
+  `resolveInheritedDefaultLength` / `resolveInheritedFillMinLength` expose the
+  inherited values.
 - `crossSize` is along the non-flow axis: number, `"fit"`, `"fill"`, or CSS
   length. Defaults: parent x → `100cqmin`; parent y → `"fill"`. Explicit
   `crossSize` is clamped to parent cross extent and minimum. Cross-axis moves
@@ -849,7 +871,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   `y` Vertical, `setPipeFlowAxis`, undoable) after label/color and before
   flow; TUI preferences has the equivalent non-inherited Direction row. `preferences` is one flat `<form class="nl-pipe-settings-form"
   data-settings-form="pipe">` with NO fieldset/legend/section wrappers: label,
-  color and all 16 inheritable Pipe traits render on every pipe (root and
+  color and all 17 inheritable Pipe traits render on every pipe (root and
   nested; non-root blanks inherit and reset via `{trait, inherit:true}`), and
   root-only host preferences (`renderPipePreferences`,
   `data-settings-preferences="host"`) append directly inside the same flat
@@ -857,7 +879,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   panes) → `keys` (shortcut manager) → `import json`. Non-root settings expose
   `tabs` + `layers` + `preferences` plus a trailing real `<button type="button">`
   root-settings link. The flat trait list includes `flow`, `gap`, `stripPosition`,
-  `maxLength`, `defaultLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
+  `maxLength`, `defaultLength`, `fillMinLength`, `minLength`, `newPaneType`, `autoCloseEmpty`,
   `resizeMode`, `titleDoubleClick`, `singleTabsBar`, `doubleClickInterval`,
   `longPressDuration`, `dragOutPopout`, `dragBackend` (Auto / Pointer / Native
   DnD radios) and ordered `inputPriority` selects; all emit `setPipeTraits`
@@ -868,7 +890,11 @@ audits and research notes live in [`UX.md`](./UX.md).
   radio groups; theme/density/language stay selects). `gap` is a text input
   with datalist suggestions (`var(--layout-gap)`, `8px`, `2cqmin`, `12px`),
   pure numeric input stores a number and CSS tokens store a string
-  (`gapInvalid` + native validation on bad values); `autoCloseEmpty` is a
+  (`gapInvalid` + native validation on bad values); `fillMinLength` is a text
+  input + datalist (`33%`, `25%`, `180px`, plus None/Inherit options) with a
+  dynamic `≈N visible` placeholder, an inactive note when resolved
+  `defaultLength !== "fill"`, and a per-pipe `Equalize` button emitting
+  `equalizePipe` in one undo step; `autoCloseEmpty` is a
   checkbox default-checked from the resolved trait with an inline Inherit reset
   button when a non-root pipe stores an explicit value; `newPaneType` merges the
   non-root inherit radio into the builtin row (`data-pane-type-row="builtin"`,
@@ -1204,7 +1230,7 @@ audits and research notes live in [`UX.md`](./UX.md).
   DOM, i18n, shell packages and demo tests; `bun run demo:build` builds all
   packages plus Vite; `bun run e2e` runs Playwright against preview :4173;
   `bun run perf` drives `packages/demo/perf.html`.
-- Current verification baseline: **846 unit tests / 71 test files**; **260 e2e tests / 23 spec files** (including `core/test/{move,stack,meta}.test.ts`, `dom/test/{move,stack,meta}.test.ts`, `demo/test/{extraPanes,metaLayers}.test.ts`). Core properties: random
+- Current verification baseline: **898 unit tests / 77 test files**; **261 e2e tests / 23 spec files** (including `core/test/{move,stack,meta}.test.ts`, `dom/test/{move,stack,meta}.test.ts`, `demo/test/{extraPanes,metaLayers}.test.ts`). Core properties: random
   docs/commands must preserve id uniqueness, acyclic trees, pane uniqueness,
   valid active focus, non-overlapping geometry and serialize→repair stability.
   Pure reducer commands return the same doc reference on invalid/no-op input.
@@ -1288,13 +1314,13 @@ audits and research notes live in [`UX.md`](./UX.md).
 ## TUI 交互控制器与 Shell 子路径（Stage B2 / T2）
 
 - `packages/tui/src/controller.ts`：`mountTuiLayout(TuiMountOptions)` 仅依赖 core/i18n/自身渲染与纯叠层，零 DOM/Node/计时器全局（时间由 `now?: () => number` 注入）。能力分级 `capabilities.pointer: "none" | "click" | "full"`：full 支持 pane/pipe 拖拽（移动/换位/wrap/group，遵守 `Pipe.ungroupable:false`）、flow/cross splitter 拖拽（flow push 发 `resizeNodes`、split 发 `resizePair`，cross 发 `resizeNodes [{crossSize}]`；双击 flow 切换 `100% ↔ fit`）、窗口层 strip 拖动世界坐标、`e/s/se` 缩放（最小 160×120）、`Alt+中键` 画布/联动图层移动（非联动时 `panCanvasCamera`，联动时 `planElementsMove` 批量 `setLayerWorld`）；click-only 支持全部单击动作、splitter ±60px nudge 与两步 pick→drop（边缘插入/wrap、中心 group）。键盘覆盖 core `resolveLayoutKey`/`planLayoutAction`、独占输入 `Ctrl+Shift+Enter`、`resolveInputPriority` 门控、`closeable:false`/`ungroupable:false` 保护、裁切/权限/切页/帮助/设置/图层快捷键。`controls` 暴露相机（clamp/canvasBounds/fit/reveal/pan）、moveElements、moveLinkedLayers、fillMode（runtime 预览不改文档）、主题/密度/i18n/独占/修饰键/showHidden/pick/toast；`overlays` 暴露设置/图层/帮助开关与状态快照。指针 move 的拖拽/缩放/图层 HUD 标题拖动预览经 `renderPreview()` 渲染：当宿主未注册 `onRender` 时不推进 `previousGrid` 差量基线，使外层显式 `render()`（如 ANSI CLI）仍携带 dirty rows 显示 crosshair/尺寸 pill/HUD 移动。
-- `packages/tui/src/overlays/`：`chrome.ts`（窗口 Dock `[ ❐ name ]`、空布局提示、toast）、`help.ts`（i18n 帮助模态与快捷键列表，键盘/滚轮滚动）、`settings.ts`（`SettingsOverlayState`；tabs/preferences/history/keys/import 五页，preferences 为单一扁平 16 项可继承 pipe traits 列表（无 Global/hdr-traits 分区标题）+ 宿主 preferences 循环 + history jump + shortcut 捕获重绑/过滤/重置 + import JSON 预览/编辑/应用；键盘与 overlay hit 指针）、`layers.ts`（`LayersOverlayState`；自上而下图层树、StackNode 递归展开/折叠、每行显隐/锁/跟随/联动/透明度与窗口徽标、底部新建/复制/删除/上下移/分组/解组/适应/显示隐藏/同步隐藏、inline rename、最小化窗口行激活恢复 normal + focus + reveal）。
+- `packages/tui/src/overlays/`：`chrome.ts`（窗口 Dock `[ ❐ name ]`、空布局提示、toast）、`help.ts`（i18n 帮助模态与快捷键列表，键盘/滚轮滚动）、`settings.ts`（`SettingsOverlayState`；tabs/preferences/history/keys/import 五页，preferences 为单一扁平 17 项可继承 pipe traits 列表（含 `fillMinLength` + Equalize 复位，无 Global/hdr-traits 分区标题）+ 宿主 preferences 循环 + history jump + shortcut 捕获重绑/过滤/重置 + import JSON 预览/编辑/应用；键盘与 overlay hit 指针）、`layers.ts`（`LayersOverlayState`；自上而下图层树、StackNode 递归展开/折叠、每行显隐/锁/跟随/联动/透明度与窗口徽标、底部新建/复制/删除/上下移/分组/解组/适应/显示隐藏/同步隐藏、inline rename、最小化窗口行激活恢复 normal + focus + reveal）。
 - `packages/tui/src/shell/index.ts`（`@niri-layout/tui/shell`）：基于 `@niri-layout/shell` 的 `createShellSession`/`searchLauncherItems`/`getShellCompletions`/`entriesToText`；launcher 模式实时模糊搜索动作/窗格类型/文档 pane/pipe/layer 并 Enter/点击执行；repl 模式行编辑、历史、Tab 补全弹窗（键盘/点击接受）、Enter 智能运行 / Ctrl+Enter 强制运行、Ctrl+K 清空、滚轮/PageUp/PageDown 输出滚动；`Ctrl+Space`/模式 tab 切换；`renderPaneLines` 直接挂 shell pane，`renderOverlay` 绘制居中 rofi/krunner 风格弹层与完成弹窗；主入口 `@niri-layout/tui` 不 import 该子路径。
 - `packages/demo/src/tui/`：共享宿主无关 demo `createTuiDemo`（chat-like mock panes、scenario/theme/density/locale、Settings/Layers/Help/Launcher、交互 JS shell、点击模式 pick→drop、导出/导入、快捷键与修饰键 runtime 状态），供 `bun run tui`（`cli.ts`，唯一接触 TTY/process 的模块）与 Fresh 插件复用。
 
-## Fresh 宿主适配与 Demo 插件（Stage C2）
+## term-surface 上游基元与 Fresh 宿主适配（Stage C2）
 
-- `packages/fresh/src/`（`@niri-layout/fresh`）：零运行时依赖、零 Node/DOM/计时器/第三方 import，QuickJS 兼容。`frame.ts` 把 `TuiFrame` 转为 Fresh `TextPropertyEntry[]`（逐 run 样式 + 显式 `\n` 条目）并保持 `lineTexts` 平铺；`utf8ByteOffsetToDisplayCol` 在纯 JS 中计算 UTF-8 字节偏移→终端显示列（处理 CJK/宽字符/emoji/越界 clamp）。`input.ts` 解析 Fresh 修饰键与键位映射（`DEFAULT_FRESH_MODE_BINDINGS` 覆盖导航/Alt+动作/可打印 ASCII/F1/Esc 等），`freshKeySpec` 将逻辑键位转为 Fresh 0.5.13 实际接受的紧凑 chord 语法（`A-`/`C-`/`S-`/`M-` 前缀与 `Minus`/`Plus`/`Equal`/`Space`/`Enter`/`Esc` 等键名，`mount.ts` 注册前按规范化键符去重，避免 verbose `Alt+…` 键位解析失败警告），把 `mouse_click`（兼容 `buffer_id`/`buffer_row`/`buffer_col` 与 `row`/`column` 字段、双击阈值）和 `mouse_scroll`（delta/direction/修饰键）转为 `@niri-layout/tui` 事件。`mount.ts` 的 `mountTuiInFresh` 注册 mode 键位与事件 handler，创建只读/禁编辑/无行号/无光标虚拟缓冲，初始 clamp `minCols=40`/`minRows=12`（默认 `120×36`），同步 `setVirtualBufferContent`，处理 `resize`、`buffer_closed`（仅匹配 bufferId）、异步 `dispatchEvent` settle 后重绘、关闭后停止写入并取消 `editor.on` 监听；`onClose` 在清理时回调。
+- `packages/term-surface/`（无 scope 上游包 `term-surface`）：零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心（Browser/xterm.js、Node/Bun、QuickJS）+ 隔离子路径 `. / ansi / image / input / gestures / node / xterm / fresh`。`@niri-layout/tui` 转发宽度/颜色/CellGrid/TuiFrame/泛型事件类型与 ANSI/input/node 适配（`src/ansi/index.ts`）；主入口不 import `term-surface/node` 或触达 Node/DOM/计时器全局。原 `@niri-layout/fresh` 已移除并并入 `term-surface/fresh`（`packages/term-surface/src/adapters/fresh/`）。`frame.ts` 把 `TuiFrame` 转为 Fresh `TextPropertyEntry[]`（逐 run 样式 + 显式 `\n` 条目）并保持 `lineTexts` 平铺；`utf8ByteOffsetToDisplayCol` 在纯 JS 中计算 UTF-8 字节偏移→终端显示列（处理 CJK/宽字符/emoji/越界 clamp）。`input.ts` 解析 Fresh 修饰键与键位映射（`DEFAULT_FRESH_MODE_BINDINGS` 覆盖导航/Alt+动作/可打印 ASCII/F1/Esc 等），`freshKeySpec` 将逻辑键位转为 Fresh 0.5.13 实际接受的紧凑 chord 语法（`A-`/`C-`/`S-`/`M-` 前缀与 `Minus`/`Plus`/`Equal`/`Space`/`Enter`/`Esc` 等键名，`mount.ts` 注册前按规范化键符去重，避免 verbose `Alt+…` 键位解析失败警告），把 `mouse_click`（兼容 `buffer_id`/`buffer_row`/`buffer_col` 与 `row`/`column` 字段、双击阈值）和 `mouse_scroll`（delta/direction/修饰键）转为 `@niri-layout/tui` 事件。`mount.ts` 的 `mountTuiInFresh` 注册 mode 键位与事件 handler，创建只读/禁编辑/无行号/无光标虚拟缓冲，初始 clamp `minCols=40`/`minRows=12`（默认 `120×36`），同步 `setVirtualBufferContent`，处理 `resize`、`buffer_closed`（仅匹配 bufferId）、异步 `dispatchEvent` settle 后重绘、关闭后停止写入并取消 `editor.on` 监听；`onClose` 在清理时回调。
 - `packages/demo/src/fresh/index.ts`：`registerNiriFreshPlugin(editor, registerHandler, defaults?)` 通过 `mountTuiInFresh` 创建 `*niri-layout*` / 模式 `niri-layout-demo` / handlerPrefix `niri_layout_demo` 会话；`createApp` 使用 `createTuiDemo` 的 `capabilities:{pointer:"click",wheelModifiers:false,truecolor:true}`、`onToast→editor.setStatus`、`onQuit→session.destroy()`（关闭虚拟缓冲）。注册 4 个命令：Open Demo（默认场景或配置场景）、Open Demo (Blender)、Toggle Language（en_US↔zh_CN）、Cycle Theme（day→night→warm）；单一 live 会话复用时 `showBuffer` + 按需 `switchScenario` + `refresh`，关闭后重建；打开前清理同名遗留虚拟缓冲，带 `opening` 重入保护，所有 promise 内部捕获避免 QuickJS 未处理拒绝；`getActiveBufferId` 不匹配当前会话时语言/主题命令 no-op。默认 `scenario=code-graph`、`locale=en_US`、`theme=night`。
-- `packages/demo/src/fresh/plugin.ts`：IIFE 入口仅读取 Fresh 注入的 `getEditor`/`registerHandler`（`typeof` 守卫）及可选 `NIRI_LAYOUT_FRESH_SCENARIO`/`NIRI_LAYOUT_FRESH_LANG`/`NIRI_LAYOUT_FRESH_THEME` 全局，规范化后调用 `registerNiriFreshPlugin`；不触碰 Node/DOM/计时器全局。`bun run fresh:build` 输出 `packages/demo/dist-fresh/niri-layout.js`（当前约 1.14 MB，未 minify），`.gitignore` 忽略 `dist-fresh/`。
-- 测试：`packages/fresh/test/fresh.test.ts` 覆盖帧/样式转换、UTF-8 列换算、输入翻译、mount 生命周期/事件/边界；`packages/demo/test/freshDemo.test.ts` 覆盖 `registerNiriFreshPlugin` 全部命令、场景切换、工具栏/设置/图层/帮助/launcher 点击、Pick→Drop、zh_CN CJK 字节列点击对齐、主题循环、退出清理与重开、IIFE 构建静态检查与最小 `new Function("getEditor","registerHandler", ...)` 沙箱执行、运行时配置全局，并在隔离 XDG/HOME 临时目录启动真实 `fresh 0.5.13`（PTY，无 fresh 二进制时 skip）：通过 `init.ts` 运行命令并回读 `getBufferText` 验证真实 QuickJS 加载与渲染，日志检查零插件 JS 错误；`packages/demo/e2e-tui/fresh.e2e.test.ts` + `freshHarness.ts` 进一步以 `@microsoft/tui-test` 驱动真实 Fresh PTY（120×38，隔离 XDG/HOME，无 fresh 二进制自动 skip），覆盖初始渲染、真实鼠标点击 Settings/Layers/展开懒树/+Pane/Theme、自定义模式 `Alt+S`/`Tab`/`Esc`/`Alt+Shift+L`/`Alt+V` 键盘导航及警告日志无键位解析失败。
+- `packages/demo/src/fresh/plugin.ts`：IIFE 入口仅读取 Fresh 注入的 `getEditor`/`registerHandler`（`typeof` 守卫）及可选 `NIRI_LAYOUT_FRESH_SCENARIO`/`NIRI_LAYOUT_FRESH_LANG`/`NIRI_LAYOUT_FRESH_THEME` 全局，规范化后调用 `registerNiriFreshPlugin`；不触碰 Node/DOM/计时器全局。`bun run fresh:build` 输出 `packages/demo/dist-fresh/niri-layout.js`（当前约 1.33 MB，未 minify），`.gitignore` 忽略 `dist-fresh/`。
+- 测试：`packages/term-surface/test/{primitives,input,adapters,gestures,image,sandbox}.test.ts` 覆盖宽度/颜色/CellGrid/ANSI/图像/输入/手势、Node/xterm/Fresh 适配与 QuickJS 零全局沙箱边界（含帧/样式转换、UTF-8 列换算、输入翻译、mount 生命周期/事件/边界）；`packages/demo/test/freshDemo.test.ts` 覆盖 `registerNiriFreshPlugin` 全部命令、场景切换、工具栏/设置/图层/帮助/launcher 点击、Pick→Drop、zh_CN CJK 字节列点击对齐、主题循环、退出清理与重开、IIFE 构建静态检查与最小 `new Function("getEditor","registerHandler", ...)` 沙箱执行、运行时配置全局，并在隔离 XDG/HOME 临时目录启动真实 `fresh 0.5.13`（PTY，无 fresh 二进制时 skip）：通过 `init.ts` 运行命令并回读 `getBufferText` 验证真实 QuickJS 加载与渲染，日志检查零插件 JS 错误；`packages/demo/e2e-tui/fresh.e2e.test.ts` + `freshHarness.ts` 进一步以 `@microsoft/tui-test` 驱动真实 Fresh PTY（120×38，隔离 XDG/HOME，无 fresh 二进制自动 skip），覆盖初始渲染、真实鼠标点击 Settings/Layers/展开懒树/+Pane/Theme、自定义模式 `Alt+S`/`Tab`/`Esc`/`Alt+Shift+L`/`Alt+V` 键盘导航及警告日志无键位解析失败。

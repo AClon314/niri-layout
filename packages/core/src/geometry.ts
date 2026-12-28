@@ -10,8 +10,9 @@
  * - `"fill"` equal share of what is left after fixed/fit siblings
  * - omitted `size`: along a horizontal flow, children (columns / panes) default
  *   to ~50% of the parent's visible length (niri-style columns; two fit with
- *   one gap, more scroll). Along a vertical flow they default to `"fit"`, so a
- *   pipe respects its children's heights.
+ *   one gap, more scroll). Along a vertical flow they default to `"fill"`, so
+ *   two/three children split height equally; a soft `fillMinLength` floor
+ *   freezes existing shares and appends/scolls extra children.
  *
  * Effective `flow === "tabs"` (resolved through inherited pipe traits) turns a
  * pipe into a single-tab viewport: only the child containing the layer's active
@@ -28,6 +29,7 @@
  */
 import {
   DEFAULT_CROSS_SIZE,
+  DEFAULT_FILL_MIN_LENGTH,
   DEFAULT_MAX_LENGTH,
   getLayer,
   getNode,
@@ -46,6 +48,7 @@ import {
   resolveStackItemWorld,
   type Axis,
   type DefaultLength,
+  type FillMinLength,
   type GapValue,
   type LayerId,
   type LayerPointerEvents,
@@ -139,6 +142,44 @@ export function resolveMaxLengthPx(
   if (unit === "cqmin") return (Math.min(cqWidth, cqHeight) * amount) / 100;
   if (unit === "cqmax") return (Math.max(cqWidth, cqHeight) * amount) / 100;
   return Math.max(0, parentExtent);
+}
+
+/**
+ * Estimate how many equally-sharing `fill` children fit along a pipe's flow
+ * axis for a soft `fillMinLength` floor. Percentage tokens mean "N per screen"
+ * (`33%` → 3, `25%` → 4) independent of extent/gap; pixel/container tokens
+ * adapt to `parentExtent`. Returns `null` when there is no soft floor
+ * (`fillMinLength: null`) or the floor is non-positive/unbounded.
+ */
+export function estimateFillVisibleCount(
+  fillMinLength: FillMinLength | null | undefined,
+  parentExtent: number,
+  gap: number,
+  optionsInput: Partial<LayoutOptions> = {},
+  container?: { width: number; height: number },
+): number | null {
+  if (fillMinLength === null) return null;
+  const raw =
+    fillMinLength === undefined
+      ? DEFAULT_FILL_MIN_LENGTH
+      : fillMinLength;
+  if (raw === null) return null;
+  const token = typeof raw === "string" && isMaxLengthValue(raw)
+    ? raw
+    : DEFAULT_FILL_MIN_LENGTH ?? "33%";
+  if (token.endsWith("%")) {
+    const p = Number(token.slice(0, -1)) / 100;
+    if (!Number.isFinite(p) || p <= 0) return null;
+    return Math.max(1, Math.floor(1 / p + 1e-6));
+  }
+  const extent = Number.isFinite(parentExtent) ? Math.max(0, parentExtent) : 0;
+  if (extent <= 0) return null;
+  const safeGap = Number.isFinite(gap) ? Math.max(0, gap) : 0;
+  const floorPx = resolveMaxLengthPx(token, extent, optionsInput, container);
+  if (!Number.isFinite(floorPx) || floorPx <= 0) return null;
+  const denom = floorPx + safeGap;
+  if (denom <= 0) return null;
+  return Math.max(1, Math.floor((extent + safeGap) / denom + 1e-6));
 }
 
 /**
@@ -258,6 +299,8 @@ export interface NodeBox {
   maxLength?: MaxLength | null;
   /** Pipe: resolved inherited default child length when child.size is omitted. */
   defaultLength?: DefaultLength;
+  /** Pipe: resolved inherited soft floor for fill children; `null` = always split. */
+  fillMinLength?: FillMinLength | null;
   /** Pipe: resolved inherited hard child minimum; `null` = no minLength floor. */
   minLength?: MinLength | null;
   /** Pipe: resolved inherited host paneType for new tabs/panes. */
@@ -618,6 +661,7 @@ function layoutHiddenNode(input: {
     gap: resolveGapPx(traits.gap, options, 0),
     maxLength: traits.maxLength,
     defaultLength: traits.defaultLength,
+    fillMinLength: traits.fillMinLength,
     minLength: traits.minLength,
     newPaneType: traits.newPaneType,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),
@@ -784,6 +828,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       gap,
       maxLength: traits.maxLength,
       defaultLength: traits.defaultLength,
+      fillMinLength: traits.fillMinLength,
       minLength: traits.minLength,
       newPaneType: traits.newPaneType,
       ...(pipe.label !== undefined ? { label: pipe.label } : {}),
@@ -922,14 +967,8 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
   }
 
   const gapTotal = gap * Math.max(0, entries.length - 1);
-  const fixedAndFit = entries.reduce(
-    (sum, entry) => sum + (entry.mode === "fixed" ? entry.fixed : entry.mode === "fit" ? entry.intrinsic : 0),
-    0,
-  );
-  const fillCount = entries.filter((entry) => entry.mode === "fill").length;
-  const available = innerFlow - gapTotal - fixedAndFit;
-  const fillExtent = fillCount > 0 ? Math.max(0, available / fillCount) : 0;
-
+  // Fixed/fit children are clamped hard first: their final extents determine
+  // how much space remains for `fill` siblings.
   for (const entry of entries) {
     if (entry.mode === "fixed") {
       // Code-requested / defaultLength sizes: respect minLength/maxLength hard
@@ -937,8 +976,68 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
       entry.extent = clampByTraits(entry.fixed, entry.node);
     } else if (entry.mode === "fit") {
       entry.extent = clampByTraits(entry.intrinsic, entry.node);
+    }
+  }
+  const fillEntries = entries.filter((entry) => entry.mode === "fill");
+  const fillCount = fillEntries.length;
+  const fixedCount = entries.length - fillCount;
+  const fixedAndFit = entries.reduce(
+    (sum, entry) => (entry.mode === "fill" ? sum : sum + entry.extent),
+    0,
+  );
+  // A = total length available for the F fill children plus the (F - 1) gaps
+  // between them. The M fixed/fit siblings consume their own M gaps.
+  const availableForFill = innerFlow - fixedAndFit - fixedCount * gap;
+  if (fillCount > 0) {
+    const shared = (availableForFill - (fillCount - 1) * gap) / fillCount;
+    const softToken = traits.fillMinLength;
+    if (softToken === null) {
+      // No soft floor: preserve the classic unlimited equal split (still
+      // bounded by each child's hard minimum via clampByTraits).
+      const extent = Math.max(0, shared);
+      for (const entry of fillEntries) {
+        entry.extent = clampByTraits(Math.max(extent, fillMin(entry.node)), entry.node);
+      }
     } else {
-      entry.extent = clampByTraits(Math.max(fillExtent, fillMin(entry.node)), entry.node);
+      const token =
+        typeof softToken === "string" && isMaxLengthValue(softToken)
+          ? softToken
+          : (DEFAULT_FILL_MIN_LENGTH ?? "33%");
+      let softFloor: number;
+      if (token.endsWith("%")) {
+        // Whole-slot percentage: p of (H + g) minus one gap avoids gap eating
+        // into 33% (3 children at H=900,g=8 stay at 294.67 instead of 291.64).
+        const p = Number(token.slice(0, -1)) / 100;
+        softFloor = Number.isFinite(p) ? Math.max(0, p * (innerFlow + gap) - gap) : 0;
+      } else {
+        softFloor = resolveMaxLengthPx(token, maxLengthReference, options, inner);
+      }
+      const effectiveFloor = Math.max(
+        softFloor,
+        ...fillEntries.map((entry) => fillMin(entry.node)),
+      );
+      let fillExtent: number;
+      if (shared >= effectiveFloor - 0.5) {
+        fillExtent = Math.max(0, shared);
+      } else {
+        // Integer-slot freeze: fit k complete shares, keep all existing fill
+        // children at that frozen share and let extra children append/scroll.
+        const denom = effectiveFloor + gap;
+        const k =
+          denom <= 0
+            ? fillCount
+            : Math.max(
+                1,
+                Math.min(fillCount, Math.floor((availableForFill + gap) / denom + 1e-6)),
+              );
+        fillExtent =
+          availableForFill < effectiveFloor
+            ? effectiveFloor
+            : (availableForFill - (k - 1) * gap) / k;
+      }
+      for (const entry of fillEntries) {
+        entry.extent = clampByTraits(Math.max(fillExtent, fillMin(entry.node)), entry.node);
+      }
     }
   }
 
@@ -978,6 +1077,7 @@ function layoutPipe(input: PipeLayoutInput): NodeBox {
     gap,
     maxLength: traits.maxLength,
     defaultLength: traits.defaultLength,
+    fillMinLength: traits.fillMinLength,
     minLength: traits.minLength,
     newPaneType: traits.newPaneType,
     ...(pipe.label !== undefined ? { label: pipe.label } : {}),

@@ -622,7 +622,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
   // wrappers; label/color and all 16 traits render in one form.
   await expect(settings.locator("fieldset")).toHaveCount(0);
   await expect(settings.locator("[data-settings-section]")).toHaveCount(0);
-  await expect(form.locator("[data-settings-field]")).toHaveCount(47);
+  await expect(form.locator("[data-settings-field]")).toHaveCount(48);
   for (const key of [
     "flow",
     "gap",
@@ -1042,7 +1042,7 @@ test("root fields form uses native controls, validates maxLength/datalist, and i
     gap: 14,
     stripPosition: "top",
     maxLength: "480px",
-    defaultLength: "33%",
+    defaultLength: "fill",
     minLength: "90px",
     newPaneType: "blank",
     paneType: "blank",
@@ -1202,7 +1202,7 @@ test("non-root settings exposes only tabs + layers + fields, blank fields inheri
   await expect(form).toBeVisible();
   await expect(settings.locator("fieldset")).toHaveCount(0);
   await expect(settings.locator("[data-settings-section]")).toHaveCount(0);
-  await expect(form.locator("[data-settings-field]")).toHaveCount(55);
+  await expect(form.locator("[data-settings-field]")).toHaveCount(56);
   const flowSelect = settings.locator('input[type="radio"][data-settings-field="flow"]');
   await expect(flowSelect).toHaveCount(3);
   await expect(flowSelect.first()).toBeChecked();
@@ -1227,7 +1227,11 @@ test("non-root settings exposes only tabs + layers + fields, blank fields inheri
   );
   await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherited: 50%",
+    "Inherited: fill",
+  );
+  await expect(settings.locator('input[data-settings-field="fillMinLength"]')).toHaveAttribute(
+    "placeholder",
+    "Inherit: 33% (≈3 visible)",
   );
   await expect(settings.locator('input[data-settings-field="minLength"]')).toHaveAttribute(
     "placeholder",
@@ -1442,9 +1446,11 @@ test("non-root settings exposes only tabs + layers + fields, blank fields inheri
     demo.handle.layout.update(demo.history.doc);
   });
   await page.waitForTimeout(120);
+  // Same-axis inheritance: root is x, so changing root defaultLength does NOT
+  // leak into this vertical child; minLength still inherits across axes.
   await expect(settings.locator('input[data-settings-field="defaultLength"]')).toHaveAttribute(
     "placeholder",
-    "Inherited: 30%",
+    "Inherited: fill",
   );
   await expect(settings.locator('input[data-settings-field="minLength"]')).toHaveAttribute(
     "placeholder",
@@ -1473,7 +1479,7 @@ test("global single tabs bar hides nested strips and settings tabs tree manages 
   await open(page);
   const settings = await openRootSettings(page);
   const flatFields = settings.locator('[data-settings-form="pipe"] [data-settings-field]');
-  await expect(flatFields).toHaveCount(47);
+  await expect(flatFields).toHaveCount(48);
   const singleSelect = settings.locator('input[type="radio"][data-settings-field="singleTabsBar"]');
   await expect(singleSelect).toHaveCount(2);
   await expect(singleSelect.first()).toBeChecked();

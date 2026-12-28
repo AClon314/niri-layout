@@ -5,14 +5,14 @@
  * Zero Node/browser globals: all UTF-8 arithmetic is plain JavaScript so the
  * module runs in QuickJS.
  */
-import {
-  charDisplayWidth,
-  mixRgb,
-  type TuiFrame,
-  type TuiRgb,
-  type TuiStyledRun,
-} from "@niri-layout/tui";
+import { charDisplayWidth } from "../../width.ts";
+import { mixRgb } from "../../color.ts";
+import type { TermFrame, TermRgb, TermStyledRun } from "../../types.ts";
 import type { FreshOverlayOptions, FreshRgb, FreshTextPropertyEntry } from "./types.ts";
+
+type TuiFrame = TermFrame;
+type TuiRgb = TermRgb;
+type TuiStyledRun = TermStyledRun;
 
 const DIM_GRAY: TuiRgb = [128, 128, 128];
 const DEFAULT_FG: TuiRgb = [220, 220, 220];

@@ -1,11 +1,11 @@
 /**
- * Mount a `@niri-layout/tui` app inside a Fresh editor virtual buffer.
+ * Mount a terminal surface app inside a Fresh editor virtual buffer.
  *
  * Fresh runs plugins in a QuickJS sandbox with only the injected editor and
- * handler globals; this module therefore uses no Node/browser globals and no
+ * handler globals; this module therefore uses no host/runtime globals and no
  * timers. All rendering is pushed through Fresh's virtual-buffer content API.
  */
-import type { TuiEvent } from "@niri-layout/tui";
+import type { TermEvent } from "../../types.ts";
 import { tuiFrameToFreshEntries } from "./frame.ts";
 import {
   DEFAULT_FRESH_MODE_BINDINGS,
@@ -14,6 +14,7 @@ import {
   freshMouseScrollToTuiEvent,
 } from "./input.ts";
 import type {
+  FreshAppLike,
   FreshBufferClosedEvent,
   FreshClickTracker,
   FreshEditorLike,
@@ -25,9 +26,27 @@ import type {
   FreshViewportInfo,
   FreshViewportSize,
   FreshVirtualBufferResult,
-  TuiAppLike,
   FreshMountOptions,
 } from "./types.ts";
+
+type TuiEvent = TermEvent;
+
+function dispatchToApp(app: FreshAppLike, event: TuiEvent): boolean | Promise<boolean> {
+  const maybeDispatch = (app as {
+    dispatchEvent?: (event: TuiEvent) => boolean | Promise<boolean>;
+  }).dispatchEvent;
+  if (typeof maybeDispatch === "function") {
+    return maybeDispatch.call(app, event);
+  }
+  const maybeHandle = (app as {
+    handleEvent?: (event: TuiEvent) => boolean | void;
+  }).handleEvent;
+  if (typeof maybeHandle === "function") {
+    const result = maybeHandle.call(app, event);
+    return result === undefined ? false : Boolean(result);
+  }
+  return false;
+}
 
 const DEFAULT_BUFFER_NAME = "*niri-layout*";
 const DEFAULT_MODE_NAME = "niri-layout-mode";
@@ -118,11 +137,11 @@ export async function mountTuiInFresh(
   );
 
   if (!providedApp && !createApp) {
-    throw new Error("@niri-layout/fresh: mountTuiInFresh requires app or createApp");
+    throw new Error("term-surface/fresh: mountTuiInFresh requires app or createApp");
   }
 
   const initialSize = readInitialSize(editor, minCols, minRows);
-  let app: TuiAppLike;
+  let app: FreshAppLike;
   if (providedApp) app = providedApp;
   else app = createApp!(initialSize);
 
@@ -140,7 +159,7 @@ export async function mountTuiInFresh(
   }
 
   // Bring the app to the initial clamped size and render the first frame.
-  app.resize(cols, rows);
+  app.resize?.(cols, rows);
   const initialFrame = app.render();
   const initialContent = tuiFrameToFreshEntries(initialFrame);
   let lineTexts: string[] = initialContent.lineTexts.slice();
@@ -178,7 +197,7 @@ export async function mountTuiInFresh(
 
   function dispatchInternal(event: TuiEvent): boolean | Promise<boolean> {
     if (closed) return false;
-    const result = app.dispatchEvent(event);
+    const result = dispatchToApp(app, event);
     if (isThenable(result)) {
       return Promise.resolve(result).then(
         (handled) => {
@@ -222,7 +241,7 @@ export async function mountTuiInFresh(
     );
     cols = nextCols;
     rows = nextRows;
-    app.resize(nextCols, nextRows);
+    app.resize?.(nextCols, nextRows);
     renderOnce();
   }
 
@@ -292,7 +311,7 @@ export async function mountTuiInFresh(
       createdId = Number.NaN;
     }
     if (!Number.isFinite(createdId)) {
-      throw new Error("@niri-layout/fresh: Fresh did not return a virtual buffer id");
+      throw new Error("term-surface/fresh: Fresh did not return a virtual buffer id");
     }
   } catch (error) {
     destroyAppOnce();

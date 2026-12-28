@@ -1,9 +1,10 @@
 /**
- * `@niri-layout/fresh` — Fresh editor virtual-buffer adapter for
- * `@niri-layout/tui`. Zero runtime dependencies, zero Node/browser globals,
- * QuickJS/IIFE-friendly; `@niri-layout/tui` stays Fresh-agnostic.
+ * `term-surface/fresh` — Fresh editor virtual-buffer adapter for the terminal
+ * surface layer. Zero runtime dependencies, zero host/runtime globals,
+ * QuickJS/IIFE-friendly.
  */
 export type {
+  FreshAppLike,
   FreshBufferClosedEvent,
   FreshClickTracker,
   FreshCreateVirtualBufferOptions,
@@ -34,10 +35,13 @@ export {
 } from "./frame.ts";
 export {
   DEFAULT_FRESH_MODE_BINDINGS,
+  buildDefaultFreshBindings,
   freshKeySpec,
   freshKeyToTuiEvent,
   freshMouseClickToTuiEvent,
   freshMouseScrollToTuiEvent,
   parseFreshModifiers,
+  translateFreshMouseClick,
+  translateFreshMouseScroll,
 } from "./input.ts";
 export { mountTuiInFresh } from "./mount.ts";

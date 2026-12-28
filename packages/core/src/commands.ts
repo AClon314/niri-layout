@@ -71,11 +71,12 @@ import {
   DEFAULT_INPUT_PRIORITY,
   DEFAULT_LONG_PRESS_DURATION,
   DEFAULT_NEW_PANE_TYPE,
-  DEFAULT_DEFAULT_LENGTH,
+  defaultLengthForAxis,
   DEFAULT_UI_PREFERENCES,
   UI_PREFERENCE_KEYS,
   type DefaultLength,
   type DocDragBackend,
+  type FillMinLength,
   type GapValue,
   type MinLength,
   type TitleDoubleClickAction,
@@ -128,6 +129,7 @@ export type PipeTraitPatch =
   | { trait: "stripPosition"; value: StripPosition | null }
   | { trait: "maxLength"; value: MaxLength | null }
   | { trait: "defaultLength"; value: DefaultLength | null }
+  | { trait: "fillMinLength"; value: FillMinLength | null }
   | { trait: "minLength"; value: MinLength | null }
   | { trait: "newPaneType"; value: string | null }
   | { trait: "autoCloseEmpty"; value: boolean | null }
@@ -146,6 +148,7 @@ export type PipeTraitPatch =
         | "stripPosition"
         | "maxLength"
         | "defaultLength"
+        | "fillMinLength"
         | "minLength"
         | "newPaneType"
         | "autoCloseEmpty"
@@ -219,6 +222,7 @@ export type LayoutCommand =
       secondSize: number;
     }
   | { type: "setNodeSize"; nodeId: NodeId; size: Size | null }
+  | { type: "equalizePipe"; pipeId: PipeId }
   | { type: "setPaneCloseable"; paneId: PaneId; closeable: boolean }
   | { type: "setPipeTraits"; pipeId: PipeId; patches: readonly PipeTraitPatch[] }
   | { type: "setPipeFlowAxis"; pipeId: PipeId; flowAxis: Axis }
@@ -540,6 +544,8 @@ export function isHiddenCommand(doc: LayoutDoc, command: LayoutCommand): boolean
     case "resizeNode":
     case "setNodeSize":
       return isNodeInHiddenScope(doc, command.nodeId);
+    case "equalizePipe":
+      return isNodeInHiddenScope(doc, command.pipeId);
     case "resizeNodes":
       return (
         command.sizes.length > 0 &&
@@ -820,6 +826,10 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
       }
       return null;
     }
+    case "equalizePipe":
+      return getPipe(doc, command.pipeId)
+        ? null
+        : `equalizePipe: unknown pipe ${command.pipeId}`;
     case "setPipeTraits": {
       if (!getPipe(doc, command.pipeId)) {
         return `setPipeTraits: unknown pipe ${command.pipeId}`;
@@ -838,6 +848,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "stripPosition",
         "maxLength",
         "defaultLength",
+        "fillMinLength",
         "minLength",
         "newPaneType",
         "autoCloseEmpty",
@@ -856,6 +867,7 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
         "stripPosition",
         "maxLength",
         "defaultLength",
+        "fillMinLength",
         "minLength",
         "newPaneType",
         "autoCloseEmpty",
@@ -955,6 +967,12 @@ export function validateCommand(doc: LayoutDoc, command: LayoutCommand): string 
               value === null || isDefaultLengthValue(value)
                 ? null
                 : 'setPipeTraits: defaultLength must be a CSS length | "fit" | "fill" | null';
+            break;
+          case "fillMinLength":
+            error =
+              value === null || isMaxLengthValue(value)
+                ? null
+                : "setPipeTraits: fillMinLength must be a CSS length or null (no soft floor)";
             break;
           case "minLength":
             error =
@@ -1739,6 +1757,8 @@ export function describeCommand(command: LayoutCommand): string {
       return `resizePair ${command.firstId}+${Math.round(command.firstSize)} / ${command.secondId}+${Math.round(command.secondSize)}`;
     case "setNodeSize":
       return `setNodeSize ${command.nodeId} ${command.size === null ? "default" : String(command.size)}`;
+    case "equalizePipe":
+      return `equalizePipe ${command.pipeId}`;
     case "setPaneCloseable":
       return `setPaneCloseable ${command.paneId} ${command.closeable}`;
     case "setPipeTraits": {
@@ -1946,6 +1966,8 @@ function applyCommandInternal(
     }
     case "setNodeSize":
       return setNodeSize(doc, command.nodeId, command.size);
+    case "equalizePipe":
+      return equalizePipe(doc, command.pipeId);
     case "setPaneCloseable":
       return setPaneCloseable(doc, command.paneId, command.closeable);
     case "setPipeTraits": {
@@ -2301,7 +2323,10 @@ function wrapPane(
   // paneSize (drag) materializes implicit/default geometry lengths so a same-
   // axis wrapper does not shrink the pane to ~50% of the narrower new pipe.
   let normalizedPane = clearSizeIfCrossAxis(paneNode, source.flowAxis, fresh.flowAxis);
-  if (paneSize !== undefined) {
+  // Cross-axis materialized sizes would reinterpret a width as a height (or
+  // vice versa), locking a vertical fill column to a fixed px share; only keep
+  // explicit paneSize when the wrapper flows on the source axis.
+  if (paneSize !== undefined && source.flowAxis === fresh.flowAxis) {
     normalizedPane = { ...normalizedPane, size: paneSize } as LayoutNode;
   }
   if (normalizedPane !== paneNode) nodes[paneId] = normalizedPane;
@@ -2392,7 +2417,8 @@ function groupPanes(
   // silently become heights/widths. Explicit paneSizes materialize resolved
   // implicit lengths from drag so same-axis grouping preserves old widths.
   for (const [paneId, info] of paneInfo) {
-    const override = paneSizes?.[paneId];
+    const override =
+      info.oldAxis === fresh.flowAxis ? paneSizes?.[paneId] : undefined;
     if (override !== undefined) {
       nodes[paneId] = { ...info.node, size: override } as LayoutNode;
       continue;
@@ -2467,6 +2493,27 @@ function focusPane(doc: LayoutDoc, paneId: PaneId): LayoutDoc {
     item.id === layer.id && item.activePaneId !== paneId ? { ...item, activePaneId: paneId } : item,
   );
   return { ...doc, layers, activeLayerId: nextActiveLayerId };
+}
+
+/**
+ * Clear explicit `size` tokens on every direct child of `pipeId` so fill /
+ * defaultLength splitting applies again. Returns the exact same doc when
+ * nothing had an explicit size.
+ */
+function equalizePipe(doc: LayoutDoc, pipeId: PipeId): LayoutDoc {
+  const pipe = getPipe(doc, pipeId);
+  if (!pipe) return doc;
+  let changed = false;
+  const nodes: Record<NodeId, LayoutNode> = { ...doc.nodes };
+  for (const childId of pipe.children) {
+    const child = nodes[childId];
+    if (!child || child.size === undefined) continue;
+    const next = { ...child } as LayoutNode;
+    delete next.size;
+    nodes[childId] = next;
+    changed = true;
+  }
+  return changed ? { ...doc, nodes } : doc;
 }
 
 function setNodeSize(doc: LayoutDoc, nodeId: NodeId, size: Size | null): LayoutDoc {
@@ -2583,12 +2630,19 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
     }
     case "defaultLength": {
       const defaultLength = value as DefaultLength | null;
-      const target = defaultLength ?? DEFAULT_DEFAULT_LENGTH;
+      const target = defaultLength ?? defaultLengthForAxis(pipe.flowAxis);
       if (resolvePipeTraits(doc, pipeId).defaultLength === target && pipe.defaultLength !== null) {
         return doc;
       }
       if (pipe.defaultLength === defaultLength) return doc;
       next.defaultLength = defaultLength;
+      break;
+    }
+    case "fillMinLength": {
+      const fillMinLength = value as FillMinLength | null;
+      if (fillMinLength !== null && !isMaxLengthValue(fillMinLength)) return doc;
+      if (pipe.fillMinLength === fillMinLength) return doc;
+      next.fillMinLength = fillMinLength;
       break;
     }
     case "minLength": {
@@ -2735,6 +2789,7 @@ function setPipeTrait(doc: LayoutDoc, pipeId: PipeId, patch: PipeTraitPatch): La
     pipe.stripPosition === next.stripPosition &&
     pipe.maxLength === next.maxLength &&
     pipe.defaultLength === next.defaultLength &&
+    pipe.fillMinLength === next.fillMinLength &&
     pipe.minLength === next.minLength &&
     pipe.newPaneType === next.newPaneType &&
     pipe.autoCloseEmpty === next.autoCloseEmpty &&

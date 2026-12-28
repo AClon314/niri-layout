@@ -1,10 +1,9 @@
 /**
- * Pure ANSI frame serializer: structured `TuiFrame` runs → terminal escape
- * sequences (synchronized updates, row addressing, minimal SGR diffs, OSC 8
- * hyperlinks, cursor state). No streams or globals touched here.
+ * Pure ANSI frame serializer + protocol constants + input parser re-exports.
+ * No streams or runtime globals touched here.
  */
-import type { TuiFrame, TuiStyledRun } from "../frame.ts";
-import { rgbToAnsi256, type TuiRgb, type TuiStyle } from "../theme.ts";
+import type { TermFrame, TermRgb, TermStyle, TermStyledRun } from "../types.ts";
+import { rgbToAnsi256 } from "../color.ts";
 
 export interface FrameToAnsiOptions {
   /** Use 24-bit color sequences when true; 256-color fallback otherwise. */
@@ -20,13 +19,28 @@ export const ANSI_LEAVE_ALT_SCREEN = "\u001b[?1049l";
 export const ANSI_CLEAR_SCREEN = "\u001b[2J\u001b[H";
 export const ANSI_ENABLE_MOUSE_SGR = "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h";
 export const ANSI_DISABLE_MOUSE_SGR = "\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l";
+/** Button-motion-only mouse tracking (lower multiplexer noise). */
+export const ANSI_ENABLE_MOUSE_BUTTON_MOTION = "\u001b[?1000h\u001b[?1002h\u001b[?1006h";
+export const ANSI_DISABLE_MOUSE_BUTTON_MOTION = "\u001b[?1006l\u001b[?1002l\u001b[?1000l";
 
-const SYNC_BEGIN = "\u001b[?2026h";
-const SYNC_END = "\u001b[?2026l";
+export const ANSI_BEGIN_SYNC_OUTPUT = "\u001b[?2026h";
+export const ANSI_END_SYNC_OUTPUT = "\u001b[?2026l";
+
+export const ANSI_ENABLE_KITTY_KEYBOARD = "\u001b[>7u";
+export const ANSI_DISABLE_KITTY_KEYBOARD = "\u001b[<u";
+export const ANSI_QUERY_KITTY_KEYBOARD = "\u001b[?u";
+
+export const ANSI_ENABLE_MODIFY_OTHER_KEYS = "\u001b[>4;2m";
+export const ANSI_DISABLE_MODIFY_OTHER_KEYS = "\u001b[>4;0m";
+
+export const ANSI_ENABLE_BRACKETED_PASTE = "\u001b[?2004h";
+export const ANSI_DISABLE_BRACKETED_PASTE = "\u001b[?2004l";
+export const ANSI_ENABLE_FOCUS_EVENTS = "\u001b[?1004h";
+export const ANSI_DISABLE_FOCUS_EVENTS = "\u001b[?1004l";
 
 interface SgrState {
-  fg: TuiRgb | undefined;
-  bg: TuiRgb | undefined;
+  fg: TermRgb | undefined;
+  bg: TermRgb | undefined;
   bold: boolean;
   dim: boolean;
   italic: boolean;
@@ -50,24 +64,24 @@ function emptyState(): SgrState {
   };
 }
 
-function rgbEqual(a: TuiRgb | undefined, b: TuiRgb | undefined): boolean {
+function rgbEqual(a: TermRgb | undefined, b: TermRgb | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
-function fgCode(rgb: TuiRgb, truecolor: boolean): string {
+function fgCode(rgb: TermRgb, truecolor: boolean): string {
   if (truecolor) return `38;2;${rgb[0]};${rgb[1]};${rgb[2]}`;
   return `38;5;${rgbToAnsi256(rgb)}`;
 }
 
-function bgCode(rgb: TuiRgb, truecolor: boolean): string {
+function bgCode(rgb: TermRgb, truecolor: boolean): string {
   if (truecolor) return `48;2;${rgb[0]};${rgb[1]};${rgb[2]}`;
   return `48;5;${rgbToAnsi256(rgb)}`;
 }
 
 /** Compute minimal SGR parameter codes turning `cur` into `next`. */
-function sgrCodes(cur: SgrState, next: TuiStyledRun, truecolor: boolean): string[] {
+function sgrCodes(cur: SgrState, next: TermStyledRun, truecolor: boolean): string[] {
   const codes: string[] = [];
   const nextBold = Boolean(next.bold);
   const nextDim = Boolean(next.dim);
@@ -104,7 +118,7 @@ function sgrCodes(cur: SgrState, next: TuiStyledRun, truecolor: boolean): string
   return codes;
 }
 
-function updateState(cur: SgrState, next: TuiStyledRun): void {
+function updateState(cur: SgrState, next: TermStyledRun): void {
   cur.fg = next.fg;
   cur.bg = next.bg;
   cur.bold = Boolean(next.bold);
@@ -122,12 +136,12 @@ function osc8(url: string | undefined): string {
 }
 
 /** Serialize a structured frame to ANSI escape sequences. Pure function. */
-export function frameToAnsi(frame: TuiFrame, options: FrameToAnsiOptions = {}): string {
+export function frameToAnsi(frame: TermFrame, options: FrameToAnsiOptions = {}): string {
   const truecolor = options.truecolor === true;
   const diffOnly = options.diffOnly === true;
   const syncUpdate = options.syncUpdate !== false;
   const out: string[] = [];
-  if (syncUpdate) out.push(SYNC_BEGIN);
+  if (syncUpdate) out.push(ANSI_BEGIN_SYNC_OUTPUT);
   out.push("\u001b[0m");
   const state = emptyState();
 
@@ -151,10 +165,7 @@ export function frameToAnsi(frame: TuiFrame, options: FrameToAnsiOptions = {}): 
     const runs = frame.lines[rowIndex] ?? [];
     out.push(`\u001b[${rowIndex + 1};1H`);
     for (const run of runs) {
-      if (run.text.length === 0) {
-        // Still honor URL/style transitions on empty runs? Skip text output.
-        continue;
-      }
+      if (run.text.length === 0) continue;
       const nextUrl = run.url !== undefined && run.url.length > 0 ? run.url : undefined;
       if (state.url !== nextUrl) {
         if (state.url !== undefined) out.push(osc8(undefined));
@@ -180,8 +191,14 @@ export function frameToAnsi(frame: TuiFrame, options: FrameToAnsiOptions = {}): 
   }
   out.push("\u001b[0m");
   if (state.url !== undefined) out.push(osc8(undefined));
-  if (syncUpdate) out.push(SYNC_END);
+  if (syncUpdate) out.push(ANSI_END_SYNC_OUTPUT);
   return out.join("");
 }
 
-export type { TuiStyle };
+export {
+  createAnsiInputParser,
+  parseAnsiInput,
+  type AnsiInputParser,
+} from "../input/index.ts";
+
+export type { TermStyle };

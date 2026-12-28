@@ -1,7 +1,11 @@
 /**
- * Fresh event → `@niri-layout/tui` event translation (pure, zero globals).
+ * Fresh event → term-surface event translation (pure, zero globals).
  */
-import type { TuiKeyEvent, TuiMouseButton, TuiPointerEvent } from "@niri-layout/tui";
+import type { TermKeyEvent, TermMouseButton, TermPointerEvent } from "../../types.ts";
+
+type TuiKeyEvent = TermKeyEvent;
+type TuiMouseButton = TermMouseButton;
+type TuiPointerEvent = TermPointerEvent;
 import { utf8ByteOffsetToDisplayCol } from "./frame.ts";
 import type {
   FreshClickTracker,
@@ -555,6 +559,17 @@ function buildDefaultBindings(): FreshModeBinding[] {
   }
   return bindings;
 }
+
+/** Build a fresh copy of the default Fresh mode bindings. */
+export function buildDefaultFreshBindings(): FreshModeBinding[] {
+  return buildDefaultBindings();
+}
+
+/** Alias for `freshMouseClickToTuiEvent`. */
+export const translateFreshMouseClick = freshMouseClickToTuiEvent;
+
+/** Alias for `freshMouseScrollToTuiEvent`. */
+export const translateFreshMouseScroll = freshMouseScrollToTuiEvent;
 
 /**
  * Default Fresh mode bindings covering navigation, arrows, all printable ASCII

@@ -1,13 +1,12 @@
 # TODO: 竖向 Pipe「均分 ↔ 追加」自适应布局（议题 A）
 
-> 状态：多 Agent 对抗研讨完成，待拍板细节后实施  
+> 状态：**已实现（Plan 2 Revised）**：`fillMinLength`（第 17 个可继承 Pipe trait，默认 `"33%"`，`null` = 始终均分）、`defaultLength`/`fillMinLength` 同轴继承、纵向默认 `defaultLength: "fill"`、整份冻结几何求解、`equalizePipe` 命令、DOM/TUI 表单与 Equalize UI、Core/DOM/E2E 测试均已完成。仅可选 Phase 2（`fr` 权重）保持开放。  
 > 关联代码：[`packages/core/src/doc.ts`](../packages/core/src/doc.ts)、[`packages/core/src/geometry.ts`](../packages/core/src/geometry.ts)、[`packages/core/src/commands.ts`](../packages/core/src/commands.ts)
-
 ---
 
 ## 1. 问题定义
 
-- 当前 `niri-layout` 的竖向 Pipe（`flowAxis: "y"`）默认 `defaultLength` 为 `"fit"`，Join 新 Pane 时按内容高度追加并滚动，不缩放已有子项；
+- 原行为（已改为 `defaultLength: "fill"` + `fillMinLength: "33%"`）：`niri-layout` 的竖向 Pipe（`flowAxis: "y"`）曾默认 `defaultLength: "fit"`，Join 新 Pane 时按内容高度追加并滚动，不缩放已有子项；
 - Rust `niri` 的竖向列不可滚动，Join 时将列内窗口直接均分高度；
 - 期望兼容两者优点：小屏/常规屏在 2–3 个子项时优先**均分**占满列高（尊重子项自身 `minHeight`），当子项继续增多（如 ≥4 个）导致单个窗格过矮时，平滑转为**追加并滚动**——且不写死 2/3/4。
 
@@ -86,16 +85,13 @@ interface Pipe {
 
 ---
 
-## 5. 待拍板的开放问题 & 实施清单
+## 5. 实施状态
 
-### 开放决策
-1. **手动拖拽比例 + 再 Join**：当列内已有手动拖拽出的 `70% / 30%`（绝对 px）再 Join 第 3 个窗格时：
-   - **一期方案**：保留手动 px，新窗格按软下限追加并滚动，同时新增一键「重置均分（清空该 Pipe 子项 `size`）」单步 undo 动作；
-   - **二期可选**：引入 `"<n>fr"` 权重尺寸类型，让 `split` 缩放改写 `fr` 而非固定 px，实现视口自适应按比例分摊。
-2. **同轴继承修正**：目前 `defaultLength` 继承不区分轴（根 `x` 设 `"40%"` 会连带把嵌套 `y` 列也拉成 `"40%"`），实施本特性时强烈建议顺手将 `defaultLength` 与 `fillMinLength` 改为**仅从同轴祖先继承**。
-3. **拖放路径核查**：核查 DOM `wrapPane` / 拖放合组时不再无条件把旧 `paneSize` 写入 `fill` 目标列，避免锁死为 px 导致均分失效。
+已完成：
+- [x] Core：`PIPE_TRAIT_KEYS`（16→17）、`resolvePipeTraits`、同轴继承（`resolveInheritedDefaultLength`/`resolveInheritedFillMinLength`）、`validate`/`repair`/`branch.ts`、`geometry.ts` fill 整份冻结求解与 `estimateFillVisibleCount`、竖向默认 `defaultLength: "fill"`、`equalizePipe` 命令，以及跨轴 wrap/group 不把水平 size 误写为垂直高度；
+- [x] DOM / TUI / i18n：`fillMinLength` 文本 + datalist、动态 `≈k` placeholder、None/继承/复位与仅 fill 生效提示、Equalize 重置均分按钮与冲突/非法校验；
+- [x] 测试：`packages/core/test/vertical-fill-split.test.ts`（含 fast-check property：`N≤k` 不溢出、`k→k+1` 前 `k` 项尺寸严格不变、百分比 `k=floor(1/p)`）、DOM/TUI 单元与 Playwright `unified-ux.spec.ts` E2E。
 
-### 实施与验证 TODO
-- [ ] Core：`PIPE_TRAIT_KEYS`（16→17）、`resolvePipeTraits`、`validate`/`repair`/`branch.ts`、`geometry.ts` fill 整份冻结求解、竖向默认 `defaultLength: "fill"`；
-- [ ] DOM / TUI / i18n：表单字段、datalist、动态 `≈k` placeholder、TUI 整数 cell 余量分配、焦点滚动揭示；
-- [ ] 测试：Core 单元 + fast-check property（`N≤k` 不溢出、`k→k+1` 前 `k` 项尺寸严格不变、百分比 `k = floor(1/p)`）+ Playwright e2e + 现有依赖 `fit` 高度的 e2e/截图更新 + `bun run perf`。
+## 6. 后续可选（开放）
+
+- [ ] **Phase 2：`fr` 权重尺寸**（如 `"2fr"` / `"1fr"`），让 splitter 缩放改写比例权重而非固定 px，实现视口自适应按比例分摊；当前一期仍保留手动 px 并支持 `equalizePipe` 一键重置均分。

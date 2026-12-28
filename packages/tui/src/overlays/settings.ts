@@ -10,6 +10,7 @@ import {
   validateCommand,
   SETTINGS_DOC_PANE_PREFIX,
   defaultPipeTraits,
+  estimateFillVisibleCount,
   getPane,
   getPipe,
   getStack,
@@ -17,6 +18,8 @@ import {
   iterateLayoutTree,
   nextId,
   nodeDisplayTitle,
+  resolveInheritedDefaultLength,
+  resolveInheritedFillMinLength,
   resolveParentPipeTraits,
   resolvePipeTraits,
   resolvePipeUngroupable,
@@ -193,6 +196,7 @@ export type SettingsTraitName =
   | "stripPosition"
   | "maxLength"
   | "defaultLength"
+  | "fillMinLength"
   | "minLength"
   | "newPaneType"
   | "autoCloseEmpty"
@@ -211,6 +215,7 @@ export const SETTINGS_TRAITS: readonly SettingsTraitName[] = [
   "stripPosition",
   "maxLength",
   "defaultLength",
+  "fillMinLength",
   "minLength",
   "newPaneType",
   "autoCloseEmpty",
@@ -279,6 +284,11 @@ function fmtInherited(i18n: I18n, value: string): string {
 }
 
 function traitValueLabel(trait: SettingsTraitName, value: unknown): string {
+  if (trait === "fillMinLength") {
+    if (value === null || value === undefined) return "None";
+    const count = estimateFillVisibleCount(value as string, 0, 0);
+    return count !== null ? `${String(value)} (≈${count})` : String(value);
+  }
   if (trait === "maxLength" || trait === "minLength") {
     return value === null || value === undefined ? "Unlimited" : String(value);
   }
@@ -315,6 +325,9 @@ export function traitInitialEditBuffer(
   if (!pipe) return "";
   const raw = (pipe as unknown as Record<string, unknown>)[trait];
   const value = raw !== undefined ? raw : resolvedTraitValue(doc, pipeId, trait);
+  if (trait === "fillMinLength") {
+    return value === null || value === undefined ? "none" : String(value);
+  }
   if (trait === "maxLength" || trait === "minLength") {
     return value === null || value === undefined ? "" : String(value);
   }
@@ -675,6 +688,7 @@ function traitLabel(i18n: I18n, trait: SettingsTraitName): string {
     stripPosition: ["dom.settings.fields.stripPosition", "Tabs bar edge"],
     maxLength: ["dom.settings.fields.maxLength", "Max size"],
     defaultLength: ["dom.settings.fields.defaultLength", "Default size"],
+    fillMinLength: ["dom.settings.fields.fillMinLength", "Fill min length"],
     minLength: ["dom.settings.fields.minLength", "Min size"],
     newPaneType: ["dom.settings.fields.newPaneType", "New pane type"],
     autoCloseEmpty: ["dom.settings.fields.autoCloseEmpty", "Close pop-out when empty"],
@@ -700,6 +714,7 @@ function buildPreferencesRows(
   const rows: SettingsRow[] = [];
   const root = isRootPipe(doc, pipe.id);
   const parentTraits = resolveParentPipeTraits(doc, pipe.id);
+  const fallbackTraits = defaultPipeTraits(pipe.flowAxis);
   const traits = resolvePipeTraits(doc, pipe.id);
   // Label + Color are pipe identity fields shown at the top of the same flat
   // list (no section headers or dividers).
@@ -757,9 +772,14 @@ function buildPreferencesRows(
   for (const trait of SETTINGS_TRAITS) {
     const explicit = hasExplicitTrait(pipe, trait);
     const resolved = traits[trait];
-    const inheritedValue = parentTraits
-      ? parentTraits[trait]
-      : defaultPipeTraits()[trait];
+    const inheritedValue =
+      trait === "defaultLength"
+        ? resolveInheritedDefaultLength(doc, pipe.id)
+        : trait === "fillMinLength"
+          ? resolveInheritedFillMinLength(doc, pipe.id)
+          : parentTraits
+            ? parentTraits[trait]
+            : fallbackTraits[trait];
     let display = traitValueLabel(trait, resolved);
     if (!root && !explicit) {
       display = `inherit (${traitValueLabel(trait, resolved)}) · ${fmtInherited(i18n, traitValueLabel(trait, inheritedValue))}`;
@@ -770,6 +790,7 @@ function buildPreferencesRows(
       trait === "gap" ||
       trait === "maxLength" ||
       trait === "defaultLength" ||
+      trait === "fillMinLength" ||
       trait === "minLength" ||
       trait === "newPaneType" ||
       trait === "doubleClickInterval" ||
@@ -795,6 +816,17 @@ function buildPreferencesRows(
         : {}),
     });
   }
+  const hasExplicitChildSize = pipe.children.some(
+    (childId) => doc.nodes[childId]?.size !== undefined,
+  );
+  rows.push({
+    id: `equalize:${pipe.id}`,
+    kind: "button",
+    label: tr(i18n, "dom.settings.fields.equalize", "Equalize"),
+    action: "settingsEqualizePipe",
+    meta: { pipeId: pipe.id },
+    disabled: !hasExplicitChildSize,
+  });
   if (root) {
     const pref = providers.preferences;
     const ui = resolveUiPreferences(doc);
@@ -1414,10 +1446,9 @@ export function renderSettingsOverlay(
   const editingBuffer = state.editingField?.buffer ?? "";
   let bodyRect: TuiRect | null = null;
   if (pipe && subRect.width > 0 && subRect.height > 0) {
-    const flow = embedded?.flow ?? resolvePipeTraits(doc, pipe.id).flow;
     let settingsDoc = buildSettingsLayoutDoc({
       targetPipe: pipe,
-      resolvedFlow: flow === "tabs" ? "tabs" : "scroll",
+      resolvedFlow: "tabs",
       resolvedStripPosition: stripPosition,
       flowAxis: "y",
       tabs: tabs.map((tab) => ({

@@ -1,9 +1,8 @@
 # TODO: 跨运行时 P2P 插件与 Modding 架构（议题 B）
 
-> 状态：多 Agent 红蓝对抗研讨完成，待排期实施（目标首批联动：`niri-layout` ↔ `gpen-js`）  
+> 状态：多 Agent 红蓝对抗研讨完成，**超出 `@niri-layout/*` 范围**：通用跨运行时 P2P 插件/Modding 系统规划为独立上游包/仓库，不在 `niri-layout-js` 内实现（本仓仅在需要时提供消费侧集成；目标首批联动：`niri-layout` ↔ `gpen-js`）。  
 > 目标运行时：Browser、Node.js / Bun、QuickJS（含 Fresh 编辑器）  
 > 参考体系：`dsh-cordis`（*A Programming Paradigm for Spatiotemporal Composability*, arXiv:2608.25512）、Minecraft Fabric（Mixin vs Fabric API Events）、VS Code Extension Host、Figma（QuickJS-Wasm + iframe）、MetaMask Snaps（SES + iframe/Worker）、Endo / CapTP（OCap）
-
 ---
 
 ## 1. 六条核心架构判断
@@ -71,8 +70,8 @@ propose(cmds, origin) → [guard] → [rewrite] → [default] → [audit 只读]
 
 ## 5. 最小核心接口与包规划
 
-- 新增零依赖、QuickJS 友好包 `packages/peer`（`@niri-layout/peer`）：含 `scope`、`pipeline`、`broker`、`wire`、`transport-loopback`、`transport-port`、`rules`；
-- 宿主适配走隔离 subpath：`@niri-layout/dom/peer`、`@niri-layout/tui/peer`、`@niri-layout/fresh/peer`；
+- 上述包规划属于**独立上游仓库**（非本仓 `niri-layout-js` 内包）：计划提供零依赖、QuickJS 友好的 peer 核心（`scope`、`pipeline`、`broker`、`wire`、`transport-loopback`、`transport-port`、`rules`）；
+- 宿主适配在独立上游仓库通过隔离 subpath 提供（DOM/TUI/Fresh）；本仓仅保留可选消费侧接线，不内建通用 P2P 插件框架；
 - 核心原语：
   - `Scope`（`fork` / `own` / `defer` / LIFO 级联 / `live → disposing → disposed`）+ 零依赖 `DisposeSignal`；
   - `Lease<Api>`（双锚租约 + 全异步 `Remote<Api>` + `generation` 代际防重放）；

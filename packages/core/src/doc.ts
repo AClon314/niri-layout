@@ -89,12 +89,28 @@ export type MinLength = MaxLength;
 export const DEFAULT_MIN_LENGTH: MinLength | null = null;
 
 /**
+ * Soft lower bound for share of `fill` children along a pipe's flow axis.
+ * CSS length token or `null` (no soft floor = always split down to hard
+ * `minLength` / node minimum). Omitted inherits from the nearest same-axis
+ * ancestor pipe and falls back to {@link DEFAULT_FILL_MIN_LENGTH}.
+ */
+export type FillMinLength = MinLength;
+export const DEFAULT_FILL_MIN_LENGTH: FillMinLength | null = "33%";
+
+/**
  * Default extent (along a pipe's flow axis) for children that do not specify
  * `size`. CSS length token, `"fit"` (intrinsic), or `"fill"` (share leftover).
  * Root pipes default to `"50%"` (sway-style half split).
  */
 export type DefaultLength = MaxLength | "fit" | "fill";
 export const DEFAULT_DEFAULT_LENGTH = "50%";
+/** Axis default for vertical pipes: children share leftover height equally. */
+export const DEFAULT_VERTICAL_DEFAULT_LENGTH: DefaultLength = "fill";
+
+/** Schema default `defaultLength` for a pipe flowing along `axis`. */
+export function defaultLengthForAxis(axis: Axis): DefaultLength {
+  return axis === "y" ? DEFAULT_VERTICAL_DEFAULT_LENGTH : DEFAULT_DEFAULT_LENGTH;
+}
 
 /** Splitter resize behavior (inherited pipe trait). */
 export type ResizeMode = "push" | "split";
@@ -535,10 +551,18 @@ export interface Pipe {
   maxLength?: MaxLength | null;
   /**
    * Default child extent along this pipe's flow axis when a child omits
-   * `size`. Inherited trait: omitted = inherit, `null` = reset to the schema
-   * default `"50%"`, explicit CSS length / `"fit"` / `"fill"` overrides.
+   * `size`. Same-axis inherited trait: omitted = inherit from the nearest
+   * same-axis ancestor pipe, `null` = reset to the axis default (`"50%"` for
+   * x, `"fill"` for y), explicit CSS length / `"fit"` / `"fill"` overrides.
    */
   defaultLength?: DefaultLength | null;
+  /**
+   * Soft lower bound for `fill` children along this pipe's flow axis. Same-axis
+   * inherited trait: omitted = inherit same-axis ancestor (default `"33%"`),
+   * `null` = no soft floor (always split down to hard minLength/node mins),
+   * explicit CSS length overrides.
+   */
+  fillMinLength?: FillMinLength | null;
   /**
    * Minimum child extent along this pipe's flow axis (hard lower bound for
    * explicit sizes/defaultLength too). Inherited: omitted = inherit, `null` =
@@ -1185,6 +1209,7 @@ export interface PipeInput {
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
   defaultLength?: DefaultLength | null;
+  fillMinLength?: FillMinLength | null;
   minLength?: MinLength | null;
   newPaneType?: string | null;
   autoCloseEmpty?: boolean | null;
@@ -1282,6 +1307,7 @@ export function createPipe(input: {
   stripPosition?: StripPosition | null;
   maxLength?: MaxLength | null;
   defaultLength?: DefaultLength | null;
+  fillMinLength?: FillMinLength | null;
   minLength?: MinLength | null;
   newPaneType?: string | null;
   autoCloseEmpty?: boolean | null;
@@ -1634,6 +1660,8 @@ export interface ResolvedPipeTraits {
   maxLength: MaxLength | null;
   /** Effective default child length when a child omits `size`. */
   defaultLength: DefaultLength;
+  /** Effective soft minimum share for fill children; `null` = always split. */
+  fillMinLength: FillMinLength | null;
   /** Effective hard child minimum CSS token; `null` = no minLength floor. */
   minLength: MinLength | null;
   /** Host paneType used for new panes/tabs created without explicit kind. */
@@ -1661,13 +1689,14 @@ export interface ResolvedPipeTraits {
 /** Historical name kept as the resolved pipe traits interface. */
 export type PipeTraits = ResolvedPipeTraits;
 
-/** Stable list of all 16 inheritable pipe trait names. */
+/** Stable list of all 17 inheritable pipe trait names. */
 export const PIPE_TRAIT_KEYS = [
   "flow",
   "gap",
   "stripPosition",
   "maxLength",
   "defaultLength",
+  "fillMinLength",
   "minLength",
   "newPaneType",
   "autoCloseEmpty",
@@ -1706,6 +1735,7 @@ const DEFAULT_PIPE_TRAITS: ResolvedPipeTraits = {
   stripPosition: "bottom",
   maxLength: DEFAULT_MAX_LENGTH,
   defaultLength: DEFAULT_DEFAULT_LENGTH,
+  fillMinLength: DEFAULT_FILL_MIN_LENGTH,
   minLength: DEFAULT_MIN_LENGTH,
   newPaneType: DEFAULT_NEW_PANE_TYPE,
   autoCloseEmpty: DEFAULT_AUTO_CLOSE_EMPTY,
@@ -1719,10 +1749,11 @@ const DEFAULT_PIPE_TRAITS: ResolvedPipeTraits = {
   inputPriority: DEFAULT_INPUT_PRIORITY,
 };
 
-/** Schema/root default pipe traits (fresh object; safe to mutate). */
-export function defaultPipeTraits(): ResolvedPipeTraits {
+/** Schema/root default pipe traits for `axis` (fresh object; safe to mutate). */
+export function defaultPipeTraits(axis: Axis = "x"): ResolvedPipeTraits {
   return {
     ...DEFAULT_PIPE_TRAITS,
+    defaultLength: defaultLengthForAxis(axis),
     inputPriority: cloneInputPriority(DEFAULT_INPUT_PRIORITY),
   };
 }
@@ -1784,6 +1815,63 @@ function nearestAncestorPipeId(doc: LayoutDoc, pipeId: NodeId): NodeId | null {
     cursor = parents.get(cursor) ?? null;
   }
   return null;
+}
+
+/**
+ * Resolve the `defaultLength` a pipe would inherit if it omitted the field.
+ * Only ancestor pipes with the same `flowAxis` participate; otherwise the
+ * pipe's axis default applies (`"50%"` for x, `"fill"` for y).
+ */
+export function resolveInheritedDefaultLength(doc: LayoutDoc, pipeId: NodeId): DefaultLength {
+  const node = doc.nodes[pipeId];
+  if (!node || node.kind !== "pipe") return DEFAULT_DEFAULT_LENGTH;
+  const axis = node.flowAxis;
+  const axisDefault = defaultLengthForAxis(axis);
+  let cursor = nearestAncestorPipeId(doc, pipeId);
+  const seen = new Set<NodeId>([pipeId]);
+  while (cursor !== null && !seen.has(cursor)) {
+    seen.add(cursor);
+    const ancestor = doc.nodes[cursor];
+    if (ancestor?.kind === "pipe" && ancestor.flowAxis === axis) {
+      const value = ancestor.defaultLength;
+      if (value !== undefined) {
+        if (value === null) return axisDefault;
+        if (value === "fit" || value === "fill" || isMaxLengthValue(value)) return value;
+        return axisDefault;
+      }
+    }
+    cursor = nearestAncestorPipeId(doc, cursor);
+  }
+  return axisDefault;
+}
+
+/**
+ * Resolve the `fillMinLength` a pipe would inherit if it omitted the field.
+ * Only ancestor pipes with the same `flowAxis` participate; falls back to
+ * `DEFAULT_FILL_MIN_LENGTH` (`"33%"`).
+ */
+export function resolveInheritedFillMinLength(
+  doc: LayoutDoc,
+  pipeId: NodeId,
+): FillMinLength | null {
+  const node = doc.nodes[pipeId];
+  if (!node || node.kind !== "pipe") return DEFAULT_FILL_MIN_LENGTH;
+  const axis = node.flowAxis;
+  let cursor = nearestAncestorPipeId(doc, pipeId);
+  const seen = new Set<NodeId>([pipeId]);
+  while (cursor !== null && !seen.has(cursor)) {
+    seen.add(cursor);
+    const ancestor = doc.nodes[cursor];
+    if (ancestor?.kind === "pipe" && ancestor.flowAxis === axis) {
+      const value = ancestor.fillMinLength;
+      if (value !== undefined) {
+        if (value === null || isMaxLengthValue(value)) return value;
+        return DEFAULT_FILL_MIN_LENGTH;
+      }
+    }
+    cursor = nearestAncestorPipeId(doc, cursor);
+  }
+  return DEFAULT_FILL_MIN_LENGTH;
 }
 
 /** Effective splitter resize mode (pipe trait; default active root pipe). */
@@ -2026,30 +2114,25 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): ResolvedPipeT
         : current.maxLength === null || isMaxLengthValue(current.maxLength)
           ? current.maxLength
           : traits.maxLength;
-    let explicitDefault: DefaultLength | null | undefined = current.defaultLength;
-    if (explicitDefault === undefined) {
-      let ancestorId: NodeId | undefined = nearestAncestorPipeId(doc, current.id) ?? undefined;
-      const seenAncestors = new Set<NodeId>();
-      while (ancestorId && !seenAncestors.has(ancestorId)) {
-        seenAncestors.add(ancestorId);
-        const ancestor = doc.nodes[ancestorId];
-        if (!ancestor || ancestor.kind !== "pipe") break;
-        if (ancestor.defaultLength !== undefined) {
-          explicitDefault = ancestor.defaultLength;
-          break;
-        }
-        ancestorId = nearestAncestorPipeId(doc, ancestorId) ?? undefined;
-      }
-    }
-    const axisDefault: DefaultLength = current.flowAxis === "x" ? "50%" : "fit";
-    const defaultLength =
-      explicitDefault === undefined || explicitDefault === null
-        ? axisDefault
-        : explicitDefault === "fit" ||
-            explicitDefault === "fill" ||
-            isMaxLengthValue(explicitDefault)
-          ? explicitDefault
-          : axisDefault;
+    const axisDefault = defaultLengthForAxis(current.flowAxis);
+    const ownDefaultLength = current.defaultLength;
+    const defaultLength: DefaultLength =
+      ownDefaultLength === undefined
+        ? resolveInheritedDefaultLength(doc, current.id)
+        : ownDefaultLength === null
+          ? axisDefault
+          : ownDefaultLength === "fit" ||
+              ownDefaultLength === "fill" ||
+              isMaxLengthValue(ownDefaultLength)
+            ? ownDefaultLength
+            : axisDefault;
+    const ownFillMinLength = current.fillMinLength;
+    const fillMinLength: FillMinLength | null =
+      ownFillMinLength === undefined
+        ? resolveInheritedFillMinLength(doc, current.id)
+        : ownFillMinLength === null || isMaxLengthValue(ownFillMinLength)
+          ? ownFillMinLength
+          : resolveInheritedFillMinLength(doc, current.id);
     const minLength =
       current.minLength === undefined
         ? traits.minLength
@@ -2147,6 +2230,7 @@ export function resolvePipeTraits(doc: LayoutDoc, pipeId: NodeId): ResolvedPipeT
       stripPosition,
       maxLength,
       defaultLength,
+      fillMinLength,
       minLength,
       newPaneType,
       autoCloseEmpty,

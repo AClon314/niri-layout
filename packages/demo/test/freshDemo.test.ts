@@ -31,7 +31,7 @@ import type {
   FreshTextPropertyEntry,
   FreshViewportInfo,
   FreshVirtualBufferResult,
-} from "@niri-layout/fresh";
+} from "term-surface/fresh";
 import {
   FRESH_DEMO_COMMANDS,
   registerNiriFreshPlugin,
@@ -39,7 +39,7 @@ import {
   type FreshDemoEditorLike,
   type FreshDemoPluginHandle,
 } from "../src/fresh/index.ts";
-import { utf8ByteOffsetToDisplayCol } from "@niri-layout/fresh";
+import { utf8ByteOffsetToDisplayCol } from "term-surface/fresh";
 
 // ---------------------------------------------------------------------------
 // Mock Fresh runtime

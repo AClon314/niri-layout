@@ -100,7 +100,8 @@ describe("inherited pipe traits", () => {
       gap: 14,
       stripPosition: "top",
       maxLength: "100%",
-      defaultLength: "fit",
+      defaultLength: "fill",
+      fillMinLength: "33%",
       minLength: null,
       newPaneType: "shell",
       autoCloseEmpty: true,
@@ -110,7 +111,7 @@ describe("inherited pipe traits", () => {
       gap: 4,
       stripPosition: "left",
       maxLength: "100%",
-      defaultLength: "fit",
+      defaultLength: "fill",
       minLength: null,
       newPaneType: "shell",
       autoCloseEmpty: true,
@@ -130,7 +131,7 @@ describe("inherited pipe traits", () => {
       gap: null,
       stripPosition: "bottom",
       maxLength: "100%",
-      defaultLength: "fit",
+      defaultLength: "fill",
       minLength: null,
       newPaneType: "shell",
       autoCloseEmpty: true,
@@ -264,7 +265,7 @@ describe("inherited pipe traits", () => {
       gap: 16,
       stripPosition: "top",
       maxLength: "100%",
-      defaultLength: "fit",
+      defaultLength: "fill",
       minLength: null,
       newPaneType: "shell",
       autoCloseEmpty: true,
@@ -617,7 +618,7 @@ describe("defaultLength and minLength traits", () => {
     });
   }
 
-  test("defaults: horizontal root defaultLength 50%, vertical auto fit, minLength null", () => {
+  test("defaults: horizontal root defaultLength 50%, vertical auto fill, fillMinLength 33%, minLength null", () => {
     const doc = lengthDoc();
     expect(resolvePipeTraits(doc, "root")).toMatchObject({
       defaultLength: "50%",
@@ -634,8 +635,10 @@ describe("defaultLength and minLength traits", () => {
         },
       }],
     });
-    expect(resolvePipeTraits(vertical, "root").defaultLength).toBe("fit");
-    expect(resolvePipeTraits(vertical, "col").defaultLength).toBe("fit");
+    expect(resolvePipeTraits(vertical, "root").defaultLength).toBe("fill");
+    expect(resolvePipeTraits(vertical, "col").defaultLength).toBe("fill");
+    expect(resolvePipeTraits(vertical, "root").fillMinLength).toBe("33%");
+    expect(resolvePipeTraits(vertical, "col").fillMinLength).toBe("33%");
   });
 
   test("defaultLength/minLength inherit, override, reset via null, and serialize/repair", () => {
@@ -675,17 +678,19 @@ describe("defaultLength and minLength traits", () => {
         },
       }],
     });
+    // Same-axis inheritance: root is x, so y children keep their axis default
+    // "fill" instead of leaking the horizontal 30% width as a height.
     expect(resolvePipeTraits(doc, "inherit")).toMatchObject({
-      defaultLength: "30%",
+      defaultLength: "fill",
       minLength: "120px",
     });
     expect(resolvePipeTraits(doc, "override")).toMatchObject({
       defaultLength: "220px",
       minLength: "200px",
     });
-    // null resets to auto default for the pipe's own axis / no minLength.
+    // null resets defaultLength to the pipe's own axis default / no minLength.
     expect(resolvePipeTraits(doc, "reset")).toMatchObject({
-      defaultLength: "fit",
+      defaultLength: "fill",
       minLength: null,
     });
     const roundtrip = repair(JSON.parse(serialize(doc)) as unknown);

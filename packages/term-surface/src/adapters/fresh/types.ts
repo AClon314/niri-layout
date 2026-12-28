@@ -6,7 +6,11 @@
  * `/home/n/.config/fresh/types/fresh.d.ts` (EditorAPI / OverlayOptions /
  * TextPropertyEntry / hook payloads).
  */
-import type { TuiEvent, TuiFrame, TuiKeyEvent } from "@niri-layout/tui";
+import type { TermEvent, TermFrame, TermKeyEvent, TermSurfaceApp } from "../../types.ts";
+
+type TuiEvent = TermEvent;
+type TuiFrame = TermFrame;
+type TuiKeyEvent = TermKeyEvent;
 
 /** RGB color tuple accepted by Fresh overlay styles. */
 export type FreshRgb = readonly [number, number, number];
@@ -177,8 +181,7 @@ export interface FreshEditorLike {
 export type FreshRegisterHandler = (name: string, fn: (...args: any[]) => unknown) => void;
 
 /**
- * Host-agnostic app surface satisfied by `TuiLayoutHandle` (`@niri-layout/tui`)
- * and the demo TUI app factory.
+ * Host-agnostic app surface satisfied by `TuiLayoutHandle` and host apps.
  */
 export interface TuiAppLike {
   render(): TuiFrame;
@@ -186,6 +189,9 @@ export interface TuiAppLike {
   resize(cols: number, rows: number): void;
   destroy?(): void;
 }
+
+/** Either a `dispatchEvent` host app or a minimal `TermSurfaceApp`. */
+export type FreshAppLike = TuiAppLike | TermSurfaceApp;
 
 /** One Fresh mode key binding and the TUI key event it dispatches. */
 export interface FreshModeBinding {
@@ -212,8 +218,8 @@ export interface FreshViewportSize {
 export interface FreshMountOptions {
   editor: FreshEditorLike;
   registerHandler: FreshRegisterHandler;
-  app?: TuiAppLike;
-  createApp?: (size: FreshViewportSize) => TuiAppLike;
+  app?: FreshAppLike;
+  createApp?: (size: FreshViewportSize) => FreshAppLike;
   bufferName?: string;
   modeName?: string;
   handlerPrefix?: string;

@@ -26,8 +26,8 @@
     "@niri-layout/dom": "workspace:*",
     "@niri-layout/shell": "workspace:*",
     "@niri-layout/tui": "workspace:*",
-    "@niri-layout/fresh": "workspace:*",
-    "@niri-layout/i18n": "workspace:*"
+    "@niri-layout/i18n": "workspace:*",
+    "term-surface": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",

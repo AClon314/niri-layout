@@ -56,8 +56,29 @@
       "@niri-layout/tui/shell": [
         "packages/tui/src/shell/index.ts"
       ],
-      "@niri-layout/fresh": [
-        "packages/fresh/src/index.ts"
+      "term-surface": [
+        "packages/term-surface/src/index.ts"
+      ],
+      "term-surface/ansi": [
+        "packages/term-surface/src/ansi/index.ts"
+      ],
+      "term-surface/image": [
+        "packages/term-surface/src/image/index.ts"
+      ],
+      "term-surface/input": [
+        "packages/term-surface/src/input/index.ts"
+      ],
+      "term-surface/gestures": [
+        "packages/term-surface/src/gestures/index.ts"
+      ],
+      "term-surface/node": [
+        "packages/term-surface/src/adapters/node.ts"
+      ],
+      "term-surface/xterm": [
+        "packages/term-surface/src/adapters/xterm.ts"
+      ],
+      "term-surface/fresh": [
+        "packages/term-surface/src/adapters/fresh/index.ts"
       ]
     },
     "resolveJsonModule": true

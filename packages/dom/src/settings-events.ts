@@ -550,6 +550,43 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
       });
       return;
     }
+    if (field === "fillMinLength") {
+      const value = control.value.trim();
+      if (value.length === 0) {
+        control.setCustomValidity("");
+        emit({
+          type: "setPipeTraits",
+          pipeId,
+          patches: [{ trait: "fillMinLength", inherit: true }],
+        });
+        return;
+      }
+      if (
+        value === "∞" ||
+        value.toLowerCase() === "none" ||
+        value === deps.t("dom.settings.fields.fillMinLengthNone")
+      ) {
+        control.setCustomValidity("");
+        emit({
+          type: "setPipeTraits",
+          pipeId,
+          patches: [{ trait: "fillMinLength", value: null }],
+        });
+        return;
+      }
+      if (!isMaxLengthValue(value)) {
+        control.setCustomValidity(deps.t("dom.settings.fields.fillMinLengthInvalid"));
+        control.reportValidity();
+        return;
+      }
+      control.setCustomValidity("");
+      emit({
+        type: "setPipeTraits",
+        pipeId,
+        patches: [{ trait: "fillMinLength", value }],
+      });
+      return;
+    }
     if (field === "minLength") {
       const value = control.value.trim();
       if (value.length === 0) {
@@ -784,6 +821,29 @@ export function createSettingsEvents(deps: SettingsEventDeps): SettingsEvents {
         };
       }
       if (!command || validateCommand(docNow, command) !== null) return;
+      deps.onCommand(command);
+      deps.render();
+      return;
+    }
+    const fillMinLengthNone = target.closest<HTMLElement>(
+      '[data-settings-action="fillMinLengthNone"]',
+    );
+    if (fillMinLengthNone) {
+      event.preventDefault();
+      deps.onCommand({
+        type: "setPipeTraits",
+        pipeId,
+        patches: [{ trait: "fillMinLength", value: null }],
+      });
+      deps.render();
+      return;
+    }
+    const equalize = target.closest<HTMLElement>('[data-settings-action="equalizePipe"]');
+    if (equalize) {
+      event.preventDefault();
+      if ((equalize as HTMLButtonElement).disabled) return;
+      const command: LayoutCommand = { type: "equalizePipe", pipeId };
+      if (validateCommand(deps.getDoc(), command) !== null) return;
       deps.onCommand(command);
       deps.render();
       return;

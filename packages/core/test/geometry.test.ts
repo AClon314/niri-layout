@@ -47,6 +47,7 @@ function fitDoc(): LayoutDoc {
           kind: "pipe",
           id: "col",
           flowAxis: "y",
+          defaultLength: "fit",
           size: 300,
           children: [{ kind: "pane", id: "a" }, { kind: "pane", id: "b" }],
         }],
@@ -89,7 +90,7 @@ function fixedDoc(): LayoutDoc {
         flowAxis: "x",
         children: [
           { kind: "pane", id: "a", size: 300 },
-          { kind: "pipe", id: "q", flowAxis: "y", size: 20, minSize: 150, children: [{ kind: "pane", id: "x" }] },
+          { kind: "pipe", id: "q", flowAxis: "y", defaultLength: "fit", size: 20, minSize: 150, children: [{ kind: "pane", id: "x" }] },
           // Fixed panes are clamped with the pane minimum even on the x axis.
           { kind: "pane", id: "c", size: 10 },
         ],
@@ -106,6 +107,7 @@ function overflowDoc(): LayoutDoc {
         kind: "pipe",
         id: "root",
         flowAxis: "y",
+        defaultLength: "fit",
         children: Array.from({ length: 8 }, (_, index) => ({ kind: "pane" as const, id: `p${index}` })),
       },
     }],
@@ -124,6 +126,7 @@ function groupDoc(): LayoutDoc {
           kind: "pipe",
           id: "g",
           flowAxis: "y",
+          defaultLength: "fit",
           size: 320,
           label: "Editors",
           color: "teal",
@@ -146,6 +149,7 @@ function nestedDoc(): LayoutDoc {
           kind: "pipe",
           id: "col",
           flowAxis: "y",
+          defaultLength: "fit",
           size: 400,
           children: [{
             kind: "pipe",
@@ -168,9 +172,9 @@ function scrollDoc(): LayoutDoc {
         id: "root",
         flowAxis: "x",
         children: [
-          { kind: "pipe", id: "p1", flowAxis: "y", size: 200, children: [{ kind: "pane", id: "y1" }] },
-          { kind: "pipe", id: "p2", flowAxis: "y", size: 200, children: [{ kind: "pane", id: "x1" }, { kind: "pane", id: "x2" }, { kind: "pane", id: "x3" }] },
-          { kind: "pipe", id: "p3", flowAxis: "y", size: 200, children: [{ kind: "pane", id: "z1" }] },
+          { kind: "pipe", id: "p1", flowAxis: "y", defaultLength: "fit", size: 200, children: [{ kind: "pane", id: "y1" }] },
+          { kind: "pipe", id: "p2", flowAxis: "y", defaultLength: "fit", size: 200, children: [{ kind: "pane", id: "x1" }, { kind: "pane", id: "x2" }, { kind: "pane", id: "x3" }] },
+          { kind: "pipe", id: "p3", flowAxis: "y", defaultLength: "fit", size: 200, children: [{ kind: "pane", id: "z1" }] },
         ],
       },
     }],
@@ -523,6 +527,7 @@ describe("sizing modes", () => {
             kind: "pipe",
             id: "col",
             flowAxis: "y",
+            fillMinLength: null,
             size: 100,
             children: [
               { kind: "pane", id: "a", minHeight: 300, size: "fill" },
@@ -986,8 +991,14 @@ describe("default horizontal column width", () => {
     // Two columns + gap fill the viewport; the third overflows and scrolls.
     expect(root.contentWidth).toBe(3 * 485 + 2 * 10);
     expect(root.overflowX).toBe(true);
-    // Heights inside a vertical pipe still follow the children (fit).
-    expect(geometry.byId.get("a")).toMatchObject({ x: 10, y: 10, width: 485, sizeMode: "fit" });
+    // Vertical pipes now default to fill: the single child claims the column height.
+    expect(geometry.byId.get("a")).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 485,
+      height: 560,
+      sizeMode: "fill",
+    });
   });
 });
 

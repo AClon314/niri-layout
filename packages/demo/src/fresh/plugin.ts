@@ -4,7 +4,7 @@
  * are injected globals. Optional runtime globals configure the initial demo
  * scenario, locale and theme.
  */
-import type { FreshRegisterHandler } from "@niri-layout/fresh";
+import type { FreshRegisterHandler } from "term-surface/fresh";
 import {
   registerNiriFreshPlugin,
   type FreshDemoEditorLike,

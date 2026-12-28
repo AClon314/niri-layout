@@ -54,6 +54,7 @@ export type SchemaFieldKind =
   | "stripPosition"
   | "maxLength"
   | "defaultLength"
+  | "fillMinLength"
   | "minLength"
   | "newPaneType"
   | "activePaneId"
@@ -212,6 +213,7 @@ export const PIPE_FIELDS: readonly SchemaField[] = [
   { key: "stripPosition", kind: "stripPosition" },
   { key: "maxLength", kind: "maxLength" },
   { key: "defaultLength", kind: "defaultLength" },
+  { key: "fillMinLength", kind: "fillMinLength" },
   { key: "minLength", kind: "minLength" },
   { key: "newPaneType", kind: "newPaneType" },
   { key: "autoCloseEmpty", kind: "autoCloseEmpty" },
@@ -235,6 +237,7 @@ export const PIPE_TRAIT_FIELD_NAMES = [
   "stripPosition",
   "maxLength",
   "defaultLength",
+  "fillMinLength",
   "minLength",
   "newPaneType",
   "autoCloseEmpty",
@@ -321,6 +324,10 @@ export function fieldValidationError(
       return value === undefined || value === null || isDefaultLengthValue(value)
         ? null
         : 'expected a CSS length | "fit" | "fill" | null';
+    case "fillMinLength":
+      return value === undefined || value === null || isMaxLengthValue(value)
+        ? null
+        : 'expected a CSS length or null (no soft floor)';
     case "minLength":
       return value === undefined || value === null || isMaxLengthValue(value)
         ? null
@@ -666,6 +673,8 @@ export function sanitizeFieldValue(field: SchemaField, value: unknown): unknown 
       return value === null || isMaxLengthValue(value) ? value : undefined;
     case "defaultLength":
       return value === null || isDefaultLengthValue(value) ? value : undefined;
+    case "fillMinLength":
+      return value === null || isMaxLengthValue(value) ? value : undefined;
     case "minLength":
       return value === null || isMaxLengthValue(value) ? value : undefined;
     case "newPaneType":

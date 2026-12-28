@@ -1,13 +1,14 @@
 /**
- * Pure ANSI input parser: keyboard/CSI/SS3/CSI-u/SGR-1006 mouse sequences →
- * `TuiEvent[]`. No streams or side effects; safe everywhere.
+ * Pure streaming ANSI input parser: keyboard/CSI/SS3/CSI-u/Kitty keyboard/
+ * modifyOtherKeys/SGR-1006/X10 mouse / bracketed paste / focus sequences →
+ * `TermEvent[]`. No streams or side effects.
  */
 import type {
-  TuiEvent,
-  TuiKeyEvent,
-  TuiMouseButton,
-  TuiPointerEvent,
-  TuiTextEvent,
+  TermEvent,
+  TermKeyEvent,
+  TermMouseButton,
+  TermPointerEvent,
+  TermTextEvent,
 } from "../types.ts";
 
 interface ModFlags {
@@ -17,13 +18,29 @@ interface ModFlags {
   meta?: boolean;
 }
 
-function keyEvent(key: string, mods: ModFlags = {}, text?: string): TuiKeyEvent {
-  const event: TuiKeyEvent = { type: "key", key };
+interface KeyExtras {
+  eventType?: "press" | "repeat" | "release";
+  shiftedKey?: string;
+  baseKey?: string;
+}
+
+function keyEvent(
+  key: string,
+  mods: ModFlags = {},
+  text?: string,
+  extras?: KeyExtras,
+): TermKeyEvent {
+  const event: TermKeyEvent = { type: "key", key };
   if (mods.ctrl) event.ctrl = true;
   if (mods.alt) event.alt = true;
   if (mods.shift) event.shift = true;
   if (mods.meta) event.meta = true;
   if (text !== undefined) event.text = text;
+  if (extras) {
+    if (extras.eventType) event.eventType = extras.eventType;
+    if (extras.shiftedKey !== undefined) event.shiftedKey = extras.shiftedKey;
+    if (extras.baseKey !== undefined) event.baseKey = extras.baseKey;
+  }
   return event;
 }
 
@@ -40,7 +57,7 @@ function parseModParam(raw: string | undefined): { bits: number; mods: ModFlags 
   return { bits, mods };
 }
 
-function mouseButtonFromBits(bits: number): TuiMouseButton {
+function mouseButtonFromBits(bits: number): TermMouseButton {
   switch (bits & 3) {
     case 0:
       return "left";
@@ -61,7 +78,7 @@ function mouseMods(cb: number): ModFlags {
   return mods;
 }
 
-function parseSgrMouse(params: string, final: string): TuiPointerEvent | null {
+function parseSgrMouse(params: string, final: string): TermPointerEvent | null {
   // params looks like "<Cb;Cx;Cy"
   const body = params.slice(1);
   const parts = body.split(";");
@@ -78,7 +95,7 @@ function parseSgrMouse(params: string, final: string): TuiPointerEvent | null {
   const buttonBits = cb & 3;
 
   if (wheel) {
-    const event: TuiPointerEvent = {
+    const event: TermPointerEvent = {
       type: "pointer",
       kind: "wheel",
       col,
@@ -140,7 +157,7 @@ function parseLegacyMouse(
   cbRaw: number,
   cxRaw: number,
   cyRaw: number,
-): TuiPointerEvent | null {
+): TermPointerEvent | null {
   const cb = cbRaw - 32;
   if (!Number.isFinite(cb) || !Number.isFinite(cxRaw) || !Number.isFinite(cyRaw)) return null;
   const col = Math.max(0, Math.floor(cxRaw) - 32 - 1);
@@ -150,7 +167,7 @@ function parseLegacyMouse(
   const motion = (cb & 32) !== 0;
   const buttonBits = cb & 3;
   if (wheel) {
-    const event: TuiPointerEvent = {
+    const event: TermPointerEvent = {
       type: "pointer",
       kind: "wheel",
       col,
@@ -270,7 +287,15 @@ function keyFromCodepoint(code: number, mods: ModFlags): string {
   }
 }
 
-function processCsi(params: string, final: string, events: TuiEvent[]): void {
+function parseEventType(raw: string | undefined): "press" | "repeat" | "release" {
+  if (raw === undefined || raw === "") return "press";
+  const value = Number(raw);
+  if (value === 2) return "repeat";
+  if (value === 3) return "release";
+  return "press";
+}
+
+function processCsi(params: string, final: string, events: TermEvent[]): void {
   // SGR 1006 mouse: CSI < Cb ; Cx ; Cy M/m
   if ((final === "M" || final === "m") && params.startsWith("<")) {
     const pointer = parseSgrMouse(params, final);
@@ -290,24 +315,58 @@ function processCsi(params: string, final: string, events: TuiEvent[]): void {
   }
 
   if (final === "u") {
+    // Kitty / CSI-u format:
+    //   codepoint[:shifted[:base]] ; modifiers[:eventType] u
     const parts = params.split(";");
-    const code = Number(parts[0]);
+    const codeParts = (parts[0] ?? "").split(":");
+    const code = Number(codeParts[0]);
     if (!Number.isFinite(code)) return;
-    const { bits, mods } = parseModParam(parts[1]);
-    const eventType = parts[2] !== undefined ? Number(parts[2]) : 1;
-    if (eventType === 3) return; // key release
+    const modifierParts = (parts[1] ?? "").split(":");
+    const { bits, mods } = parseModParam(modifierParts[0]);
+    let eventTypeRaw = modifierParts[1];
+    if (eventTypeRaw === undefined && parts[2] !== undefined) {
+      eventTypeRaw = parts[2]?.split(":")[0];
+    }
+    const eventType = parseEventType(eventTypeRaw);
+    const hadEventType = eventTypeRaw !== undefined && eventTypeRaw !== "";
+    const shiftedRaw =
+      codeParts.length > 1 && codeParts[1] !== undefined && codeParts[1] !== ""
+        ? Number(codeParts[1])
+        : Number.NaN;
+    const baseRaw =
+      codeParts.length > 2 && codeParts[2] !== undefined && codeParts[2] !== ""
+        ? Number(codeParts[2])
+        : Number.NaN;
+    const extras: KeyExtras = {};
+    if (Number.isFinite(shiftedRaw)) extras.shiftedKey = keyFromCodepoint(shiftedRaw, {});
+    if (Number.isFinite(baseRaw)) extras.baseKey = keyFromCodepoint(baseRaw, {});
+    if (hadEventType && eventType !== "press") extras.eventType = eventType;
+    else if (hadEventType && eventType === "press") extras.eventType = "press";
+
+    if (eventType === "release") {
+      events.push(keyEvent(keyFromCodepoint(code, mods), mods, undefined, extras));
+      return;
+    }
+    if (eventType === "repeat") {
+      events.push(keyEvent(keyFromCodepoint(code, mods), mods, undefined, extras));
+      return;
+    }
     const special =
       code === 8 || code === 9 || code === 13 || code === 27 || code === 127 || code === 32;
     if (special) {
-      events.push(keyEvent(keyFromCodepoint(code, mods), mods));
+      events.push(keyEvent(keyFromCodepoint(code, mods), mods, undefined, extras));
       return;
     }
-    if (bits === 0 && code >= 32 && code !== 127) {
-      const text: TuiTextEvent = { type: "text", text: String.fromCodePoint(code) };
+    const hasKeyExtras =
+      extras.shiftedKey !== undefined ||
+      extras.baseKey !== undefined ||
+      extras.eventType !== undefined;
+    if (bits === 0 && code >= 32 && code !== 127 && !hasKeyExtras) {
+      const text: TermTextEvent = { type: "text", text: String.fromCodePoint(code) };
       events.push(text);
       return;
     }
-    events.push(keyEvent(keyFromCodepoint(code, mods), mods));
+    events.push(keyEvent(keyFromCodepoint(code, mods), mods, undefined, extras));
     return;
   }
 
@@ -339,6 +398,14 @@ function processCsi(params: string, final: string, events: TuiEvent[]): void {
     const parts = params.split(";");
     const code = Number(parts[0]);
     if (!Number.isFinite(code)) return;
+    // modifyOtherKeys: CSI 27 ; modifiers ; codepoint ~
+    if (code === 27 && parts.length >= 3) {
+      const keyCode = Number(parts[2]);
+      if (!Number.isFinite(keyCode)) return;
+      const { mods } = parseModParam(parts[1]);
+      events.push(keyEvent(keyFromCodepoint(keyCode, mods), mods));
+      return;
+    }
     const key = tildeCodeToKey(code);
     if (!key) return;
     const { mods } = parseModParam(parts.length >= 2 ? parts[1] : undefined);
@@ -347,7 +414,7 @@ function processCsi(params: string, final: string, events: TuiEvent[]): void {
   }
 }
 
-function processSs3(ch: string, events: TuiEvent[]): void {
+function processSs3(ch: string, events: TermEvent[]): void {
   switch (ch) {
     case "P":
       events.push(keyEvent("f1"));
@@ -384,14 +451,38 @@ function processSs3(ch: string, events: TuiEvent[]): void {
   }
 }
 
+interface SkipResult {
+  /** Code-unit index just past the terminator, or -1 when incomplete. */
+  nextIndex: number;
+}
+
+/**
+ * Skip a non-CSI control string (OSC ends on BEL or ST; DCS/APC/PM/SOS end on
+ * ST) safely across chunk boundaries.
+ */
+function skipControlString(
+  data: string,
+  from: number,
+  allowBel: boolean,
+): SkipResult {
+  let cursor = from;
+  while (cursor < data.length) {
+    const cc = data.charCodeAt(cursor);
+    if (allowBel && cc === 7) return { nextIndex: cursor + 1 };
+    if (cc === 0x1b && data[cursor + 1] === "\\") return { nextIndex: cursor + 2 };
+    cursor += 1;
+  }
+  return { nextIndex: -1 };
+}
+
 interface ParseBufferResult {
-  events: TuiEvent[];
+  events: TermEvent[];
   /** Number of code units consumed; the remainder is an incomplete sequence. */
   consumed: number;
 }
 
 function parseInputBuffer(data: string, atEnd: boolean): ParseBufferResult {
-  const events: TuiEvent[] = [];
+  const events: TermEvent[] = [];
   if (typeof data !== "string" || data.length === 0) return { events, consumed: 0 };
   let textBuffer = "";
   const flushText = (): void => {
@@ -478,24 +569,24 @@ function parseInputBuffer(data: string, atEnd: boolean): ParseBufferResult {
       }
       if (next === "]") {
         // OSC response: skip until BEL or ST.
-        let cursor = index + 2;
-        let terminated = false;
-        while (cursor < data.length) {
-          const cc = data.charCodeAt(cursor);
-          if (cc === 7) {
-            cursor += 1;
-            terminated = true;
-            break;
-          }
-          if (cc === 0x1b && data[cursor + 1] === "\\") {
-            cursor += 2;
-            terminated = true;
-            break;
-          }
-          cursor += 1;
+        const skipped = skipControlString(data, index + 2, true);
+        if (skipped.nextIndex < 0) {
+          if (!atEnd) return incomplete(index);
+          index = data.length;
+          continue;
         }
-        if (!terminated && !atEnd) return incomplete(index);
-        index = cursor;
+        index = skipped.nextIndex;
+        continue;
+      }
+      if (next === "P" || next === "_" || next === "^" || next === "X") {
+        // DCS / APC / PM / SOS: skip until ST.
+        const skipped = skipControlString(data, index + 2, false);
+        if (skipped.nextIndex < 0) {
+          if (!atEnd) return incomplete(index);
+          index = data.length;
+          continue;
+        }
+        index = skipped.nextIndex;
         continue;
       }
       if (next === "O") {
@@ -574,16 +665,16 @@ function parseInputBuffer(data: string, atEnd: boolean): ParseBufferResult {
   return { events, consumed: data.length };
 }
 
-/** Parse a raw terminal input chunk into TUI events. Pure function. */
-export function parseAnsiInput(data: string): TuiEvent[] {
+/** Parse a raw terminal input chunk into terminal events. Pure function. */
+export function parseAnsiInput(data: string): TermEvent[] {
   return parseInputBuffer(data, true).events;
 }
 
 export interface AnsiInputParser {
   /** Feed a decoded chunk and return all fully-parsed events. */
-  feed(chunk: string): TuiEvent[];
+  feed(chunk: string): TermEvent[];
   /** Flush any held incomplete sequence (e.g. a lone trailing Escape). */
-  flush(): TuiEvent[];
+  flush(): TermEvent[];
   /** Drop any buffered partial sequence. */
   reset(): void;
   /** Currently buffered incomplete sequence (empty when fully consumed). */
@@ -591,21 +682,21 @@ export interface AnsiInputParser {
 }
 
 /**
- * Stateful streaming input parser: buffers incomplete escape/CSI/SGR/OSC and
- * bracketed-paste sequences across arbitrary chunk boundaries instead of
- * splitting or dropping them.
+ * Stateful streaming input parser: buffers incomplete escape/CSI/SGR/OSC/DCS/
+ * APC and bracketed-paste sequences across arbitrary chunk boundaries instead
+ * of splitting or dropping them.
  */
 export function createAnsiInputParser(): AnsiInputParser {
   let buffer = "";
   return {
-    feed(chunk: string): TuiEvent[] {
+    feed(chunk: string): TermEvent[] {
       if (typeof chunk !== "string" || chunk.length === 0) return [];
       buffer += chunk;
       const result = parseInputBuffer(buffer, false);
       buffer = buffer.slice(result.consumed);
       return result.events;
     },
-    flush(): TuiEvent[] {
+    flush(): TermEvent[] {
       if (buffer.length === 0) return [];
       const result = parseInputBuffer(buffer, true);
       buffer = buffer.slice(result.consumed);

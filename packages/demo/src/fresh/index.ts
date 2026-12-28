@@ -10,7 +10,7 @@ import {
   type FreshEditorLike,
   type FreshRegisterHandler,
   type FreshSessionHandle,
-} from "@niri-layout/fresh";
+} from "term-surface/fresh";
 import { createTuiDemo, type TuiDemoHandle } from "../tui/demo.ts";
 
 export type FreshDemoScenario = "code-graph" | "blender";

@@ -526,6 +526,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       gap: pipe.gap ?? null,
       maxLength: traits.maxLength,
       defaultLength: traits.defaultLength,
+      fillMinLength: traits.fillMinLength,
       minLength: traits.minLength,
       newPaneType: traits.newPaneType,
       singleTabsBar: traits.singleTabsBar,
@@ -561,7 +562,7 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       layersDetails,
       fieldsState: (() => {
         const parent =
-          resolveParentPipeTraits(currentDoc, record.id) ?? defaultPipeTraits();
+          resolveParentPipeTraits(currentDoc, record.id) ?? defaultPipeTraits(pipe.flowAxis);
         return [
           pipe.flowAxis,
           pipe.flow,
@@ -569,7 +570,13 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
           pipe.stripPosition,
           pipe.maxLength,
           pipe.defaultLength,
+          pipe.fillMinLength,
           pipe.minLength,
+          ...pipe.children.map((childId) =>
+            currentDoc.nodes[childId]?.size === undefined
+              ? "size:default"
+              : `size:${String(currentDoc.nodes[childId]?.size)}`,
+          ),
           pipe.newPaneType,
           pipe.autoCloseEmpty,
           pipe.resizeMode,
@@ -707,6 +714,15 @@ export function createPipeSettingsPanel(options: SettingsPanelOptions): PipeSett
       detectorState: state.detectorState,
       paneTypes: () => options.host.paneTypes(),
       gap: options.getGeometry().options.gap,
+      fillEstimate: (pipeId) => {
+        const box = options.getGeometry().byId.get(pipeId);
+        const target = options.getDoc().nodes[pipeId];
+        if (!box || !target || target.kind !== "pipe") return null;
+        return {
+          extent: target.flowAxis === "x" ? box.inner.width : box.inner.height,
+          gap: box.gap ?? 0,
+        };
+      },
       onCommand: options.callbacks.onCommand,
       render: options.callbacks.render,
     };

@@ -49,7 +49,7 @@ test("gear icon is a crisp special-character gear >= 15px and the flat form lets
   await expect(rootForm).toHaveCount(1);
   await expect(rootSettings.locator("fieldset")).toHaveCount(0);
   await expect(rootSettings.locator("[data-settings-section]")).toHaveCount(0);
-  await expect(rootForm.locator("[data-settings-field]")).toHaveCount(47);
+  await expect(rootForm.locator("[data-settings-field]")).toHaveCount(48);
   const rootResize = rootForm.locator(
     'input[type="radio"][data-settings-field="resizeMode"]',
   );
@@ -494,4 +494,239 @@ test("UI chrome uses special-character icons while GitHub keeps the only SVG", a
     return all.filter((svg) => !svg.closest(".demo-graph, .demo-blender, #github-link")).length;
   });
   expect(straySvg).toBe(0);
+});
+
+test("vertical fill split: equal heights, 4th freezes + scrolls, fillMinLength and Equalize", async ({
+  page,
+}) => {
+  await open(page);
+  await page.setViewportSize({ width: 1440, height: 720 });
+  await page.waitForTimeout(120);
+  await clearLayout(page);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.applyBatch(
+      [
+        { type: "setPipeFlowAxis", pipeId: "root", flowAxis: "y" },
+        {
+          type: "insertPane",
+          pane: { kind: "pane", id: "vf-a", title: "A" },
+          parentId: "root",
+        },
+        {
+          type: "insertPane",
+          pane: { kind: "pane", id: "vf-b", title: "B" },
+          parentId: "root",
+        },
+      ],
+      "vertical fill setup",
+    );
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect(page.locator('.nl-pane[data-pane-id="vf-a"]')).toBeVisible();
+
+  const verticalState = () =>
+    page.evaluate(() => {
+      const demo = window.__niriDemo;
+      const geometry = demo.handle.layout.geometry;
+      const root = geometry.byId.get("root")!;
+      return {
+        heights: root.childIds.map((id) => geometry.byId.get(id)!.height),
+        overflowY: root.overflowY,
+        contentHeight: root.contentHeight,
+        innerHeight: root.inner.height,
+        fillMinLength: root.fillMinLength,
+        rootChildren: (demo.doc().nodes.root as { children: string[] }).children,
+        childSizes: (demo.doc().nodes.root as { children: string[] }).children.map(
+          (id) => (demo.doc().nodes[id] as { size?: unknown }).size,
+        ),
+      };
+    });
+
+  // 2 panes split the available height equally without overflow.
+  const two = await verticalState();
+  expect(two.overflowY).toBe(false);
+  expect(Math.abs(two.heights[0]! - two.heights[1]!)).toBeLessThan(0.5);
+  expect(two.contentHeight).toBeLessThanOrEqual(two.innerHeight + 0.5);
+
+  // 3 panes also split equally and keep the 33% default floor (≈3 visible).
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "insertPane",
+      pane: { kind: "pane", id: "vf-c", title: "C" },
+      parentId: "root",
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const three = await verticalState();
+  expect(three.overflowY).toBe(false);
+  expect(three.heights).toHaveLength(3);
+  expect(Math.max(...three.heights) - Math.min(...three.heights)).toBeLessThan(0.5);
+
+  // A 4th pane freezes the first 3 at their exact heights and enables vertical scrolling.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({
+      type: "insertPane",
+      pane: { kind: "pane", id: "vf-d", title: "D" },
+      parentId: "root",
+    });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  const four = await verticalState();
+  expect(four.overflowY).toBe(true);
+  expect(four.heights).toHaveLength(4);
+  for (let index = 0; index < 3; index += 1) {
+    expect(Math.abs(four.heights[index]! - three.heights[index]!)).toBeLessThan(0.5);
+  }
+  const rootBody = page.locator('.nl-layer.is-active .nl-pipe.is-root[data-node-id="root"] > .nl-pipe-body');
+  expect(
+    await rootBody.evaluate((node) => node.scrollHeight - node.clientHeight),
+  ).toBeGreaterThan(0);
+  await rootBody.evaluate((node) => {
+    node.scrollTop = 40;
+  });
+  expect(await rootBody.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await rootBody.evaluate((node) => {
+    node.scrollTop = 0;
+  });
+
+  // Pipe settings: fillMinLength 25% -> 4 fit without overflow, undo/redo.
+  const settings = await openRootSettings(page);
+  await settings.locator('[data-settings-embed-tab="fields"]').click();
+  const fillInput = settings.locator('input[data-settings-field="fillMinLength"]');
+  await expect(fillInput).toHaveValue("33%");
+  await fillInput.fill("25%");
+  await fillInput.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window.__niriDemo.doc().nodes.root as { fillMinLength?: unknown }).fillMinLength,
+      ),
+    )
+    .toBe("25%");
+  await page.waitForTimeout(120);
+  const with25 = await verticalState();
+  expect(with25.fillMinLength).toBe("25%");
+  expect(with25.overflowY).toBe(false);
+  expect(Math.max(...with25.heights) - Math.min(...with25.heights)).toBeLessThan(0.5);
+
+  // Undo restores the default 33% freeze/overflow; redo re-applies 25%.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.undo();
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.prototype.hasOwnProperty.call(window.__niriDemo.doc().nodes.root, "fillMinLength"),
+      ),
+    )
+    .toBe(false);
+  await page.waitForTimeout(100);
+  expect((await verticalState()).overflowY).toBe(true);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.redo();
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window.__niriDemo.doc().nodes.root as { fillMinLength?: unknown }).fillMinLength))
+    .toBe("25%");
+  await page.waitForTimeout(100);
+  expect((await verticalState()).overflowY).toBe(false);
+
+  // "None (always split)" stores null and keeps equal splitting even with 4 children.
+  await settings.locator('[data-settings-fill-none="true"]').click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window.__niriDemo.doc().nodes.root as { fillMinLength?: unknown }).fillMinLength),
+    )
+    .toBeNull();
+  await page.waitForTimeout(100);
+  const none = await verticalState();
+  expect(none.fillMinLength).toBeNull();
+  expect(none.overflowY).toBe(false);
+  expect(Math.max(...none.heights) - Math.min(...none.heights)).toBeLessThan(0.5);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.undo();
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window.__niriDemo.doc().nodes.root as { fillMinLength?: unknown }).fillMinLength))
+    .toBe("25%");
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.redo();
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window.__niriDemo.doc().nodes.root as { fillMinLength?: unknown }).fillMinLength))
+    .toBeNull();
+  await page.waitForTimeout(100);
+
+  // Pixel soft floor adapts to the viewport (180px); 4 children overflow.
+  const fillAgain = settings.locator('input[data-settings-field="fillMinLength"]');
+  await fillAgain.fill("180px");
+  await fillAgain.press("Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window.__niriDemo.doc().nodes.root as { fillMinLength?: unknown }).fillMinLength),
+    )
+    .toBe("180px");
+  await page.waitForTimeout(120);
+  const px = await verticalState();
+  expect(px.fillMinLength).toBe("180px");
+  expect(px.overflowY).toBe(true);
+  expect(px.heights[0]).toBeGreaterThanOrEqual(180);
+  expect(px.heights[3]).toBeGreaterThanOrEqual(180);
+
+  // Equalize: manual resize writes an explicit child size, then one click clears
+  // all direct child sizes as a single undoable step.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.apply({ type: "resizeNode", nodeId: "vf-a", size: 240 });
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window.__niriDemo.doc().nodes["vf-a"] as { size?: unknown }).size))
+    .toBe(240);
+  const equalize = settings.locator('[data-settings-equalize="true"]');
+  await expect(equalize).toBeEnabled();
+  await equalize.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const root = window.__niriDemo.doc().nodes.root as { children: string[] };
+        return root.children.map((id) => (window.__niriDemo.doc().nodes[id] as { size?: unknown }).size);
+      }),
+    )
+    .toEqual([undefined, undefined, undefined, undefined]);
+  await page.waitForTimeout(120);
+  const equalized = await verticalState();
+  expect(Math.max(...equalized.heights) - Math.min(...equalized.heights)).toBeLessThan(0.5);
+  // 180px soft floor still freezes 4 children at the fitting share and scrolls.
+  expect(equalized.overflowY).toBe(true);
+
+  // Single undo restores the manual size and unequal heights; redo equalizes again.
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.undo();
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window.__niriDemo.doc().nodes["vf-a"] as { size?: unknown }).size))
+    .toBe(240);
+  expect((await verticalState()).heights[0]).toBeCloseTo(240, 0);
+  await page.evaluate(() => {
+    const demo = window.__niriDemo;
+    demo.history.redo();
+    demo.handle.layout.update(demo.history.doc);
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window.__niriDemo.doc().nodes["vf-a"] as { size?: unknown }).size))
+    .toBeUndefined();
 });

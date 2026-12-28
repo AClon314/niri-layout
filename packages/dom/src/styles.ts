@@ -2361,6 +2361,21 @@ export const LAYOUT_STYLES = `
   border-color: var(--layout-accent);
   box-shadow: 0 0 0 1px var(--layout-accent);
 }
+.nl-root .nl-pipe-settings-field[data-fill-inactive="true"] .nl-pipe-settings-field-label,
+.nl-root .nl-pipe-settings-field[data-fill-inactive="true"] .nl-pipe-settings-field-control {
+  opacity: .55;
+}
+.nl-root .nl-pipe-settings-fill-none[aria-pressed="true"] {
+  border-color: var(--layout-accent);
+  box-shadow: inset 0 0 0 1px var(--layout-accent);
+}
+.nl-root .nl-pipe-settings-fill-none {
+  white-space: nowrap;
+}
+.nl-root .nl-pipe-settings-equalize-row {
+  flex-direction: row;
+  align-items: center;
+}
 .nl-root .nl-pipe-settings-note {
   margin: 0;
   font-size: var(--layout-font-size-xs);

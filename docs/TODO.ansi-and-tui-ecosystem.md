@@ -1,8 +1,8 @@
 # TODO: 终端 ANSI 机制选型与 TUI 生态评估
 
-> 状态：实查与架构评估定稿  
+> 状态：**已按评估落地**为无 scope 上游包 [`packages/term-surface`](../packages/term-surface/)（零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径 `./node`、`./xterm`、`./fresh`）；`@niri-layout/tui` 转发其宽度/颜色/网格/ANSI/input/node，`@niri-layout/fresh` 已移除并并入 `term-surface/fresh`。  
 > 调研对象：本机 `@earendil-works/pi-tui@1.11.0 / 1.12.0`、`@opentui/core`、`terminal-kit`、`blessed`、`ink`、`@microsoft/tui-test@0.1.1`  
-> 关联目录：[`packages/tui/src/`](../packages/tui/src/)
+> 关联目录：[`packages/term-surface/src/`](../packages/term-surface/src/)、[`packages/tui/src/`](../packages/tui/src/)
 
 ---
 
@@ -22,11 +22,11 @@
    - `pi-tui` 面向行式组件树（`TuiMainScreen` 行级 diff + `TuiAltScreen` 全屏视口），小鼠标能力仅绑定在 `TuiAltScreen` 内部；
    - `niri-layout` 的核心是二维 `CellGrid` + 脏行 `TuiFrame`（styled runs），**同一套渲染输出必须同时无痛驱动 ANSI 终端与 Fresh 虚拟缓冲（`TextPropertyEntry[]`）**，且布局几何唯一来源是 `@niri-layout/core` 的 `computeGeometry`。
 3. **自研成本已被严格控制在极小体量**：
-   - 实测本仓现有 ANSI/帧基元总计不到 1,800 行纯 TS，零外部依赖，且已通过独立 PTY 与 Fresh 0.5.13 实机 E2E 验证：
-     - [`packages/tui/src/ansi/render.ts`](../packages/tui/src/ansi/render.ts)：188 行（同步输出 `?2026h/l`、脏行最小 SGR diff、truecolor/256 色、OSC 8 超链接）
-     - [`packages/tui/src/ansi/input.ts`](../packages/tui/src/ansi/input.ts)：622 行（纯流式跨分片解析、SGR 1006 + X10 鼠标、CSI-u / SS3 / 括号粘贴）
-     - [`packages/tui/src/ansi/terminal.ts`](../packages/tui/src/ansi/terminal.ts)：273 行（可选 TTY 流驱动）
-     - [`packages/tui/src/frame.ts`](../packages/tui/src/frame.ts)（447 行）+ [`width.ts`](../packages/tui/src/width.ts)（523 行）+ [`theme.ts`](../packages/tui/src/theme.ts)（421 行）
+   - 这些 ANSI/帧基元现已抽取为无 scope 上游包 [`packages/term-surface`](../packages/term-surface/)（零外部依赖、3 运行时核心 + 隔离适配子路径），并保留独立 PTY 与 Fresh 0.5.13 实机 E2E 验证：
+     - [`packages/term-surface/src/ansi/index.ts`](../packages/term-surface/src/ansi/index.ts)（同步输出 `?2026h/l`、脏行最小 SGR diff、truecolor/256 色、OSC 8 超链接）
+     - [`packages/term-surface/src/input/index.ts`](../packages/term-surface/src/input/index.ts)（流式跨分片解析、SGR 1006 + X10 鼠标、CSI-u / Kitty / modifyOtherKeys / SS3 / 括号粘贴 / focus）
+     - [`packages/term-surface/src/adapters/node.ts`](../packages/term-surface/src/adapters/node.ts) 与 [`xterm.ts`](../packages/term-surface/src/adapters/xterm.ts)（隔离 TTY / xterm.js 适配）
+     - [`packages/term-surface/src/frame.ts`](../packages/term-surface/src/frame.ts) / [`width.ts`](../packages/term-surface/src/width.ts) / [`color.ts`](../packages/term-surface/src/color.ts)（`@niri-layout/tui` 直接转发）
    - 真正「费劲」的部分并非 ANSI 转义解析，而是强耦合于 `niri-layout` 几何模型的交互状态机（分栏 push/split、十字架缩放、窗口拖动、画布平移、嵌入式 Settings `LayoutDoc`），任何外部 TUI 库都无法代劳。
 
 ---
@@ -44,15 +44,15 @@
 
 ---
 
-## 3. 值得从 `pi-tui` 借鉴的后续增强项（TODO）
+## 3. 已吸收与后续增强
 
-以下能力按需用零依赖纯 TS 吸收到 [`packages/tui/src/`](../packages/tui/src/)，不引入外部重依赖：
+已吸收到 `term-surface`（`@niri-layout/tui` 转发）：
+- [x] Kitty 键盘协议解析（shifted/base-layout、press/repeat/release）与 `modifyOtherKeys`
+- [x] 终端复用器鼠标降噪（`tmux`/`zellij`/`screen` 默认 button-motion）
+- [x] 字素宽度 ASCII 快路径 + 有界 LRU 缓存 + 可选 `Intl.Segmenter`
+- [x] 隔离适配子路径：`./node`、`./xterm`、`./fresh`；`./image`（Kitty Graphics/Sixel/half-block）
 
-- [ ] **Kitty 键盘协议完整协商与解析**（参考 `pi-tui/dist/terminal.js` & `keys.js`）：
-  - 在 `ansi/terminal.ts` 增加可选 `\x1b[>7u` + `\x1b[?u` + DA 探针协商及 `modifyOtherKeys`（`\x1b[>4;2m` / `\x1b[>4;0m`）回退，解决 `Alt+Shift+*`、`Ctrl+Shift+Enter` 在不同终端下歧义问题；
-  - 在 `ansi/input.ts` 补齐 Kitty shifted/base-layout 键与 `press/repeat/release` 事件位。
-- [ ] **终端复用器鼠标降噪**（参考 `pi-tui/dist/tui-alt-screen.js`）：
-  - 在 `tmux` / `zellij` / `screen` 环境下默认启用 button-motion（`?1002h`）替代 any-motion（`?1003h`），降低无按键移动带来的重绘与带宽开销。
-- [ ] **字素宽度快路径 + 缓存**（参考 `pi-tui/dist/utils.js`）：
-  - 对 [`packages/tui/src/width.ts`](../packages/tui/src/width.ts) 为纯 ASCII 与高频字素引入定长 LRU/Map 缓存；在宿主提供 `Intl.Segmenter` 时按能力检测可选启用，无 `Intl.Segmenter` 的精简 QuickJS 仍自动回退纯表查找。
-- [ ] **Node-only 可选后端原则**：若未来需要原生剪贴板、终端图像协议（Kitty Graphics / Sixel）或 Windows VT 原生增强，只以独立 subpath + `optional peerDependencies` 挂载，严禁污染 `@niri-layout/tui` 主入口。
+仍开放（按需）：
+- [ ] Kitty 协议响应探测/主动协商（`CSI ?u` / DA 探针与回退）
+- [ ] Node-only 可选原生增强（剪贴板、Windows VT 等），继续以独立 subpath + optional deps 隔离，严禁污染主入口
+- [ ] 将 `packages/term-surface` 抽离为独立 git repo / npm 发布

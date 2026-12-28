@@ -2352,6 +2352,7 @@ describe("root strip position dataset and settings fields localization", () => {
         "longPressDuration",
         "gap",
         "defaultLength",
+        "fillMinLength",
         "minLength",
         "maxLength",
         "newPaneType",

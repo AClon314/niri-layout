@@ -70,6 +70,7 @@ export function seedDoc(): LayoutDoc {
               kind: "pipe",
               id: "pipe-source",
               flowAxis: "y",
+              defaultLength: "fit",
               size: 430,
               children: [
                 { kind: "pane", id: "source", title: "code · resolver.ts", paneType: "code" },
@@ -118,6 +119,7 @@ export function seedDoc(): LayoutDoc {
               kind: "pipe",
               id: "pipe-notes",
               flowAxis: "y",
+              defaultLength: "fit",
               size: 340,
               children: [
                 { kind: "pane", id: "timeline", title: "log · session timeline", paneType: "log", minHeight: 260 },
@@ -129,6 +131,7 @@ export function seedDoc(): LayoutDoc {
               kind: "pipe",
               id: "pipe-rail",
               flowAxis: "y",
+              defaultLength: "fit",
               size: 240,
               children: [{ kind: "pane", id: "outline", title: "list · outline", paneType: "list" }],
             },

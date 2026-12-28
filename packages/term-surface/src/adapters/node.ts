@@ -1,19 +1,29 @@
 /**
- * Optional thin TTY driver around injected streams (or the host's
- * `process.stdin`/`process.stdout` when available). Only this module touches
- * streams/raw-mode; the frame serializer and input parser stay pure.
+ * Node/Bun TTY driver around injected streams (or the host's ambient
+ * stdio streams when available). Only this isolated subpath touches streams,
+ * raw mode and environment variables; the frame serializer and input parser
+ * stay pure.
  */
-import type { TuiFrame } from "../frame.ts";
-import type { TuiEvent } from "../types.ts";
-import { createAnsiInputParser } from "./input.ts";
+import type { TermEvent, TermFrame } from "../types.ts";
+import { createAnsiInputParser } from "../input/index.ts";
 import {
   ANSI_CLEAR_SCREEN,
+  ANSI_DISABLE_BRACKETED_PASTE,
+  ANSI_DISABLE_FOCUS_EVENTS,
+  ANSI_DISABLE_KITTY_KEYBOARD,
+  ANSI_DISABLE_MODIFY_OTHER_KEYS,
+  ANSI_DISABLE_MOUSE_BUTTON_MOTION,
   ANSI_DISABLE_MOUSE_SGR,
+  ANSI_ENABLE_BRACKETED_PASTE,
+  ANSI_ENABLE_FOCUS_EVENTS,
+  ANSI_ENABLE_KITTY_KEYBOARD,
+  ANSI_ENABLE_MODIFY_OTHER_KEYS,
+  ANSI_ENABLE_MOUSE_BUTTON_MOTION,
   ANSI_ENABLE_MOUSE_SGR,
   ANSI_ENTER_ALT_SCREEN,
   ANSI_LEAVE_ALT_SCREEN,
   frameToAnsi,
-} from "./render.ts";
+} from "../ansi/index.ts";
 
 export interface AnsiInputLike {
   isTTY?: boolean;
@@ -41,19 +51,33 @@ export interface AnsiOutputLike {
   removeListener?(event: "resize", listener: () => void): unknown;
 }
 
+export type MouseMode = "auto" | "any" | "button" | "none";
+
 export interface AnsiTerminalDriverOptions {
-  /** Injected input stream; `null` disables input, omitted uses process.stdin. */
+  /** Injected input stream; `null` disables input, omitted uses ambient stdin. */
   input?: AnsiInputLike | null;
   /** Alias for `input`. */
   stdin?: AnsiInputLike | null;
-  /** Injected output stream; `null` disables output, omitted uses process.stdout. */
+  /** Injected output stream; `null` disables output, omitted uses ambient stdout. */
   output?: AnsiOutputLike | null;
   /** Alias for `output`. */
   stdout?: AnsiOutputLike | null;
   /** Enter alternate screen on start and leave on stop (default true). */
   altScreen?: boolean;
-  /** Enable SGR mouse tracking on start and disable on stop (default true). */
+  /** Compatibility toggle: `false` disables mouse tracking (default true). */
   mouse?: boolean;
+  /** Mouse tracking mode (`"auto"` downgrades in tmux/zellij/screen). */
+  mouseMode?: MouseMode;
+  /** Kitty keyboard protocol (default false for safe compatibility). */
+  kittyKeyboard?: boolean;
+  /** xterm modifyOtherKeys mode (default false). */
+  modifyOtherKeys?: boolean;
+  /** Bracketed paste mode (default false). */
+  bracketedPaste?: boolean;
+  /** Focus in/out events (default false). */
+  focusEvents?: boolean;
+  /** Environment override used by `mouseMode: "auto"`. */
+  env?: Record<string, string | undefined>;
   /** Truecolor ANSI output when true; 256-color fallback otherwise. */
   truecolor?: boolean;
   /** Diff only dirty rows when frames carry `dirtyRows` (default true). */
@@ -63,11 +87,11 @@ export interface AnsiTerminalDriverOptions {
   /** Start immediately on create (default true). */
   autoStart?: boolean;
   /** Receives parsed events for every input chunk. */
-  onInput?: (events: TuiEvent[]) => void;
+  onInput?: (events: TermEvent[]) => void;
   /** Alias for `onInput`. */
-  onEvents?: (events: TuiEvent[]) => void;
+  onEvents?: (events: TermEvent[]) => void;
   /** Alias for `onInput`. */
-  onEvent?: (events: TuiEvent[]) => void;
+  onEvent?: (events: TermEvent[]) => void;
   /** Receives raw decoded input text. */
   onData?: (data: string) => void;
   /** Fires on terminal resize (and once at start with the initial size). */
@@ -81,9 +105,9 @@ export interface AnsiTerminalDriver {
   size(): { cols: number; rows: number };
   start(): void;
   stop(): void;
-  write(frame: TuiFrame, options?: { diffOnly?: boolean }): void;
-  writeFrame(frame: TuiFrame, options?: { diffOnly?: boolean }): void;
-  render?: (frame: TuiFrame, options?: { diffOnly?: boolean }) => void;
+  write(frame: TermFrame, options?: { diffOnly?: boolean }): void;
+  writeFrame(frame: TermFrame, options?: { diffOnly?: boolean }): void;
+  render?: (frame: TermFrame, options?: { diffOnly?: boolean }) => void;
   writeRaw(text: string): void;
   close(): void;
   dispose(): void;
@@ -105,16 +129,34 @@ function decodeChunk(chunk: string | Uint8Array): string {
   return out;
 }
 
-function defaultProcessStreams(): { stdin?: unknown; stdout?: unknown } {
+function defaultProcessStreams(): { stdin?: unknown; stdout?: unknown; env?: Record<string, string | undefined> } {
   const host = globalThis as {
-    process?: { stdin?: unknown; stdout?: unknown };
+    process?: {
+      stdin?: unknown;
+      stdout?: unknown;
+      env?: Record<string, string | undefined>;
+    };
   };
   const proc = host.process;
   if (!proc) return {};
+  if (proc.env) return { stdin: proc.stdin, stdout: proc.stdout, env: proc.env };
   return { stdin: proc.stdin, stdout: proc.stdout };
 }
 
-/** Create a terminal driver around injected/ambient TTY streams. */
+function isMultiplexer(env: Record<string, string | undefined>): boolean {
+  if (env.TMUX) return true;
+  if (env.ZELLIJ) return true;
+  const term = env.TERM ?? "";
+  return term.startsWith("screen");
+}
+
+function resolveMouseMode(options: AnsiTerminalDriverOptions): MouseMode {
+  if (options.mouseMode !== undefined) return options.mouseMode;
+  if (options.mouse === false) return "none";
+  return "auto";
+}
+
+/** Create a terminal driver around injected or ambient TTY streams. */
 export function createAnsiTerminalDriver(
   options: AnsiTerminalDriverOptions = {},
 ): AnsiTerminalDriver {
@@ -131,8 +173,20 @@ export function createAnsiTerminalDriver(
     explicitOutput === undefined
       ? (ambient.stdout as AnsiOutputLike | undefined)
       : explicitOutput ?? undefined;
+  const env = options.env ?? ambient.env ?? {};
+
   const altScreen = options.altScreen !== false;
-  const mouse = options.mouse !== false;
+  const mouseMode = resolveMouseMode(options);
+  const mouseEnabled = mouseMode !== "none";
+  const useButtonMotion =
+    mouseMode === "button" || (mouseMode === "auto" && isMultiplexer(env));
+  const mouseEnableSequence = useButtonMotion
+    ? ANSI_ENABLE_MOUSE_BUTTON_MOTION
+    : ANSI_ENABLE_MOUSE_SGR;
+  const kittyKeyboard = options.kittyKeyboard === true;
+  const modifyOtherKeys = options.modifyOtherKeys === true;
+  const bracketedPaste = options.bracketedPaste === true;
+  const focusEvents = options.focusEvents === true;
   const truecolor = options.truecolor === true;
   const syncUpdate = options.syncUpdate !== false;
   const defaultDiffOnly = options.diffOnly !== false;
@@ -223,7 +277,11 @@ export function createAnsiTerminalDriver(
       input?.resume?.();
       if (altScreen) writeOutput(ANSI_ENTER_ALT_SCREEN);
       writeOutput(`${ANSI_CLEAR_SCREEN}\u001b[?25l`);
-      if (mouse) writeOutput(ANSI_ENABLE_MOUSE_SGR);
+      if (mouseEnabled) writeOutput(mouseEnableSequence);
+      if (bracketedPaste) writeOutput(ANSI_ENABLE_BRACKETED_PASTE);
+      if (focusEvents) writeOutput(ANSI_ENABLE_FOCUS_EVENTS);
+      if (kittyKeyboard) writeOutput(ANSI_ENABLE_KITTY_KEYBOARD);
+      if (modifyOtherKeys) writeOutput(ANSI_ENABLE_MODIFY_OTHER_KEYS);
       const size = readSize();
       options.onResize?.(size.cols, size.rows);
     },
@@ -232,13 +290,19 @@ export function createAnsiTerminalDriver(
       started = false;
       detach();
       detachOutput();
-      if (mouse) writeOutput(ANSI_DISABLE_MOUSE_SGR);
+      if (modifyOtherKeys) writeOutput(ANSI_DISABLE_MODIFY_OTHER_KEYS);
+      if (kittyKeyboard) writeOutput(ANSI_DISABLE_KITTY_KEYBOARD);
+      if (focusEvents) writeOutput(ANSI_DISABLE_FOCUS_EVENTS);
+      if (bracketedPaste) writeOutput(ANSI_DISABLE_BRACKETED_PASTE);
+      if (mouseEnabled) {
+        writeOutput(useButtonMotion ? ANSI_DISABLE_MOUSE_BUTTON_MOTION : ANSI_DISABLE_MOUSE_SGR);
+      }
       if (altScreen) writeOutput(ANSI_LEAVE_ALT_SCREEN);
       writeOutput("\u001b[0m\u001b[?25h");
       input?.setRawMode?.(false);
       input?.pause?.();
     },
-    write(frame: TuiFrame, frameOptions?: { diffOnly?: boolean }) {
+    write(frame: TermFrame, frameOptions?: { diffOnly?: boolean }) {
       const effectiveDiffOnly = needsFullRedraw
         ? false
         : (frameOptions?.diffOnly ?? defaultDiffOnly);
@@ -250,10 +314,10 @@ export function createAnsiTerminalDriver(
       });
       writeOutput(ansi);
     },
-    writeFrame(frame: TuiFrame, frameOptions?: { diffOnly?: boolean }) {
+    writeFrame(frame: TermFrame, frameOptions?: { diffOnly?: boolean }) {
       driver.write(frame, frameOptions);
     },
-    render(frame: TuiFrame, frameOptions?: { diffOnly?: boolean }) {
+    render(frame: TermFrame, frameOptions?: { diffOnly?: boolean }) {
       driver.write(frame, frameOptions);
     },
     writeRaw(text: string) {
@@ -270,3 +334,6 @@ export function createAnsiTerminalDriver(
   if (options.autoStart !== false) driver.start();
   return driver;
 }
+
+/** Convenience alias for Node/Bun hosts. */
+export const createNodeTerminalDriver = createAnsiTerminalDriver;

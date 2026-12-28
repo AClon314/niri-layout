@@ -110,6 +110,7 @@ export interface SettingsRenderKey {
   gap: GapValue | null;
   maxLength: string | null;
   defaultLength: string;
+  fillMinLength: string | null;
   minLength: string | null;
   newPaneType: string;
   inputPriority: string;
@@ -160,6 +161,7 @@ export function sameSettingsRenderKey(
     a.gap !== b.gap ||
     a.maxLength !== b.maxLength ||
     a.defaultLength !== b.defaultLength ||
+    a.fillMinLength !== b.fillMinLength ||
     a.minLength !== b.minLength ||
     a.newPaneType !== b.newPaneType ||
     a.inputPriority !== b.inputPriority ||
