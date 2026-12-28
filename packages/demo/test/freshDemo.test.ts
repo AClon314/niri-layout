@@ -31,7 +31,7 @@ import type {
   FreshTextPropertyEntry,
   FreshViewportInfo,
   FreshVirtualBufferResult,
-} from "term-surface/fresh";
+} from "polyterm/fresh";
 import {
   FRESH_DEMO_COMMANDS,
   registerNiriFreshPlugin,
@@ -39,7 +39,7 @@ import {
   type FreshDemoEditorLike,
   type FreshDemoPluginHandle,
 } from "../src/fresh/index.ts";
-import { utf8ByteOffsetToDisplayCol } from "term-surface/fresh";
+import { utf8ByteOffsetToDisplayCol } from "polyterm/fresh";
 
 // ---------------------------------------------------------------------------
 // Mock Fresh runtime

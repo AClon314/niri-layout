@@ -1,4 +1,4 @@
-/** @niri-layout/tui/ansi — re-exports upstream `term-surface` ANSI/input/node adapters. */
+/** @niri-layout/tui/ansi — re-exports upstream `polyterm` ANSI/input/node adapters. */
 export {
   ANSI_BEGIN_SYNC_OUTPUT,
   ANSI_CLEAR_SCREEN,
@@ -21,12 +21,12 @@ export {
   frameToAnsi,
   type FrameToAnsiOptions,
   type TermStyle,
-} from "term-surface/ansi";
+} from "polyterm/ansi";
 export {
   createAnsiInputParser,
   parseAnsiInput,
   type AnsiInputParser,
-} from "term-surface/input";
+} from "polyterm/input";
 export {
   createAnsiTerminalDriver,
   createNodeTerminalDriver,
@@ -35,4 +35,4 @@ export {
   type AnsiTerminalDriver,
   type AnsiTerminalDriverOptions,
   type MouseMode,
-} from "term-surface/node";
+} from "polyterm/node";

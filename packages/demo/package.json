@@ -27,7 +27,7 @@
     "@niri-layout/shell": "workspace:*",
     "@niri-layout/tui": "workspace:*",
     "@niri-layout/i18n": "workspace:*",
-    "term-surface": "workspace:*"
+    "polyterm": "file:../../../polyterm"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",

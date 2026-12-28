@@ -1,6 +1,6 @@
 /**
  * Wide-character-aware 2D cell grid, frame and style helpers — re-exported
- * from the upstream `term-surface` package (single source of truth).
+ * from the upstream `polyterm` package (single source of truth).
  */
 export {
   CellGrid,
@@ -11,4 +11,4 @@ export {
   type TuiFrame,
   type TuiRect,
   type TuiStyledRun,
-} from "term-surface";
+} from "polyterm";

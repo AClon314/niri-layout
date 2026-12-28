@@ -1,5 +1,5 @@
 /**
- * Unicode display width helpers — delegated to the upstream `term-surface`
+ * Unicode display width helpers — delegated to the upstream `polyterm`
  * package so there is a single source of truth across runtimes.
  */
 export {
@@ -9,4 +9,4 @@ export {
   stringDisplayWidth,
   truncateDisplay,
   wrapDisplay,
-} from "term-surface";
+} from "polyterm";

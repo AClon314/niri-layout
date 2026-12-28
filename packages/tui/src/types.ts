@@ -1,7 +1,7 @@
 /**
  * Public TUI contracts: layout-specific hit testing, pane hooks, render
  * options and frame results. Generic terminal event/capability types are
- * re-exported from the upstream `term-surface` package.
+ * re-exported from the upstream `polyterm` package.
  */
 import type {
   CanvasCamera,
@@ -24,7 +24,7 @@ export type {
   TuiPointerEvent,
   TuiResizeEvent,
   TuiTextEvent,
-} from "term-surface";
+} from "polyterm";
 
 export type TuiHitKind =
   | "pane-body"

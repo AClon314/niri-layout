@@ -4,20 +4,20 @@
 
 ## 已完成（本轮落地）
 
-- [x] **`term-surface` 上游终端基元包**：无 scope `packages/term-surface`（零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径 `./node`、`./xterm`、`./fresh`）。`@niri-layout/tui` 与 demo/Fresh 插件已改为依赖 `term-surface`，`@niri-layout/fresh` 已移除；详见 [`docs/TODO.terminal-mouse-pkg.md`](./docs/TODO.terminal-mouse-pkg.md)、[`docs/TODO.ansi-and-tui-ecosystem.md`](./docs/TODO.ansi-and-tui-ecosystem.md)、[`docs/TODO.fresh-tui-pkg.md`](./docs/TODO.fresh-tui-pkg.md)。
+- [x] **`polyterm` 上游终端基元包（已抽离）**：无 scope 包 `polyterm` 已从本仓抽离为独立 sibling 仓库 [`../polyterm`](../polyterm)（零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径 `./node`、`./xterm`、`./fresh`）。`@niri-layout/tui` 与 demo/Fresh 插件已改为依赖 `"polyterm": "file:../../../polyterm"`（原 `packages/term-surface` 已移除，`@niri-layout/fresh` 已并入 `polyterm/fresh`）；详见 [`docs/TODO.terminal-mouse-pkg.md`](./docs/TODO.terminal-mouse-pkg.md)、[`docs/TODO.ansi-and-tui-ecosystem.md`](./docs/TODO.ansi-and-tui-ecosystem.md)、[`docs/TODO.fresh-tui-pkg.md`](./docs/TODO.fresh-tui-pkg.md)。
 - [x] **竖向 Pipe「均分 ↔ 追加」自适应布局（议题 A）**：`fillMinLength` 第 17 个可继承 trait（默认 `"33%"`，`null`=始终均分）、`defaultLength`/`fillMinLength` 同轴继承、纵向默认 `"fill"`、整份冻结 geometry、`equalizePipe` 命令、DOM/TUI 表单与 Equalize UI、Core/DOM/E2E 验证；详见 [`docs/TODO.vertical-fill-split.md`](./docs/TODO.vertical-fill-split.md)（仅可选 Phase 2 `fr` 权重保持开放）。
 
 ## 专题/后续（开放）
 
-- [ ] **跨运行时 P2P 插件与 Modding 架构（议题 B）——超出 `@niri-layout/*` 范围**：通用 P2P 插件系统规划为独立上游包/仓库，不在 `niri-layout-js` 内实现；本文档保留为设计参考：[`docs/TODO.p2p-plugin-system.md`](./docs/TODO.p2p-plugin-system.md)。
-- [ ] **`term-surface` 后续增强**：抽离独立 git repo / npm 发布、Kitty 协议响应探测（`CSI ?u`/DA）、Fresh 上游虚拟缓冲拖拽/悬停钩子；见 [`docs/TODO.terminal-mouse-pkg.md`](./docs/TODO.terminal-mouse-pkg.md)、[`docs/TODO.ansi-and-tui-ecosystem.md`](./docs/TODO.ansi-and-tui-ecosystem.md)、[`docs/TODO.fresh-tui-pkg.md`](./docs/TODO.fresh-tui-pkg.md)。
+- [ ] **跨运行时 P2P 插件与 Modding 架构（议题 B）——超出 `@niri-layout/*` 范围**：通用 P2P 插件系统已抽离为独立 sibling 仓库 [`../tenon`](../tenon)（包名 `tenon`），不在 `niri-layout-js` 内实现；本文档保留为设计参考：[`docs/TODO.p2p-plugin-system.md`](./docs/TODO.p2p-plugin-system.md)。
+- [ ] **`polyterm` 后续增强**（独立仓库 [`../polyterm`](../polyterm)）：npm 发布、Kitty 协议响应探测（`CSI ?u`/DA）、Fresh 上游虚拟缓冲拖拽/悬停钩子；见 [`docs/TODO.terminal-mouse-pkg.md`](./docs/TODO.terminal-mouse-pkg.md)、[`docs/TODO.ansi-and-tui-ecosystem.md`](./docs/TODO.ansi-and-tui-ecosystem.md)、[`docs/TODO.fresh-tui-pkg.md`](./docs/TODO.fresh-tui-pkg.md)。
 
 ## 发布与集成（开放）
 
-- [ ] **M8 发布窗口**：六个发布包（term-surface/core/dom/i18n/shell/tui；DOM shell/CodeMirror 与 TUI ansi/shell 作为子路径）`bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令与 `packages/demo/dist-fresh` 不随发布。
+- [ ] **M8 发布窗口**：五个发布包（core/dom/i18n/shell/tui；DOM shell/CodeMirror 与 TUI ansi/shell 作为子路径；`polyterm` 在独立仓库 [`../polyterm`](../polyterm) 单独发布）`bun run build` 产物（ESM + d.ts + sourcemap）已可生成，包元数据/条件 exports 已就绪；待决定版本与发布时机后执行 `npm publish`。发布前复核 `files`/`exports`/`LICENSE`/README 安装命令与 `packages/demo/dist-fresh` 不随发布。
 - [ ] **打包产物验收**：在独立消费者工程（非 workspace TS 源码别名）验证 `dist` 导入、i18n locales 随包发布、Vite 生产构建与 `@niri-layout/dom/codemirror` 动态 import chunk。
 - [ ] **Svelte 消费仓后续**：真实 Svelte 5 集成已验证（见 [`docs/svelte-integration.md`](./docs/svelte-integration.md)），现有 API 足够，无需新增公开 API；如出现第二个消费仓再评估可选的官方适配包，并在真实内容 >500 pane 下补性能实测。
-- [ ] **Fresh 插件后续（`term-surface/fresh`）**：评估多窗口/多缓冲并行会话与独立 handlerPrefix、Fresh 主题 token 自动跟随、插件打包体积优化（当前 IIFE 约 1.33 MB，未启用 minify）与 npm/独立插件分发流程；当前冒烟覆盖真实 `fresh 0.5.13` 命令/渲染/点击输入边界。
+- [ ] **Fresh 插件后续（`polyterm/fresh`，独立仓库 [`../polyterm`](../polyterm)）**：评估多窗口/多缓冲并行会话与独立 handlerPrefix、Fresh 主题 token 自动跟随、插件打包体积优化（当前 IIFE 约 1.33 MB，未启用 minify）与 npm/独立插件分发流程；当前冒烟覆盖真实 `fresh 0.5.13` 命令/渲染/点击输入边界。
 
 ## v0.2 后续候选（未开始 / 按需）
 

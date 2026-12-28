@@ -1,8 +1,8 @@
 /**
  * Built-in terminal themes for niri-layout. Pure OKLCH -> sRGB color math is
- * re-exported from the upstream `term-surface` package.
+ * re-exported from the upstream `polyterm` package.
  */
-import { mixRgb, oklchToRgb, parseOklchColor, type TuiRgb } from "term-surface";
+import { mixRgb, oklchToRgb, parseOklchColor, type TuiRgb } from "polyterm";
 export {
   mixRgb,
   oklchToRgb,
@@ -10,7 +10,7 @@ export {
   rgbToAnsi256,
   type TuiRgb,
   type TuiStyle,
-} from "term-surface";
+} from "polyterm";
 
 export type TuiThemeName = "day" | "night" | "warm";
 export type TuiDensityName = "compact" | "default" | "touch";
