@@ -13,10 +13,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && bun --cwd ../polyterm-js link
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
       - run: bun run demo:build
+      - run: bun run fresh:build
 
   e2e:
     runs-on: ubuntu-latest
@@ -25,6 +27,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && bun --cwd ../polyterm-js link
       - run: bun install --frozen-lockfile
       - run: bun run demo:build
       - run: bunx playwright install --with-deps chromium
