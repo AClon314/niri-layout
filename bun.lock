@@ -16,6 +16,9 @@
     "packages/core": {
       "name": "@niri-layout/core",
       "version": "0.1.0",
+      "dependencies": {
+        "@addonrpc/layer-layout": "link:@addonrpc/layer-layout",
+      },
     },
     "packages/demo": {
       "name": "@niri-layout/demo",
@@ -44,6 +47,7 @@
       "name": "@niri-layout/dom",
       "version": "0.1.0",
       "dependencies": {
+        "@addonrpc/layer-layout": "link:@addonrpc/layer-layout",
         "@niri-layout/i18n": "workspace:*",
       },
       "devDependencies": {
@@ -113,6 +117,8 @@
     },
   },
   "packages": {
+    "@addonrpc/layer-layout": ["@addonrpc/layer-layout@link:@addonrpc/layer-layout", {}],
+
     "@codemirror/autocomplete": ["@codemirror/autocomplete@6.20.4", "", { "dependencies": { "@codemirror/language": "^6.0.0", "@codemirror/state": "^6.0.0", "@codemirror/view": "^6.17.0", "@lezer/common": "^1.0.0" } }, "sha512-yF8RhOf2SXlg00+qtupzLhrglcas61boqaONiNcbPIebHCpJocpqTBA6dyrtUrQO47hqyTdeob/3XnYilT7TaQ=="],
 
     "@codemirror/commands": ["@codemirror/commands@6.11.2", "", { "dependencies": { "@codemirror/language": "^6.0.0", "@codemirror/state": "^6.7.0", "@codemirror/view": "^6.27.0", "@lezer/common": "^1.1.0" } }, "sha512-NbH6Q9lmcXvf9s5/mMJIwL2Hjl2NEdsN/dDlezGnaFOQgNZ59dT7ndKUf21/PIjJacD/Ti2Ifi4TsBkO6WHvsg=="],

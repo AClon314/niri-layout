@@ -22,7 +22,9 @@
  */
 export {
   DENSITY_NAMES,
+  STAGE_NIGHT_THEME,
   STAGE_STYLES,
+  STAGE_WARM_THEME,
   THEME_NAMES,
   ensureStageStyles,
   resolveDensity,
@@ -32,8 +34,8 @@ export {
   type StyleOptions,
   type ThemeMode,
   type ThemeName,
-} from "./styles-stage.ts";
-import type { StyleOptions } from "./styles-stage.ts";
+} from "@addonrpc/layer-layout/styles";
+import type { StyleOptions } from "@addonrpc/layer-layout/styles";
 
 const NIGHT_THEME = `
   color-scheme: dark;
@@ -718,6 +720,55 @@ export const LAYOUT_STYLES = `
   background: var(--layout-pane-bg);
   box-shadow: var(--layout-window-shadow);
   contain: layout;
+}
+
+/* --- lightweight stack stage surfaces (mountStage compatibility) -------- */
+.nl-root .nl-stage-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: var(--layout-pane-bg);
+  color: var(--layout-fg);
+  overflow: hidden;
+}
+.nl-root .nl-stage-pane-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.nl-root .nl-custom-node {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+.nl-root .nl-custom-node-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.nl-root .nl-layer:not(.is-active) .nl-custom-node,
+.nl-root .nl-layer[data-layer-pointer-events="none"] .nl-custom-node,
+.nl-root .nl-layer[data-layer-minimized="true"] .nl-custom-node {
+  pointer-events: none !important;
+}
+.nl-root .nl-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2147483646;
+  overflow: visible;
+  pointer-events: none;
+}
+.nl-root .nl-stage-overlay > * {
+  pointer-events: auto;
 }
 
 /* --- window layers (first-class floating window frame) ------------------ */
@@ -3040,6 +3091,18 @@ ${presentationProjectionCss(".nl-root", "print")}
 `;
 
 const STYLE_ID = "niri-layout-base-styles";
+const STAGE_STYLE_ID = "niri-layout-stage-styles";
+
+/** Remove the lightweight stage stylesheet once full styles are installed. */
+function removeStageStyles(doc: Document): void {
+  const stage = doc.getElementById(STAGE_STYLE_ID);
+  if (!stage) return;
+  if (typeof stage.remove === "function") {
+    stage.remove();
+    return;
+  }
+  stage.parentNode?.removeChild(stage);
+}
 
 /**
  * Inject the base stylesheet once. Safe to call from multiple mounts.
@@ -3048,6 +3111,7 @@ const STYLE_ID = "niri-layout-base-styles";
  * through their own stylesheet and mount with `injectStyles: false`.
  */
 export function ensureStyles(doc: Document = document, options: StyleOptions = {}): void {
+  removeStageStyles(doc);
   const existing = doc.getElementById(STYLE_ID);
   if (existing) {
     if (options.nonce && existing.getAttribute("nonce") !== options.nonce) {

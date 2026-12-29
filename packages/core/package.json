@@ -76,6 +76,9 @@
     "dist",
     "src"
   ],
+  "dependencies": {
+    "@addonrpc/layer-layout": "link:@addonrpc/layer-layout"
+  },
   "scripts": {
     "typecheck": "tsc -p ../../tsconfig.json",
     "build": "tsc -p tsconfig.json"

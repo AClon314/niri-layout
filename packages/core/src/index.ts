@@ -426,6 +426,8 @@ export {
   type SettingsDocTabSpec,
 } from "./settingsDoc.ts";
 
+export { PIPE_NODE_SPEC, PIPE_NODE_SPECS } from "./pipeNodeSpec.ts";
+
 export {
   DEFAULT_LAYER_MANAGER_PAGE_LIMIT,
   DEFAULT_LAYER_VIEWPORT,

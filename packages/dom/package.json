@@ -146,6 +146,7 @@
     }
   },
   "dependencies": {
+    "@addonrpc/layer-layout": "link:@addonrpc/layer-layout",
     "@niri-layout/i18n": "workspace:*"
   },
   "devDependencies": {

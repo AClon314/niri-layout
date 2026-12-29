@@ -1,6 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import {
+  DEFAULT_INPUT_PRIORITY,
+  PIPE_NODE_SPEC,
+  PIPE_NODE_SPECS,
+  createPipe,
+  getPipe,
+  type LayoutDoc as CoreLayoutDoc,
+  type Pipe,
+} from "@niri-layout/core";
+import {
+  cloneLayoutDoc,
+  createStackLayerManagerDataSource,
+  getNodeChildIds,
+  planMove,
+  validateStackLayoutDoc,
+} from "@addonrpc/layer-layout";
+import { mountStage as mountLayerLayoutStage } from "@addonrpc/layer-layout/dom";
+import {
   applyStackCommand,
   applyStackCommands,
   createStackLayout,
@@ -1351,6 +1368,179 @@ describe("@niri-layout/dom/stack mountStackLayerManager", () => {
   });
 });
 
+describe("PIPE_NODE_SPECS @addonrpc/layer-layout end-to-end integration", () => {
+  function pipeDoc(): CoreLayoutDoc {
+    return {
+      version: "0.1.0",
+      activeLayerId: "L1",
+      layers: [
+        {
+          id: "L1",
+          name: "Pipe Layer",
+          rootId: "pipe-root",
+          activePaneId: "pane-1",
+        },
+      ],
+      nodes: {
+        "pipe-root": createPipe({
+          id: "pipe-root",
+          flowAxis: "x",
+          label: "Main Pipe",
+          children: ["stack-1"],
+        }),
+        "stack-1": {
+          kind: "stack",
+          id: "stack-1",
+          label: "Inner Stack",
+          items: [{ id: "item-1", nodeId: "pane-1" }],
+        },
+        "pane-1": { kind: "pane", id: "pane-1", title: "Content" },
+      },
+    };
+  }
+
+  test("validates, clones, lists, plans moves and renders Layer -> Pipe -> StackNode -> Pane", () => {
+    const doc = pipeDoc();
+    expect(validateStackLayoutDoc(doc, PIPE_NODE_SPECS)).toEqual({ ok: true, errors: [] });
+    // Without the Pipe spec, the generic layer kernel cannot traverse pipes.
+    expect(validateStackLayoutDoc(doc).ok).toBe(false);
+
+    const cloned = cloneLayoutDoc(doc, PIPE_NODE_SPECS);
+    expect(cloned).not.toBe(doc);
+    const originalPipe = getPipe(doc, "pipe-root");
+    expect(originalPipe).not.toBeNull();
+    const clonedPipe = cloned.nodes["pipe-root"]!;
+    expect(clonedPipe).not.toBe(originalPipe);
+    const clonedPipeChildren = getNodeChildIds(clonedPipe, PIPE_NODE_SPECS);
+    const originalPipeChildren = originalPipe!.children;
+    expect(clonedPipeChildren).toEqual(["stack-1"]);
+    expect(clonedPipeChildren).not.toBe(originalPipeChildren);
+    expect(cloned.nodes["stack-1"]).not.toBe(doc.nodes["stack-1"]);
+    expect(cloned.nodes["pane-1"]).not.toBe(doc.nodes["pane-1"]);
+    expect(validateStackLayoutDoc(cloned, PIPE_NODE_SPECS)).toEqual({ ok: true, errors: [] });
+
+    const ds = createStackLayerManagerDataSource(() => doc, PIPE_NODE_SPECS);
+    const rows = ds.getRows({
+      expandedKeys: new Set([
+        "layer:L1",
+        "node:pipe-root",
+        "node:stack-1",
+        "stack-item:stack-1:item-1",
+      ]),
+    }).rows;
+    expect(rows.find((row) => row.kind === "custom" && row.id === "pipe-root")?.label).toBe(
+      "Main Pipe",
+    );
+    expect(rows.some((row) => row.kind === "stack" && row.id === "stack-1")).toBe(true);
+    expect(rows.some((row) => row.kind === "pane" && row.id === "pane-1")).toBe(true);
+
+    const movedTargets: Array<{ nodeId: string; layerId: string | null }> = [];
+    const plan = planMove(
+      doc,
+      {
+        action: "moveElements",
+        targets: [{ kind: "node", nodeId: "pane-1" }],
+        delta: { dx: 5, dy: 7 },
+        options: {
+          nodeAdapter: ({ nodeId, layerId }) => {
+            movedTargets.push({ nodeId, layerId });
+            return [];
+          },
+        },
+      },
+      PIPE_NODE_SPECS,
+    );
+    expect(plan.nodeTargets).toEqual(["pane-1"]);
+    expect(movedTargets).toEqual([{ nodeId: "pane-1", layerId: "L1" }]);
+
+    const env = setupEnv();
+    try {
+      const renderCalls: Array<{ nodeId: string; kind: string; specKind: string | undefined }> = [];
+      let cleanups = 0;
+      const handle = mountLayerLayoutStage(asElement<HTMLElement>(env.container), doc, {
+        nodeSpecs: PIPE_NODE_SPECS,
+        renderNode(ctx) {
+          renderCalls.push({ nodeId: ctx.nodeId, kind: ctx.kind, specKind: ctx.spec?.kind });
+          ctx.onDestroy(() => {
+            cleanups += 1;
+          });
+          const marker = env.doc.createElement("div");
+          marker.className = "pipe-node-marker";
+          marker.textContent = ctx.spec?.label?.(ctx.node) ?? ctx.nodeId;
+          return asElement<HTMLElement>(marker);
+        },
+      });
+      expect(PIPE_NODE_SPEC.kind).toBe("pipe");
+      expect(renderCalls).toEqual([{ nodeId: "pipe-root", kind: "pipe", specKind: "pipe" }]);
+      const customEl = handle.getCustomNodeElement("pipe-root");
+      expect(customEl).not.toBeNull();
+      expect(customEl!.querySelector(".pipe-node-marker")?.textContent).toBe("Main Pipe");
+      expect(customEl!.querySelector("[data-pane-id=\"pane-1\"]")).not.toBeNull();
+      expect(handle.getPaneElement("pane-1")).not.toBeNull();
+      handle.destroy();
+      expect(cleanups).toBe(1);
+    } finally {
+      env.restore();
+    }
+  });
+
+  test("PIPE_NODE_SPEC validates malformed children, deep-clones inputPriority and remaps child ids", () => {
+    const pipe = {
+      ...createPipe({
+        id: "pipe-root",
+        flowAxis: "x",
+        label: "Main",
+        children: ["stack-1"],
+      }),
+      inputPriority: {
+        shortcuts: [...DEFAULT_INPUT_PRIORITY.shortcuts],
+        gestures: [...DEFAULT_INPUT_PRIORITY.gestures],
+      },
+    } as Pipe;
+    const cloned = PIPE_NODE_SPEC.clone!(pipe);
+    expect(cloned).not.toBe(pipe);
+    expect(cloned.children).toEqual(["stack-1"]);
+    expect(cloned.children).not.toBe(pipe.children);
+    expect(cloned.inputPriority).toEqual(pipe.inputPriority);
+    expect(cloned.inputPriority).not.toBe(pipe.inputPriority);
+    expect(cloned.inputPriority!.shortcuts).not.toBe(pipe.inputPriority!.shortcuts);
+    expect(cloned.inputPriority!.gestures).not.toBe(pipe.inputPriority!.gestures);
+
+    const mapped = PIPE_NODE_SPEC.mapChildIds!(pipe, (id) =>
+      id === "stack-1" ? "stack-2" : null,
+    );
+    expect(mapped.children).toEqual(["stack-2"]);
+
+    const malformed = { ...pipe, children: "bad" } as unknown as Pipe;
+    expect(PIPE_NODE_SPEC.childIds(malformed)).toEqual([]);
+    expect(PIPE_NODE_SPEC.validate!(malformed, pipeDoc())).toBe("children must be an array");
+
+    const invalidEntry = { ...pipe, children: ["stack-1", 42] } as unknown as Pipe;
+    expect(PIPE_NODE_SPEC.validate!(invalidEntry, pipeDoc())).toBe(
+      "children must contain non-empty node ids",
+    );
+
+    const doc = pipeDoc();
+    const danglingDoc: CoreLayoutDoc = {
+      ...doc,
+      layers: doc.layers,
+      nodes: {
+        ...doc.nodes,
+        "pipe-root": createPipe({
+          id: "pipe-root",
+          flowAxis: "x",
+          children: ["missing-node"],
+        }),
+      },
+    };
+    const result = validateStackLayoutDoc(danglingDoc, PIPE_NODE_SPECS);
+    expect(result.ok).toBe(false);
+    expect(
+      result.errors.some((error) => error.includes("unknown child node missing-node")),
+    ).toBe(true);
+  });
+});
+
 describe("@niri-layout/dom/stack bundle & styles", () => {
   test("stage styles use OKLCH/OKLab only and resolve theme/density helpers", () => {
     expect(THEME_NAMES).toEqual(["night", "day", "warm"]);
@@ -1374,6 +1564,41 @@ describe("@niri-layout/dom/stack bundle & styles", () => {
       expect(first!.getAttribute("nonce")).toBe("n");
       ensureStageStyles(env.doc as unknown as Document, { nonce: "n2" });
       expect(env.doc.getElementById("niri-layout-stage-styles")?.getAttribute("nonce")).toBe("n2");
+    } finally {
+      env.restore();
+    }
+  });
+
+  test("ensureStyles removes the lightweight stage stylesheet and keeps stage surfaces styled", async () => {
+    const { ensureStyles, LAYOUT_STYLES } = await import("../src/styles.ts");
+    for (const selector of [
+      ".nl-stage-pane",
+      ".nl-stage-pane-body",
+      ".nl-custom-node",
+      ".nl-stage-overlay",
+    ]) {
+      expect(LAYOUT_STYLES).toContain(selector);
+    }
+    const env = setupEnv();
+    try {
+      ensureStageStyles(env.doc as unknown as Document);
+      expect(env.doc.getElementById("niri-layout-stage-styles")).not.toBeNull();
+      ensureStyles(env.doc as unknown as Document);
+      expect(env.doc.getElementById("niri-layout-stage-styles")).toBeNull();
+      const base = env.doc.getElementById("niri-layout-base-styles");
+      expect(base).not.toBeNull();
+      for (const selector of [
+        ".nl-stage-pane",
+        ".nl-stage-pane-body",
+        ".nl-custom-node",
+        ".nl-stage-overlay",
+      ]) {
+        expect(base!.textContent).toContain(selector);
+      }
+      // Stage styles stay suppressed once full styles are installed.
+      ensureStageStyles(env.doc as unknown as Document);
+      expect(env.doc.getElementById("niri-layout-stage-styles")).toBeNull();
+      expect(env.doc.getElementById("niri-layout-base-styles")).not.toBeNull();
     } finally {
       env.restore();
     }

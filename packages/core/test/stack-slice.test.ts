@@ -10,6 +10,8 @@ import {
   createStackLayout,
   createStack,
   createPane,
+  isPaneNode,
+  isStackNode,
   planDeleteStackLayer,
   planDuplicateStackLayer,
   planNewStackLayer,
@@ -310,7 +312,7 @@ describe("@niri-layout/core/stack slice", () => {
     expect(grouped.layers[0]!.name).toBe("Grouped");
     const stack = grouped.nodes.SG;
     expect(stack?.kind).toBe("stack");
-    if (stack?.kind === "stack") {
+    if (stack && isStackNode(stack)) {
       expect(stack.items.map((item) => item.id)).toEqual(["L1", "L2"]);
     }
     expect(validateFull(grouped).errors).toEqual([]);
@@ -329,7 +331,8 @@ describe("@niri-layout/core/stack slice", () => {
       stack: overlayStack,
       nodes: { "ov-pane": createPane({ id: "ov-pane", title: "Overlay Pane" }) },
     });
-    expect(withOverlay.nodes.p1?.kind === "pane" && withOverlay.nodes.p1.stackId).toBe("ov");
+    const overlayPane = withOverlay.nodes.p1;
+    expect(isPaneNode(overlayPane) && overlayPane.stackId).toBe("ov");
     expect(validateFull(withOverlay).errors).toEqual([]);
 
     const setItem = applyStackCommand(withOverlay, {
@@ -347,7 +350,7 @@ describe("@niri-layout/core/stack slice", () => {
     });
     const updatedStack = setItem.nodes.ov;
     expect(updatedStack?.kind).toBe("stack");
-    if (updatedStack?.kind === "stack") {
+    if (updatedStack && isStackNode(updatedStack)) {
       expect(updatedStack.items[0]).toEqual({
         id: "ov-item",
         nodeId: "ov-pane",
@@ -746,8 +749,8 @@ describe("@niri-layout/core/stack slice", () => {
     const attach = planStackLayerAction(doc, { type: "attachOverlayStack", paneId: "p2" });
     expect(attach).not.toBeNull();
     const withOverlay = applyStackCommands(doc, attach!.commands);
-    const stackId =
-      withOverlay.nodes.p2?.kind === "pane" ? withOverlay.nodes.p2.stackId : undefined;
+    const overlayPane = withOverlay.nodes.p2;
+    const stackId = overlayPane && isPaneNode(overlayPane) ? overlayPane.stackId : undefined;
     expect(stackId).toBeTruthy();
     const removeStack = planStackLayerAction(withOverlay, {
       type: "removeStack",
