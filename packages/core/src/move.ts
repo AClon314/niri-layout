@@ -13,7 +13,6 @@ import {
   isLayerVisible,
   isLayerWindowMaximized,
   isLayerWindowMinimized,
-  layerOfNode,
   resolveLayerFollow,
   resolveLayerWorld,
   type Layer,
@@ -28,6 +27,37 @@ import {
   type CanvasCamera,
 } from "./canvas.ts";
 import type { LayoutCommand } from "./commands.ts";
+
+
+/** Layer ownership traversal that stays free of pipe-specific runtime code. */
+function ownerLayerOfNode(doc: LayoutDoc, nodeId: NodeId): Layer | null {
+  for (let index = doc.layers.length - 1; index >= 0; index -= 1) {
+    const layer = doc.layers[index]!;
+    if (layerContainsNode(doc, layer.rootId, nodeId)) return layer;
+  }
+  return null;
+}
+
+function layerContainsNode(doc: LayoutDoc, rootId: NodeId, targetId: NodeId): boolean {
+  const stack: NodeId[] = [rootId];
+  const seen = new Set<NodeId>();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (id === targetId) return true;
+    const node = doc.nodes[id];
+    if (!node) continue;
+    if (node.kind === "stack") {
+      for (const item of node.items) stack.push(item.nodeId);
+    } else if (node.kind === "pane") {
+      if (node.stackId) stack.push(node.stackId);
+    } else {
+      for (const childId of node.children) stack.push(childId);
+    }
+  }
+  return false;
+}
 
 export type MoveActionKind = "panCanvas" | "moveElements";
 
@@ -226,7 +256,7 @@ export function planElementsMove(
     if (target.kind !== "node") continue;
     if (!target.nodeId || seenNodes.has(target.nodeId)) continue;
     if (!doc.nodes[target.nodeId]) continue;
-    const ownerLayerId = layerOfNode(doc, target.nodeId)?.id ?? target.layerId ?? null;
+    const ownerLayerId = ownerLayerOfNode(doc, target.nodeId)?.id ?? target.layerId ?? null;
     if (ownerLayerId !== null && targetedLayers.has(ownerLayerId)) continue;
     seenNodes.add(target.nodeId);
     nodeTargets.push(target.nodeId);

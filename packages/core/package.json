@@ -61,6 +61,13 @@
       "development": "./src/tree.ts",
       "import": "./dist/tree.js",
       "default": "./dist/tree.js"
+    },
+    "./stack": {
+      "types": "./dist/stack/index.d.ts",
+      "bun": "./src/stack/index.ts",
+      "development": "./src/stack/index.ts",
+      "import": "./dist/stack/index.js",
+      "default": "./dist/stack/index.js"
     }
   },
   "main": "./dist/index.js",

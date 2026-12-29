@@ -3890,7 +3890,7 @@ function hasProtectedAncestorPipe(doc: LayoutDoc, nodeId: NodeId): boolean {
 function isPlacedPane(doc: LayoutDoc, paneId: PaneId | null | undefined): boolean {
   if (!paneId) return false;
   if (doc.nodes[paneId]?.kind !== "pane") return false;
-  return parentPipeOf(doc, paneId) !== null;
+  return layerOfNode(doc, paneId) !== null;
 }
 
 /**
@@ -3905,7 +3905,7 @@ function repairLayerFocus(
   for (const layer of layers) {
     const root = nodes[layer.rootId];
     const set = new Set<NodeId>();
-    if (root && (root.kind === "pipe" || root.kind === "stack")) {
+    if (root && (root.kind === "pipe" || root.kind === "stack" || root.kind === "pane")) {
       for (const id of collectSubtreePaneIds(nodes, layer.rootId)) set.add(id);
     }
     placedByLayer.set(layer.id, set);

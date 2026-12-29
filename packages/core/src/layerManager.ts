@@ -158,6 +158,7 @@ export function planNewLayer(
     viewportWidth?: number;
     viewportHeight?: number;
     gap?: number;
+    rootKind?: "pipe" | "stack" | "pane";
   } = {},
 ): NewLayerPlan {
   const viewportWidth =
@@ -192,13 +193,28 @@ export function planNewLayer(
     ...Object.keys(doc.nodes),
   ]);
   const layerId = allocateUniqueId("layer", used);
-  const rootId = allocateUniqueId("pipe", used);
-  const root = createPipe({
-    id: rootId,
-    flowAxis: "x",
-    label: nextRootPipeLabel(doc.nodes as Record<NodeId, LayoutNode>),
-  });
-  const layer: Layer = { id: layerId, rootId, activePaneId: null };
+  const rootKind = options.rootKind === "stack" || options.rootKind === "pane"
+    ? options.rootKind
+    : "pipe";
+  let rootId: NodeId;
+  let root: LayoutNode;
+  let activePaneId: PaneId | null = null;
+  if (rootKind === "stack") {
+    rootId = allocateUniqueId("stack", used);
+    root = createStack(rootId, []);
+  } else if (rootKind === "pane") {
+    rootId = allocateUniqueId("pane", used);
+    root = createPane({ id: rootId });
+    activePaneId = rootId;
+  } else {
+    rootId = allocateUniqueId("pipe", used);
+    root = createPipe({
+      id: rootId,
+      flowAxis: "x",
+      label: nextRootPipeLabel(doc.nodes as Record<NodeId, LayoutNode>),
+    });
+  }
+  const layer: Layer = { id: layerId, rootId, activePaneId };
   if (world.x !== 0 || world.y !== 0) layer.world = { ...world };
   const command: Extract<LayoutCommand, { type: "insertLayer" }> = {
     type: "insertLayer",

@@ -227,6 +227,10 @@ searchLayoutTreeAsync(doc, { scope, query, limit?, chunkSize?, maxVisited?, sign
 
 分支 payload 是自包含纯 JSON 子树快照（`format:"niri-layout/branch"`, `version:1`, `layoutVersion`），含 pane/pipe 字段与全部 17 个 traits，不含 layers/document 字段/ui/runtime 状态；解析校验拒绝未知/document 字段、原型污染键、悬空/重复/环/共享引用、超字节/节点数/深度限制。`planBranchImport` 只产 `insertBranch` + 可选 `focusPane` 命令；id 按 preorder 确定性分配 `import-pane-N`/`import-pipe-N`，跳过目标文档已有 id，并支持 `reservedIds`（`remapBranchIds` 选项 / `planBranchImport` target）避让宿主其它切片中的节点。
 
+### 纯 Stack/Pane 内核（`@niri-layout/core/stack`）
+
+`@niri-layout/core/stack` 提供零 Pipe 依赖的轻量图层管理内核：`createStackLayout` 生成标准 `LayoutDoc`（`version/layers/nodes/activeLayerId/ui`，可直接交给完整 `@niri-layout/core`），并导出 `stack/commands`（全部非 Pipe 命令与校验/应用）、`computeStageGeometry`、`createStackHistory`、栈图层管理器数据源与规划器、纯 Layer/Stack/Pane/UI helper，以及复用 `canvas.ts` / `move.ts`。打包后不包含任何 Pipe 代码。
+
 ### 保护/管理层/Settings 文档辅助（core）
 
 - `resolvePaneFloatable` / `resolvePanePopoutable` / `resolvePipeFloatable` / `resolvePipePopoutable` / `resolveNodeFloatable` / `resolveNodePopoutable`：解析 `floatable`/`popoutable` 与 `ungroupable` 的节点/祖先/后代保护。

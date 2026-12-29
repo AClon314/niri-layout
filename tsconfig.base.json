@@ -35,6 +35,9 @@
       "@niri-layout/core": [
         "packages/core/src/index.ts"
       ],
+      "@niri-layout/core/stack": [
+        "packages/core/src/stack/index.ts"
+      ],
       "@niri-layout/dom": [
         "packages/dom/src/index.ts"
       ],
