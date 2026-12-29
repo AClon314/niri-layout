@@ -28,6 +28,81 @@ import {
   isGapValue,
   isMaxLengthValue,
 } from "./schema.ts";
+import {
+  DEFAULT_LAYER_FOLLOW,
+  DEFAULT_LAYER_OPACITY,
+  DEFAULT_LAYER_POINTER_EVENTS,
+  DEFAULT_UI_PREFERENCES,
+  UI_PREFERENCE_KEYS,
+  activeLayer as layerActiveLayer,
+  activePaneId as layerActivePaneId,
+  allPaneIds as layerAllPaneIds,
+  collectSubtreeIds as layerCollectSubtreeIds,
+  collectSubtreePaneIds as layerCollectSubtreePaneIds,
+  detachedPaneIds as layerDetachedPaneIds,
+  ensureInteractiveLiveLayer,
+  ensureLiveLayer,
+  findNodePosition as layerFindNodePosition,
+  findNodePositionInNodes as layerFindNodePositionInNodes,
+  firstPaneInNodes as layerFirstPaneInNodes,
+  firstPaneInSubtree as layerFirstPaneInSubtree,
+  focusTargetInSubtree as layerFocusTargetInSubtree,
+  getLayer as layerGetLayer,
+  getNode as layerGetNode,
+  getPane as layerGetPane,
+  getStack as layerGetStack,
+  interactiveActiveLayerId,
+  isAncestor as layerIsAncestor,
+  isHiddenId,
+  isLayerFollow,
+  isLayerGroup,
+  isLayerInteractive,
+  isLayerLive,
+  isLayerName,
+  isLayerOpacity,
+  isLayerPointerEvents,
+  isLayerVisible,
+  isLayerWindow,
+  isLayerWindowMaximized,
+  isLayerWindowMinimized,
+  isLayerWorld,
+  isStack,
+  isStackItemInteractive,
+  isStackItemVisible,
+  isUiDensity,
+  isUiDragPreview,
+  isUiPreferenceKey,
+  isUiPreferenceValue,
+  isUiShellEditor,
+  isUiTheme,
+  layerNodeIds as layerNodeIdsOf,
+  layerOfNode as layerOfNodeIn,
+  layerPaneIds as layerPaneIdsOf,
+  layoutIndex as layerLayoutIndex,
+  liveActiveLayerId,
+  orderedStackItemNodeIdsForFocus,
+  paneCount as layerPaneCount,
+  parentOf as layerParentOf,
+  parentOfNodes as layerParentOfNodes,
+  pathOf as layerPathOf,
+  preserveUiPreferences as layerPreserveUiPreferences,
+  resolveLayerFollow,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
+  resolveLayerWindow,
+  resolveLayerWorld,
+  resolveStackItemFollow,
+  resolveStackItemOpacity,
+  resolveStackItemPointerEvents,
+  resolveStackItemWindow,
+  resolveStackItemWorld,
+  resolveUiPreferences,
+  uiPreferenceValidationError,
+  type LayoutDoc as SharedLayoutDoc,
+  type Layer as SharedLayer,
+  type NodeSpecMap,
+} from "@addonrpc/layer-layout";
+import { PIPE_NODE_SPECS } from "./pipeNodeSpec.ts";
 
 export {
   LAYOUT_GAP_TOKEN,
@@ -190,110 +265,31 @@ export interface ResolvedUiPreferences {
   fullPage: boolean;
 }
 
-export const DEFAULT_UI_PREFERENCES: ResolvedUiPreferences = {
-  theme: "auto",
-  density: "auto",
-  dragPreview: "label",
-  shellEditor: "auto",
-  flush: false,
-  fullPage: false,
+export {
+  DEFAULT_UI_PREFERENCES,
+  UI_PREFERENCE_KEYS,
+  isUiPreferenceKey,
+  isUiPreferenceValue,
+  isUiTheme,
+  isUiDensity,
+  isUiDragPreview,
+  isUiShellEditor,
+  uiPreferenceValidationError,
+  resolveUiPreferences,
 };
-
-/** Stable storage/validation order of {@link UiPreferences} fields. */
-export const UI_PREFERENCE_KEYS = [
-  "theme",
-  "density",
-  "dragPreview",
-  "shellEditor",
-  "flush",
-  "fullPage",
-] as const;
 
 export type UiPreferenceKey = (typeof UI_PREFERENCE_KEYS)[number];
 
-export function isUiPreferenceKey(value: string): value is UiPreferenceKey {
-  return (UI_PREFERENCE_KEYS as readonly string[]).includes(value);
-}
-
-export function isUiTheme(value: unknown): value is UiTheme {
-  return value === "auto" || value === "day" || value === "night" || value === "warm";
-}
-
-export function isUiDensity(value: unknown): value is UiDensity {
-  return value === "auto" || value === "compact" || value === "default" || value === "touch";
-}
-
-export function isUiDragPreview(value: unknown): value is UiDragPreview {
-  return value === "label" || value === "element";
-}
-
-export function isUiShellEditor(value: unknown): value is UiShellEditor {
-  return value === "auto" || value === "plain";
-}
-
-/** Reason a single UI preference value is invalid, or null when accepted. */
-export function uiPreferenceValidationError(
-  key: UiPreferenceKey,
-  value: unknown,
-): string | null {
-  switch (key) {
-    case "theme":
-      return isUiTheme(value) ? null : 'expected "auto" | "day" | "night" | "warm"';
-    case "density":
-      return isUiDensity(value) ? null : 'expected "auto" | "compact" | "default" | "touch"';
-    case "dragPreview":
-      return isUiDragPreview(value) ? null : 'expected "label" | "element"';
-    case "shellEditor":
-      return isUiShellEditor(value) ? null : 'expected "auto" | "plain"';
-    case "flush":
-    case "fullPage":
-      return typeof value === "boolean" ? null : "expected boolean";
-  }
-}
-
-/** True when `value` is a valid value for the given UI preference key. */
-export function isUiPreferenceValue(key: UiPreferenceKey, value: unknown): boolean {
-  return uiPreferenceValidationError(key, value) === null;
-}
-
-/** Resolve document UI preferences with defaults; always returns a fresh object. */
-export function resolveUiPreferences(doc: LayoutDoc): ResolvedUiPreferences {
-  const ui = doc.ui;
-  const source =
-    typeof ui === "object" && ui !== null && !Array.isArray(ui)
-      ? (ui as UiPreferences)
-      : undefined;
-  return {
-    theme: isUiTheme(source?.theme) ? source.theme : DEFAULT_UI_PREFERENCES.theme,
-    density: isUiDensity(source?.density) ? source.density : DEFAULT_UI_PREFERENCES.density,
-    dragPreview: isUiDragPreview(source?.dragPreview)
-      ? source.dragPreview
-      : DEFAULT_UI_PREFERENCES.dragPreview,
-    shellEditor: isUiShellEditor(source?.shellEditor)
-      ? source.shellEditor
-      : DEFAULT_UI_PREFERENCES.shellEditor,
-    flush: typeof source?.flush === "boolean" ? source.flush : DEFAULT_UI_PREFERENCES.flush,
-    fullPage:
-      typeof source?.fullPage === "boolean" ? source.fullPage : DEFAULT_UI_PREFERENCES.fullPage,
-  };
-}
-
 /**
  * Overlay `source`'s stored `ui` preferences onto `target` (used by undo/redo
- * so layout history never rolls back current UI preferences). Returns `target`
- * when already consistent, removes `ui` when source has none, and reuses
- * `source.ui`'s reference when present.
+ * so layout history never rolls back current UI preferences). Delegates to
+ * `@addonrpc/layer-layout` while preserving the full Pipe-aware LayoutDoc type.
  */
 export function preserveUiPreferences(target: LayoutDoc, source: LayoutDoc): LayoutDoc {
-  const ui = source.ui;
-  if (ui === undefined) {
-    if (target.ui === undefined) return target;
-    const next = { ...target };
-    delete next.ui;
-    return next;
-  }
-  if (target.ui === ui) return target;
-  return { ...target, ui };
+  return layerPreserveUiPreferences(
+    target as unknown as SharedLayoutDoc,
+    source as unknown as SharedLayoutDoc,
+  ) as unknown as LayoutDoc;
 }
 
 /**
@@ -718,10 +714,7 @@ export function resolveNodePopoutable(doc: LayoutDoc, nodeId: NodeId): boolean {
   return resolveNodeProtection(doc, nodeId, "popoutable");
 }
 
-/** True when a layer/stack-item/node id uses the `_` hidden-entity prefix convention. */
-export function isHiddenId(id: string | null | undefined): boolean {
-  return typeof id === "string" && id.startsWith("_");
-}
+export { isHiddenId };
 
 /** One z-ordered entry inside a {@link StackNode} (bottom → top). */
 export interface StackItem {
@@ -781,9 +774,11 @@ export interface LayerWindow {
   state?: LayerWindowState;
 }
 
-export const DEFAULT_LAYER_OPACITY = 1;
-export const DEFAULT_LAYER_POINTER_EVENTS: LayerPointerEvents = "auto";
-export const DEFAULT_LAYER_FOLLOW = true;
+export {
+  DEFAULT_LAYER_FOLLOW,
+  DEFAULT_LAYER_OPACITY,
+  DEFAULT_LAYER_POINTER_EVENTS,
+};
 
 /** One niri workspace instance in the z stack (array order = bottom → top). */
 export interface Layer {
@@ -827,320 +822,38 @@ export interface Layer {
   follow?: boolean;
 }
 
-/** True for a finite opacity in [0, 1]. */
-export function isLayerOpacity(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
-}
-
-export function isLayerPointerEvents(value: unknown): value is LayerPointerEvents {
-  return value === "auto" || value === "none";
-}
-
-export function isLayerFollow(value: unknown): value is boolean {
-  return typeof value === "boolean";
-}
-
-/** True for a trimmed non-empty layer name string. */
-export function isLayerName(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-/**
- * Strict LayerWorld validation: plain object containing only finite `x`/`y`
- * numbers (no extra keys, no prototype-pollution keys, no inherited values).
- */
-export function isLayerWorld(value: unknown): value is LayerWorld {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (key !== "x" && key !== "y") return false;
-  }
-  if (
-    !Object.prototype.hasOwnProperty.call(record, "x") ||
-    !Object.prototype.hasOwnProperty.call(record, "y")
-  ) {
-    return false;
-  }
-  return (
-    typeof record.x === "number" &&
-    Number.isFinite(record.x) &&
-    typeof record.y === "number" &&
-    Number.isFinite(record.y)
-  );
-}
-
-/**
- * Strict LayerWindow validation: plain object with only `width`/`height`
- * (positive finite numbers) and optional `state` (`"minimized" | "maximized"`),
- * no extra keys, no prototype-pollution keys and no inherited values.
- */
-export function isLayerWindow(value: unknown): value is LayerWindow {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (key !== "width" && key !== "height" && key !== "state") return false;
-  }
-  if (
-    !Object.prototype.hasOwnProperty.call(record, "width") ||
-    !Object.prototype.hasOwnProperty.call(record, "height")
-  ) {
-    return false;
-  }
-  if (
-    typeof record.width !== "number" ||
-    !Number.isFinite(record.width) ||
-    record.width <= 0 ||
-    typeof record.height !== "number" ||
-    !Number.isFinite(record.height) ||
-    record.height <= 0
-  ) {
-    return false;
-  }
-  if (Object.prototype.hasOwnProperty.call(record, "state")) {
-    return record.state === "minimized" || record.state === "maximized";
-  }
-  return true;
-}
-
-/** Resolve layer window; returns a fresh copy or `null` for omitted/invalid. */
-export function resolveLayerWindow(layer: Pick<Layer, "window">): LayerWindow | null {
-  const value = layer?.window;
-  if (!isLayerWindow(value)) return null;
-  return value.state === undefined
-    ? { width: value.width, height: value.height }
-    : { width: value.width, height: value.height, state: value.state };
-}
-
-/** True when the layer has a valid window in the minimized state. */
-export function isLayerWindowMinimized(layer: Pick<Layer, "window">): boolean {
-  const value = layer?.window;
-  return isLayerWindow(value) && value.state === "minimized";
-}
-
-/** True when the layer has a valid window in the maximized state. */
-export function isLayerWindowMaximized(layer: Pick<Layer, "window">): boolean {
-  const value = layer?.window;
-  return isLayerWindow(value) && value.state === "maximized";
-}
-
-/** Resolve layer opacity with default 1 for omitted/invalid values. */
-export function resolveLayerOpacity(layer: Pick<Layer, "opacity">): number {
-  const value = layer?.opacity;
-  return isLayerOpacity(value) ? value : DEFAULT_LAYER_OPACITY;
-}
-
-/** Resolve layer pointer mode with default `"auto"`. */
-export function resolveLayerPointerEvents(
-  layer: Pick<Layer, "pointerEvents">,
-): LayerPointerEvents {
-  return layer?.pointerEvents === "none" ? "none" : DEFAULT_LAYER_POINTER_EVENTS;
-}
-
-/**
- * Resolve whether a layer follows canvas camera panning (omitted = `true`).
- * Uses a truthy check so future string follow modes remain forward-compatible.
- */
-export function resolveLayerFollow(
-  layer: Pick<Layer, "follow"> | null | undefined,
-): boolean {
-  return layer?.follow === undefined ? DEFAULT_LAYER_FOLLOW : Boolean(layer.follow);
-}
-
-/** Resolve layer world origin; always returns a fresh object with finite x/y. */
-export function resolveLayerWorld(layer: Pick<Layer, "world">): LayerWorld {
-  const world = layer?.world;
-  if (typeof world !== "object" || world === null) return { x: 0, y: 0 };
-  const x =
-    typeof world.x === "number" && Number.isFinite(world.x) ? world.x : 0;
-  const y =
-    typeof world.y === "number" && Number.isFinite(world.y) ? world.y : 0;
-  return { x, y };
-}
-
-/** True unless a layer is explicitly hidden from the main layout stack. */
-export function isLayerVisible(layer: Layer): boolean {
-  return layer.visible !== false;
-}
-
-/**
- * A layer that is visible in the main stack, not detached and not a minimized
- * window. Minimized windows are excluded from canvas bounds, focus and active.
- */
-export function isLayerLive(layer: Layer): boolean {
-  return isLayerVisible(layer) && layer.detached !== true && !isLayerWindowMinimized(layer);
-}
-
-/** True unless a stack item is explicitly hidden (`visible === false`). */
-export function isStackItemVisible(item: Pick<StackItem, "visible">): boolean {
-  return item.visible !== false;
-}
-
-/** Resolve stack item opacity with default 1 for omitted/invalid values. */
-export function resolveStackItemOpacity(item: Pick<StackItem, "opacity">): number {
-  const value = item?.opacity;
-  return isLayerOpacity(value) ? value : DEFAULT_LAYER_OPACITY;
-}
-
-/** Resolve stack item pointer mode with default `"auto"`. */
-export function resolveStackItemPointerEvents(
-  item: Pick<StackItem, "pointerEvents">,
-): LayerPointerEvents {
-  return item?.pointerEvents === "none" ? "none" : DEFAULT_LAYER_POINTER_EVENTS;
-}
-
-/** Resolve whether a stack item follows camera panning (omitted = `true`). */
-export function resolveStackItemFollow(
-  item: Pick<StackItem, "follow"> | null | undefined,
-): boolean {
-  return item?.follow === undefined ? DEFAULT_LAYER_FOLLOW : Boolean(item.follow);
-}
-
-/** Resolve stack item world origin; always returns a fresh finite `{ x, y }`. */
-export function resolveStackItemWorld(item: Pick<StackItem, "world">): LayerWorld {
-  return resolveLayerWorld(item);
-}
-
-/** Resolve stack item window; returns a fresh copy or `null` for omitted/invalid. */
-export function resolveStackItemWindow(item: Pick<StackItem, "window">): LayerWindow | null {
-  return resolveLayerWindow(item);
-}
-
-/** A stack item that is visible, not minimized, and not pointer-through. */
-export function isStackItemInteractive(
-  item: Pick<StackItem, "visible" | "pointerEvents" | "window">,
-): boolean {
-  return (
-    isStackItemVisible(item) &&
-    !isLayerWindowMinimized(item) &&
-    resolveStackItemPointerEvents(item) !== "none"
-  );
-}
-
-/** Type guard for {@link StackNode}. */
-export function isStack(node: LayoutNode | null | undefined): node is StackNode {
-  return node?.kind === "stack";
-}
-
-/** True when a layer's root node is a {@link StackNode} (PS-style Layer Group). */
-export function isLayerGroup(doc: LayoutDoc, layer: Layer): boolean {
-  return doc.nodes[layer.rootId]?.kind === "stack";
-}
-
-/**
- * Order a stack's item nodeIds for focus/first-pane traversal:
- * 1. `activeItemId` if interactive, then if visible;
- * 2. topmost interactive items (top → bottom);
- * 3. topmost visible items (top → bottom);
- * 4. remaining items (top → bottom).
- */
-export function orderedStackItemNodeIdsForFocus(stack: StackNode): NodeId[] {
-  const out: NodeId[] = [];
-  const seen = new Set<NodeId>();
-  const push = (item: StackItem | undefined): void => {
-    if (!item || seen.has(item.nodeId)) return;
-    seen.add(item.nodeId);
-    out.push(item.nodeId);
-  };
-  const active =
-    typeof stack.activeItemId === "string"
-      ? stack.items.find((item) => item.id === stack.activeItemId)
-      : undefined;
-  if (active && isStackItemInteractive(active)) push(active);
-  if (active && isStackItemVisible(active)) push(active);
-  for (let index = stack.items.length - 1; index >= 0; index -= 1) {
-    const item = stack.items[index];
-    if (item && isStackItemInteractive(item)) push(item);
-  }
-  for (let index = stack.items.length - 1; index >= 0; index -= 1) {
-    const item = stack.items[index];
-    if (item && isStackItemVisible(item)) push(item);
-  }
-  for (let index = stack.items.length - 1; index >= 0; index -= 1) {
-    push(stack.items[index]);
-  }
-  return out;
-}
-
-/** A live layer whose pointerEvents is not `"none"` (can receive input). */
-export function isLayerInteractive(layer: Layer): boolean {
-  return isLayerLive(layer) && resolveLayerPointerEvents(layer) !== "none";
-}
-
-/**
- * Resolve a valid interactive live active layer id: keep `preferred` when it
- * names an interactive live layer, otherwise pick the topmost interactive live
- * layer. Malformed input with no interactive layer falls back to the topmost
- * live layer, or `preferred`/last layer.
- */
-export function interactiveActiveLayerId(
-  layers: readonly Layer[],
-  preferred: LayerId,
-): LayerId {
-  const current = layers.find((layer) => layer.id === preferred);
-  if (current && isLayerInteractive(current)) return preferred;
-  for (let index = layers.length - 1; index >= 0; index -= 1) {
-    const layer = layers[index];
-    if (layer && isLayerInteractive(layer)) return layer.id;
-  }
-  for (let index = layers.length - 1; index >= 0; index -= 1) {
-    const layer = layers[index];
-    if (layer && isLayerLive(layer)) return layer.id;
-  }
-  return preferred || layers.at(-1)?.id || "";
-}
-
-/**
- * Historical name kept for compatibility: active-layer resolution now always
- * targets an interactive live layer (pointerEvents none layers never win).
- */
-export function liveActiveLayerId(
-  layers: readonly Layer[],
-  preferred: LayerId,
-): LayerId {
-  return interactiveActiveLayerId(layers, preferred);
-}
-
-/**
- * Make sure a document has at least one interactive live layer. When every
- * live layer is pointer-through, the topmost one loses `pointerEvents`. When
- * every layer is hidden/detached/minimized, the topmost layer loses
- * `visible`/`detached`/`pointerEvents` and a minimized window state becomes
- * normal (preserving valid `width`/`height`). Mutates copies produced by
- * construction/repair only.
- */
-export function ensureInteractiveLiveLayer(layers: Layer[]): void {
-  if (layers.some(isLayerInteractive)) return;
-  for (let index = layers.length - 1; index >= 0; index -= 1) {
-    const layer = layers[index];
-    if (!layer || !isLayerLive(layer)) continue;
-    const next: Layer = { ...layer };
-    delete next.pointerEvents;
-    layers[index] = next;
-    if (isLayerInteractive(next)) return;
-  }
-  for (let index = layers.length - 1; index >= 0; index -= 1) {
-    const layer = layers[index];
-    if (!layer) continue;
-    const next: Layer = { ...layer };
-    delete next.visible;
-    delete next.detached;
-    delete next.pointerEvents;
-    if (isLayerWindow(next.window) && next.window.state === "minimized") {
-      next.window = { width: next.window.width, height: next.window.height };
-    }
-    layers[index] = next;
-    if (isLayerInteractive(next)) return;
-  }
-}
-
-/** Historical alias ensuring the upgraded interactive live-layer invariant. */
-export function ensureLiveLayer(layers: Layer[]): void {
-  ensureInteractiveLiveLayer(layers);
-}
+export {
+  isLayerFollow,
+  isLayerGroup,
+  isLayerInteractive,
+  isLayerLive,
+  isLayerName,
+  isLayerOpacity,
+  isLayerPointerEvents,
+  isLayerVisible,
+  isLayerWindow,
+  isLayerWindowMaximized,
+  isLayerWindowMinimized,
+  isLayerWorld,
+  isStack,
+  isStackItemInteractive,
+  isStackItemVisible,
+  orderedStackItemNodeIdsForFocus,
+  interactiveActiveLayerId,
+  liveActiveLayerId,
+  ensureInteractiveLiveLayer,
+  ensureLiveLayer,
+  resolveLayerFollow,
+  resolveLayerOpacity,
+  resolveLayerPointerEvents,
+  resolveLayerWindow,
+  resolveLayerWorld,
+  resolveStackItemFollow,
+  resolveStackItemOpacity,
+  resolveStackItemPointerEvents,
+  resolveStackItemWindow,
+  resolveStackItemWorld,
+};
 
 /** The complete serializable layout state. */
 export interface LayoutDoc {
@@ -1603,13 +1316,11 @@ export function createLayout(input: CreateLayoutInput = {}): LayoutDoc {
 // --- queries --------------------------------------------------------------
 
 export function getNode(doc: LayoutDoc, id: NodeId | null | undefined): LayoutNode | null {
-  if (!id) return null;
-  return doc.nodes[id] ?? null;
+  return layerGetNode(doc as unknown as SharedLayoutDoc, id) as unknown as LayoutNode | null;
 }
 
 export function getPane(doc: LayoutDoc, id: NodeId | null | undefined): Pane | null {
-  const node = getNode(doc, id);
-  return node?.kind === "pane" ? node : null;
+  return layerGetPane(doc as unknown as SharedLayoutDoc, id) as unknown as Pane | null;
 }
 
 export function getPipe(doc: LayoutDoc, id: NodeId | null | undefined): Pipe | null {
@@ -1618,22 +1329,20 @@ export function getPipe(doc: LayoutDoc, id: NodeId | null | undefined): Pipe | n
 }
 
 export function getStack(doc: LayoutDoc, id: NodeId | null | undefined): StackNode | null {
-  const node = getNode(doc, id);
-  return node?.kind === "stack" ? node : null;
+  return layerGetStack(doc as unknown as SharedLayoutDoc, id) as unknown as StackNode | null;
 }
 
 export function getLayer(doc: LayoutDoc, id: LayerId | null | undefined): Layer | null {
-  if (!id) return null;
-  return doc.layers.find((layer) => layer.id === id) ?? null;
+  return layerGetLayer(doc as unknown as SharedLayoutDoc, id) as unknown as Layer | null;
 }
 
 export function activeLayer(doc: LayoutDoc): Layer | null {
-  return getLayer(doc, doc.activeLayerId) ?? doc.layers.at(-1) ?? null;
+  return layerActiveLayer(doc as unknown as SharedLayoutDoc) as unknown as Layer | null;
 }
 
 /** Active pane of the active layer (what a host usually shows in a URL). */
 export function activePaneId(doc: LayoutDoc): PaneId | null {
-  return activeLayer(doc)?.activePaneId ?? null;
+  return layerActivePaneId(doc as unknown as SharedLayoutDoc) as unknown as PaneId | null;
 }
 
 /** Whether a node id is a layer's root pipe. */
@@ -1727,7 +1436,6 @@ interface TraitCache {
   resolved: Map<NodeId, ResolvedPipeTraits>;
 }
 
-const treeIndexes = new WeakMap<LayoutDoc, LayoutIndex>();
 const traitCaches = new WeakMap<LayoutDoc, TraitCache>();
 const DEFAULT_PIPE_TRAITS: ResolvedPipeTraits = {
   flow: "scroll",
@@ -1939,99 +1647,10 @@ export function resolveNewPaneType(doc: LayoutDoc, pipeId: NodeId): string {
  * mutate an indexed document.
  */
 function treeIndexFor(doc: LayoutDoc): LayoutIndex {
-  const cached = treeIndexes.get(doc);
-  if (cached) return cached;
-  const parents = new Map<NodeId, NodeId>();
-  const positions = new Map<NodeId, { parentId: NodeId; index: number }>();
-  for (const node of Object.values(doc.nodes)) {
-    if (node.kind === "pipe") {
-      for (let index = 0; index < node.children.length; index += 1) {
-        const childId = node.children[index]!;
-        if (!parents.has(childId)) {
-          parents.set(childId, node.id);
-          positions.set(childId, { parentId: node.id, index });
-        }
-      }
-    } else if (node.kind === "stack") {
-      for (let index = 0; index < node.items.length; index += 1) {
-        const childId = node.items[index]!.nodeId;
-        if (!parents.has(childId)) {
-          parents.set(childId, node.id);
-          positions.set(childId, { parentId: node.id, index });
-        }
-      }
-    } else if (node.kind === "pane" && node.stackId) {
-      if (!parents.has(node.stackId)) {
-        parents.set(node.stackId, node.id);
-        positions.set(node.stackId, { parentId: node.id, index: 0 });
-      }
-    }
-  }
-  const layerOf = new Map<NodeId, Layer>();
-  const layerNodes = new Map<LayerId, NodeId[]>();
-  const layerPanes = new Map<LayerId, PaneId[]>();
-  const firstPane = new Map<NodeId, PaneId | null>();
-  const tin = new Map<NodeId, number>();
-  const tout = new Map<NodeId, number>();
-  let clock = 0;
-  for (const layer of doc.layers) {
-    const ids: NodeId[] = [];
-    const panes: PaneId[] = [];
-    const seen = new Set<NodeId>();
-    const visit = (id: NodeId): PaneId | null => {
-      if (seen.has(id)) return null;
-      seen.add(id);
-      const node = doc.nodes[id];
-      if (!node) return null;
-      ids.push(id);
-      layerOf.set(id, layer);
-      tin.set(id, clock++);
-      let found: PaneId | null = null;
-      if (node.kind === "pane") {
-        panes.push(node.id);
-        found = node.id;
-        if (node.stackId) {
-          visit(node.stackId);
-        }
-      } else if (node.kind === "pipe") {
-        for (const child of node.children) {
-          const childFirst = visit(child);
-          if (found === null && childFirst !== null) found = childFirst;
-        }
-      } else if (node.kind === "stack") {
-        const itemFirst = new Map<NodeId, PaneId | null>();
-        for (const item of node.items) {
-          const childFirst = visit(item.nodeId);
-          itemFirst.set(item.nodeId, childFirst);
-        }
-        for (const candidateNodeId of orderedStackItemNodeIdsForFocus(node)) {
-          const candidatePane = itemFirst.get(candidateNodeId);
-          if (candidatePane) {
-            found = candidatePane;
-            break;
-          }
-        }
-      }
-      firstPane.set(id, found);
-      tout.set(id, clock++);
-      return found;
-    };
-    visit(layer.rootId);
-    layerNodes.set(layer.id, ids);
-    layerPanes.set(layer.id, panes);
-  }
-  const index: LayoutIndex = {
-    parents,
-    positions,
-    layerOf,
-    layerNodes,
-    layerPanes,
-    firstPane,
-    tin,
-    tout,
-  };
-  treeIndexes.set(doc, index);
-  return index;
+  return layerLayoutIndex(
+    doc as unknown as SharedLayoutDoc,
+    PIPE_NODE_SPECS,
+  ) as unknown as LayoutIndex;
 }
 
 /**
@@ -2261,107 +1880,65 @@ export interface NodePosition {
 export function findNodePositionInNodes(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
 ): NodePosition | null {
-  for (const node of Object.values(nodes)) {
-    if (node.kind === "pipe") {
-      const index = node.children.indexOf(nodeId);
-      if (index !== -1) return { parentId: node.id, index };
-    } else if (node.kind === "stack") {
-      const index = node.items.findIndex((item) => item.nodeId === nodeId);
-      if (index !== -1) return { parentId: node.id, index };
-    } else if (node.kind === "pane" && node.stackId === nodeId) {
-      return { parentId: node.id, index: 0 };
-    }
-  }
-  return null;
+  return layerFindNodePositionInNodes(
+    nodes as unknown as Parameters<typeof layerFindNodePositionInNodes>[0],
+    nodeId,
+    nodeSpecs,
+  ) as unknown as NodePosition | null;
 }
 
 /** Parent id lookup over a plain nodes map. */
 export function parentOfNodes(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
 ): NodeId | null {
-  return findNodePositionInNodes(nodes, nodeId)?.parentId ?? null;
+  return layerParentOfNodes(
+    nodes as unknown as Parameters<typeof layerParentOfNodes>[0],
+    nodeId,
+    nodeSpecs,
+  );
 }
 
 /** Cycle-safe DFS of a subtree over a plain nodes map, root included. */
 export function collectSubtreeIds(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   rootId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
 ): NodeId[] {
-  const out: NodeId[] = [];
-  const seen = new Set<NodeId>();
-  const visit = (id: NodeId): void => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    const node = nodes[id];
-    if (!node) return;
-    out.push(id);
-    if (node.kind === "pipe") {
-      for (const child of node.children) visit(child);
-    } else if (node.kind === "stack") {
-      for (const item of node.items) visit(item.nodeId);
-    } else if (node.kind === "pane" && node.stackId) {
-      visit(node.stackId);
-    }
-  };
-  visit(rootId);
-  return out;
+  return layerCollectSubtreeIds(
+    nodes as unknown as Parameters<typeof layerCollectSubtreeIds>[0],
+    rootId,
+    nodeSpecs,
+  );
 }
 
 /** Cycle-safe pane ids of a subtree in reading order. */
 export function collectSubtreePaneIds(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   rootId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
 ): PaneId[] {
-  const out: PaneId[] = [];
-  const seen = new Set<NodeId>();
-  const visit = (id: NodeId): void => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    const node = nodes[id];
-    if (!node) return;
-    if (node.kind === "pane") {
-      out.push(node.id);
-      if (node.stackId) visit(node.stackId);
-      return;
-    }
-    if (node.kind === "pipe") {
-      for (const child of node.children) visit(child);
-      return;
-    }
-    for (const item of node.items) visit(item.nodeId);
-  };
-  visit(rootId);
-  return out;
+  return layerCollectSubtreePaneIds(
+    nodes as unknown as Parameters<typeof layerCollectSubtreePaneIds>[0],
+    rootId,
+    nodeSpecs,
+  );
 }
 
 /** First pane of a subtree in reading order, without materializing the list. */
 export function firstPaneInNodes(
   nodes: Readonly<Record<NodeId, LayoutNode>>,
   rootId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
 ): PaneId | null {
-  const seen = new Set<NodeId>();
-  const visit = (id: NodeId): PaneId | null => {
-    if (seen.has(id)) return null;
-    seen.add(id);
-    const node = nodes[id];
-    if (!node) return null;
-    if (node.kind === "pane") return node.id;
-    if (node.kind === "pipe") {
-      for (const child of node.children) {
-        const found = visit(child);
-        if (found !== null) return found;
-      }
-      return null;
-    }
-    for (const candidateNodeId of orderedStackItemNodeIdsForFocus(node)) {
-      const found = visit(candidateNodeId);
-      if (found !== null) return found;
-    }
-    return null;
-  };
-  return visit(rootId);
+  return layerFirstPaneInNodes(
+    nodes as unknown as Parameters<typeof layerFirstPaneInNodes>[0],
+    rootId,
+    nodeSpecs,
+  );
 }
 
 /** Direct owning pipe of a node, or `null`. */
@@ -2371,77 +1948,108 @@ export function parentPipeOf(doc: LayoutDoc, nodeId: NodeId): Pipe | null {
 }
 
 /** Where a node sits in the tree. `null` for layer roots or unknown ids. */
-export function findNodePosition(doc: LayoutDoc, nodeId: NodeId): NodePosition | null {
-  const position = treeIndexFor(doc).positions.get(nodeId);
-  return position ? { parentId: position.parentId, index: position.index } : null;
+export function findNodePosition(
+  doc: LayoutDoc,
+  nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): NodePosition | null {
+  return layerFindNodePosition(
+    doc as unknown as SharedLayoutDoc,
+    nodeId,
+    nodeSpecs,
+  ) as unknown as NodePosition | null;
 }
 
 /** Parent id of a node, or `null` for layer roots / unknown ids. */
-export function parentOf(doc: LayoutDoc, nodeId: NodeId): NodeId | null {
-  return treeIndexFor(doc).parents.get(nodeId) ?? null;
+export function parentOf(
+  doc: LayoutDoc,
+  nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): NodeId | null {
+  return layerParentOf(doc as unknown as SharedLayoutDoc, nodeId, nodeSpecs);
 }
 
 /** Root → node id chain. Empty when the node is not in a tree. */
-export function pathOf(doc: LayoutDoc, nodeId: NodeId): NodeId[] {
-  const path: NodeId[] = [nodeId];
-  const seen = new Set<NodeId>([nodeId]);
-  let current: NodeId | null = nodeId;
-  const parents = treeIndexFor(doc).parents;
-  while (current) {
-    const parent: NodeId | null = parents.get(current) ?? null;
-    if (!parent || seen.has(parent)) break;
-    path.unshift(parent);
-    seen.add(parent);
-    current = parent;
-  }
-  return path;
+export function pathOf(
+  doc: LayoutDoc,
+  nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): NodeId[] {
+  return layerPathOf(doc as unknown as SharedLayoutDoc, nodeId, nodeSpecs);
 }
 
 /** True when `maybeAncestorId` is `nodeId` or one of its ancestors. */
-export function isAncestor(doc: LayoutDoc, maybeAncestorId: NodeId, nodeId: NodeId): boolean {
-  const index = treeIndexFor(doc);
-  const ancestorIn = index.tin.get(maybeAncestorId);
-  const nodeIn = index.tin.get(nodeId);
-  if (ancestorIn !== undefined && nodeIn !== undefined) {
-    return ancestorIn <= nodeIn && index.tout.get(nodeId)! <= index.tout.get(maybeAncestorId)!;
-  }
-  return maybeAncestorId === nodeId || pathOf(doc, nodeId).includes(maybeAncestorId);
+export function isAncestor(
+  doc: LayoutDoc,
+  maybeAncestorId: NodeId,
+  nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): boolean {
+  return layerIsAncestor(
+    doc as unknown as SharedLayoutDoc,
+    maybeAncestorId,
+    nodeId,
+    nodeSpecs,
+  );
 }
 
 /** All node ids inside a layer's tree, depth first. */
-export function layerNodeIds(doc: LayoutDoc, layerId: LayerId): NodeId[] {
-  return treeIndexFor(doc).layerNodes.get(layerId)?.slice() ?? [];
+export function layerNodeIds(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): NodeId[] {
+  return layerNodeIdsOf(doc as unknown as SharedLayoutDoc, layerId, nodeSpecs);
 }
 
 /** Panes of a layer in visual order. */
-export function layerPaneIds(doc: LayoutDoc, layerId: LayerId): PaneId[] {
-  return treeIndexFor(doc).layerPanes.get(layerId)?.slice() ?? [];
+export function layerPaneIds(
+  doc: LayoutDoc,
+  layerId: LayerId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): PaneId[] {
+  return layerPaneIdsOf(doc as unknown as SharedLayoutDoc, layerId, nodeSpecs);
 }
 
-export function layerOfNode(doc: LayoutDoc, nodeId: NodeId): Layer | null {
-  return treeIndexFor(doc).layerOf.get(nodeId) ?? null;
+export function layerOfNode(
+  doc: LayoutDoc,
+  nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): Layer | null {
+  return layerOfNodeIn(
+    doc as unknown as SharedLayoutDoc,
+    nodeId,
+    nodeSpecs,
+  ) as unknown as Layer | null;
 }
 
 /** Panes not reachable from any layer root. */
-export function detachedPaneIds(doc: LayoutDoc): PaneId[] {
-  const placed = new Set<PaneId>();
-  for (const layer of doc.layers) for (const id of layerPaneIds(doc, layer.id)) placed.add(id);
-  return Object.keys(doc.nodes).filter((id) => doc.nodes[id]?.kind === "pane" && !placed.has(id));
+export function detachedPaneIds(
+  doc: LayoutDoc,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): PaneId[] {
+  return layerDetachedPaneIds(doc as unknown as SharedLayoutDoc, nodeSpecs);
 }
 
 export function allPaneIds(doc: LayoutDoc): PaneId[] {
-  return Object.keys(doc.nodes).filter((id) => doc.nodes[id]?.kind === "pane");
+  return layerAllPaneIds(doc as unknown as SharedLayoutDoc);
 }
 
 export function paneCount(doc: LayoutDoc): number {
-  return allPaneIds(doc).length;
+  return layerPaneCount(doc as unknown as SharedLayoutDoc);
 }
 
 /** First pane of a subtree in reading order; `nodeId` itself when it is a pane. */
-export function firstPaneInSubtree(doc: LayoutDoc, nodeId: NodeId): PaneId | null {
-  const index = treeIndexFor(doc);
-  if (index.firstPane.has(nodeId)) return index.firstPane.get(nodeId) ?? null;
-  return firstPaneInNodes(doc.nodes, nodeId);
+export function firstPaneInSubtree(
+  doc: LayoutDoc,
+  nodeId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
+): PaneId | null {
+  return layerFirstPaneInSubtree(
+    doc as unknown as SharedLayoutDoc,
+    nodeId,
+    nodeSpecs,
+  );
 }
 
 /**
@@ -2452,10 +2060,14 @@ export function focusTargetInSubtree(
   doc: LayoutDoc,
   layer: Layer,
   childId: NodeId,
+  nodeSpecs: NodeSpecMap = PIPE_NODE_SPECS,
 ): PaneId | null {
-  const active = layer.activePaneId;
-  if (active && isAncestor(doc, childId, active)) return active;
-  return firstPaneInSubtree(doc, childId);
+  return layerFocusTargetInSubtree(
+    doc as unknown as SharedLayoutDoc,
+    layer as unknown as SharedLayer,
+    childId,
+    nodeSpecs,
+  );
 }
 
 // --- hidden (`_`-prefixed) entity helpers ---------------------------------
