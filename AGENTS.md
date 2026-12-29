@@ -63,7 +63,7 @@ packages/demo/                Vite 验收 demo + src/{main,actionTarget,branchTr
 docs/                         UX.md architecture.md svelte-integration.md
 ```
 
-- 外部 sibling 仓库（非本仓目录）：[`../polyterm-js`](../polyterm-js)（独立上游终端基元包 `polyterm-js`：width/color/frame/types + ansi/image/input/gestures + adapters/{node,xterm,fresh/}；exports . / ansi / image / input / gestures / node / xterm / fresh；零运行时依赖、核心零 Node/DOM/计时器全局、QuickJS/IIFE 友好）；[`../js-rpc`](../js-rpc)（独立跨运行时双模插件 RPC `js-rpc`，原 `tenon-js`）。本仓 `packages/tui`、`packages/demo` 通过 `"polyterm-js": "link:polyterm-js"` 依赖：在 `../polyterm-js` 运行一次 `bun link`，本仓 `tsconfig.base.json` 的 `customConditions: ["source"]` 与 `fresh:build` 的 `--conditions=source` 命中其 `"source"` export condition，直接消费 `../polyterm-js/src/*.ts`，无需预构建 `dist/`。
+- 外部 sibling 仓库（非本仓目录）：[`../polyterm-js`](../polyterm-js)（独立上游终端基元包 `polyterm-js`：width/color/frame/types + ansi/image/input/gestures + adapters/{node,xterm,fresh/}；exports . / ansi / image / input / gestures / node / xterm / fresh；零运行时依赖、核心零 Node/DOM/计时器全局、QuickJS/IIFE 友好）；[`../addonRPC`](../addonRPC)（独立跨运行时双模插件 RPC `@addonrpc/addonrpc`，原 `js-rpc`）。本仓 `packages/tui`、`packages/demo` 通过 `"polyterm-js": "link:polyterm-js"` 依赖：在 `../polyterm-js` 运行一次 `bun link`，本仓 `tsconfig.base.json` 的 `customConditions: ["source"]` 与 `fresh:build` 的 `--conditions=source` 命中其 `"source"` export condition，直接消费 `../polyterm-js/src/*.ts`，无需预构建 `dist/`。
 
 ## 3. 命令与包边界
 
