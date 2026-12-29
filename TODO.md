@@ -9,7 +9,7 @@
 
 ## 专题/后续（开放）
 
-- [ ] **跨运行时 P2P 插件与 Modding 架构（议题 B）——超出 `@niri-layout/*` 范围**：通用 P2P 插件系统已抽离为独立 sibling 仓库 [`../tenon-js`](../tenon-js)（包名 `tenon-js`），不在 `niri-layout-js` 内实现；本文档保留为设计参考：[`docs/TODO.p2p-plugin-system.md`](./docs/TODO.p2p-plugin-system.md)。
+- [ ] **跨运行时插件互调与 RPC 架构（议题 B）——超出 `@niri-layout/*` 范围**：通用跨运行时双模插件 RPC 已抽离为独立 sibling 仓库 [`../js-rpc`](../js-rpc)（原 `tenon-js`），不在 `niri-layout-js` 内实现；本文档保留为设计参考：[`docs/TODO.p2p-plugin-system.md`](./docs/TODO.p2p-plugin-system.md)。
 - [ ] **`polyterm-js` 后续增强**（独立仓库 [`../polyterm-js`](../polyterm-js)）：npm 发布、Kitty 协议响应探测（`CSI ?u`/DA）、Fresh 上游虚拟缓冲拖拽/悬停钩子；见 [`docs/TODO.terminal-mouse-pkg.md`](./docs/TODO.terminal-mouse-pkg.md)、[`docs/TODO.ansi-and-tui-ecosystem.md`](./docs/TODO.ansi-and-tui-ecosystem.md)、[`docs/TODO.fresh-tui-pkg.md`](./docs/TODO.fresh-tui-pkg.md)。
 
 ## 发布与集成（开放）
