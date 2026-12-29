@@ -1,8 +1,8 @@
 # TODO: 终端 ANSI 机制选型与 TUI 生态评估
 
-> 状态：**已按评估落地并抽离**为独立上游仓库 [`polyterm`](../../polyterm/)（sibling repo `../polyterm`）（零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径 `./node`、`./xterm`、`./fresh`）；`@niri-layout/tui` 依赖 `polyterm`（`"polyterm": "file:../../../polyterm"`）并转发其宽度/颜色/网格/ANSI/input/node，`@niri-layout/fresh` 已移除并并入 `polyterm/fresh`。  
+> 状态：**已按评估落地并抽离**为独立上游仓库 [`polyterm-js`](../../polyterm-js/)（sibling repo `../polyterm-js`）（零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径 `./node`、`./xterm`、`./fresh`）；`@niri-layout/tui` 依赖 `polyterm-js`（`"polyterm-js": "link:polyterm-js"`，在 `../polyterm-js` 运行一次 `bun link`；本仓 `tsconfig.base.json` 的 `customConditions: ["source"]` 与 `fresh:build` 的 `--conditions=source` 命中其 `"source"` export condition，直接消费 `../polyterm-js/src/*.ts`，无需预构建 `dist/`）并转发其宽度/颜色/网格/ANSI/input/node，`@niri-layout/fresh` 已移除并并入 `polyterm-js/fresh`。  
 > 调研对象：本机 `@earendil-works/pi-tui@1.11.0 / 1.12.0`、`@opentui/core`、`terminal-kit`、`blessed`、`ink`、`@microsoft/tui-test@0.1.1`  
-> 关联目录：[`polyterm/src/`](../../polyterm/src/)、[`packages/tui/src/`](../packages/tui/src/)
+> 关联目录：[`polyterm-js/src/`](../../polyterm-js/src/)、[`packages/tui/src/`](../packages/tui/src/)
 
 ---
 
@@ -22,11 +22,11 @@
    - `pi-tui` 面向行式组件树（`TuiMainScreen` 行级 diff + `TuiAltScreen` 全屏视口），小鼠标能力仅绑定在 `TuiAltScreen` 内部；
    - `niri-layout` 的核心是二维 `CellGrid` + 脏行 `TuiFrame`（styled runs），**同一套渲染输出必须同时无痛驱动 ANSI 终端与 Fresh 虚拟缓冲（`TextPropertyEntry[]`）**，且布局几何唯一来源是 `@niri-layout/core` 的 `computeGeometry`。
 3. **自研成本已被严格控制在极小体量**：
-   - 这些 ANSI/帧基元现已抽取为无 scope 上游包 [`polyterm`](../../polyterm/)（零外部依赖、3 运行时核心 + 隔离适配子路径），并保留独立 PTY 与 Fresh 0.5.13 实机 E2E 验证：
-     - [`polyterm/src/ansi/index.ts`](../../polyterm/src/ansi/index.ts)（同步输出 `?2026h/l`、脏行最小 SGR diff、truecolor/256 色、OSC 8 超链接）
-     - [`polyterm/src/input/index.ts`](../../polyterm/src/input/index.ts)（流式跨分片解析、SGR 1006 + X10 鼠标、CSI-u / Kitty / modifyOtherKeys / SS3 / 括号粘贴 / focus）
-     - [`polyterm/src/adapters/node.ts`](../../polyterm/src/adapters/node.ts) 与 [`xterm.ts`](../../polyterm/src/adapters/xterm.ts)（隔离 TTY / xterm.js 适配）
-     - [`polyterm/src/frame.ts`](../../polyterm/src/frame.ts) / [`width.ts`](../../polyterm/src/width.ts) / [`color.ts`](../../polyterm/src/color.ts)（`@niri-layout/tui` 直接转发）
+   - 这些 ANSI/帧基元现已抽取为无 scope 上游包 [`polyterm-js`](../../polyterm-js/)（零外部依赖、3 运行时核心 + 隔离适配子路径），并保留独立 PTY 与 Fresh 0.5.13 实机 E2E 验证：
+     - [`polyterm-js/src/ansi/index.ts`](../../polyterm-js/src/ansi/index.ts)（同步输出 `?2026h/l`、脏行最小 SGR diff、truecolor/256 色、OSC 8 超链接）
+     - [`polyterm-js/src/input/index.ts`](../../polyterm-js/src/input/index.ts)（流式跨分片解析、SGR 1006 + X10 鼠标、CSI-u / Kitty / modifyOtherKeys / SS3 / 括号粘贴 / focus）
+     - [`polyterm-js/src/adapters/node.ts`](../../polyterm-js/src/adapters/node.ts) 与 [`xterm.ts`](../../polyterm-js/src/adapters/xterm.ts)（隔离 TTY / xterm.js 适配）
+     - [`polyterm-js/src/frame.ts`](../../polyterm-js/src/frame.ts) / [`width.ts`](../../polyterm-js/src/width.ts) / [`color.ts`](../../polyterm-js/src/color.ts)（`@niri-layout/tui` 直接转发）
    - 真正「费劲」的部分并非 ANSI 转义解析，而是强耦合于 `niri-layout` 几何模型的交互状态机（分栏 push/split、十字架缩放、窗口拖动、画布平移、嵌入式 Settings `LayoutDoc`），任何外部 TUI 库都无法代劳。
 
 ---
@@ -46,7 +46,7 @@
 
 ## 3. 已吸收与后续增强
 
-已吸收到 `polyterm`（`@niri-layout/tui` 转发）：
+已吸收到 `polyterm-js`（`@niri-layout/tui` 转发）：
 - [x] Kitty 键盘协议解析（shifted/base-layout、press/repeat/release）与 `modifyOtherKeys`
 - [x] 终端复用器鼠标降噪（`tmux`/`zellij`/`screen` 默认 button-motion）
 - [x] 字素宽度 ASCII 快路径 + 有界 LRU 缓存 + 可选 `Intl.Segmenter`
@@ -55,4 +55,4 @@
 仍开放（按需）：
 - [ ] Kitty 协议响应探测/主动协商（`CSI ?u` / DA 探针与回退）
 - [ ] Node-only 可选原生增强（剪贴板、Windows VT 等），继续以独立 subpath + optional deps 隔离，严禁污染主入口
-- [x] 已将 `polyterm` 抽离为独立 git repo（`../polyterm`）；待 npm 发布
+- [x] 已将 `polyterm-js` 抽离为独立 git repo（`../polyterm-js`）；待 npm 发布

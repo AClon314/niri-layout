@@ -35,7 +35,7 @@ import {
   type StripPosition,
 } from "@niri-layout/core";
 import { createI18n, type I18n } from "@niri-layout/i18n";
-import { blitGrid as blitGridCells } from "polyterm";
+import { blitGrid as blitGridCells } from "polyterm-js";
 import {
   CellGrid,
   mergeStyles,

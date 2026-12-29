@@ -10,7 +10,7 @@ import {
   type FreshEditorLike,
   type FreshRegisterHandler,
   type FreshSessionHandle,
-} from "polyterm/fresh";
+} from "polyterm-js/fresh";
 import { createTuiDemo, type TuiDemoHandle } from "../tui/demo.ts";
 
 export type FreshDemoScenario = "code-graph" | "blender";

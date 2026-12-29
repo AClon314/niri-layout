@@ -1,6 +1,6 @@
 # TODO: 跨运行时 P2P 插件与 Modding 架构（议题 B）
 
-> 状态：多 Agent 红蓝对抗研讨完成，**超出 `@niri-layout/*` 范围**：通用跨运行时 P2P 插件/Modding 系统已抽离为独立上游仓库 `tenon`（sibling repo `../tenon`，不在 `niri-layout-js` 内实现；本仓仅在需要时提供消费侧集成；目标首批联动：`niri-layout` ↔ `gpen-js`）。  
+> 状态：多 Agent 红蓝对抗研讨完成，**超出 `@niri-layout/*` 范围**：通用跨运行时 P2P 插件/Modding 系统已抽离为独立上游仓库 `tenon-js`（sibling repo `../tenon-js`，不在 `niri-layout-js` 内实现；本仓仅在需要时提供消费侧集成；目标首批联动：`niri-layout` ↔ `gpen-js`）。  
 > 目标运行时：Browser、Node.js / Bun、QuickJS（含 Fresh 编辑器）  
 > 参考体系：`dsh-cordis`（*A Programming Paradigm for Spatiotemporal Composability*, arXiv:2608.25512）、Minecraft Fabric（Mixin vs Fabric API Events）、VS Code Extension Host、Figma（QuickJS-Wasm + iframe）、MetaMask Snaps（SES + iframe/Worker）、Endo / CapTP（OCap）
 ---
@@ -102,7 +102,7 @@ propose(cmds, origin) → [guard] → [rewrite] → [default] → [audit 只读]
 
 ## 5. 最小核心接口与包规划
 
-- 上述包规划属于**独立上游仓库 [`tenon`](../tenon)**（sibling repo `../tenon`，已从本仓抽离；非本仓 `niri-layout-js` 内包）：提供零依赖、QuickJS 友好的 peer 核心（`scope`、`pipeline`、`broker`、`wire`、`transport-loopback`、`transport-port`、`rules`）；
+- 上述包规划属于**独立上游仓库 [`tenon-js`](../tenon-js)**（sibling repo `../tenon-js`，已从本仓抽离；非本仓 `niri-layout-js` 内包）：提供零依赖、QuickJS 友好的 peer 核心（`scope`、`pipeline`、`broker`、`wire`、`transport-loopback`、`transport-port`、`rules`）；
 - 宿主适配在独立上游仓库通过隔离 subpath 提供（DOM/TUI/Fresh）；本仓仅保留可选消费侧接线，不内建通用 P2P 插件框架；
 - 核心原语：
   - `Scope`（`fork` / `own` / `defer` / LIFO 级联 / `live → disposing → disposed`）+ 零依赖 `DisposeSignal`；

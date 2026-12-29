@@ -1,5 +1,5 @@
 /**
- * Unicode display width helpers — delegated to the upstream `polyterm`
+ * Unicode display width helpers — delegated to the upstream `polyterm-js`
  * package so there is a single source of truth across runtimes.
  */
 export {
@@ -9,4 +9,4 @@ export {
   stringDisplayWidth,
   truncateDisplay,
   wrapDisplay,
-} from "polyterm";
+} from "polyterm-js";

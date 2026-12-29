@@ -50,7 +50,7 @@
   },
   "dependencies": {
     "@niri-layout/i18n": "workspace:*",
-    "polyterm": "file:../../../polyterm"
+    "polyterm-js": "link:polyterm-js"
   },
   "devDependencies": {
     "@niri-layout/core": "workspace:*",

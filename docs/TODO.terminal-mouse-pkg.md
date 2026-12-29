@@ -1,8 +1,8 @@
 # TODO: 通用跨运行时终端鼠标与输入事件 npm 包
 
-> 状态：**已落地并抽离**为独立上游仓库 [`polyterm`](../../polyterm/)（sibling repo `../polyterm`，无 scope 包名 `polyterm`）（`polyterm`：`.` / `./ansi` / `./image` / `./input` / `./gestures` / `./node` / `./xterm` / `./fresh`；零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径）。`@niri-layout/tui` 与 `@niri-layout/demo` 已改为依赖 `"polyterm": "file:../../../polyterm"` 并转发 `polyterm`，`@niri-layout/fresh` 已移除并并入 `polyterm/fresh`。  
+> 状态：**已落地并抽离**为独立上游仓库 [`polyterm-js`](../../polyterm-js/)（sibling repo `../polyterm-js`，无 scope 包名 `polyterm-js`）（`polyterm-js`：`.` / `./ansi` / `./image` / `./input` / `./gestures` / `./node` / `./xterm` / `./fresh`；零 `@niri-layout/*` 与第三方运行时依赖；3 运行时核心 Browser/xterm.js、Node/Bun、QuickJS + 隔离适配子路径）。`@niri-layout/tui` 与 `@niri-layout/demo` 已改为通过 `"polyterm-js": "link:polyterm-js"` 依赖并转发 `polyterm-js`（在 `../polyterm-js` 运行一次 `bun link`；本仓 `tsconfig.base.json` 的 `customConditions: ["source"]` 与 `fresh:build` 的 `--conditions=source` 命中其 `"source"` export condition，直接消费 `../polyterm-js/src/*.ts`，无需预构建 `dist/`），`@niri-layout/fresh` 已移除并并入 `polyterm-js/fresh`。  
 > 目标运行时：QuickJS（含 Fresh 编辑器沙箱）、Node.js、Bun、Browser、Web Worker  
-> 关联现状：[`polyterm/src/input/index.ts`](../../polyterm/src/input/index.ts)、[`polyterm/src/adapters/node.ts`](../../polyterm/src/adapters/node.ts)、[`polyterm/src/adapters/xterm.ts`](../../polyterm/src/adapters/xterm.ts)、[`../../polyterm/src/adapters/fresh/index.ts`](../../polyterm/src/adapters/fresh/index.ts)
+> 关联现状：[`polyterm-js/src/input/index.ts`](../../polyterm-js/src/input/index.ts)、[`polyterm-js/src/adapters/node.ts`](../../polyterm-js/src/adapters/node.ts)、[`polyterm-js/src/adapters/xterm.ts`](../../polyterm-js/src/adapters/xterm.ts)、[`../../polyterm-js/src/adapters/fresh/index.ts`](../../polyterm-js/src/adapters/fresh/index.ts)
 
 ---
 
@@ -25,7 +25,7 @@
 
 ## 2. 落地包结构与 Tree-Shaking 边界
 
-最终包 [`polyterm`](../../polyterm/) 使用 `"type": "module"`、`"sideEffects": false`，通过 `exports` 严格隔离纯协议层与运行时适配层：
+最终包 [`polyterm-js`](../../polyterm-js/) 使用 `"type": "module"`、`"sideEffects": false`，通过 `exports` 严格隔离纯协议层与运行时适配层：
 
 ```json
 {
@@ -59,11 +59,11 @@
 - [x] 独立零依赖、无 scope 类型与纯协议层（`width`/`color`/`frame`/`types` + `ansi`/`input`/`gestures`）
 - [x] `./image`（纯 base64、Kitty Graphics、Sixel、Unicode half-block）
 - [x] 隔离适配子路径：`./node`（TTY 驱动、tmux/zellij 鼠标降级、Kitty/paste/focus 开关）、`./xterm`（`mountInXterm`）、`./fresh`（`mountTuiInFresh`）
-- [x] `@niri-layout/tui` 删除重复 ANSI/input/terminal/frame/width/theme 颜色实现，改为转发 `polyterm`；`@niri-layout/fresh` 移除
+- [x] `@niri-layout/tui` 删除重复 ANSI/input/terminal/frame/width/theme 颜色实现，改为转发 `polyterm-js`；`@niri-layout/fresh` 移除
 - [x] 自动化测试：Bun/Node 单元、QuickJS/裸 `new Function` 零全局沙箱与打包边界、`@microsoft/tui-test` 真 PTY E2E
 
 ## 4. 后续增强（开放）
 
-- [x] 已将 `polyterm` 抽离为独立 git repo（`../polyterm`，`jj git init --colocate`）；待评估 npm 发布流程/版本策略
+- [x] 已将 `polyterm-js` 抽离为独立 git repo（`../polyterm-js`，`jj git init --colocate`）；待评估 npm 发布流程/版本策略
 - [ ] Kitty 键盘协议响应探测（`CSI ?u` / DA 探针协商与回退）
 - [ ] 向 Fresh 上游提议虚拟缓冲级 `mouse_down`/`mouse_move`/`mouse_drag`/`mouse_up` 钩子（突破 click-only）

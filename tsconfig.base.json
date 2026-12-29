@@ -8,6 +8,9 @@
     ],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "customConditions": [
+      "source"
+    ],
     "moduleDetection": "force",
     "strict": true,
     "noUncheckedIndexedAccess": true,

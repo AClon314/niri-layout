@@ -12,7 +12,7 @@
     "e2e": "bunx playwright test",
     "perf": "bun run perf.ts",
     "tui": "bun run src/tui/cli.ts",
-    "fresh:build": "bun build src/fresh/plugin.ts --outfile dist-fresh/niri-layout.js --format=iife --target=browser"
+    "fresh:build": "bun build src/fresh/plugin.ts --outfile dist-fresh/niri-layout.js --format=iife --target=browser --conditions=source"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6",
@@ -27,7 +27,7 @@
     "@niri-layout/shell": "workspace:*",
     "@niri-layout/tui": "workspace:*",
     "@niri-layout/i18n": "workspace:*",
-    "polyterm": "file:../../../polyterm"
+    "polyterm-js": "link:polyterm-js"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",
