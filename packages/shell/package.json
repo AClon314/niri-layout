@@ -32,11 +32,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AClon314/niri-layout.git"
+    "url": "git+https://github.com/AClon314/pipe-layout.git"
   },
-  "homepage": "https://github.com/AClon314/niri-layout#readme",
+  "homepage": "https://github.com/AClon314/pipe-layout#readme",
   "bugs": {
-    "url": "https://github.com/AClon314/niri-layout/issues"
+    "url": "https://github.com/AClon314/pipe-layout/issues"
   },
   "engines": {
     "node": ">=20"

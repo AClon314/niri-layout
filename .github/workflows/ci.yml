@@ -14,6 +14,7 @@ jobs:
         with:
           bun-version: latest
       - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && bun --cwd ../polyterm-js link
+      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && bun --cwd ../layer-layout install && bun --cwd ../layer-layout link
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
@@ -28,6 +29,7 @@ jobs:
         with:
           bun-version: latest
       - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && bun --cwd ../polyterm-js link
+      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && bun --cwd ../layer-layout install && bun --cwd ../layer-layout link
       - run: bun install --frozen-lockfile
       - run: bun run demo:build
       - run: bunx playwright install --with-deps chromium
