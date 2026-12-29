@@ -14,12 +14,8 @@
 import {
   activeLayer,
   boundsFromOptions,
-  canvasCameraForRect,
-  canvasFrameForLayer,
-  clampCanvasCamera,
   clampPipeSize,
   computeGeometry,
-  panCanvasCamera,
   focusTargetInSubtree,
   isAncestor,
   isRootPipe,
@@ -39,8 +35,6 @@ import {
   isStackItemVisible,
   resolveDragBackend,
   resolveLayerFollow,
-  resolveLayerOpacity,
-  resolveLayerPointerEvents,
   resolveLayerWindow,
   resolveLayerWorld,
   resolvePaneCloseable,
@@ -53,7 +47,6 @@ import {
   resolveUiPreferences,
   DEFAULT_LAYOUT_OPTIONS,
   scrollPlanForNode,
-  type CanvasCamera,
   type CommandBounds,
   type Layer,
   type LayerId,
@@ -129,6 +122,11 @@ import {
   type ThemeMode,
   type ThemeName,
 } from "./styles.ts";
+import {
+  applyLayerFrameGeometry,
+  applyLayerShellState,
+  createCanvasCameraController,
+} from "@addonrpc/layer-layout/dom";
 
 export type {
   AfterRenderContext,
@@ -335,15 +333,6 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   if (mountOptions.cameraEasing !== undefined) cameraOverrides.easing = mountOptions.cameraEasing;
   let cameraAnimFrame = 0;
   let cameraTracks: { scroller: HTMLElement; fromLeft: number; fromTop: number; toLeft: number; toTop: number }[] = [];
-  let canvasCamera: CanvasCamera = { x: 0, y: 0 };
-  let canvasCameraAnimFrame = 0;
-  let canvasCameraAnim: {
-    from: CanvasCamera;
-    to: CanvasCamera;
-    duration: number;
-    startedAt: number;
-    easing: (t: number) => number;
-  } | null = null;
   let layerWorldPreviews: Readonly<Record<LayerId, LayerWorld>> | null = null;
   const moveLinkedLayers = new Set<LayerId>();
 
@@ -603,9 +592,28 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     };
   }
 
-  function clampCanvasCameraToGeometry(camera: CanvasCamera): CanvasCamera {
-    return clampCanvasCamera(camera, geometry.canvasBounds, canvasViewport());
-  }
+  const cameraController = createCanvasCameraController({
+    canvasSlot,
+    container,
+    win,
+    getViewport: canvasViewport,
+    getCanvasBounds: () => geometry.canvasBounds,
+    getLayer: (layerId) => currentDoc.layers.find((layer) => layer.id === layerId) ?? null,
+    onCameraChange: () => {
+      if (destroyed) return;
+      if (presentation === "document") clearStackItemTransforms();
+      else syncPinnedLayers();
+    },
+    getAnimationConfig: () => {
+      const config = currentCameraOptions();
+      return {
+        enabled: config.enabled && container.dataset.cameraMotion !== "off",
+        duration: config.duration,
+        easing: parseCssEasing(config.easing),
+      };
+    },
+    isSuspended: () => presentation === "document",
+  });
 
   function emitCommandBatch(commands: readonly LayoutCommand[]): void {
     if (commands.length === 0) return;
@@ -784,7 +792,8 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const itemPinned = !ancestorPinned && itemEl?.dataset.stackFollow === "false";
       if (itemEl) {
         if (itemPinned) {
-          setTranslate(itemEl, canvasCamera.x - originX, canvasCamera.y - originY);
+          const camera = cameraController.getCamera();
+          setTranslate(itemEl, camera.x - originX, camera.y - originY);
         } else {
           itemEl.style.transform = "";
         }
@@ -816,6 +825,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       return;
     }
     const viewport = canvasViewport();
+    const camera = cameraController.getCamera();
     for (const layer of currentDoc.layers) {
       if (layer.detached) continue;
       const record = layers.get(layer.id);
@@ -823,14 +833,14 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       const rootNode = currentDoc.nodes[layer.rootId];
       const rootStackNode = rootNode?.kind === "stack" ? rootNode : undefined;
       if (isLayerWindowMaximized(layer)) {
-        record.el.style.left = px(canvasCamera.x);
-        record.el.style.top = px(canvasCamera.y);
+        record.el.style.left = px(camera.x);
+        record.el.style.top = px(camera.y);
         record.el.style.width = px(viewport.width);
         record.el.style.height = px(viewport.height);
         record.track.style.width = px(viewport.width);
         record.track.style.height = px(viewport.height);
         if (rootStackNode) {
-          syncCameraStackPinned(rootStackNode, canvasCamera.x, canvasCamera.y, true, new Set());
+          syncCameraStackPinned(rootStackNode, camera.x, camera.y, true, new Set());
         }
         continue;
       }
@@ -842,13 +852,13 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         ? layerWorldPreviews![layer.id]!
         : resolveLayerWorld(layer);
       if (!layerFollow) {
-        record.el.style.left = px(canvasCamera.x + groupWorld.x);
-        record.el.style.top = px(canvasCamera.y + groupWorld.y);
+        record.el.style.left = px(camera.x + groupWorld.x);
+        record.el.style.top = px(camera.y + groupWorld.y);
         if (rootStackNode) {
           syncCameraStackPinned(
             rootStackNode,
-            canvasCamera.x + groupWorld.x,
-            canvasCamera.y + groupWorld.y,
+            camera.x + groupWorld.x,
+            camera.y + groupWorld.y,
             true,
             new Set(),
           );
@@ -883,127 +893,39 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
 
   function writeCanvasTransform(): void {
     if (!canvasSlot) return;
+    cameraController.writeTransform(canvasSlot, presentation === "document");
     if (presentation === "document") {
-      canvasSlot.style.transform = "none";
       clearStackItemTransforms();
       return;
     }
-    setTranslate(canvasSlot, -canvasCamera.x, -canvasCamera.y);
     syncPinnedLayers();
   }
 
   const moveController = createMoveController({
     getDoc: () => currentDoc,
-    getCamera: () => ({ x: canvasCamera.x, y: canvasCamera.y }),
-    setCamera: (camera) => setCanvasCameraImmediate(camera),
+    getCamera: () => cameraController.getCamera(),
+    setCamera: (camera) => cameraController.setImmediate(camera),
     getCanvasBounds: () => geometry.canvasBounds,
     getViewport: () => canvasViewport(),
     emitBatch: emitCommandBatch,
     previewLayerWorlds,
   });
 
-  function cancelCanvasCameraAnimation(): void {
-    if (canvasCameraAnimFrame !== 0) {
-      win.cancelAnimationFrame?.(canvasCameraAnimFrame);
-      canvasCameraAnimFrame = 0;
-    }
-    canvasCameraAnim = null;
-  }
-
-  function setCanvasCameraImmediate(camera: CanvasCamera): void {
-    cancelCanvasCameraAnimation();
-    canvasCamera = clampCanvasCameraToGeometry(camera);
-    writeCanvasTransform();
-  }
-
-  function applyCanvasCameraTarget(target: CanvasCamera, animate: boolean): void {
-    const clamped = clampCanvasCameraToGeometry(target);
-    const current = { x: canvasCamera.x, y: canvasCamera.y };
-    if (!animate || (Math.abs(clamped.x - current.x) <= 0.5 && Math.abs(clamped.y - current.y) <= 0.5)) {
-      setCanvasCameraImmediate(clamped);
-      return;
-    }
-    const config = currentCameraOptions();
-    if (
-      !config.enabled ||
-      config.duration <= 0 ||
-      container.dataset.cameraMotion === "off" ||
-      typeof win.requestAnimationFrame !== "function"
-    ) {
-      setCanvasCameraImmediate(clamped);
-      return;
-    }
-    cancelCanvasCameraAnimation();
-    const easing = parseCssEasing(config.easing);
-    const clock = (): number =>
-      typeof win.performance?.now === "function" ? win.performance.now() : Date.now();
-    canvasCameraAnim = {
-      from: current,
-      to: clamped,
-      duration: config.duration,
-      startedAt: clock(),
-      easing,
-    };
-    const tick = (frameTime: number): void => {
-      canvasCameraAnimFrame = 0;
-      const anim = canvasCameraAnim;
-      if (destroyed || presentation === "document" || !anim) {
-        canvasCameraAnim = null;
-        return;
-      }
-      const elapsed = Math.max(0, frameTime - anim.startedAt);
-      const progress = Math.min(1, elapsed / anim.duration);
-      const eased = anim.easing(progress);
-      canvasCamera = {
-        x: anim.from.x + (anim.to.x - anim.from.x) * eased,
-        y: anim.from.y + (anim.to.y - anim.from.y) * eased,
-      };
-      writeCanvasTransform();
-      if (progress < 1) {
-        canvasCameraAnimFrame = win.requestAnimationFrame(tick);
-      } else {
-        canvasCamera = { x: anim.to.x, y: anim.to.y };
-        canvasCameraAnim = null;
-        writeCanvasTransform();
-      }
-    };
-    canvasCameraAnimFrame = win.requestAnimationFrame(tick);
-  }
-
   function fitCanvasCamera(animate: boolean): void {
     const bounds = geometry.canvasBounds;
     if (!bounds) {
-      applyCanvasCameraTarget({ x: 0, y: 0 }, animate);
+      cameraController.animateTo({ x: 0, y: 0 }, { animate });
       return;
     }
-    const target = canvasCameraForRect(
+    cameraController.centerOnRect(
       {
         x: bounds.left,
         y: bounds.top,
         width: Math.max(0, bounds.right - bounds.left),
         height: Math.max(0, bounds.bottom - bounds.top),
       },
-      canvasViewport(),
-      bounds,
+      { animate, content: bounds },
     );
-    applyCanvasCameraTarget(target, animate);
-  }
-
-  function revealCanvasLayer(layerId: LayerId, animate: boolean): void {
-    const layer = currentDoc.layers.find((item) => item.id === layerId);
-    if (!layer || !isLayerLive(layer)) return;
-    const viewport = canvasViewport();
-    const frame = canvasFrameForLayer(layer, viewport.width, viewport.height);
-    if (frame.width <= 0 || frame.height <= 0) return;
-    const view = canvasCamera;
-    const inside =
-      frame.x >= view.x - 0.5 &&
-      frame.y >= view.y - 0.5 &&
-      frame.x + frame.width <= view.x + viewport.width + 0.5 &&
-      frame.y + frame.height <= view.y + viewport.height + 0.5;
-    if (inside) return;
-    const target = canvasCameraForRect(frame, viewport, geometry.canvasBounds);
-    applyCanvasCameraTarget(target, animate);
   }
 
   // --- measurement --------------------------------------------------------
@@ -1226,9 +1148,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       measurement,
       expandedOverrides ?? undefined,
     );
-    cancelCanvasCameraAnimation();
-    canvasCamera = clampCanvasCameraToGeometry(canvasCamera);
-    writeCanvasTransform();
+    cameraController.setImmediate(cameraController.getCamera());
     if (expandedPipeId) container.dataset.expandedPipe = expandedPipeId;
     else delete container.dataset.expandedPipe;
     container.classList.toggle("is-expanded", Boolean(expandedPipeId));
@@ -1428,61 +1348,21 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
     isActive: boolean,
     depth: number,
   ): void {
-    const visible = isLayerVisible(layer);
-    const layerWindow = resolveLayerWindow(layer);
-    const minimized = isLayerWindowMinimized(layer);
-    const activeVisible = isActive && visible && !minimized;
-    record.el.style.zIndex = String(Math.max(0, depth) + 1);
+    const activeVisible =
+      isActive && isLayerVisible(layer) && !isLayerWindowMinimized(layer);
     record.flowAxis = root.flowAxis ?? "x";
-    record.el.dataset.flow = record.flowAxis;
+    applyLayerShellState(record.el, layer, {
+      zIndex: Math.max(0, depth) + 1,
+      active: activeVisible,
+      activeClass: activeVisible && !embedded,
+      inert: !activeVisible,
+      ariaHidden: !activeVisible,
+      isGroup: root.kind === "stack",
+      embedded,
+      flowAxis: record.flowAxis,
+    });
     const frame = geometry.layerById.get(layer.id)?.frame;
-    if (frame) {
-      record.el.style.left = px(frame.x);
-      record.el.style.top = px(frame.y);
-      record.el.style.width = px(frame.width);
-      record.el.style.height = px(frame.height);
-    }
-    const opacity = resolveLayerOpacity(layer);
-    record.el.style.opacity = String(opacity);
-    record.el.dataset.layerOpacity = String(opacity);
-    record.el.dataset.layerPointerEvents = resolveLayerPointerEvents(layer);
-    const follow = resolveLayerFollow(layer);
-    record.el.dataset.layerFollow = follow ? "true" : "false";
-    record.el.classList.toggle("is-layer-pinned", !follow);
-    const world = resolveLayerWorld(layer);
-    if (world.x !== 0) record.el.dataset.layerWorldX = String(world.x);
-    else delete record.el.dataset.layerWorldX;
-    if (world.y !== 0) record.el.dataset.layerWorldY = String(world.y);
-    else delete record.el.dataset.layerWorldY;
-    if (layer.name !== undefined) {
-      record.el.dataset.layerName = layer.name;
-      record.el.setAttribute("aria-label", layer.name);
-    } else {
-      delete record.el.dataset.layerName;
-      record.el.removeAttribute("aria-label");
-    }
-    if (layerWindow) {
-      record.el.classList.add("is-window");
-      record.el.dataset.layerWindow = "true";
-      record.el.dataset.windowState = layerWindow.state ?? "normal";
-    } else {
-      record.el.classList.remove("is-window");
-      delete record.el.dataset.layerWindow;
-      delete record.el.dataset.windowState;
-    }
-    record.el.classList.toggle("is-layer-minimized", minimized);
-    if (minimized) record.el.dataset.layerMinimized = "true";
-    else delete record.el.dataset.layerMinimized;
-    const isGroup = root.kind === "stack";
-    record.el.classList.toggle("is-layer-group", isGroup);
-    if (isGroup) record.el.dataset.layerGroup = "true";
-    else delete record.el.dataset.layerGroup;
-    record.el.classList.toggle("is-active", activeVisible && !embedded);
-    record.el.classList.toggle("is-layer-hidden", !visible);
-    if (visible) delete record.el.dataset.layerHidden;
-    else record.el.dataset.layerHidden = "true";
-    record.el.toggleAttribute("inert", !activeVisible);
-    record.el.setAttribute("aria-hidden", activeVisible ? "false" : "true");
+    if (frame) applyLayerFrameGeometry(record.el, frame);
     // Layers use their geometry frame; each pipe scrolls inside its own
     // `.nl-pipe-body`, leaving its strip outside the scroller.
     const trackWidth = frame?.width ?? geometry.options.viewportWidth;
@@ -3319,12 +3199,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
               const record = nodes.get(paneId);
               return record?.kind === "pane" && record.exclusive;
             },
-            getCanvasCamera: () => ({ x: canvasCamera.x, y: canvasCamera.y }),
+            getCanvasCamera: () => cameraController.getCamera(),
             setCanvasCamera: (camera) => {
-              setCanvasCameraImmediate(camera);
+              cameraController.setImmediate(camera);
             },
             cancelCanvasCameraAnimation: () => {
-              cancelCanvasCameraAnimation();
+              cameraController.cancelAnimation();
             },
             previewLayerWorlds,
             getMoveLinkedLayers: getMoveLinkedLayerIds,
@@ -3385,12 +3265,12 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
   }
   const cancelCameraOnInput = (): void => {
     cancelCameraAnimation();
-    cancelCanvasCameraAnimation();
+    cameraController.cancelAnimation();
   };
   const cancelCameraOnWheel = (event: WheelEvent): void => {
     // A wheel consumed by the layout (e.g. cycling pipeName tabs) may start a
     // new camera tween in the pointer handler above; do not cancel that one.
-    cancelCanvasCameraAnimation();
+    cameraController.cancelAnimation();
     if (!event.defaultPrevented) cancelCameraAnimation();
   };
   container.addEventListener("wheel", cancelCameraOnWheel, { passive: true });
@@ -3493,7 +3373,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
         presentationSavedInert = null;
       }
       presentation = mode;
-      if (mode === "document") cancelCanvasCameraAnimation();
+      if (mode === "document") cameraController.cancelAnimation();
       interactions && interactions.setPresentation(mode);
       container.dataset.nlPresentation = mode;
       writeCanvasTransform();
@@ -3632,26 +3512,19 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       return activate(targetId, options);
     },
     getCamera() {
-      return { x: canvasCamera.x, y: canvasCamera.y };
+      return cameraController.getCamera();
     },
     setCamera(camera, options) {
-      applyCanvasCameraTarget(camera, options?.animate === true);
+      cameraController.animateTo(camera, { animate: options?.animate === true });
     },
     panCamera(deltaX, deltaY, options) {
-      const target = panCanvasCamera(
-        canvasCamera,
-        deltaX,
-        deltaY,
-        geometry.canvasBounds,
-        canvasViewport(),
-      );
-      applyCanvasCameraTarget(target, options?.animate === true);
+      cameraController.panBy(deltaX, deltaY, { animate: options?.animate === true });
     },
     fitCamera(options) {
       fitCanvasCamera(options?.animate === true);
     },
     revealLayer(layerId, options) {
-      revealCanvasLayer(layerId, options?.animate === true);
+      cameraController.focusLayer(layerId, { animate: options?.animate === true });
     },
     getCanvasBounds() {
       const bounds = geometry.canvasBounds;
@@ -3723,7 +3596,7 @@ export function mountLayout(container: HTMLElement, inputOptions: MountOptions):
       container.removeEventListener("pointerdown", cancelCameraOnInput);
       container.removeEventListener("touchstart", cancelCameraOnInput);
       cancelCameraAnimation();
-      cancelCanvasCameraAnimation();
+      cameraController.destroy();
       layerWorldPreviews = null;
       moveLinkedLayers.clear();
       doc.removeEventListener("fullscreenchange", onNativeFullscreenChange);
