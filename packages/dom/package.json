@@ -27,6 +27,13 @@
       "import": "./dist/codemirror/index.js",
       "default": "./dist/codemirror/index.js"
     },
+    "./stack": {
+      "types": "./dist/stack/index.d.ts",
+      "bun": "./src/stack/index.ts",
+      "development": "./src/stack/index.ts",
+      "import": "./dist/stack/index.js",
+      "default": "./dist/stack/index.js"
+    },
     "./mount": {
       "types": "./dist/mount.d.ts",
       "bun": "./src/mount.ts",

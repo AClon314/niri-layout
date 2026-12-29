@@ -20,30 +20,20 @@
  * --layout-settings-tab-active-bg
  * ```
  */
-export const THEME_NAMES = ["night", "day", "warm"] as const;
-export type ThemeName = (typeof THEME_NAMES)[number];
-export type ThemeMode = "auto" | ThemeName;
-
-/** Resolve `auto` between the night (dark) and day (light) themes. */
-export function resolveTheme(mode: ThemeMode, win?: Pick<Window, "matchMedia">): ThemeName {
-  if (mode !== "auto") return mode;
-  const dark = win?.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  return dark ? "night" : "day";
-}
-
-export const DENSITY_NAMES = ["compact", "default", "touch"] as const;
-export type DensityName = (typeof DENSITY_NAMES)[number];
-export type DensityMode = "auto" | DensityName;
-
-/** Resolve `auto` density: coarse primary pointers get the comfortable touch preset. */
-export function resolveDensity(
-  mode: DensityMode,
-  win?: Pick<Window, "matchMedia">,
-): DensityName {
-  if (mode !== "auto") return mode;
-  const coarse = win?.matchMedia?.("(pointer: coarse)").matches ?? false;
-  return coarse ? "touch" : "default";
-}
+export {
+  DENSITY_NAMES,
+  STAGE_STYLES,
+  THEME_NAMES,
+  ensureStageStyles,
+  resolveDensity,
+  resolveTheme,
+  type DensityMode,
+  type DensityName,
+  type StyleOptions,
+  type ThemeMode,
+  type ThemeName,
+} from "./styles-stage.ts";
+import type { StyleOptions } from "./styles-stage.ts";
 
 const NIGHT_THEME = `
   color-scheme: dark;
@@ -3050,11 +3040,6 @@ ${presentationProjectionCss(".nl-root", "print")}
 `;
 
 const STYLE_ID = "niri-layout-base-styles";
-
-export interface StyleOptions {
-  /** CSP nonce for `style-src` policies (VSCode webviews, strict apps). */
-  nonce?: string;
-}
 
 /**
  * Inject the base stylesheet once. Safe to call from multiple mounts.

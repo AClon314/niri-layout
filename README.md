@@ -19,8 +19,8 @@ Layer (z 栈；每层 rootId 指向 Pipe 或 StackNode 图层组，可独立弹�
 
 当前仓库版本为 **`0.1.0`**，尚未发布 npm；推荐在 monorepo 中通过 workspace 引用：
 
-- `packages/core` `@niri-layout/core`：零依赖、无 DOM 的模型/几何/命令/历史/视图投影。
-- `packages/dom` `@niri-layout/dom`：原生 DOM 挂载与交互（仅依赖 core + 内部 i18n）。
+- `packages/core` `@niri-layout/core`：零依赖、无 DOM 的模型/几何/命令/历史/视图投影；提供零 `Pipe` 依赖的轻量堆叠图层子入口 `@niri-layout/core/stack`（`createStackLayout`/`applyStackCommand`/`createStackHistory`/`computeStageGeometry`/`createStackLayerManagerDataSource`/画布与移动规划，打包体积较完整版缩减 ~58%）。
+- `packages/dom` `@niri-layout/dom`：原生 DOM 挂载与交互（仅依赖 core + 内部 i18n）；提供零 `Pipe`/Splitter/DnD/Settings 依赖的轻量堆叠图层子入口 `@niri-layout/dom/stack`（`mountStage`/`mountStackLayerManager`/`STAGE_STYLES`/`ensureStageStyles`，打包体积较完整版缩减 ~84%）。
 - `packages/i18n` `@niri-layout/i18n`：纯 JSON 中文/英文词典与零依赖 helper。
 - `packages/shell` `@niri-layout/shell`：零 DOM/零 Node 的无头 JS shell 核心（Host API、runner、状态存储、inspector、补全、launcher/session；仅依赖 core + i18n）。
 - `packages/tui` `@niri-layout/tui`：宿主无关终端渲染包（依赖 core + i18n + `polyterm-js`；Unicode 宽度/颜色/CellGrid/TuiFrame/ANSI 输入与 node driver 转发自 `polyterm-js`；全模型布局渲染、TUI hit map；`@niri-layout/tui/ansi` 重导出 `polyterm-js/ansi|input|node`，`@niri-layout/tui/shell` 提供基于 headless shell 的 launcher/REPL 交互；主入口零 Node/DOM/计时器全局）。
