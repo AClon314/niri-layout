@@ -22,10 +22,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && (cd ../polyterm-js && bun link)
+      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && (cd ../layer-layout && bun install && bun link)
       - run: bun install --frozen-lockfile
       - run: bun run demo:build
         env:
-          DEMO_BASE: /niri-layout/
+          DEMO_BASE: /pipe-layout/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -13,8 +13,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && bun --cwd ../polyterm-js link
-      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && bun --cwd ../layer-layout install && bun --cwd ../layer-layout link
+      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && (cd ../polyterm-js && bun link)
+      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && (cd ../layer-layout && bun install && bun link)
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
@@ -28,8 +28,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && bun --cwd ../polyterm-js link
-      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && bun --cwd ../layer-layout install && bun --cwd ../layer-layout link
+      - run: git clone --depth=1 https://github.com/AClon314/polyterm-js.git ../polyterm-js && (cd ../polyterm-js && bun link)
+      - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && (cd ../layer-layout && bun install && bun link)
       - run: bun install --frozen-lockfile
       - run: bun run demo:build
       - run: bunx playwright install --with-deps chromium
