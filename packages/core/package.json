@@ -68,6 +68,13 @@
       "development": "./src/stack/index.ts",
       "import": "./dist/stack/index.js",
       "default": "./dist/stack/index.js"
+    },
+    "./rpc": {
+      "types": "./dist/rpc.d.ts",
+      "bun": "./src/rpc.ts",
+      "development": "./src/rpc.ts",
+      "import": "./dist/rpc.js",
+      "default": "./dist/rpc.js"
     }
   },
   "main": "./dist/index.js",
