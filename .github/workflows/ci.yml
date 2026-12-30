@@ -17,6 +17,7 @@ jobs:
       - run: git clone --depth=1 https://github.com/AClon314/layer-layout.git ../layer-layout && (cd ../layer-layout && bun install && bun run build && bun link)
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bun run build
       - run: bun run test
       - run: bun run demo:build
       - run: bun run fresh:build
